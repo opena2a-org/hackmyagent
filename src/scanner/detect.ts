@@ -26,6 +26,7 @@ import { readStaysInsideTree } from '../hardening/contain';
 import { withheldLinkRecords, withheldLinkLines } from '../hardening/withheld-links';
 import type { WithheldLink } from '../hardening/coverage-ledger';
 import { CLI_PREFIX } from '../cli-prefix';
+import { VERSION } from '../index';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -2554,6 +2555,9 @@ async function detectWorkspace(
 
   if (options.format === 'json') {
     process.stdout.write(escapeJsonDisplayHazards(JSON.stringify({
+      // The build that produced the document, on the key every other
+      // `--json` document carries.
+      hackmyagentVersion: VERSION,
       ...ws,
       projects: scans.map((s) => ({
         ...s.result,
@@ -2701,6 +2705,7 @@ export async function detect(options: DetectOptions): Promise<number> {
     // `withheldLinks` only when a link was withheld: the key is additive and
     // a linkless tree's document is byte-identical to before.
     process.stdout.write(escapeJsonDisplayHazards(JSON.stringify({
+      hackmyagentVersion: VERSION,
       ...result,
       coverage: coverageJson(verdict),
       ...(withheldLinks.length > 0 ? { withheldLinks } : {}),
