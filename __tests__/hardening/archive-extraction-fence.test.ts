@@ -1,5 +1,5 @@
 /**
- * QGF-254 — every archive `hma check` unpacks goes through one fence, and that
+ * #779 — every archive `hma check` unpacks goes through one fence, and that
  * fence refuses an entry that would write outside the destination.
  *
  * Three arms of `check` download an archive whose bytes the target's publisher
@@ -57,7 +57,7 @@ const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const MODULE_PATH = 'hardening/extract-archive.ts';
 
 // ---------------------------------------------------------------------------
-// QGF-254.AC5 — one fence, and every arm behind it
+// #779 AC5 — one fence, and every arm behind it
 // ---------------------------------------------------------------------------
 
 /** A spawn whose program is an archiver, in either of the two call shapes. */
@@ -94,7 +94,7 @@ function matchesUnderSrc(expressions: readonly RegExp[]): string[] {
 }
 
 describe('one extraction path, and no archiver spawned beside it', () => {
-  it('QGF-254.AC5 no module under src/ spawns tar, unzip or bsdtar', () => {
+  it('#779 AC5 no module under src/ spawns tar, unzip or bsdtar', () => {
     const hits = matchesUnderSrc(ARCHIVER_SPAWNS);
     const outside = hits.filter((h) => h.indexOf(MODULE_PATH) !== 0);
     expect(
@@ -103,7 +103,7 @@ describe('one extraction path, and no archiver spawned beside it', () => {
     ).toEqual([]);
   });
 
-  it('QGF-254.AC5 the detector sees a spawn that is really there', () => {
+  it('#779 AC5 the detector sees a spawn that is really there', () => {
     // Vacuity guard: the assertion above is a zero, and a broken expression
     // reports the same zero. These are the seven shapes that WERE in cli.ts.
     const wereThere = [
@@ -126,7 +126,7 @@ describe('one extraction path, and no archiver spawned beside it', () => {
     ).toBe(false);
   });
 
-  it('QGF-254.AC5 the fence exports one extraction function, taking an archive path and a destination', () => {
+  it('#779 AC5 the fence exports one extraction function, taking an archive path and a destination', () => {
     const source = fs.readFileSync(path.join(REPO_ROOT, 'src', MODULE_PATH), 'utf8');
     const exported = source.match(/^export (?:async )?function (\w+)/gm) ?? [];
     expect(exported.map((e) => e.split(' ').pop())).toEqual([
@@ -139,7 +139,7 @@ describe('one extraction path, and no archiver spawned beside it', () => {
     expect(typeof extractArchiveInto).toBe('function');
   });
 
-  it('QGF-254.AC5 each of the three check arms that unpacks an archive routes through it', () => {
+  it('#779 AC5 each of the three check arms that unpacks an archive routes through it', () => {
     const cli = fs.readFileSync(path.join(REPO_ROOT, 'src', 'cli.ts'), 'utf8').split('\n');
     const bodyOf = (name: string): string[] => {
       const start = cli.findIndex((l) => new RegExp(`^(?:async )?function ${name}\\(`).test(l));
@@ -168,7 +168,7 @@ describe('one extraction path, and no archiver spawned beside it', () => {
 });
 
 // ---------------------------------------------------------------------------
-// QGF-254.AC6 / QGF-254.AC7 — the refusals
+// #779 AC6 / #779 AC7 — the refusals
 // ---------------------------------------------------------------------------
 
 const GUARDED = Buffer.from('outside the destination, and unchanged by any of this\n');
@@ -327,7 +327,7 @@ const TAR_CLASSES: Array<{ kind: EscapeClass; what: string }> = [
 ];
 
 describe('a zip cannot write outside its destination, whatever the entry class', () => {
-  it('QGF-254.AC6 a zip of ordinary members extracts, so a refusal below is a refusal', () => {
+  it('#779 AC6 a zip of ordinary members extracts, so a refusal below is a refusal', () => {
     const b = bench();
     const archive = writeArchive(
       b,
@@ -347,7 +347,7 @@ describe('a zip cannot write outside its destination, whatever the entry class',
 
   for (const kind of ['symlink', 'parent', 'absolute'] as const) {
     const what = TAR_CLASSES.find((c) => c.kind === kind)!.what;
-    it(`QGF-254.AC6 zip: ${what} is refused by name, and nothing lands outside`, async () => {
+    it(`#779 AC6 zip: ${what} is refused by name, and nothing lands outside`, async () => {
       const b = bench();
       const archive = writeArchive(b, 'hostile.zip', zipBytes(zipMembers(kind, b)));
       await expectRefusal(archive, b, 'zip', namedInRefusal(kind, b));
@@ -358,7 +358,7 @@ describe('a zip cannot write outside its destination, whatever the entry class',
 for (const compression of COMPRESSIONS) {
   const suite = compression.available ? describe : describe.skip;
   suite(`a ${compression.label} cannot write outside its destination, whatever the entry class`, () => {
-    it(`QGF-254.AC7 ${compression.label}: an archive of ordinary members extracts, so a refusal below is a refusal`, async () => {
+    it(`#779 AC7 ${compression.label}: an archive of ordinary members extracts, so a refusal below is a refusal`, async () => {
       const b = bench();
       const archive = writeArchive(
         b,
@@ -378,7 +378,7 @@ for (const compression of COMPRESSIONS) {
     });
 
     for (const entryClass of TAR_CLASSES) {
-      it(`QGF-254.AC7 ${compression.label}: ${entryClass.what} is refused by name, and nothing lands outside`, async () => {
+      it(`#779 AC7 ${compression.label}: ${entryClass.what} is refused by name, and nothing lands outside`, async () => {
         const b = bench();
         const archive = writeArchive(
           b,

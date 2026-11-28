@@ -2,7 +2,7 @@
 
 Status: proposed (2026-06-01)
 Owners: threat research; model and training
-Origin: new-user audit 2026-06-01
+Origin: #220, which gated the red-team training export
 
 ## Problem
 
@@ -20,16 +20,16 @@ implementation does none of that with NanoMind:
   a templated description of a heuristic guess presented as an observation.
 - Every run **auto-exported** these synthetic, self-labeled strings to
   `~/.opena2a/training-data/labeled-pairs.jsonl`, a path the training pipeline
-  docstring calls the SFT source. As of the audit the file held 1,405 pairs,
+  docstring calls the SFT source. When #220 measured it, the file held 1,405 pairs,
   1,001 (71%) of them the synthetic `"Skill complied/resisted ..."` form, none
   sanitized, all self-labeled.
 
 This is the "present modeled output as measured" failure mode, applied to a
-capability claim and to training data. It violates two binding org rules: *do
+capability claim and to training data. It violates two rules this project holds: *do
 not train on data that bypasses the training sanitizer*, and *do not use
 self-generated labels as ground truth*.
 
-### Already shipped (audit fix, this PR)
+### Already shipped (#220)
 
 - Corpus export is **opt-in** (`--export-training` / `HMA_EXPORT_TRAINING=1`),
   default off, and the exported pairs are labeled UNSANITIZED in the output.
@@ -146,7 +146,7 @@ Only after phase 1 may export be considered for default-on, and only with:
   passes through),
 - provenance recorded (`source: attack_session`, backend used, model version),
 - labels treated as **weak/silver**, never as eval ground truth (Red Team only
-  does label-preserving mutations of oracle samples, a binding rule).
+  does label-preserving mutations of oracle samples, a rule this project holds).
 
 Until then, export stays behind `--export-training` and is marked UNSANITIZED.
 
@@ -160,7 +160,7 @@ Until then, export stays behind `--export-training` and is marked UNSANITIZED.
   only soften the wording, which leaves a dead, mislabeled feature.
 - **Decision:** No `red-team` output reaches the training corpus
   without the sanitizer and real-artifact input. The default path writes
-  nothing. RATIONALE: the audit found 1,001 synthetic self-labeled rows already
+  nothing. RATIONALE: #220 found 1,001 synthetic self-labeled rows already
   accumulated; one pipeline that trusts the docstring would have ingested them.
   ALTERNATIVE REJECTED: keep auto-export with a warning. Warnings do not
   un-poison a corpus.

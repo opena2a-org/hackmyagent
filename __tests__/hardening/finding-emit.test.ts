@@ -283,10 +283,9 @@ describe('emitFinding — every Evidence leaf', () => {
 });
 
 describe('emitFinding — rationale.plainEnglish', () => {
-  // RED-PROOF: finding-emit.ts:231. This field is NOT in the settlement brief's
-  // field list; `finding-adapter.ts` assigns the same string to `message` and to
-  // `rationale.plainEnglish`, so dropping this line leaves the identical bytes
-  // on a second field of the same object.
+  // RED-PROOF: finding-emit.ts:231. `finding-adapter.ts` assigns the same
+  // string to `message` and to `rationale.plainEnglish`, so dropping this line
+  // leaves the identical bytes on a second field of the same object.
   it('is redacted, and the status reflects it', () => {
     const emitted = emitFinding(
       draft({ rationale: { plainEnglish: `in plain English, ${GH}` } }),

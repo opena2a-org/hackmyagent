@@ -102,8 +102,7 @@ never `neutral`, which required checks treat as passing.
 
 `hackmyagent scan https://opena2a.org` reported a site that answers on 443 as
 `Target unreachable`, score -1/100, in 34 ms; `hackmyagent scan opena2a.org`
-ended with `Scan timed out after 4000ms` (advertised-command audit,
-2026-09-13). Two defects. The raw target string was handed to `socket.connect`
+ended with `Scan timed out after 4000ms` (#750). Two defects. The raw target string was handed to `socket.connect`
 as the DNS name, so a URL failed on every port before a packet left the
 machine. And the scan's global budget was ports x timeout, which covered the
 port probes and not the seventeen sequential HTTP requests that followed on
@@ -135,7 +134,7 @@ into `target.declaredPurpose` verbatim; for a typical MCP config that is the
 `postgresql://user:PLACEHOLDER@host/db` connection string, password included, and
 depending on the artifact the same text reached `capabilities`,
 `modalStatements`, the surface map and the generated payloads
-(advertised-command audit, 2026-09-13). The text output carried less of it:
+(#750). The text output carried less of it:
 through 0.25.2 the vulnerability block embedded the declared purpose in a
 payload description, and from 0.26.0 each `Stated rule:` surface line printed
 the first 80 characters of an artifact sentence, credential included when one
@@ -163,7 +162,7 @@ The telemetry block on `--help` said contribution could be disabled with
 `hackmyagent telemetry off`. That command toggles usage telemetry in
 `~/.config/opena2a/telemetry.json` and never read the contribution record,
 which lives in `~/.opena2a/config.json` under `contribute.enabled`
-(advertised-command audit, 2026-09-13, found on ai-trust's identical line).
+(#750, found on ai-trust's identical line).
 The block now names `--no-contribute` and that key, and says what
 `telemetry off` covers.
 
@@ -2310,8 +2309,8 @@ the score went UP as coverage went down. One fixture, one `chmod`, measured on `
   files-read gate was tried and reverted: it moved the bar from 0 files to 1, and
   `--fix` satisfies it by writing into the target. An unread input cannot be cleared
   that way — the `EACCES` recorded on the other file is still there.
-- **Which errnos count was measured, and the measurement overrode the design.** #438's
-  own brief named `EISDIR` as a code that should gate. Counting it fires on every real
+- **Which errnos count was measured, and the measurement overrode the first design.** #438's
+  first design named `EISDIR` as a code that should gate. Counting it fires on every real
   repository — 9 on hackmyagent's own tree, 10 on atlas, 5 on ai-trust, 1 on a clean
   two-file fixture — because checks probe `.claude`, `.github` and `node_modules` as
   files and get a directory back. `ENOENT`, `EISDIR` and `ENOTDIR` all mean "no file of
@@ -4755,7 +4754,7 @@ First release of HackMyAgent published via npm Trusted Publishing — ships with
 
 ## [0.17.11] - 2026-04-17
 
-Republish of 0.17.10. The 0.17.10 tarball had been pre-published to npm 3 days early without the audit-driven fixes (PR 1, 2, 3, A, B). 0.17.11 ships the same code that the 0.17.10 changelog describes. No new functional changes between 0.17.10 and 0.17.11.
+Republish of 0.17.10. The 0.17.10 tarball had been pre-published to npm 3 days early without the fixes the 0.17.10 entry below lists. 0.17.11 ships the same code that the 0.17.10 changelog describes. No new functional changes between 0.17.10 and 0.17.11.
 
 ## [0.17.10] - 2026-04-17
 
