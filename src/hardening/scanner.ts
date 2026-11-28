@@ -3819,8 +3819,9 @@ function invisibleCodepointFix(
  * shell's, and pasting the command for `hidden.js` failed with
  * `ReferenceError: hidden is not defined`.
  */
+const STEGO_READ_ARGV1 = 'const s=require("fs").readFileSync(process.argv[1],"utf8");';
 const STEGO_CODEPOINT_LISTER =
-  'const s=require("fs").readFileSync(process.argv[1],"utf8");'
+  STEGO_READ_ARGV1
   + ' console.log([...s].filter(c=>c.codePointAt(0)>0x200).map(c=>c.codePointAt(0).toString(16)))';
 
 /**
@@ -3830,7 +3831,7 @@ const STEGO_CODEPOINT_LISTER =
  * reason `STEGO_CODEPOINT_LISTER` gives.
  */
 const STEGO_NON_ASCII_LISTER =
-  'const s=require("fs").readFileSync(process.argv[1],"utf8");'
+  STEGO_READ_ARGV1
   + ' [...s].forEach((c,i)=>{const cp=c.codePointAt(0); if(cp>0x7F && cp<0xFFFF) console.log(i, cp.toString(16), c)})';
 
 /**
