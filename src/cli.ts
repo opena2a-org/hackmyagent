@@ -13467,7 +13467,7 @@ Examples:
 // back, because that body is what carries the allowed set. A CLI that
 // re-states a vocabulary it does not own can only ever be wrong later.
 program
-  .command('pull-stubs')
+  .command('pull-stubs', { hidden: true } as any) // Maintainer command: kept out of public help; `pull-stubs --help` still works
   .description(`Fetch pending HMA check stubs from the registry for review.
 
 The ARIA pipeline discovers new attack patterns and creates stub definitions
@@ -13704,7 +13704,7 @@ Examples:
 // whose omission leaves a check counted and unable to fire — which is exactly
 // what the reachability probe reads the built inventory to catch.
 program
-  .command('mark-stub')
+  .command('mark-stub', { hidden: true } as any) // Maintainer command: kept out of public help; `mark-stub --help` still works
   .argument('<id>', 'Stub id, as printed by pull-stubs under "Stub ID"')
   .argument('<status>', 'Status to record. Sent verbatim; the registry owns the vocabulary')
   .description(`Requires INTERNAL_API_KEY: record an HMA check-stub status transition in the registry.

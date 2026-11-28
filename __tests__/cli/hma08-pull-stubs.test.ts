@@ -125,8 +125,8 @@ describe('HMA-08.AC1 the status vocabulary belongs to the registry', () => {
 
   it('HMA-08.AC1 carries no client-side status vocabulary in the source', () => {
     const src = readFileSync(path.join(REPO_ROOT, 'src', 'cli.ts'), 'utf8');
-    const start = src.indexOf(".command('pull-stubs')");
-    const end = src.indexOf(".command('mark-stub')");
+    const start = src.indexOf(".command('pull-stubs'");
+    const end = src.indexOf(".command('mark-stub'");
     expect(start, 'pull-stubs registration not found').toBeGreaterThan(-1);
     expect(end, 'mark-stub registration not found').toBeGreaterThan(start);
     const region = src.slice(start, end);
