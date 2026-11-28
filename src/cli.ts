@@ -15748,17 +15748,27 @@ async function checkRawUrl(
     // is linear: a URL is dropped as a whole whitespace-delimited word that
     // holds `://`. A pattern that backtracks on a long word without `://`
     // took minutes on a 1 MiB line.
+    //
+    // The `Could not clone repository` lines name a clone, so they are printed
+    // only when a clone failed. A URL that is fetched is never cloned, and its
+    // error message can quote the URL as typed or, once the bytes arrived, the
+    // file name taken from it (`release-128.zip: no zip end-of-central-directory
+    // record.`), so `128` or `not found` there says nothing about a clone. The
+    // `timed out` lines are printed for a fetch only before its bytes arrived,
+    // on the word in the message with the URL as typed taken out: after that
+    // the failure is in reading what arrived, and a file name such as
+    // `timeout.zip` is not a timeout.
     const userinfoCloneFailed = cloneFailed && shownUrl !== url;
     const gitStderr = typeof cloneErr?.stderr === 'string' ? cloneErr.stderr : '';
     const timeoutText = cloneFailed
       ? gitStderr.split(url).join('').replace(/'[^'\n]*'/g, '').replace(/\S+/g, (word) => (word.includes('://') ? '' : word))
-      : message;
+      : fetched ? '' : message.split(url).join('');
     const timeoutInMessage = timeoutText.includes('timeout') || timeoutText.includes('Timeout');
     if (gitNotFound) {
       console.error(`Error: git was not found on PATH, so "${escapeForDisplay(String(shownUrl))}" was not cloned.`);
       console.error(`\nInstall git and run the command again, or download the repository and scan the local path:`);
       console.error(`  ${getCheckCommand()} ./downloaded-dir/`);
-    } else if (!cloneTimedOut && ((userinfoCloneFailed && !timeoutInMessage) || message.includes('128') || message.includes('not found') || message.includes('Repository not found'))) {
+    } else if (cloneFailed && !cloneTimedOut && ((userinfoCloneFailed && !timeoutInMessage) || message.includes('128') || message.includes('not found') || message.includes('Repository not found'))) {
       console.error(`Error: Could not clone repository from "${escapeForDisplay(String(shownUrl))}".`);
       console.error(`\nVerify the URL is accessible and contains a git repository.`);
     } else if (cloneTimedOut || timeoutInMessage) {
