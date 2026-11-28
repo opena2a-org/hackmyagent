@@ -70,6 +70,23 @@ describe('UNICODE-STEGO Fix commands (#999)', () => {
     expect(run.stdout).toContain("'fe00'");
   });
 
+  it('UNICODE-STEGO-005: the printed command runs, for a plain path and for one with a quote or a space', async () => {
+    for (const name of ['homo.js', `it's here.js`]) {
+      await fs.writeFile(path.join(dir, name), Buffer.concat([Buffer.from('const '), Buffer.from([0xd0, 0x90]), Buffer.from('dmin = true;\n')]));
+      const f = await finding('UNICODE-STEGO-005', name);
+      const printed = escapeForDisplay(f.fix ?? '');
+      expect(printed).toMatch(/^node -e '/);
+      const run = spawnSync('/bin/sh', ['-c', printed], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}` },
+      });
+      expect(run.stderr).not.toMatch(/ReferenceError/);
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain('410');
+    }
+  });
+
   // The Fix was `xxd … | grep …`, which only locates the bytes. It now
   // names the change: escape a code point a string literal holds, delete one
   // anywhere else.
