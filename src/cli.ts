@@ -372,6 +372,17 @@ function governanceVerdict(result: SoulScanResult): CheckVerdict {
         : `${escapePathForDisplay(require('path').basename(result.file))} was found but is empty, so there is nothing to grade.`,
   );
 }
+/**
+ * A governance scan result as `--json` writes it (#1111): without the
+ * deprecated letter `grade`. Every channel that prints this measurement names
+ * it by `score`, `level` and `conformance`; the letter was on `--json` alone,
+ * where a file the text called `Initial` read `"grade": "F"`. The scanner still
+ * computes it for library callers of `scanSoul()`.
+ */
+function soulResultForJson(result: SoulScanResult): Omit<SoulScanResult, 'grade'> {
+  const { grade: _grade, ...rest } = result;
+  return rest;
+}
 // Per-invocation start times keyed by subcommand name (preAction → postAction).
 const telemetryStartedAt = new Map<string, number>();
 import { getTaxonomyMap, getCheckCounts } from './hardening/taxonomy';
@@ -635,6 +646,8 @@ import { CLI_PREFIX, RAW_CLI_PREFIX, rebrandCommandCitations, OPENA2A_PACKAGE, s
 // refusal predicate and the known-id sweep test share one inventory.
 import { PREFIX_DESCRIPTIONS, REMOVED_CHECKS, explainBody, isKnownExplainId, suggestExplainIds } from './explain-registry';
 import { getCheckDefinition } from './hardening/check-definitions';
+import { locationIsAbsentFile } from './ui/verdict-lead-location';
+import { categoryTableLabel } from './ui/category-label';
 
 let nanomindDeprecationWarned = false;
 /**
@@ -2559,10 +2572,14 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         // asserting no rendered line splits: the finding header and the fix line
         // were escaped and this third consumer of the same path was not.
         // #536 — a finding from git history is named at `commit:file:line`.
-        file: f.file === undefined
-          ? undefined
-          : (f.commit ? `${escapeForDisplay(shortCommit(f.commit))}:` : '') + escapePathForDisplay(f.file),
-        line: f.line,
+        // #1111 — `Missing .gitignore` is not followed by ` in .gitignore`:
+        // the file it names is the one that is not there.
+        ...(f.file === undefined || locationIsAbsentFile(f.checkId)
+          ? {}
+          : {
+            file: (f.commit ? `${escapeForDisplay(shortCommit(f.commit))}:` : '') + escapePathForDisplay(f.file),
+            line: f.line,
+          }),
       })),
     );
     // NOTE: the analyst-dissent clause is NOT composed onto this object. It is
@@ -3058,7 +3075,9 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     if (totalFindings > 20 && !verbose) {
       const groups = new Map<string, { critical: number; high: number; medium: number; low: number; files: Set<string> }>();
       for (const f of failed) {
-        const key = f.category || f.name || 'Other';
+        // #1111 — one spelling per category: `Prompt Security` and
+        // `prompt-security` are one row, printed `prompt-security`.
+        const key = categoryTableLabel(f.category || '') || f.name || 'other';
         if (!groups.has(key)) groups.set(key, { critical: 0, high: 0, medium: 0, low: 0, files: new Set() });
         const g = groups.get(key)!;
         g[f.severity]++;
@@ -6314,7 +6333,7 @@ Backups (--fix):
             infraResult,
             // Withheld, not zeroed: its score and domain table describe a file
             // that was not read. `govCoverage` says why.
-            govResult: govVerdict.measured ? govResult : null,
+            govResult: govVerdict.measured ? soulResultForJson(govResult) : null,
             // #514 — the record that explains an exit-2 run; absent when a
             // ledger kept none, {count: 0, ...} when everything was read.
             ...(result.coverage?.unreadableInputs
@@ -7996,6 +8015,9 @@ Examples:
       // contributes no failed record to any consumer.
       const issues = mergedFindings.filter(isMeasured).filter((f) => !f.passed);
       const passedFindings = mergedFindings.filter((f: SecurityFinding) => f.passed);
+      // #1111 — a check whose subject is absent is neither an issue nor a
+      // pass, so it is counted on its own and the Checks line sums to its total.
+      const notApplicableCount = mergedFindings.filter((f) => !isMeasured(f)).length;
       // #460 — this report lists every finding, so every suppressed row
       // counts: out of the list, still in the risk level and the exit code.
       const ncSuppressed = result.suppressed ?? [];
@@ -8029,6 +8051,7 @@ Examples:
           totalChecks: mergedFindings.length,
           issues: issues.length,
           passed: passedFindings.length,
+          notApplicable: notApplicableCount,
           findings: mergedFindings,
           // #460 — see the equivalent fields in `secure-openclaw --json`.
           ...(ncSuppressed.length ? { suppressed: ncSuppressed } : {}),
@@ -8049,7 +8072,10 @@ Examples:
       console.log(`${risk.description}\n`);
 
       // Summary stats
-      console.log(`Checks: ${findings.length} total | ${issues.length} issue${issues.length === 1 ? '' : 's'} | ${passedFindings.length} passed\n`);
+      // #1111 — the total is the list the counts beside it are taken from.
+      // `findings` is the list before the NanoMind merge, so the line read
+      // `53 total | 60 issues` on one tree; `--json` already used this one.
+      console.log(`Checks: ${mergedFindings.length} total | ${issues.length} issue${issues.length === 1 ? '' : 's'} | ${passedFindings.length} passed${notApplicableCount > 0 ? ` | ${notApplicableCount} not applicable` : ''}\n`);
       printSuppressionDisclosure(ncSuppressed, ncOutOfScope);
 
       // Show issues
@@ -11268,7 +11294,7 @@ Examples:
         };
         // `withheldLinks` replaced with the record form (adds `retarget`),
         // the same shape `secure --format json` emits for the same channel.
-        const jsonBaseSoul = { ...result, withheldLinks: soulWithheldLinks, ...soulGateJson };
+        const jsonBaseSoul = { ...soulResultForJson(result), withheldLinks: soulWithheldLinks, ...soulGateJson };
         const jsonOutput = publishStatus ? { ...jsonBaseSoul, publish: publishStatus } : jsonBaseSoul;
         writeJsonStdout(jsonOutput);
         await handleContribution(options.contribute, () => soulContributionEvent(targetDir, result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, 'json');
@@ -12677,14 +12703,16 @@ program
         if (!isMeasured(finding)) continue;
         if (metadata[finding.checkId]) {
           metadata[finding.checkId].name = finding.name;
-          metadata[finding.checkId].category = finding.category;
+          // #1111 — lower-case like the inventory's own categories, so the
+          // file does not mix `cred` with `Credential Protection`.
+          metadata[finding.checkId].category = categoryTableLabel(finding.category);
           metadata[finding.checkId].severity = finding.severity;
         } else {
           const attackClass = getAttackClass(finding.checkId) || '';
           metadata[finding.checkId] = {
             checkId: finding.checkId,
             name: finding.name,
-            category: finding.category,
+            category: categoryTableLabel(finding.category),
             attackClass,
             canonicalClass: canonicalOf(attackClass),
             severity: finding.severity,

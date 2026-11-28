@@ -49,10 +49,10 @@ NanoMind: 6 artifact(s) compiled, 11 semantic finding(s) added
   │ skill                      7 crit, 1 high, 13 med  SKILL.md, skills
   │ heartbeat                  6 crit, 2 high, 1 med  HEARTBEAT.md
   │ gateway                    6 crit  openclaw.json
-  │ Prompt Security            6 high  SKILL.md, skills
+  │ prompt-security            6 high  SKILL.md, skills
   │ supply                     1 crit, 6 med  SKILL.md, skills
   │ config                     1 crit, 2 high  openclaw.json
-  │ Credential Protection      3 high  .env
+  │ credential-protection      3 high  .env
   │ git                        1 crit, 1 low  .gitignore, .env
   │ + 3 more categories
 
