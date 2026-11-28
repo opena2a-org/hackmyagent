@@ -193,13 +193,14 @@ describe('credential shape registry — surfaces carry their reason', () => {
     expect(silent).toEqual([]);
   });
 
-  it('the ast-canonical surface carries exactly 14 shapes', () => {
+  it('the ast-canonical surface carries exactly 15 shapes', () => {
     // Pinned so the count cannot move — in either direction — without a
-    // recorded decision. 22 shapes are known to this tree and 14 of them can
-    // produce a finding; that eight-shape gap is the whole of the detection
+    // recorded decision. 22 shapes are known to this tree and 15 of them can
+    // produce a finding; that seven-shape gap is the whole of the detection
     // half of this unit, and it is the number a reader should be able to cite.
     // 12 -> 14 is #543: `hf_` and `glpat-` joined the canonical list.
-    expect(shapesFor('ast-canonical').length).toBe(14);
+    // 14 -> 15 is #538: a password in a connection-string URL joined it.
+    expect(shapesFor('ast-canonical').length).toBe(15);
   });
 
   it('a rationale is a reason, not a restatement of the fact', () => {

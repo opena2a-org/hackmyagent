@@ -11,8 +11,10 @@
  *
  * The tier: a document keeps its `AST-CRED-*` findings only when its raw bytes
  * carry at least one anchored vendor credential (`anchoredVendorAlternation`)
- * whose body is not a placeholder. Otherwise every `AST-CRED-*` finding on the
- * file is dropped. Findings from the other families are untouched.
+ * whose body is not a placeholder, or a connection-string URL carrying a
+ * literal password (`findConnectionStringPassword`, #538), which is identified
+ * by its structure and not by entropy. Otherwise every `AST-CRED-*` finding on
+ * the file is dropped. Findings from the other families are untouched.
  *
  * KNOWN GAP, disclosed: a prefix-free secret (a bare 40-character hex value
  * after `API_SECRET=`) in one of these six documents is not reported, while the
@@ -24,7 +26,11 @@
  */
 
 import type { ASTFinding } from './analyzers/capability-analyzer.js';
-import { anchoredVendorAlternation, matchVendorPrefix } from '../types/credential-format.js';
+import {
+  anchoredVendorAlternation,
+  findConnectionStringPassword,
+  matchVendorPrefix,
+} from '../types/credential-format.js';
 
 /**
  * The fixture words, matched case-insensitively on the body after the vendor
@@ -85,11 +91,13 @@ export function hasNonPlaceholderVendorCredential(content: string): boolean {
 
 /**
  * Apply the vendor tier to one document's findings: keep them all when the
- * document carries a non-placeholder vendor credential, otherwise drop its
- * `AST-CRED-*` findings and keep the rest.
+ * document carries a non-placeholder vendor credential or a connection-string
+ * URL with a literal password, otherwise drop its `AST-CRED-*` findings and
+ * keep the rest.
  */
 export function applyDocumentVendorTier(findings: ASTFinding[], content: string): ASTFinding[] {
   if (!findings.some((f) => f.checkId.startsWith('AST-CRED-'))) return findings;
   if (hasNonPlaceholderVendorCredential(content)) return findings;
+  if (findConnectionStringPassword(content) !== undefined) return findings;
   return findings.filter((f) => !f.checkId.startsWith('AST-CRED-'));
 }

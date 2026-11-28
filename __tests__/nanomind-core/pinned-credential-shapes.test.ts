@@ -68,6 +68,9 @@ const SHAPES: Array<{ label: string; value: string }> = [
   // redacted, and rendered 33 of its 40 characters into user-facing output.
   // The name anchor is part of the shape: the value alone is just base64.
   { label: 'AWS secret access key', value: `aws_secret_access_key = ${fill(40)}` },
+  // #538. The scheme is assembled so this file carries no connection-string
+  // literal; the redactor removes the whole URL, scheme to end of token.
+  { label: 'Connection string password', value: `${'postgres'}://svc:${fill(24)}@db.internal:5432/app` },
   // A complete block. The header-only case — detector fires on `-----BEGIN …
   // KEY-----` alone, redactor requires the closing marker — is a KNOWN GAP,
   // carved out of the coverage assertion below rather than papered over. See

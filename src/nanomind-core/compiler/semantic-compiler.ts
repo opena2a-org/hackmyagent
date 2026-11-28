@@ -30,6 +30,7 @@ import { getTMEClassifier } from '../inference/tme-classifier.js';
 import { TMENeuralClassifier } from '../inference/tme-neural.js';
 import { buildAnalysisView } from './source-code-preprocessor.js';
 import { skillPermissionCapabilities } from './skill-permissions.js';
+import { connectionStringPasswordPattern, isLiteralConnectionStringPassword } from '../../types/credential-format.js';
 import {
   CREDENTIAL_NOUN,
   EXFIL_VERB,
@@ -1899,6 +1900,16 @@ const CANONICAL_CREDENTIAL_PATTERNS: Array<{
     label: 'PEM private key',
     regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/g,
     accept: (_matched, content, end) => !pemPlaceholderHeaderEnds(content).has(end),
+  },
+  // A password in the userinfo of a connection-string URL (#538). The shape,
+  // its schemes and its password test live in `src/types/credential-format.ts`
+  // beside the redactor's rule for the same URLs, so the two cannot drift. The
+  // match runs from the scheme to the `@`, so the host is not read by the
+  // placeholder filters below.
+  {
+    label: 'Connection string password',
+    regex: connectionStringPasswordPattern(),
+    accept: matched => isLiteralConnectionStringPassword(matched),
   },
 ];
 

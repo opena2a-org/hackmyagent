@@ -211,7 +211,7 @@ const EVERY_SURFACE: ReadonlySet<Surface> = new Set(ALL_SURFACES);
  */
 const NOT_YET_RE_ADDED_TO_CANONICAL =
   'UNDECLARED GAP, not a measured exclusion: absent from CANONICAL_CREDENTIAL_PATTERNS ' +
-  '(semantic-compiler.ts:1793-1903) only because that list is being re-populated one shape at a ' +
+  '(semantic-compiler.ts:1794-1914) only because that list is being re-populated one shape at a ' +
   'time on fix/credential-fp-siblings (#352/#353) after a first draft of eight measured an FP ' +
   'class and a quadratic scan — see __tests__/nanomind-core/pinned-credential-shapes.test.ts:9-14. ' +
   'No FP measurement exists for this shape.';
@@ -439,7 +439,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['SG.', 'SG\\.'],
     surfaces: new Set<Surface>(['format-scan', 'vendor-alternation', 'nanomind-redaction']),
     rationale:
-      'Absent from CANONICAL_CREDENTIAL_PATTERNS: semantic-compiler.ts:1889-1893 carries the ' +
+      'Absent from CANONICAL_CREDENTIAL_PATTERNS: semantic-compiler.ts:1890-1894 carries the ' +
       'explanatory comment for this shape but no entry beneath it, so the comment reads as ' +
       'coverage that is not there.',
   },
@@ -468,10 +468,10 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['[A-Za-z0-9+=_]{40,}'],
     surfaces: new Set<Surface>(['format-scan']),
     rationale:
-      'The anonymous fallback (credential-format.ts:957 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
-      'isCredibleEntropyBlob at credential-format.ts:1079. Deliberately confined to this module: ' +
+      'The anonymous fallback (credential-format.ts:962 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
+      'isCredibleEntropyBlob at credential-format.ts:1084. Deliberately confined to this module: ' +
       'it has no vendor name to report, so promoting it to the redactor or to ' +
-      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1793-1903) is an FP question nobody ' +
+      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1794-1914) is an FP question nobody ' +
       'has measured.',
   },
   {
@@ -483,7 +483,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     surfaces: new Set<Surface>(['ast-canonical', 'nanomind-redaction']),
     rationale:
       'Not a vendor prefix and not part of this module: detected by ' +
-      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1900) and redacted by ' +
+      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1901) and redacted by ' +
       'defense-in-depth.ts:232. Listed here because a shape absent from the registry cannot be ' +
       'guarded against being copied a fourth time.',
   },
@@ -498,7 +498,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     rationale:
       'Name-gated: a bare 40-character blob is a git SHA as often as a secret, so it fires only ' +
       'when the assignment target names it. Lives in NAME_GATED_CREDENTIAL_PATTERNS ' +
-      '(semantic-compiler.ts:2040-2067), not the canonical list, and has no vendor prefix, so it ' +
+      '(semantic-compiler.ts:2051-2078), not the canonical list, and has no vendor prefix, so it ' +
       'is on neither of this module`s surfaces.',
   },
   {
@@ -507,12 +507,17 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     label: 'Connection string with embedded credentials',
     source: '(?:postgres|mysql|mongodb|redis)://[^\\s\'"]+',
     guards: ['postgres://', 'mongodb://'],
-    surfaces: new Set<Surface>(['nanomind-redaction']),
+    // `source` is the REDACTOR's shape and stays wide: it removes the whole URL
+    // whether or not it carries a password. Detection (#538) is narrower and
+    // lives in `CONNECTION_STRING_PASSWORD_SOURCE`, over the same four schemes,
+    // so every URL the detector reports is one the redactor removes.
+    surfaces: new Set<Surface>(['format-scan', 'ast-canonical', 'nanomind-redaction']),
     rationale:
-      'Redacted by defense-in-depth but detected by neither this module nor the canonical list. ' +
-      'Note the scheme sets already disagree: the redactor covers 4 schemes while ' +
-      'credential-context.ts:58 URL_CREDENTIAL_PATTERN covers 10 (adding postgresql, amqp, ' +
-      'rabbitmq, ftp, sftp, http, https), so six schemes are located and never redacted here.',
+      'Not in the vendor alternation because it has no vendor prefix: a URL is a credential only ' +
+      'when its userinfo carries a password, which `findConnectionStringPassword` checks in code ' +
+      'for both the format scan and CANONICAL_CREDENTIAL_PATTERNS. Detection and redaction cover ' +
+      'the same 4 schemes; credential-context.ts:58 URL_CREDENTIAL_PATTERN locates 10 (adding ' +
+      'postgresql, amqp, rabbitmq, ftp, sftp, http, https) for its own finding.',
   },
 ];
 
@@ -1157,6 +1162,83 @@ function findCredibleWindowOffset(run: string): number | undefined {
 }
 
 /* ------------------------------------------------------------------ *
+ * Passwords in connection-string URLs (#538)
+ * ------------------------------------------------------------------ */
+
+/**
+ * A connection-string URL whose userinfo carries a password:
+ * `<scheme>://<user>:<password>@<host>`, the user possibly empty (a Redis URL
+ * is often written with a password and no user).
+ *
+ * The schemes are the redactor's (`connection-string` above), on purpose: the
+ * redactor removes `<scheme>://` and every non-space byte after it, so a URL
+ * this pattern reports is always a URL the redactor removes whole. Adding a
+ * scheme here without adding it to the redactor makes the scanner confirm a
+ * password and then forward it.
+ *
+ * The match ends at the `@` and requires a host character after it, so the
+ * host itself is not part of the match.
+ *
+ * Linear. The user class excludes `:` and the password class excludes `@`, `/`
+ * and whitespace, so from each scheme the engine reads one run and backtracks
+ * at most that run; the next scheme occurrence carries `//`, which ends the
+ * run before it. A global scan therefore reads each byte a bounded number of
+ * times (`connection-string-password.test.ts` times 1 MiB of hostile input).
+ */
+const CONNECTION_STRING_PASSWORD_SOURCE =
+  '(?:postgres|mysql|mongodb|redis)://[^\\s\'"/?#@:]*:[^\\s\'"/?#@]+@(?=[A-Za-z0-9[])';
+
+/**
+ * How much of a URL password must survive the drawn runs. The same small floor
+ * the URL-password check in `credential-context.ts` applies, so `hunter2` is a
+ * password and `****` (a mask in a document) is not.
+ */
+const MIN_URL_PASSWORD_CORE_CHARS = 2;
+
+/**
+ * A password that is a whole template reference rather than a value:
+ * `${DB_PASSWORD}`, `$DB_PASSWORD`, `$(cat secret)`, `{{password}}`,
+ * `<password>` or a Python `%(password)s` format field. Each of these is
+ * substituted before the URL is used, so the bytes in the file are a name,
+ * not a credential. Tested against the whole password, so a password that
+ * merely contains a `$` or a `<` is still reported.
+ */
+const URL_PASSWORD_REFERENCE =
+  /^(?:\$\{[^}]*\}|\$\([^)]*\)|\$[A-Za-z_][A-Za-z0-9_]*|\{\{[^}]*\}\}|<[^>]*>|%\([^)]*\)s)$/;
+
+/** A fresh global, case-insensitive matcher, so no caller shares `lastIndex`. */
+export function connectionStringPasswordPattern(): RegExp {
+  return new RegExp(CONNECTION_STRING_PASSWORD_SOURCE, 'gi');
+}
+
+/**
+ * True when a `connectionStringPasswordPattern` match carries a literal
+ * password: not a template reference and not a drawn mask.
+ */
+export function isLiteralConnectionStringPassword(matched: string): boolean {
+  const userStart = matched.indexOf('://') + 3;
+  const colon = matched.indexOf(':', userStart);
+  if (colon < 0) return false;
+  const password = matched.slice(colon + 1, -1);
+  if (URL_PASSWORD_REFERENCE.test(password)) return false;
+  return !isVisualFiller(password, MIN_URL_PASSWORD_CORE_CHARS);
+}
+
+/**
+ * The leftmost connection-string URL in `text` that carries a literal
+ * password, from its scheme through the `@`, or undefined.
+ */
+export function findConnectionStringPassword(
+  text: string,
+): { value: string; index: number } | undefined {
+  const re = connectionStringPasswordPattern();
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    if (isLiteralConnectionStringPassword(m[0])) return { value: m[0], index: m.index };
+  }
+  return undefined;
+}
+
+/* ------------------------------------------------------------------ *
  * Entry points
  * ------------------------------------------------------------------ */
 
@@ -1177,6 +1259,13 @@ function leftmost(
  * unbounded, exactly as `origin/main` matches them. The high-entropy fallback
  * then walks maximal blob runs, judging each by sliding window.
  *
+ * A password in a connection-string URL (`findConnectionStringPassword`, #538)
+ * is the answer only when none of those matched anywhere in `text`. Every
+ * input that had a match before #538 therefore gets the same value at the same
+ * index, so a caller that skips a hit by its value (the noun-governed walk in
+ * `credential-analyzer.ts` skips fixture-marked values) never loses a vendor
+ * key to a URL that sits before it.
+ *
  * The reported value starts at the leftmost credible WINDOW and runs to the end
  * of its blob run. Starting at the run start would report the filler that
  * swallowed the secret; stopping at the window's own 40th character would cut a
@@ -1184,6 +1273,13 @@ function leftmost(
  * points at the secret rather than at the form blank preceding it.
  */
 export function findCredentialFormatMatch(
+  text: string,
+): { value: string; index: number } | undefined {
+  return findVendorJwtOrEntropyMatch(text) ?? findConnectionStringPassword(text);
+}
+
+/** The vendor prefixes, the JWT and the entropy fallback, leftmost first. */
+function findVendorJwtOrEntropyMatch(
   text: string,
 ): { value: string; index: number } | undefined {
   const vendorRe = new RegExp(vendorAlternation(), 'g');
