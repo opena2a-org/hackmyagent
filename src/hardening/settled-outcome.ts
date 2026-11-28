@@ -126,22 +126,52 @@ export function unreadInputCount(result: { coverage?: { unreadableInputs?: { cou
 }
 
 /**
+ * What the run read outside the coverage ledger's `filesExamined`: the
+ * semantic pass keeps its reads out of that figure (they are not attributable
+ * to a static check), so the caller passes its compile count here.
+ */
+export interface ReadEvidence {
+  /** Artifacts the semantic pass compiled (`semanticFamilyCoverage.artifactsCompiled`). */
+  semanticArtifactsRead?: number;
+}
+
+/**
+ * True when the run read nothing: the coverage ledger counted zero files read,
+ * the semantic pass compiled no artifact and no `--scan-history` pass read a
+ * commit. Such a run measured nothing, so it gives no verdict and settles at
+ * the not-measured floor (2), unless it counted a critical or high, which
+ * keeps exit 1. A result with no coverage record is not judged here.
+ */
+export function readNoFile(
+  result: { coverage?: { filesExamined?: number }; history?: { commitsScanned?: number } },
+  evidence: ReadEvidence = {},
+): boolean {
+  return (
+    result.coverage?.filesExamined === 0 &&
+    !((evidence.semanticArtifactsRead ?? 0) > 0) &&
+    !((result.history?.commitsScanned ?? 0) > 0)
+  );
+}
+
+/**
  * The exit code of a settled `secure` run, spelled once.
  *
  * Composes the SAME predicates the settlement point and every output arm
  * read — the unread-input floor (#438), the critical/high direction over
- * `gateSet` (#450) and the incomplete-deep-scan floor (#462) — so the
+ * `gateSet` (#450), the read-no-file floor and the incomplete-deep-scan
+ * floor (#462) — so the
  * outbound gate and the process exit cannot disagree. `--fail-below` is
  * deliberately NOT here: a breach raises the process exit at the settlement
  * point, and the caller passes the SETTLED code in; this function is the
  * derivation for callers that need the code before the arms return.
  */
-export function settleSecureExit(result: ScanResult): 0 | 1 | 2 {
+export function settleSecureExit(result: ScanResult, evidence: ReadEvidence = {}): 0 | 1 | 2 {
   if (unreadInputCount(result) > 0) return 2;
   const critHigh = gateSet(result).filter(
     (f: any) => countsAgainstScore(f) && (f.severity === 'critical' || f.severity === 'high'),
   );
   if (critHigh.length > 0) return 1;
+  if (readNoFile(result, evidence)) return 2;
   if (deepScanIncomplete(result)) return 2;
   return 0;
 }
@@ -152,7 +182,8 @@ export function settleSecureExit(result: ScanResult): 0 | 1 | 2 {
  * `gateSet`, the score fields are carried, coverage is
  * `recordedCoverage(filesExamined, 'file', unreadableInputs)`.
  */
-export function settledOutcome(result: ScanResult, exitCode: 0 | 1 | 2): SettledOutcome {
+export function settledOutcome(result: ScanResult, exitCode: 0 | 1 | 2, evidence: ReadEvidence = {}): SettledOutcome {
+  const nothingRead = readNoFile(result, evidence);
   const gate = gateSet(result).filter((f: any) => countsAgainstScore(f));
   const count = (sev: string) => gate.filter((f: any) => f.severity === sev).length;
   const counts = {
@@ -163,7 +194,7 @@ export function settledOutcome(result: ScanResult, exitCode: 0 | 1 | 2): Settled
   };
   const record: ReadFailureRecord = result.coverage?.unreadableInputs ?? { count: 0, codes: {}, directories: 0 };
   const coverage: SettledCoverage = {
-    measured: record.count === 0,
+    measured: record.count === 0 && !nothingRead,
     ...recordedCoverage(result.coverage?.filesExamined ?? 0, 'file', record),
   } as SettledCoverage;
   // The wire ladder the publish payload has always spoken (#464 makes it the
@@ -172,15 +203,19 @@ export function settledOutcome(result: ScanResult, exitCode: 0 | 1 | 2): Settled
   // green sentence — an exit-2 run with nothing counted at all ("No issues
   // in what was examined — but ..."); a warn/fail band at exit 2 is
   // displayed and therefore carried.
+  // A run that read no file carries no verdict below `fail`, as its Verdict
+  // line says "Inconclusive" and no band.
   const anyCounted = counts.critical + counts.high + counts.medium + counts.low > 0;
   const verdict: SettledOutcome['verdict'] =
     counts.critical > 0 || counts.high > 0
       ? 'fail'
-      : counts.medium > 0 || counts.low > 0
-        ? 'warn'
-        : exitCode === 2 && !anyCounted
-          ? null
-          : 'pass';
+      : nothingRead
+        ? null
+        : counts.medium > 0 || counts.low > 0
+          ? 'warn'
+          : exitCode === 2 && !anyCounted
+            ? null
+            : 'pass';
   return {
     schemaVersion: 1,
     score: result.score,

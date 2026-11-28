@@ -183,7 +183,9 @@ describe('#741 -v after a subcommand name is that subcommand\'s --verbose', () =
     for (const res of [after, before]) {
       expect(res.stderr).not.toMatch(/unknown option/);
       expect(res.stderr).toMatch(/Scanning /);
-      expect(res.status).toBe(0);
+      // The scan ran to its end: a tree with no file read settles at the
+      // not-measured exit (2), not Commander's unknown-option exit (1).
+      expect(res.status).toBe(2);
     }
   });
 });

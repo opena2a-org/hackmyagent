@@ -467,7 +467,7 @@ import { describeSemanticFamilyCoverage } from './ui/semantic-coverage-labels';
 import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
 import { refilterAfterLateSemanticMerge, refilterAfterSemanticMerge } from './hardening/semantic-refilter';
-import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, settledOutcome, settleSecureExit, outboundAllowed } from './hardening/settled-outcome';
+import { readNoFile, gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, settledOutcome, settleSecureExit, outboundAllowed } from './hardening/settled-outcome';
 import { shouldPrintVersionFooter, watchStreamWrites } from './ui/version-footer';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
 import { fixSummaryLine } from './ui/fix-summary';
@@ -1573,6 +1573,12 @@ interface UnifiedCheckDisplayOptions {
     weakConstraintCount: number;
   }>;
   usedAnalm?: boolean;
+  /**
+   * `secure` only: the scan read no file. The Verdict line then says no
+   * verdict can be given instead of a usable one. `check` keeps its own
+   * reading of an empty directory and does not set this.
+   */
+  readNoFile?: boolean;
   analystFindings?: Array<{
     taskType: string;
     result: Record<string, unknown>;
@@ -3014,8 +3020,17 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     // Neither score nor exit code reads this object, so neither can move.
     // With no attack-routed escalation and neither disclosure, the line — tone
     // included — stays byte-identical.
+    // A scan that read no file gives no verdict, whatever its band. A counted
+    // critical or high keeps its own stronger statement, and an unread input
+    // keeps the #568 lead, which says why nothing was read.
+    const inconclusiveVerdict =
+      opts.readNoFile === true && verdictLine.status !== 'unsafe' && incompleteLead === undefined
+        ? `Inconclusive. No file was read from ${escapePathForDisplay(opts.name)}, so no verdict can be given. ` +
+          'Point secure at the directory that holds the project files (package.json, .claude/, mcp.json, SOUL.md).'
+        : undefined;
     const composedVerdict = composeVerdictLine({
       base: verdictDisplay,
+      inconclusiveVerdict,
       quickScanVerdict,
       coverageGapVerdict,
       incompleteLead,
@@ -6068,6 +6083,19 @@ Backups (--fix):
       if (unreadInputs > 0) {
         process.exitCode = EXIT_UNMEASURED; // exit-unsettled(#350/S011): bare assignment outside the funnel; migrate to raiseExitCode
       }
+      // A scan that read no file measured nothing: the same floor, with its
+      // own sentence below. A counted critical or high keeps exit 1, so the
+      // floor is raised only where the settled exit says 2.
+      const readEvidence = { semanticArtifactsRead: nmResult?.semanticFamilyCoverage?.artifactsCompiled ?? 0 };
+      const readNothing = unreadInputs === 0 && readNoFile(result, readEvidence) && settleSecureExit(result, readEvidence) === 2;
+      if (readNothing) {
+        raiseExitCode(EXIT_UNMEASURED);
+        // The text arm says it on its Verdict line; the document channels
+        // carry no such line, so the reason for the exit goes to stderr.
+        if (format !== 'text') {
+          console.error(`No file was read from ${escapePathForDisplay(targetDir)}, so no verdict can be given. Exit code ${EXIT_UNMEASURED} (not measured).`);
+        }
+      }
 
       // `--fail-below` settles here too — once, for every channel (#494).
       // SARIF is the format CI uploads, so a per-channel check that skipped it
@@ -6112,8 +6140,8 @@ Backups (--fix):
       // this run settled, never a recomputation from the narrowed findings
       // list. `Math.max` is the #512 precedence rule (2 outranks 1 outranks
       // 0), spelled on the same inputs `raiseExitCode` enforces it on.
-      const settledExit = Math.max(settleSecureExit(result), thresholdBreached ? 1 : 0) as 0 | 1 | 2;
-      const settled = settledOutcome(result, settledExit);
+      const settledExit = Math.max(settleSecureExit(result, readEvidence), thresholdBreached ? 1 : 0) as 0 | 1 | 2;
+      const settled = settledOutcome(result, settledExit, readEvidence);
       // One decision, one line: no outbound arm re-discovers a reason to send.
       const sendOutbound = outboundAllowed(settled);
       // NanoMind classification telemetry, queued during the scan, flushes
@@ -6129,11 +6157,16 @@ Backups (--fix):
       const printWithheldLine = () => {
         if (withheldOutbound.length === 0) return;
         const n = unreadInputCount(result);
+        const noFileRead = n === 0 && readNoFile(result, readEvidence);
         const reason =
           n > 0
             ? `${n} input${n === 1 ? ' was' : 's were'} discovered and not read (SCAN-UNREAD-001 above), so the score is an upper bound, not a measurement`
-            : 'the deep layer did not finish, so the run reaches no deep-scan verdict';
-        const remedy = n > 0 ? 'Make those inputs readable and re-run to publish.' : 'Re-run --deep to publish.';
+            : noFileRead
+              ? `no file was read from ${escapePathForDisplay(targetDir)}, so there is no verdict`
+              : 'the deep layer did not finish, so the run reaches no deep-scan verdict';
+        const remedy = n > 0 ? 'Make those inputs readable and re-run to publish.'
+          : noFileRead ? 'Point secure at the directory that holds the project files and re-run to publish.'
+          : 'Re-run --deep to publish.';
         console.error(`Registry: nothing sent — ${reason}. Withheld: ${withheldOutbound.join(', ')}. ${remedy}`);
       };
 
@@ -6966,6 +6999,7 @@ Backups (--fix):
         } : undefined,
         verbose: !!options.verbose,
         usedAnalm: resolveNanomindFlag(options),
+        readNoFile: readNoFile(result, readEvidence),
         analystFindings: nmResult.analystFindings?.length
           ? nmResult.analystFindings
           : undefined,
