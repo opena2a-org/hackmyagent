@@ -309,6 +309,9 @@ export function defaultEventChainPath(): string {
   return join(homedir(), '.nanomind', 'integrity-events.jsonl');
 }
 
+/** Set once this process has warned that the event log could not be rotated. */
+let rotationFailureWarned = false;
+
 /** Blocks this thread for `ms` milliseconds. */
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -328,7 +331,10 @@ function sleepSync(ms: number): void {
  * stay under about 2 x maxBytes. A file written before the bound existed is
  * handled at its first rotation: past 2 x maxBytes it is removed rather than
  * kept as `<path>.1`; between maxBytes and 2 x maxBytes it is kept, so the
- * two files can total up to 3 x maxBytes until the next rotation.
+ * two files can total up to 3 x maxBytes until the next rotation. When a
+ * rotation fails (`<path>.1` is a directory, the directory is not writable),
+ * the process warns once on stderr and keeps appending to the live log up to
+ * 2 x maxBytes; an event that would take it past that is not written.
  *
  * Processes that share the log (several scans started together under one
  * HOME) take turns: an append holds `<path>.lock` from reading the last event
@@ -378,8 +384,17 @@ export class EventChain {
       });
 
       let event = linkTo(last);
-      if (size > 0 && size + Buffer.byteLength(JSON.stringify(event)) + 1 > this.maxBytes && this.rotate(size)) {
-        event = linkTo(null);
+      const lineBytes = Buffer.byteLength(JSON.stringify(event)) + 1;
+      if (size > 0 && size + lineBytes > this.maxBytes) {
+        if (this.rotate(size)) {
+          event = linkTo(null);
+        } else {
+          this.warnRotationFailed();
+          // The live log stays in place. It grows on, linked, up to
+          // 2 x maxBytes; an event that would take it past that is not
+          // written, so a log that can never rotate stays bounded.
+          if (size + lineBytes > this.maxBytes * 2) return event;
+        }
       }
 
       appendFileSync(this.chainPath, JSON.stringify(event) + '\n', 'utf-8');
@@ -490,7 +505,7 @@ export class EventChain {
    * process rotated it first. A rotation that fails for any other reason
    * (`<path>.1` is a directory, the directory is not writable) returns false
    * and leaves the live log where it is, so the caller appends to it, linked
-   * to the event it already read. Nothing is thrown: verifyAll() appends its
+   * to the event it already read, while it is under 2 x maxBytes. Nothing is thrown: verifyAll() appends its
    * result before returning it, and an error here would turn a passed
    * integrity check into a skipped one.
    */
@@ -505,6 +520,22 @@ export class EventChain {
     } catch (err) {
       return (err as NodeJS.ErrnoException).code === 'ENOENT';
     }
+  }
+
+  /**
+   * Write one stderr line, once per process, saying the log could not be
+   * rotated. Every later append that fails to rotate stays silent, so a CLI
+   * that appends on each start does not print the line more than once.
+   */
+  private warnRotationFailed(): void {
+    if (rotationFailureWarned) return;
+    rotationFailureWarned = true;
+    const shownLog = escapePathForDisplay(this.chainPath);
+    const shownSegment = escapePathForDisplay(this.rotatedPath);
+    process.stderr.write(
+      `hackmyagent: the integrity event log ${shownLog} could not be rotated to ${shownSegment}; `
+      + `new events are not written once it reaches ${this.maxBytes * 2} bytes\n`,
+    );
   }
 
   /**

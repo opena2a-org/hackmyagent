@@ -4,7 +4,7 @@
  * of the file: a long-lived log reached 100+ MB and every append re-parsed
  * all of it.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -129,5 +129,46 @@ describe('integrity event log bounds', () => {
     // The next append links on as well; the log grows past the cap rather than losing events.
     expect(chain.append('check_pass', 'still failing').seq).toBe(before.seq + 2);
     expect(statSync(path).size).toBeGreaterThan(maxBytes);
+  });
+
+  it('stops growing at twice the cap and warns once when the rotation keeps failing', async () => {
+    // A fresh copy of the module, so the once-per-process warning has not
+    // already been spent by the test above.
+    vi.resetModules();
+    const fresh = await import('../../src/nanomind-core/security/integrity-verifier');
+    const before = writeChain(path, 25);
+    const maxBytes = statSync(path).size;
+    const chain = new fresh.EventChain(path, { maxBytes });
+    mkdirSync(chain.rotatedPath);
+    writeFileSync(join(chain.rotatedPath, 'keep'), 'x');
+
+    const writes: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      writes.push(String(chunk));
+      return true;
+    });
+    try {
+      for (let i = 0; i < 200; i++) {
+        expect(() => chain.append('check_pass', `run ${i}`)).not.toThrow();
+        expect(statSync(path).size).toBeLessThanOrEqual(maxBytes * 2);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+
+    const warnings = writes.filter(w => w.includes('could not be rotated'));
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(path);
+    expect(warnings[0].endsWith('\n')).toBe(true);
+    expect(writes).toHaveLength(1);
+
+    // It grew past the cap, linked, before it stopped; nothing was lost from
+    // the events it already held, and the rotated directory is untouched.
+    expect(statSync(path).size).toBeGreaterThan(maxBytes);
+    const events = chain.readAll();
+    expect(events[before.seq]).toEqual(before);
+    expect(events[events.length - 1].seq).toBe(events.length - 1);
+    expect(chain.verify()).toEqual({ valid: true, brokenAt: -1 });
+    expect(readdirSync(chain.rotatedPath)).toEqual(['keep']);
   });
 });
