@@ -137,7 +137,9 @@ describe('#479 a deep scan whose Layer 3 could not run cannot report a pass', ()
     expect(run.code).toBe(2);
   });
 
-  it('with a stubbed key the issue fixture stays 69/100, exit 1, and carries no gap', () => {
+  // 69 -> 68 in #543: the fixture's plaintext `adminPassword` value is now an
+  // AST-CRED-003 (high) of its own, one more failing finding in the score.
+  it('with a stubbed key the issue fixture stays 68/100, exit 1, and carries no gap', () => {
     const run = runSecure(ISSUE_FIXTURE, ['--deep'], {
       ANTHROPIC_API_KEY: 'stub-key-never-used-the-preload-answers',
       HMA_STUB_ANALYST_MESSAGE: JSON.stringify({
@@ -156,7 +158,7 @@ describe('#479 a deep scan whose Layer 3 could not run cannot report a pass', ()
       NODE_OPTIONS: `--require ${PRELOAD}`,
     });
     expect(run.notRun).toHaveLength(0);
-    expect(JSON.parse(run.stdout.slice(run.stdout.indexOf('{'))).score).toBe(69);
+    expect(JSON.parse(run.stdout.slice(run.stdout.indexOf('{'))).score).toBe(68);
     expect(run.code).toBe(1);
   });
 });
