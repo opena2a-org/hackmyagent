@@ -6,8 +6,9 @@ breaking: true
 #### secure reports a Hugging Face or GitLab token that has no credential word near it (#543)
 
 - `secure` scored a file holding a bare `hf_` token (34 or more characters) or
-  `glpat-` token 98/100 and exited 0, unless a word such as `token` or `secret`
-  appeared in the 100 characters before the value. Both shapes now raise AST-CRED-001 (high)
+  `glpat-` token 98/100 and exited 0, unless the value fell within 100
+  characters after a credential noun such as `token` or `secret`, and the noun
+  came before the value. Both shapes now raise AST-CRED-001 (high)
   and AST-CRED-003 (critical), the findings an AWS access key raises, and the
   scan exits 1. The finding names the token type and prints `[REDACTED]` in
   place of the value.
