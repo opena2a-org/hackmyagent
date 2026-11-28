@@ -4592,6 +4592,9 @@ export function singleFileNeedsParent(parentBase: string, base: string): boolean
  *    NOT `name=@f`; the name segment excludes `=`, so the `=@` form cannot match.
  *  - Form flags (`-F`/`--form`) DO read `name=@f`, so they keep the field prefix.
  *  - `-T`/`--upload-file` take a bare path (no `@`).
+ *  - A data flag whose value is `"$(cat FILE)"` (or the backtick form) is read by
+ *    the shell, not by curl, so it applies to every data flag including
+ *    `--data-raw`.
  *
  * `--data-raw` is excluded structurally: curl passes its `@` through literally,
  * and because the separator must follow the flag NAME, `--data-raw` never
@@ -4618,6 +4621,13 @@ const SHELL_EXFIL_UPLOAD_PATTERNS: RegExp[] = [
   /(?:^|\s)-T\s*['"]?@?([^\s'"=]+)/g,
   // wget --post-file / --body-file (space or `=`).
   /--(?:post-file|body-file)(?:\s*=|\s+)['"]?([^\s'"]+)/g,
+  // curl data flag whose body is a command substitution that reads a file:
+  // `--data "$(cat FILE)"`, `-d "$(cat FILE)"`, `--data-raw name=$(cat FILE)`,
+  // or the backtick form. The shell expands the substitution before curl runs,
+  // so every data flag (`--data-raw` too) sends the file's contents. A
+  // single-quoted value is not expanded by the shell, so the opening quote
+  // may only be a double quote.
+  /(?:--data(?:-binary|-ascii|-raw|-urlencode)?(?:\s+|=)|(?:^|\s)-d\s*)(?:"?[^\s'"$`=]*=)?"?(?:\$\(|`)\s*cat\s+['"]?([^\s'"`()|;&<>]+)/g,
 ];
 
 /** A literal remote URL in the same command is required (item-7 conjunct 4). */
