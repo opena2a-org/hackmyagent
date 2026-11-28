@@ -384,3 +384,31 @@ describe('the diff parser', () => {
     expect(unquoteGitPath('b/plain.txt')).toBe('b/plain.txt');
   });
 });
+
+describe('secure --scan-history reads paths whose .gitattributes sets -diff', () => {
+  it('reports a credential committed in a -diff path', async () => {
+    const dir = freshDir();
+    initThrowawayRepo(dir);
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'init');
+    writeFileSync(path.join(dir, '.gitattributes'), 'secrets/* -diff\n*.dat -diff\n');
+    commitAll(dir, 'attributes', '.gitattributes');
+    mkdirSync(path.join(dir, 'secrets'));
+    writeFileSync(path.join(dir, 'secrets', 'app.conf'), `KEY = "${OPENAI}"\n`);
+    writeFileSync(path.join(dir, 'blob.dat'), `first\nAWS = "${AWS}"\n`);
+    const addCommit = commitAll(dir, 'add secrets', 'secrets/app.conf', 'blob.dat');
+
+    // Control: git itself prints no added line for these paths.
+    expect(git(dir, 'log', '-p', '-1', '--format=')).toContain('Binary files');
+
+    const plan = await resolveHistoryScan(dir);
+    const summary = await scanGitHistory(plan, CREDENTIAL_PATTERNS, hasCredentialOutsideEnvRef);
+    expect(summary.hits.map((h) => `${h.commit}:${h.file}:${h.line}`).sort()).toEqual([
+      `${addCommit}:blob.dat:2`,
+      `${addCommit}:secrets/app.conf:1`,
+    ]);
+
+    const result = await new HardeningScanner().scan({ targetDir: dir, scanDepth: 'quick', scanHistory: plan });
+    const files = result.findings.filter((f) => f.checkId === 'CRED-HIST-001').map((f) => f.file).sort();
+    expect(files).toEqual(['blob.dat', 'secrets/app.conf']);
+  });
+});
