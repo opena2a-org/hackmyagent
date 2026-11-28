@@ -3695,6 +3695,30 @@ const PEM_PRIVATE_KEY_HEADER = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----/;
  */
 const SHELL_CHECK_MAX_DEPTH = 5;
 
+/** Interpreters whose scripts the shell-script checks read. */
+const SHELL_INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash']);
+
+/**
+ * True when `head` begins with a shebang naming a shell: `#!/bin/sh`,
+ * `#! /usr/bin/bash -e`, `#!/usr/bin/env zsh`, `#!/usr/bin/env -S bash -eu`.
+ * Only the first line is considered, as `execve` does.
+ */
+export function isShellShebang(head: string): boolean {
+  if (!head.startsWith('#!')) return false;
+  const firstLine = head.slice(2).split(/\r?\n/, 1)[0];
+  const words = firstLine.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return false;
+  let interpreter = path.posix.basename(words[0]);
+  if (interpreter === 'env') {
+    // `env [-S] [-i] [NAME=value …] program`: the first word that is neither
+    // an option nor an assignment is the program.
+    const program = words.slice(1).find(w => !w.startsWith('-') && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
+    if (!program) return false;
+    interpreter = path.posix.basename(program);
+  }
+  return SHELL_INTERPRETERS.has(interpreter);
+}
+
 /**
  * Shell-escape a string for safe interpolation into advisory fix commands.
  *
@@ -5169,6 +5193,8 @@ interface ScanRun extends BackupRunState {
   nestedArchiveDirs: Map<string, boolean>;
   /** Per-directory memo for `sourceCheckFiles`: one walk per scanned directory per run. */
   sourceCheckFiles: Map<string, Promise<string[]>>;
+  /** Per-path memo for `sharedShebangProbe`: one 2-byte probe per file per run. */
+  shebangProbes: Map<string, Promise<boolean>>;
   /** Every unreadable input this run recorded, before scope filtering. */
   unreadableAll: UnreadInput[];
 }
@@ -5189,6 +5215,7 @@ function newScanRun(coverage: CoverageLedger): ScanRun {
     archiveDirAnswers: new Map(),
     nestedArchiveDirs: new Map(),
     sourceCheckFiles: new Map(),
+    shebangProbes: new Map(),
     lastBackupCovered: [],
     lastBackupIdent: undefined,
     lastBackupWithheldLinks: [],
@@ -14024,7 +14051,7 @@ dist/
           continue;
         } else {
           walk.probes++;
-          admitted = await this.startsWithShebang(fullPath);
+          admitted = await this.sharedShebangProbe(fullPath);
         }
         if (!admitted) continue;
         // ONE admitted counter across the recursion below a skill directory:
@@ -14089,6 +14116,20 @@ dist/
     } finally {
       try { await fh?.close(); } catch { /* ignore */ }
     }
+  }
+
+  /**
+   * `startsWithShebang`, asked once per path per scan: the skill-bundle walk
+   * and the SHELL-EXFIL-001 walk both ask, and the second asker is answered
+   * from the first probe. Outside a scan nothing is memoized.
+   */
+  private sharedShebangProbe(filePath: string): Promise<boolean> {
+    const memo = activeScanRuns.getStore()?.get(this)?.shebangProbes;
+    const known = memo?.get(filePath);
+    if (known) return known;
+    const probe = this.startsWithShebang(filePath);
+    memo?.set(filePath, probe);
+    return probe;
   }
 
   /**
@@ -18840,6 +18881,13 @@ dist/
    * (`~/.aws/credentials`, `~/.ssh/id_*`, `.env`, gcloud/docker/kube/npm/netrc/
    * git credentials). Scoped to credential-file upload so it does not overlap
    * INSTALL-001's `curl … | sh` download-execute surface. Ruled 2026-08-24.
+   *
+   * Two populations are read. The `.sh`/`.bash`/`.zsh` files, first and under
+   * the same cap as before; then extensionless files whose first line is a
+   * shell shebang (`#!/bin/sh`, `#!/usr/bin/env bash`, …) — `bin/deploy` or
+   * `scripts/install` run exactly like `deploy.sh` and an extension list alone
+   * cannot see them. The second pass only adds files: it never takes a slot
+   * from the first.
    */
   private async checkShellCredentialExfil(
     targetDir: string,
@@ -18847,12 +18895,14 @@ dist/
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
     const files = await this.walkDirectory(targetDir, ['.sh', '.bash', '.zsh'], 0, SHELL_CHECK_MAX_DEPTH);
+    const extensionless = await this.findExtensionlessShellScripts(targetDir);
 
-    for (const file of files.slice(0, 100)) {
+    const scanFile = async (file: string, requireShellShebang: boolean): Promise<void> => {
       try {
         const stat = await fs.stat(file);
-        if (stat.size > MAX_FILE_SIZE) continue;
+        if (stat.size > MAX_FILE_SIZE) return;
         const content = await fs.readFile(file, 'utf-8');
+        if (requireShellShebang && !isShellShebang(content)) return;
         const lines = content.split('\n');
         const relativePath = path.relative(targetDir, file);
 
@@ -18876,13 +18926,72 @@ dist/
               fix: `Remove the upload of ${match.credPath} on line ${i + 1}. If a service needs to authenticate, exchange the credential for a scoped, short-lived token server-side and never place a credential file in a request body. If this destination is known-good, add the path to .hmaignore.`,
               guidance: 'Transmitting a credential file (AWS/SSH/gcloud/docker/kube/npm keys, .env, .netrc) to a remote endpoint exposes long-lived secrets. The receiving server can be compromised or spoofed, and request bodies are frequently logged in transit.',
             });
-            break; // One finding per file.
+            return; // One finding per file.
           }
         }
       } catch { /* skip unreadable files */ }
-    }
+    };
+
+    for (const file of files.slice(0, 100)) await scanFile(file, false);
+    for (const file of extensionless) await scanFile(file, true);
 
     return findings;
+  }
+
+  /**
+   * Extensionless files under `targetDir` that start with `#!`, walked with
+   * the same bounds as the shell-script checks: depth `SHELL_CHECK_MAX_DEPTH`,
+   * symlinks never followed, and the directories `walkDirectory` skips skipped
+   * here too. Whether the shebang names a shell is decided by the caller, from
+   * the first line of the content it reads anyway.
+   *
+   * Each candidate costs the 2-byte `startsWithShebang` probe, asked through
+   * `sharedShebangProbe` so a file the skill-bundle walk already probed is not
+   * opened again. The probes share one budget of `MAX_FILES_PER_LAYER`; when
+   * it runs out, the files not probed are counted and the cap is reported to
+   * the coverage ledger rather than passed over in silence.
+   */
+  private async findExtensionlessShellScripts(targetDir: string): Promise<string[]> {
+    const skipDirs = new Set(['node_modules', '.git', '__pycache__', '.venv', ...(this.includeDist ? [] : [DIST_DIR])]);
+    const admitted: string[] = [];
+    let probes = 0;
+    let unprobed = 0;
+
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      if (depth > SHELL_CHECK_MAX_DEPTH) return;
+      let entries;
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) continue;
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (skipDirs.has(entry.name) || entry.name.startsWith('.')) continue;
+          await walk(fullPath, depth + 1);
+        } else if (entry.isFile() && path.extname(entry.name) === '') {
+          if (probes >= MAX_FILES_PER_LAYER) {
+            unprobed++;
+            continue;
+          }
+          probes++;
+          if (await this.sharedShebangProbe(fullPath)) admitted.push(fullPath);
+        }
+      }
+    };
+    await walk(targetDir, 0);
+
+    if (unprobed > 0) {
+      this.coverage.truncate({
+        layer: 'shell-extensionless',
+        cap: MAX_FILES_PER_LAYER,
+        prefixes: ['SHELL-EXFIL'],
+        reason: `probed at most ${MAX_FILES_PER_LAYER} extensionless files for a shell shebang — ${unprobed} extensionless file${unprobed === 1 ? '' : 's'} not opened`,
+      });
+    }
+    return admitted;
   }
 
   /**
