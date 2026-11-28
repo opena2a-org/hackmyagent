@@ -234,12 +234,13 @@ describe('HMA-30 — credential-store basenames reach CRED-001', () => {
       expect(cred001(findings)).toHaveLength(0);
     });
 
-    it('HMA-30.AC5 no third basename list: SHELL_EXFIL_BARE_CRED_NAMES is exactly the base three plus credentials', () => {
+    it('HMA-30.AC5 no third basename list: SHELL_EXFIL_BARE_CRED_NAMES is exactly the base three plus credentials and .pgpass', () => {
+      // `.pgpass` joined with #587 part 3 (PostgreSQL password file).
       const src = readFileSync(SCANNER_SRC, 'utf8');
       const setStart = src.indexOf('SHELL_EXFIL_BARE_CRED_NAMES = new Set([');
       const setBlock = src.slice(setStart, src.indexOf(']', setStart));
       const members = [...setBlock.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
-      expect(members).toEqual(['.git-credentials', '.netrc', '.npmrc', 'credentials'].sort());
+      expect(members).toEqual(['.git-credentials', '.netrc', '.npmrc', 'credentials', '.pgpass'].sort());
     });
   });
 });

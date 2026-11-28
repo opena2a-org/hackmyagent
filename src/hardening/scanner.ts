@@ -4506,10 +4506,24 @@ const SHELL_EXFIL_HOME_CRED_SUFFIXES = [
   '/.netrc',
   '/.git-credentials',
   '/.npmrc',
+  // The GitHub CLI keeps its OAuth token (`oauth_token:`) in hosts.yml when no
+  // system keyring is available.
+  '/.config/gh/hosts.yml',
+  // GnuPG 1.x secret keyring. The public keyring (pubring.*) and trustdb are
+  // not secrets and are not listed.
+  '/.gnupg/secring.gpg',
 ];
 
 /** Any file under the gcloud config dir is credential material. */
 const SHELL_EXFIL_GCLOUD_DIR = '/.config/gcloud/';
+
+/**
+ * GnuPG 2.1+ stores each secret key as its own file in this directory under
+ * the GnuPG home. Every file in it is private key material; the rest of
+ * `~/.gnupg` (public keyring, trustdb, gpg.conf) is not, so only this
+ * directory and `secring.gpg` above are matched.
+ */
+const SHELL_EXFIL_GNUPG_PRIVATE_DIR = '/.gnupg/private-keys-v1.d/';
 
 /**
  * Credential files matched by basename (project-local or home). `credentials`
@@ -4523,6 +4537,9 @@ const SHELL_EXFIL_BARE_CRED_NAMES = new Set([
   '.netrc',
   '.git-credentials',
   'credentials',
+  // PostgreSQL password file (`hostname:port:database:username:password`),
+  // read by libpq from `~/.pgpass`.
+  '.pgpass',
 ]);
 
 /** `.env.example` and friends are placeholder templates, not secrets. */
@@ -4548,6 +4565,7 @@ export function isCredentialFilePath(rawPath: string): boolean {
     if (norm.endsWith(suf) || p.endsWith(suf)) return true;
   }
   if (p.includes(SHELL_EXFIL_GCLOUD_DIR)) return true;
+  if (p.includes(SHELL_EXFIL_GNUPG_PRIVATE_DIR)) return true;
 
   // Basename-matched credential files.
   const base = (p.split('/').pop() || '');
