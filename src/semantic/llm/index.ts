@@ -11,6 +11,7 @@ import type { SemanticFinding, AnalysisFile, LLMAnalysisOptions } from '../types
 import { AnthropicClient, type AnthropicToolResponse } from './client';
 import { LLMCache, layer3CacheDir } from './cache';
 import { BudgetTracker } from './budget';
+import { describeLayer3Error } from './error-text';
 import { getPromptForFileType, buildFileAnalysisMessage, REPORT_FINDINGS_TOOL } from './prompts';
 import {
   partitionForEgress,
@@ -213,7 +214,9 @@ export class LLMAnalyzer {
           ` ${outcome.findings.length} finding${outcome.findings.length === 1 ? '' : 's'}`
         );
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        // A fixed phrase or a sanitized excerpt, never the raw error text: a
+        // provider error body can be long, multi-line, and carry escapes.
+        const msg = describeLayer3Error(error);
         this.onProgress?.(` error: ${msg}`);
         // A file whose analysis errored is not a clean file. Degrading
         // gracefully means continuing with the OTHER files, not reporting this
