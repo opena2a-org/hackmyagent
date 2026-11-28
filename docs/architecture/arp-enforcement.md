@@ -100,5 +100,5 @@ Enforcement hardening tests are in the SDK repository, in [`sdk/typescript/src/a
 
 These changes support **OASB-SEC-021** (Policy Enforcement Fail-Closed Semantics):
 - **Evidence Tier 1:** This document.
-- **Evidence Tier 2:** PEI-001 and PEI-003 HMA check pass (Session 2).
+- **Evidence Tier 2:** ATK-PEI-001 and ATK-PEI-003 HMA check pass (Session 2).
 - **Evidence Tier 3:** Clean POLICY_PARSE_FAILURE event log.
