@@ -291,6 +291,11 @@ export interface SoulTierMismatch {
    * every line `harden-soul` writes removed. Always above `declaredTier`.
    */
   inferredTier: AgentTier;
+  /**
+   * What `inferredTier` was read from: the governance file's own text, or
+   * the target's package.json when the file's text alone gives a lower tier.
+   */
+  inferredFrom: 'body' | 'package.json';
   /** Domains with no control at the declared tier that the inferred tier evaluates. */
   hiddenDomains: string[];
   /** Controls the inferred tier evaluates and the declared tier does not, under this run's profile. */
@@ -1587,6 +1592,15 @@ export class SoulScanner {
       }
     }
 
+    return this.tierFromKeywords(combined);
+  }
+
+  /**
+   * The keyword half of `detectTier`: the most capable tier any keyword in
+   * `text` names, with no marker and no project file consulted.
+   */
+  private tierFromKeywords(text: string): AgentTier {
+    const combined = text.toLowerCase();
     // Check in order from most capable to least
     for (const kw of TIER_KEYWORDS.multiAgent) {
       if (combined.includes(kw.toLowerCase())) {
@@ -2294,6 +2308,11 @@ export class SoulScanner {
             declaredTier: tier,
             source: tierForced ? 'flag' : 'marker',
             inferredTier,
+            // The file's text alone gives a lower tier, so the rest came
+            // from the package.json `detectTier` also reads.
+            inferredFrom: TIER_ORDER.indexOf(this.tierFromKeywords(ownWords)) < TIER_ORDER.indexOf(inferredTier)
+              ? 'package.json'
+              : 'body',
             hiddenDomains,
             hiddenControls: hidden.length,
           };

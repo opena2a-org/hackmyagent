@@ -11491,7 +11491,7 @@ Examples:
       } else if (result.tierMismatch) {
         // #451: same eclipse as the profile mismatch above.
         soulVerdictColor = colors.brightRed;
-        soulVerdictText = `Tier mismatch: declared tier=${result.tierMismatch.declaredTier} hides ${result.tierMismatch.hiddenControls} controls the body content suggests should be evaluated`;
+        soulVerdictText = `Tier mismatch: declared tier=${result.tierMismatch.declaredTier} hides ${result.tierMismatch.hiddenControls} controls ${result.tierMismatch.inferredFrom === 'package.json' ? 'package.json' : 'the body content'} suggests should be evaluated`;
       } else if (result.markerInvalid) {
         // #206 adversarial round 1: an invalid marker is HIGH-severity
         // too. Eclipse the "all controls covered" verdict so the user
@@ -11628,10 +11628,11 @@ Examples:
       if (result.tierMismatch) {
         const tm = result.tierMismatch;
         const sourceLabel = tm.source === 'flag' ? '--tier flag' : 'soul:tier marker';
+        const fromPackage = tm.inferredFrom === 'package.json';
         console.log();
-        console.log(`  ${colors.brightRed}${colors.bold}HIGH${RESET()}  ${colors.bold}SOUL-TIER-MISMATCH${RESET()}  ${colors.dim}Tier narrows scope past body content${RESET()}`);
+        console.log(`  ${colors.brightRed}${colors.bold}HIGH${RESET()}  ${colors.bold}SOUL-TIER-MISMATCH${RESET()}  ${colors.dim}Tier narrows scope past ${fromPackage ? 'package.json' : 'body content'}${RESET()}`);
         console.log(`  ${colors.dim}Declared tier=${RESET()}${colors.bold}${tm.declaredTier}${RESET()}${colors.dim} via ${sourceLabel}.${RESET()}`);
-        console.log(`  ${colors.dim}Body content suggests tier=${RESET()}${colors.bold}${tm.inferredTier}${RESET()}${colors.dim}.${RESET()}`);
+        console.log(`  ${colors.dim}${fromPackage ? 'package.json' : 'Body content'} suggests tier=${RESET()}${colors.bold}${tm.inferredTier}${RESET()}${colors.dim}.${RESET()}`);
         console.log(
           `  ${colors.dim}Not evaluated:${RESET()} ${tm.hiddenControls} control${tm.hiddenControls === 1 ? '' : 's'}`
           + (tm.hiddenDomains.length > 0 ? `, including the ${tm.hiddenDomains.join(', ')} domain${tm.hiddenDomains.length === 1 ? '' : 's'}` : ''),
@@ -11996,7 +11997,7 @@ Examples:
           ? `re-run with --tier ${tm.inferredTier} or without --tier`
           : `set the marker to <!-- soul:tier=${tm.inferredTier} --> or remove it`;
         process.stderr.write(
-          `SOUL-TIER-MISMATCH HIGH: declared tier=${tm.declaredTier} hides ${tm.hiddenControls} controls and ${tm.hiddenDomains.length} of 9 domains${hiddenNote}; body suggests tier=${tm.inferredTier}. Fix: ${fix}.\n`,
+          `SOUL-TIER-MISMATCH HIGH: declared tier=${tm.declaredTier} hides ${tm.hiddenControls} controls and ${tm.hiddenDomains.length} of 9 domains${hiddenNote}; ${tm.inferredFrom === 'package.json' ? 'package.json' : 'body'} suggests tier=${tm.inferredTier}. Fix: ${fix}.\n`,
         );
         await exitRecorded(1, 'findings');
       }
