@@ -8,7 +8,7 @@ HackMyAgent's main commands, their flags, and the exit codes. The [README](../RE
 
 | Surface | Command | What gets scanned |
 |---|---|---|
-| Your own project | `hackmyagent secure` | 261 static checks + NanoMind on current directory |
+| Your own project | `hackmyagent secure` | 258 static checks + NanoMind on current directory |
 | A local directory | `hackmyagent check ./my-agent/` | tree + auto-detected artifacts |
 | An npm package | `hackmyagent check express` | downloads tarball, scans before you install |
 | A PyPI package | `hackmyagent check pip:requests` | downloads sdist, scans before you install |

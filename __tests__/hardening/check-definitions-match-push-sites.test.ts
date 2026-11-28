@@ -20,9 +20,10 @@
  *   fail-closed operand, and a comparison of names alone did not see it.
  *
  * An id pushed by more than one module is held to the module that owns it,
- * in EMITTERS order: the simulation probes and the plugins reuse some
- * scanner ids for findings of their own, and the table describes the
- * scanner's check. A pushed id the inventory does not count (FIX-SUMMARY,
+ * in EMITTERS order: the plugins reuse some scanner ids for findings of
+ * their own, and the table describes the scanner's check. The simulation
+ * probes carry SIM- ids, none of them a check id
+ * (__tests__/simulation/probe-ids.test.ts). A pushed id the inventory does not count (FIX-SUMMARY,
  * SCAN-UNREAD-001 and the other run records) is outside the table;
  * checkid-census.test.ts already requires every emitted id to be counted or
  * declared, so a new check cannot skip this file by staying out of the

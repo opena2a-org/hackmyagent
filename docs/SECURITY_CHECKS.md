@@ -1,13 +1,13 @@
 # Security Checks Reference
 
-HackMyAgent performs 306 security checks across 82 categories (261 static checks plus the NanoMind semantic layer). This document describes representative checks by category; run `hackmyagent check-metadata --json` for the complete, authoritative list.
+HackMyAgent performs 303 security checks across 81 categories (258 static checks plus the NanoMind semantic layer). This document describes representative checks by category; run `hackmyagent check-metadata --json` for the complete, authoritative list.
 
 ## What the counts mean
 
 The README's What it finds section gives one count per category. These are the full statements behind those counts, and how the semantic count relates to `check-metadata`.
 
 - **Shadow AI.** `detect` lists the AI assistants running or installed on a machine (Claude Code, Cursor, Copilot and similar), project and machine-wide MCP servers, AI config files with credential references or broad permission grants, and agents with no governance file, one row per agent project. `--export-csv` writes the same inventory for a CMDB.
-- **261 static checks across 67 categories** (306 checks across 82 categories including the NanoMind semantic layer). Credentials, MCP configs, OpenClaw and NemoClaw, Unicode steganography, CVEs, governance, supply chain, memory and RAG poisoning, agent identity, sandbox escape. Run `hackmyagent check-metadata` for the live list.
+- **258 static checks across 66 categories** (303 checks across 81 categories including the NanoMind semantic layer). Credentials, MCP configs, OpenClaw and NemoClaw, Unicode steganography, CVEs, governance, supply chain, memory and RAG poisoning, agent identity, sandbox escape. Run `hackmyagent check-metadata` for the live list.
 - **29 NanoMind semantic checks.** Every artifact (skill, MCP config, SOUL.md, system prompt) compiles into an Abstract Security Tree. The seven AST analyzers run against the tree: `capability`, `credential`, `governance`, `scope`, `prompt`, `code`, `stego`. Pattern matching misses undeclared capabilities, constraint weakness, scope mismatches, and scanner-evasion attempts. AST queries catch them. (This 29 is the fixed catalog of check ids the seven analyzers emit. `hackmyagent check-metadata` reports `semanticChecks: 45`, a different count: every `AST-` and `SEM-` id in the check taxonomy, which adds the structural layer's 19 `SEM-` checks and leaves out the 3 `UNICODE-STEGO` ids the stego analyzer shares with the static catalog. The `Checks` line in scan output, `5 semantic (NanoMind AST, ...)` in the README Quick start, reports the number of artifacts compiled in that particular run, not this catalog size.)
 - **164 adversarial payloads across 16 categories.** Prompt injection, jailbreak, data exfiltration, capability abuse, context manipulation, MCP and A2A exploitation, memory weaponisation, context window, supply chain, tool shadow, parser differential, persistent agent, fake tool, context lifecycle, policy enforcement integrity.
 

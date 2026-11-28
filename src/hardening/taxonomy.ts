@@ -754,8 +754,8 @@ const NOT_COUNTED: readonly NotCountedCheckIds[] = [
   },
   {
     family: 'PERSIST',
-    ids: numberedIds('PERSIST', 4, 10),
-    reason: 'No detector emits these ids; PERSIST-001..003 are emitted and counted. The persistent-agent family exists as `attack` payloads (ATK-PERSIST-001..010), which are requests sent to a live endpoint, not checks a scan reports.',
+    ids: numberedIds('PERSIST', 1, 10),
+    reason: 'No detector emits these ids. The persistent-agent family exists as `attack` payloads (ATK-PERSIST-001..010), which are requests sent to a live endpoint, not checks a scan reports, and as the memory-persistence probes of the `secure --deep` simulation (SIM-PERSIST-001..003), which print advisory probe ids, not findings.',
   },
 ];
 const NOT_COUNTED_IDS: ReadonlySet<string> = new Set(NOT_COUNTED.flatMap((e) => e.ids));

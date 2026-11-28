@@ -181,9 +181,7 @@ function asSentence(text: string): string {
  */
 function fixLine(def: CheckDefinition): string {
   if (def.fix) return `Fix: ${def.fix}`;
-  return def.deepOnly
-    ? `No fix is recorded for this check. Run: ${CLI_PREFIX} secure <dir> --deep --verbose to see each finding under this id with its file and message.`
-    : `No fix is recorded for this check. Run: ${CLI_PREFIX} secure <dir> --verbose to see each finding under this id with its file and message.`;
+  return `No fix is recorded for this check. Run: ${CLI_PREFIX} secure <dir> --verbose to see each finding under this id with its file and message.`;
 }
 
 /** Why the check matters, where its findings say, then its fix line. */
