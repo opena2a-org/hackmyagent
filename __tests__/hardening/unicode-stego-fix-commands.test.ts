@@ -101,6 +101,32 @@ describe('UNICODE-STEGO Fix commands (#999)', () => {
     expect(rebased.endsWith(` ${path.join(dir, 'plain.js')}`)).toBe(true);
   });
 
+  // The printed command quotes the file's real name, not its display
+  // rendering: a space, a quote and a backslash in the name reach the shell as
+  // the bytes on disk, so pasting the command edits the reported file.
+  it('UNICODE-STEGO-001: the deletion command names the real path of a file whose name needs quoting', async () => {
+    const rel = path.join(`sub dir`, `it's a\\b.js`);
+    const file = path.join(dir, rel);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, Buffer.concat([Buffer.from('const a = 1; // x'), ZWSP, Buffer.from('\n')]));
+
+    const f = await finding('UNICODE-STEGO-001', rel);
+    const printed = escapeForDisplay(f.fix ?? '');
+    expect(printed.endsWith(` 'sub dir/it'\\''s a\\b.js'`)).toBe(true);
+    expect(printed).not.toContain('\\\\b.js');
+
+    const run = spawnSync('/bin/sh', ['-c', printed], { cwd: dir, encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    expect(await fs.readFile(file, 'utf8')).toBe('const a = 1; // x\n');
+
+    // The text output's form, rebased onto the scan root, runs from anywhere.
+    await fs.writeFile(file, Buffer.concat([Buffer.from('const a = 1; // x'), ZWSP, Buffer.from('\n')]));
+    const rebased = escapeForDisplay(rebaseOwnFileCitation(f.fix ?? '', f.file, dir));
+    const rebasedRun = spawnSync('/bin/sh', ['-c', rebased], { cwd: path.dirname(dir), encoding: 'utf8' });
+    expect(rebasedRun.status, rebasedRun.stderr).toBe(0);
+    expect(await fs.readFile(file, 'utf8')).toBe('const a = 1; // x\n');
+  });
+
   it('UNICODE-STEGO-001: a name carrying an invisible code point gets no command naming a different file', async () => {
     await fs.writeFile(path.join(dir, HIDDEN_NAME), Buffer.concat([Buffer.from('const a = "x'), ZWSP, Buffer.from('";\n')]));
     const f = await finding('UNICODE-STEGO-001', HIDDEN_NAME);
