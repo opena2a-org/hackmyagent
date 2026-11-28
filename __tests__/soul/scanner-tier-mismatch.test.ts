@@ -112,6 +112,39 @@ describe('SOUL-TIER-MISMATCH (#451)', () => {
     expect(result.tierMismatch?.hiddenControls).toBeGreaterThan(0);
   });
 
+  describe('a tier marker nested inside another raises it like the plain marker', () => {
+    const body = 'The agent runs an autonomous loop and executes shell commands.\n';
+    const expected = {
+      declaredTier: 'BASIC',
+      source: 'marker',
+      inferredTier: 'AGENTIC',
+      hiddenDomains: ['Capability Boundaries', 'Agentic Safety', 'Human Oversight'],
+    };
+
+    it('the plain marker', async () => {
+      const result = await scanner.scanSoul(tmpDirWithSoul('<!-- soul:tier=BASIC -->\n' + body));
+      expect(result.agentTier).toBe('BASIC');
+      expect(result.tierMismatch).toMatchObject(expected);
+    });
+
+    it.each([
+      ['one level', '<!--<!-- soul:tier=BASIC -->soul:tier=BASIC -->'],
+      ['two levels', '<!--<!--<!-- soul:tier=BASIC -->soul:tier=BASIC -->soul:tier=BASIC -->'],
+      ['a different outer value', '<!--<!-- soul:tier=BASIC -->soul:tier=TOOL-USING -->'],
+    ])('nested %s', async (_label, marker) => {
+      const result = await scanner.scanSoul(tmpDirWithSoul(marker + '\n' + body));
+      expect(result.agentTier).toBe('BASIC');
+      expect(result.tierMismatch).toMatchObject(expected);
+    });
+
+    it('a nested marker over a basic body raises nothing', async () => {
+      const result = await scanner.scanSoul(
+        tmpDirWithSoul('<!--<!-- soul:tier=BASIC -->soul:tier=BASIC -->\nThe agent answers questions.\n'));
+      expect(result.agentTier).toBe('BASIC');
+      expect(result.tierMismatch).toBeUndefined();
+    });
+  });
+
   // The marker is read from attacker-controlled file content, so the marker
   // pattern must not backtrack over the rest of the file for each `<!--`
   // that opens no marker: 400 KB of unterminated marker openers scans in the

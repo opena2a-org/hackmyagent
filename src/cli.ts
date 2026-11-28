@@ -11268,7 +11268,12 @@ Examples:
         };
         // `withheldLinks` replaced with the record form (adds `retarget`),
         // the same shape `secure --format json` emits for the same channel.
-        const jsonBaseSoul = { ...result, withheldLinks: soulWithheldLinks, ...soulGateJson };
+        // The tier mismatch carries the finding ID the text and --ci output
+        // print, so a JSON consumer can key on SOUL-TIER-MISMATCH as well.
+        const soulTierMismatchJson = result.tierMismatch
+          ? { tierMismatch: { id: 'SOUL-TIER-MISMATCH', severity: 'HIGH', ...result.tierMismatch } }
+          : {};
+        const jsonBaseSoul = { ...result, ...soulTierMismatchJson, withheldLinks: soulWithheldLinks, ...soulGateJson };
         const jsonOutput = publishStatus ? { ...jsonBaseSoul, publish: publishStatus } : jsonBaseSoul;
         writeJsonStdout(jsonOutput);
         await handleContribution(options.contribute, () => soulContributionEvent(targetDir, result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, 'json');
