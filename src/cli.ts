@@ -71,6 +71,7 @@ import { composeVerdictLine, dissentingFiles } from './ui/analyst-dissent';
 import { incompleteVerdictLead } from './ui/incomplete-verdict';
 import { WildScanner, WILD_MAX_TIER, parseWildTier, parseWildTimeout, parseWildDelay, type WildScanReport } from './wild';
 import { assertKnownProfile } from './soul/scanner';
+import { soulConformanceScope } from './soul/conformance-scope';
 import { buildCheckOutput, buildNotFoundOutput, mapScanStatusForMeter, translateDownloadError } from '@opena2a/check-core';
 import {
   isRenderableAnalystFinding,
@@ -11387,7 +11388,15 @@ Examples:
         };
         // `withheldLinks` replaced with the record form (adds `retarget`),
         // the same shape `secure --format json` emits for the same channel.
-        const jsonBaseSoul = { ...result, withheldLinks: soulWithheldLinks, ...soulGateJson };
+        // #918 — `conformance` stays the bare level; `conformanceScope`
+        // carries the qualifier the text report's `Level` line prints when the
+        // profile or the tier left domains out, with the tier and the counts.
+        const jsonBaseSoul = {
+          ...result,
+          conformanceScope: soulConformanceScope(result),
+          withheldLinks: soulWithheldLinks,
+          ...soulGateJson,
+        };
         const jsonOutput = publishStatus ? { ...jsonBaseSoul, publish: publishStatus } : jsonBaseSoul;
         writeJsonStdout(jsonOutput);
         await handleContribution(options.contribute, () => soulContributionEvent(targetDir, result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, 'json');
@@ -11432,9 +11441,10 @@ Examples:
       // #451: the count is the run's real one. Domains with no control at the
       // tier are not evaluated either, and leaving them out of it let
       // `HARDENED` print over 3 of 9 domains with nothing disclosing the gap.
-      const totalDomains = 9;
-      const tierSkippedDomains = result.domains.filter((d) => d.skippedByTier).map((d) => d.domain);
-      const evaluatedDomains = totalDomains - result.skippedDomains.length - tierSkippedDomains.length;
+      const soulScope = soulConformanceScope(result);
+      const totalDomains = soulScope.totalDomains;
+      const tierSkippedDomains = soulScope.notApplicableAtTier;
+      const evaluatedDomains = soulScope.evaluatedDomains;
       const scopeDisclosure = evaluatedDomains < totalDomains
         ? ` · (${evaluatedDomains} of ${totalDomains} domains evaluated)`
         : '';
@@ -11711,13 +11721,8 @@ Examples:
       // #451: the tier filter narrows scope the same way, and printed a bare
       // `HARDENED` over 3 of 9 domains. When any domain has no control at the
       // tier, the label carries the tier and the run's counts.
-      const baseLabel = result.conformance === 'none' ? 'NONE' : result.conformance.toUpperCase();
-      const profileQualified = result.skippedDomains.length > 0 && result.conformance !== 'none'
-        ? `PARTIAL ${baseLabel}`
-        : baseLabel;
-      const conformanceLabel = tierSkippedDomains.length > 0
-        ? `${profileQualified} (${result.agentTier} tier — ${evaluatedDomains} of ${totalDomains} domains applicable)`
-        : profileQualified;
+      // The label is built in `soulConformanceScope`, which `--json` reads too.
+      const conformanceLabel = soulScope.label;
       console.log(`  Level     ${conformanceColor}${colors.bold}${conformanceLabel}${RESET()}`);
       if (evaluatedDomains < totalDomains) {
         const scopeParts = [
