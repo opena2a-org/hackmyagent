@@ -15,7 +15,9 @@ import { resolveProjectStore, type ProjectStore } from '../store/project-store';
 import {
   buildSigncryptBlock,
   sha256Hex,
+  signcryptSignedBytes,
   stripSigncryptBlock,
+  trustedSignersFor,
   verifySigncryptSignature,
 } from './signcrypt-block';
 import * as fs from 'fs';
@@ -70,8 +72,8 @@ function findFiles(dir: string, pattern: RegExp, depth: number = 0): string[] {
 
 // Signed only when a signcrypt block's signature verifies under its signer
 // key: the same verifier SKILL-001 and HEARTBEAT-003 use in `secure`.
-function checkForSignature(content: string): boolean {
-  return verifySigncryptSignature(content).signed;
+function checkForSignature(content: string, trusted: readonly string[]): boolean {
+  return verifySigncryptSignature(content, trusted).signed;
 }
 
 function checkForHashPin(content: string): boolean {
@@ -82,14 +84,14 @@ function checkForHashPin(content: string): boolean {
   );
 }
 
-function scanSkillFiles(agentDir: string): Finding[] {
+function scanSkillFiles(agentDir: string, trusted: readonly string[]): Finding[] {
   const findings: Finding[] = [];
 
   // Check root SKILL.md
   const rootSkill = path.join(agentDir, 'SKILL.md');
   if (fs.existsSync(rootSkill)) {
     const content = fs.readFileSync(rootSkill, 'utf-8');
-    if (!checkForSignature(content)) {
+    if (!checkForSignature(content, trusted)) {
       findings.push({
         id: 'SKILL-001',
         title: 'Unsigned skill',
@@ -106,7 +108,7 @@ function scanSkillFiles(agentDir: string): Finding[] {
   for (const file of skillFiles) {
     const content = fs.readFileSync(file, 'utf-8');
     const relativePath = path.relative(agentDir, file);
-    if (!checkForSignature(content)) {
+    if (!checkForSignature(content, trusted)) {
       findings.push({
         id: 'SKILL-001',
         title: 'Unsigned skill',
@@ -121,7 +123,7 @@ function scanSkillFiles(agentDir: string): Finding[] {
   return findings;
 }
 
-function scanHeartbeatFiles(agentDir: string): Finding[] {
+function scanHeartbeatFiles(agentDir: string, trusted: readonly string[]): Finding[] {
   const findings: Finding[] = [];
 
   const heartbeatFiles = [
@@ -148,7 +150,7 @@ function scanHeartbeatFiles(agentDir: string): Finding[] {
     }
 
     // HEARTBEAT-003: Unsigned heartbeat
-    if (!checkForSignature(content)) {
+    if (!checkForSignature(content, trusted)) {
       findings.push({
         id: 'HEARTBEAT-003',
         title: 'Unsigned heartbeat',
@@ -184,15 +186,28 @@ export interface AppliedBlock {
   signer?: string;
 }
 
+/** `trusted` plus the key of the identity this plugin signs with, when it has one. */
+function trustedSignersWith(trusted: readonly string[], aimCore?: AIMCore): string[] {
+  const keys = [...trusted];
+  if (aimCore) {
+    try { keys.push(aimCore.getIdentity().publicKey); } catch { /* no identity: nothing to add */ }
+  }
+  return keys;
+}
+
 /**
  * Replace any trailing signcrypt block with a fresh one over the content.
  * Returns undefined when nothing was written: the file already verifies, or it
  * already carries a matching hash pin and there is no identity to sign with.
  */
-export function appendSignatureBlock(filePath: string, aimCore?: AIMCore): AppliedBlock | undefined {
+export function appendSignatureBlock(
+  filePath: string,
+  aimCore?: AIMCore,
+  trustedSigners: readonly string[] = [],
+): AppliedBlock | undefined {
   const content = fs.readFileSync(filePath, 'utf-8');
 
-  const verdict = verifySigncryptSignature(content);
+  const verdict = verifySigncryptSignature(content, trustedSignersWith(trustedSigners, aimCore));
   if (verdict.signed) return undefined;
 
   const body = stripSigncryptBlock(content);
@@ -206,8 +221,7 @@ export function appendSignatureBlock(filePath: string, aimCore?: AIMCore): Appli
   if (aimCore) {
     try {
       const identity = aimCore.getIdentity();
-      const data = Buffer.from(hash, 'hex');
-      const sig = aimCore.sign(data);
+      const sig = aimCore.sign(signcryptSignedBytes(hash, now, expiresAt));
       signatureHex = Buffer.from(sig).toString('hex');
       signer = identity.publicKey;
     } catch {
@@ -271,11 +285,16 @@ export class SignCryptPlugin implements OpenA2APlugin {
     this.config = (options?.config as SignCryptConfig) ?? {};
   }
 
+  private trustedSigners(agentDir: string): string[] {
+    return trustedSignersWith(trustedSignersFor(agentDir), this.aimCore);
+  }
+
   async scan(agentDir: string): Promise<Finding[]> {
     const findings: Finding[] = [];
 
-    findings.push(...scanSkillFiles(agentDir));
-    findings.push(...scanHeartbeatFiles(agentDir));
+    const trusted = this.trustedSigners(agentDir);
+    findings.push(...scanSkillFiles(agentDir, trusted));
+    findings.push(...scanHeartbeatFiles(agentDir, trusted));
 
     if (this.aimCore) {
       this.aimCore.logEvent({
@@ -312,7 +331,7 @@ export class SignCryptPlugin implements OpenA2APlugin {
 
       const fullPath = path.join(agentDir, finding.filePath);
       if (!computeFileHash(fullPath)) continue; // Skip missing, too-large, or non-regular files
-      const applied = appendSignatureBlock(fullPath, this.aimCore);
+      const applied = appendSignatureBlock(fullPath, this.aimCore, this.trustedSigners(agentDir));
       if (!applied) continue;
 
       const now = new Date().toISOString();

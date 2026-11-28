@@ -63,7 +63,7 @@ import { escapeForDisplay } from '../ui/display-safe';
 import { backupStoreRootVariable } from '../store/archive-store';
 import { vendorAlternation, findJwtMatch, anchoredVendorAlternation } from '../types/credential-format';
 import { scanGitHistory, shortCommit, type HistoryCredentialHit, type HistoryScanPlan } from './git-history-scan';
-import { verifySigncryptSignature, describeUnsigned } from '../plugins/signcrypt-block';
+import { verifySigncryptSignature, describeUnsigned, trustedSignersFor } from '../plugins/signcrypt-block';
 import {
   decodeArtifact,
   MAX_DECODE_DEPTH,
@@ -12822,6 +12822,7 @@ dist/
     };
 
     const findings: SecurityFindingDraft[] = [];
+    const trustedSigners = trustedSignersFor(targetDir);
     const skillFiles = await this.findSkillFiles(targetDir);
 
     for (const skillFile of skillFiles) {
@@ -12898,7 +12899,7 @@ dist/
       // or a digest the file carries of itself is not a signature: anyone who
       // edits the file can write one. For the same reason there is no auto-fix
       // here: an unkeyed self-digest would claim a signature nothing proves.
-      const skill001 = verifySigncryptSignature(content);
+      const skill001 = verifySigncryptSignature(content, trustedSigners);
 
       findings.push({
         checkId: 'SKILL-001',
@@ -13870,6 +13871,7 @@ dist/
     autoFix: boolean
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
+    const trustedSigners = trustedSignersFor(targetDir);
     const heartbeatFiles = await this.findHeartbeatFiles(targetDir);
 
     for (const heartbeatFile of heartbeatFiles) {
@@ -13950,7 +13952,7 @@ dist/
       });
 
       // HEARTBEAT-003: Unsigned Heartbeat — the same verifier as SKILL-001.
-      const heartbeat003 = verifySigncryptSignature(content);
+      const heartbeat003 = verifySigncryptSignature(content, trustedSigners);
 
       findings.push({
         checkId: 'HEARTBEAT-003',

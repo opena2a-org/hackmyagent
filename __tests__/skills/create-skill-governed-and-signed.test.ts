@@ -33,7 +33,7 @@ import { SoulScanner } from '../../src/soul/scanner';
 import { DOMAIN_TEMPLATES } from '../../src/soul/templates';
 import { extractDeclaredConstraints } from '../../src/nanomind-core/compiler/semantic-compiler';
 import { runNanoMindScan } from '../../src/nanomind-core/scanner-bridge';
-import { verifySigncryptSignature } from '../../src/plugins/signcrypt-block';
+import { trustedSignersFor, verifySigncryptSignature } from '../../src/plugins/signcrypt-block';
 import { resolveProjectStore } from '../../src/store/project-store';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
@@ -139,7 +139,7 @@ describe('create-skill signs SKILL.md with an identity outside the output direct
 
     expect(result.unsignedReason).toBeUndefined();
     const onDisk = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8');
-    const verdict = verifySigncryptSignature(onDisk);
+    const verdict = verifySigncryptSignature(onDisk, trustedSignersFor(dir));
     expect(verdict.signed).toBe(true);
     expect(verdict.signed && verdict.signer).toBe(result.signature?.signer);
     expect(result.skillMd).toBe(onDisk);
@@ -163,7 +163,7 @@ describe('create-skill signs SKILL.md with an identity outside the output direct
 
     expect(second.signature?.identityCreated).toBe(false);
     expect(second.signature?.signer).toBe(first.signature?.signer);
-    expect(verifySigncryptSignature(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')).signed).toBe(true);
+    expect(verifySigncryptSignature(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8'), trustedSignersFor(dir)).signed).toBe(true);
   });
 
   it('an unsigned write creates no identity and leaves SKILL.md without a block', () => {
@@ -173,7 +173,7 @@ describe('create-skill signs SKILL.md with an identity outside the output direct
     expect(result.signature).toBeUndefined();
     expect(result.unsignedReason).toBeUndefined();
     expect(fs.readdirSync(store)).toEqual([]);
-    expect(verifySigncryptSignature(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')))
+    expect(verifySigncryptSignature(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8'), trustedSignersFor(dir)))
       .toEqual({ signed: false, reason: 'no-block' });
   });
 
@@ -189,7 +189,7 @@ describe('create-skill signs SKILL.md with an identity outside the output direct
     expect(result.signature).toBeUndefined();
     expect(result.unsignedReason).toContain('cannot be used');
     expect(fs.readFileSync(identityPath, 'utf-8')).toBe('{"publicKey":');
-    expect(verifySigncryptSignature(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')))
+    expect(verifySigncryptSignature(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8'), trustedSignersFor(dir)))
       .toEqual({ signed: false, reason: 'no-block' });
   });
 
@@ -231,7 +231,10 @@ describe('create-skill command (#989)', () => {
   it('signs by default and names the identity file it used', () => {
     const r = run('default', []);
     expect(r.status).toBe(0);
-    expect(verifySigncryptSignature(fs.readFileSync(path.join(r.out, 'SKILL.md'), 'utf-8')).signed).toBe(true);
+    expect(verifySigncryptSignature(
+      fs.readFileSync(path.join(r.out, 'SKILL.md'), 'utf-8'),
+      underStore(r.opena2aHome, () => trustedSignersFor(r.out)),
+    ).signed).toBe(true);
 
     const identityPath = resolveProjectStoreUnder(r.opena2aHome, r.out);
     expect(fs.existsSync(identityPath)).toBe(true);
@@ -243,7 +246,7 @@ describe('create-skill command (#989)', () => {
   it('--no-sign writes the skill unsigned, creates no identity, and says how to sign it', () => {
     const r = run('nosign', ['--no-sign']);
     expect(r.status).toBe(0);
-    expect(verifySigncryptSignature(fs.readFileSync(path.join(r.out, 'SKILL.md'), 'utf-8')))
+    expect(verifySigncryptSignature(fs.readFileSync(path.join(r.out, 'SKILL.md'), 'utf-8'), trustedSignersFor(r.out)))
       .toEqual({ signed: false, reason: 'no-block' });
     expect(fs.existsSync(r.opena2aHome)).toBe(false);
     expect(r.stdout).toContain('SKILL.md is not signed (--no-sign).');
@@ -254,10 +257,14 @@ describe('create-skill command (#989)', () => {
 
 /** The identity path `create-skill` reports for `target` when the store root is `storeRoot`. */
 function resolveProjectStoreUnder(storeRoot: string, target: string): string {
+  return underStore(storeRoot, () => resolveProjectStore(target).identityPath);
+}
+
+function underStore<T>(storeRoot: string, fn: () => T): T {
   const previous = process.env.OPENA2A_HOME;
   process.env.OPENA2A_HOME = storeRoot;
   try {
-    return resolveProjectStore(target).identityPath;
+    return fn();
   } finally {
     if (previous === undefined) delete process.env.OPENA2A_HOME;
     else process.env.OPENA2A_HOME = previous;

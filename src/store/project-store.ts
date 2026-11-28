@@ -214,6 +214,22 @@ export function identityState(identityPath: string): 'absent' | 'present' {
 }
 
 /**
+ * The public half of the identity stored at `identityPath`, or undefined when
+ * the file is absent or is not an identity. Only the public key is returned:
+ * this is read to learn which signer the user's own store vouches for, never to
+ * sign, and an unreadable file simply means no key.
+ */
+export function storedIdentityPublicKey(identityPath: string): string | undefined {
+  try {
+    if (!fs.lstatSync(identityPath).isFile()) return undefined;
+    const parsed = JSON.parse(fs.readFileSync(identityPath, 'utf-8'));
+    return typeof parsed?.publicKey === 'string' ? parsed.publicKey : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Private key material an earlier hackmyagent wrote INTO the target. Reported,
  * never read, moved or deleted: a key of unknown exposure gets regenerated in
  * the user store, and what happens to the old file is the user's decision
