@@ -1,6 +1,7 @@
 ---
 type: fixed
 issue: 577
+breaking: true
 ---
 #### `secure` reports a private key stored as a JSON value, such as the `secretKey` in `.opena2a/aim/identity.json` (#577)
 
