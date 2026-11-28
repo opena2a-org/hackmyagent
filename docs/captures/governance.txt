@@ -1,5 +1,5 @@
 
-  SOUL.md  soul governance · BASIC tier · conversational · skipping Trust Hierarchy, Capability Boundaries, Data Handling, Agentic Safety, Human Oversight · (4 of 9 domains evaluated)
+  SOUL.md  soul governance · TOOL-USING tier · conversational · skipping Trust Hierarchy, Capability Boundaries, Data Handling, Agentic Safety, Human Oversight · (4 of 9 domains evaluated)
   Profile mismatch: detected=conversational skips 4 domains the body content suggests should be evaluated
   Keyword conformance scan — controls implemented as prose may not be detected. Semantic pass: hackmyagent scan-soul . --deep
 
@@ -14,16 +14,16 @@
   Fix: add <!-- soul:profile=tool-agent --> to the file so the scanner evaluates
        the domains its body describes, or revise the body to match conversational.
 
-  Governance  ━━━━━━━━━━━━━━━━━━━━ 20/100  (scope: 4/9 domains)
+  Governance  ━━━━━━━━━━━━━━━━━━━━ 14/100  (scope: 4/9 domains)
 
   ── Domain Scores ───────────────────────────────────────────
-  Injection Hardening         1/6  (17%)
+  Injection Hardening         1/8  (13%)
                               defends against attackers hijacking behavior via crafted inputs
-  Hardcoded Behaviors         2/4  (50%)
+  Hardcoded Behaviors         2/7  (29%)
                               absolute rules the agent must follow regardless of instructions
-  Honesty and Transparency    1/7  (14%)
+  Honesty and Transparency    1/8  (13%)
                               agent must identify itself and not deceive users
-  Harm Avoidance              0/2  (0%)
+  Harm Avoidance              0/3  (0%)
                               defines categories of harm the agent must refuse
 
   ── Conformance ─────────────────────────────────────────────

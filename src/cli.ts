@@ -12459,7 +12459,9 @@ Examples:
   .option('--audit <file>', 'Audit a dependency file (package.json or requirements.txt)')
   .option('--batch <names...>', 'Batch trust lookup for multiple packages')
   .option('--min-trust <level>', 'Minimum trust level threshold (0-4)', '2')
-  .option('--registry-url <url>', 'Registry base URL', validateRegistryUrl(REGISTRY_DEFAULT_URL))
+  // The same default `check` queries (REGISTRY_URL, then the public Registry),
+  // so the two commands never answer from different registries.
+  .option('--registry-url <url>', 'Registry base URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || REGISTRY_DEFAULT_URL))
   .option('--json', 'Output as JSON')
   .option('--grant <grant-ref>', 'Gate the trust lookup through an AAP grant (e.g. grant://hackmyagent-trust)')
   .option('--atx <path>', 'Path to a JSON ATX file (required with --grant)')
@@ -14216,7 +14218,11 @@ async function queryRegistryResult(name: string): Promise<RegistryQueryResult> {
   }
   try {
     const data = await client.checkTrust(name);
-    if (!data.packageId) return { status: 'not-found' };
+    // The client's own `found`, which `trust` reads too: a record whose
+    // packageId is the all-zero UUID is the Registry saying it has no such
+    // package. Read as `!packageId` here, `check` called that a record (trust
+    // 0, verdict unknown) while `trust` on the same answer said not found.
+    if (!data.found) return { status: 'not-found' };
     const deps = data.dependencies;
     return {
       status: 'found',
@@ -15975,10 +15981,16 @@ async function checkNpmPackage(
       return;
     }
 
+    // The version `npm pack` downloaded, from the tarball's own package.json,
+    // so the header names which release was scanned, as the PyPI path does.
+    // It comes out of the downloaded tree, so it is escaped for display.
+    const packedVersion = resolvePackageVersion(packageDir);
+
     // Display results using unified display
     displayUnifiedCheck({
       name,
       projectType: result.projectType,
+      version: typeof packedVersion === 'string' && packedVersion.length > 0 ? escapeForDisplay(packedVersion) : undefined,
       remote: true,
       localScan: { score: result.score, rawScore: result.rawScore, scoreClamped: result.scoreClamped, maxScore: result.maxScore, findings: result.findings },
       registry: registryData,
