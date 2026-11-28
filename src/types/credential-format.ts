@@ -217,7 +217,18 @@ const NOT_YET_RE_ADDED_TO_CANONICAL =
   'No FP measurement exists for this shape.';
 
 /**
- * ONE floor per shape, and it is the DETECTOR's.
+ * ONE floor per shape, and it is the DETECTOR's — with the stated exceptions
+ * below, `hf_` the first of them.
+ *
+ * EXCEPTION, `hf_` (`huggingface-token`): `body.min` is 20, while the canonical
+ * list and the redactor both floor at 34 (`hf_[a-zA-Z0-9]{34,}`). The canonical
+ * and redactor floors agree, so every `hf_` body the canonical scan reports is
+ * redacted. The registry floor is lower and is kept lower on purpose: it is the
+ * width the shared matcher applies as the credential analyzer's gate, and
+ * raising it to 34 narrows that gate for a 20 to 33 character body. That is a
+ * change of what is reported, made only with the gate's effect measured, and
+ * nobody has measured it. `credential-shape-registry.test.ts` pins the three
+ * floors (20, 34, 34) and this paragraph, so moving any one of them fails there.
  *
  * The reason is measured. `defense-in-depth` hand-wrote its own body counts —
  * `ghp_…{36}`, `github_pat_…{60,}`, `hf_…{34,}`, `npm_…{36}`, `sk_live_…{24,}`
@@ -468,8 +479,8 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['[A-Za-z0-9+=_]{40,}'],
     surfaces: new Set<Surface>(['format-scan']),
     rationale:
-      'The anonymous fallback (credential-format.ts:957 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
-      'isCredibleEntropyBlob at credential-format.ts:1079. Deliberately confined to this module: ' +
+      'The anonymous fallback (credential-format.ts:968 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
+      'isCredibleEntropyBlob at credential-format.ts:1090. Deliberately confined to this module: ' +
       'it has no vendor name to report, so promoting it to the redactor or to ' +
       'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1793-1903) is an FP question nobody ' +
       'has measured.',
