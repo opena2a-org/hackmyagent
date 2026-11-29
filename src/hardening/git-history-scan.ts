@@ -375,6 +375,9 @@ export async function scanGitHistory(
     '--topo-order', '--reverse',
     '-p', '-m', '--root', '--unified=0',
     '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
+    // A path whose .gitattributes sets `-diff` (or that holds a NUL byte) is
+    // otherwise printed as "Binary files differ", with no added lines to read.
+    '--text',
     '--src-prefix=a/', '--dst-prefix=b/',
     '--relative',
     '--format=%x00%H',
