@@ -18,6 +18,7 @@ import {
   stripSigncryptBlock,
   verifySigncryptSignature,
 } from './signcrypt-block';
+import { readInstalledHash, withInstalledHash } from './installed-hash';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -163,6 +164,51 @@ function scanHeartbeatFiles(agentDir: string): Finding[] {
   return findings;
 }
 
+/**
+ * SUPPLY-004: every skill file whose frontmatter lacks a verifying
+ * `installed_hash`. The same files the static scanner reads for SUPPLY-004
+ * (`SKILL.md` and `*.skill.md` at any depth), judged by the same reader.
+ *
+ * Only a missing field is written. A value that no longer matches is the
+ * drift the field exists to show, and a file signed under another key would
+ * lose that signature on rewrite; both are reported and left as they are.
+ */
+function scanInstalledHashes(agentDir: string, ownSigner: string | undefined): Finding[] {
+  const findings: Finding[] = [];
+  for (const file of findFiles(agentDir, /^SKILL\.md$|\.skill\.md$/)) {
+    let content: string;
+    try {
+      content = fs.readFileSync(file, 'utf-8');
+    } catch {
+      continue;
+    }
+    const verdict = readInstalledHash(content);
+    if (verdict.state === 'match') continue;
+    const relativePath = path.relative(agentDir, file);
+    const signature = verifySigncryptSignature(content);
+    const foreign = signature.signed && signature.signer !== ownSigner;
+    let description: string;
+    if (verdict.state !== 'missing') {
+      description = `${relativePath}: installed_hash is ${verdict.state === 'mismatch' ? 'not the hash of the file' : verdict.state === 'duplicate' ? 'given more than once' : 'not sha256:<64 hex>'}. ` +
+        'Review the skill for changes, then delete the installed_hash line and run fix-all --with-aim again.';
+    } else if (foreign) {
+      description = `${relativePath} has no installed_hash and is signed under another key (${signature.signer}); ` +
+        'writing the field would remove that signature, so it was left as it is.';
+    } else {
+      description = `${relativePath} has no installed_hash. Write one to detect changes made after install.`;
+    }
+    findings.push({
+      id: 'SUPPLY-004',
+      title: 'No installed_hash',
+      description,
+      severity: 'medium',
+      filePath: relativePath,
+      autoFixable: verdict.state === 'missing' && !foreign,
+    });
+  }
+  return findings;
+}
+
 // --- Fix helpers ---
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB limit for hash computation
@@ -255,7 +301,7 @@ export const metadata: PluginMetadata = {
   displayName: 'File Signing',
   description: 'Sign skill and heartbeat files with Ed25519 to verify authorship and detect tampering',
   version: VERSION,
-  findings: ['SKILL-001', 'HEARTBEAT-002', 'HEARTBEAT-003'],
+  findings: ['SKILL-001', 'HEARTBEAT-002', 'HEARTBEAT-003', 'SUPPLY-004'],
   scoreImprovement: 8,
 };
 
@@ -276,6 +322,10 @@ export class SignCryptPlugin implements OpenA2APlugin {
 
     findings.push(...scanSkillFiles(agentDir));
     findings.push(...scanHeartbeatFiles(agentDir));
+    // Written only with an identity: the field changes the bytes a signature
+    // covers, so the file has to be signed again in the same run.
+    const ownSigner = this.ownSigner();
+    if (ownSigner) findings.push(...scanInstalledHashes(agentDir, ownSigner));
 
     if (this.aimCore) {
       this.aimCore.logEvent({
@@ -307,7 +357,28 @@ export class SignCryptPlugin implements OpenA2APlugin {
         }));
     }
 
+    // installed_hash first, so the signature below covers the field. A file
+    // that already verified has no SKILL-001 finding to sign it again, so it
+    // is signed here, under the same identity.
+    const toSign = findings.filter((f) => f.id !== 'SUPPLY-004');
     for (const finding of findings) {
+      if (finding.id !== 'SUPPLY-004' || !finding.filePath || !finding.autoFixable) continue;
+      const fullPath = path.join(agentDir, finding.filePath);
+      if (!computeFileHash(fullPath)) continue;
+      const before = fs.readFileSync(fullPath, 'utf-8');
+      fs.writeFileSync(fullPath, withInstalledHash(before), 'utf-8');
+      remediations.push({
+        findingId: 'SUPPLY-004',
+        description: `Wrote installed_hash to ${finding.filePath}`,
+        filesModified: [finding.filePath],
+        rollbackAvailable: false,
+      });
+      if (!toSign.some((f) => f.filePath === finding.filePath)) {
+        toSign.push(finding);
+      }
+    }
+
+    for (const finding of toSign) {
       if (!finding.filePath || !finding.autoFixable) continue;
 
       const fullPath = path.join(agentDir, finding.filePath);
@@ -372,6 +443,16 @@ export class SignCryptPlugin implements OpenA2APlugin {
     }
 
     return remediations;
+  }
+
+  /** The base64 key this run signs with, or undefined without an identity. */
+  private ownSigner(): string | undefined {
+    if (!this.aimCore) return undefined;
+    try {
+      return this.aimCore.getIdentity().publicKey;
+    } catch {
+      return undefined;
+    }
   }
 
   async status(): Promise<PluginStatus> {

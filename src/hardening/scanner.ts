@@ -64,6 +64,7 @@ import { backupStoreRootVariable } from '../store/archive-store';
 import { vendorAlternation, findJwtMatch, anchoredVendorAlternation } from '../types/credential-format';
 import { scanGitHistory, shortCommit, type HistoryCredentialHit, type HistoryScanPlan } from './git-history-scan';
 import { verifySigncryptSignature, describeUnsigned } from '../plugins/signcrypt-block';
+import { readInstalledHash, describeInstalledHash } from '../plugins/installed-hash';
 import {
   decodeArtifact,
   MAX_DECODE_DEPTH,
@@ -15174,7 +15175,10 @@ dist/
 
       // SUPPLY-004: Version Drift Detection
       // Issue #135: shares the same malice-upgrade gate as SUPPLY-001.
-      const hasInstalledHash = /^installed_hash:\s*.+$/m.test(frontmatter);
+      // The field passes only when its value is the hash of the bytes it
+      // covers, read by the same code `fix-all --with-aim` writes it with.
+      const installedHash = readInstalledHash(content);
+      const hasInstalledHash = installedHash.state === 'match';
 
       findings.push({
         checkId: 'SUPPLY-004',
@@ -15183,12 +15187,14 @@ dist/
         category: 'supply',
         severity: supplySeverity,
         passed: hasInstalledHash,
-        message: hasInstalledHash
+        message: installedHash.state === 'match'
           ? 'Skill has installed_hash for integrity verification'
-          : 'Skill lacks installed_hash - cannot detect version drift or tampering',
+          : describeInstalledHash(installedHash.state),
         file: relativePath,
         fixable: false,
-        fix: 'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.',
+        fix: installedHash.state === 'missing' || installedHash.state === 'match'
+          ? 'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.'
+          : 'Review the skill for changes made since its installed_hash was written, then delete the installed_hash line and run hackmyagent fix-all --with-aim to write it again.',
         guidance: 'Without an installed_hash, modifications to the skill cannot be detected. The hash enables tamper detection on every scan.',
       });
 

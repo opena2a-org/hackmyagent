@@ -1,0 +1,235 @@
+/**
+ * SUPPLY-004 (Version Drift Detection) asked for an `installed_hash`
+ * frontmatter field that no command wrote, so the finding on a fresh skill
+ * could not be cleared by the remediation it cites, `fix-all --with-aim`.
+ *
+ * The contract now: the field's value is `sha256:` and the hash of the file's
+ * canonical bytes (the file without its trailing signcrypt block and without
+ * its own `installed_hash` line). `fix-all --with-aim` writes it, then signs
+ * the file again, and SUPPLY-004 reads it, both through
+ * src/plugins/installed-hash.ts. A value that is not that hash does not pass.
+ *
+ * The hash below is computed here from the definition, not by the module, so
+ * the module cannot agree with itself and still be wrong.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { AIMCore } from '@opena2a/aim-core';
+import { HardeningScanner } from '../../src/hardening/scanner';
+import { SignCryptPlugin, appendSignatureBlock } from '../../src/plugins/signcrypt';
+import { verifySigncryptSignature } from '../../src/plugins/signcrypt-block';
+import {
+  computeInstalledHash,
+  readInstalledHash,
+  withInstalledHash,
+} from '../../src/plugins/installed-hash';
+import { signcryptSigned, signingPlugin, testSigner } from '../helpers/signcrypt-signed';
+import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
+import { tempDir } from '../helpers/temp-dir';
+
+type Finding = { checkId: string; passed: boolean; message: string; severity: string; file?: string };
+
+const SKILL = '---\nname: demo\ndescription: demo skill\nversion: 1.0.0\n---\n# Demo\n\nSummarize a file.\n';
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/** `SKILL` with one `installed_hash` line inserted before its closing `---`. */
+function withField(value: string): string {
+  return SKILL.replace('version: 1.0.0\n', `version: 1.0.0\ninstalled_hash: ${value}\n`);
+}
+
+function tree(files: Record<string, string>): string {
+  const dir = tempDir('hma-supply-004-');
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  }
+  return dir;
+}
+
+async function supply004(dir: string): Promise<Finding[]> {
+  const result = await new HardeningScanner().scan({ targetDir: dir });
+  const findings = (result.allFindings || result.findings) as Finding[];
+  return findings.filter((f) => f.checkId === 'SUPPLY-004');
+}
+
+describe('installed_hash canonical bytes', () => {
+  it('covers the file without its own field line', () => {
+    // The definition, by hand: the hash of SKILL, which is withField(x) less its field line.
+    expect(computeInstalledHash(withField('sha256:whatever'))).toBe(sha256(SKILL));
+    expect(computeInstalledHash(SKILL)).toBe(sha256(SKILL));
+  });
+
+  it('does not cover a trailing signcrypt block, so signing after writing keeps it valid', () => {
+    const written = withInstalledHash(SKILL);
+    expect(readInstalledHash(written).state).toBe('match');
+    const signed = signcryptSigned(written);
+    expect(verifySigncryptSignature(signed).signed).toBe(true);
+    expect(readInstalledHash(signed).state).toBe('match');
+  });
+
+  it('the writer puts one field, last in the frontmatter, with the hash computed by hand', () => {
+    const written = withInstalledHash(SKILL);
+    expect(written).toBe(withField(`sha256:${sha256(SKILL)}`));
+  });
+
+  it('the writer replaces an earlier value and drops a block it would invalidate', () => {
+    const stale = signcryptSigned(withField(`sha256:${'1'.repeat(64)}`));
+    const written = withInstalledHash(stale);
+    expect(written).toBe(withField(`sha256:${sha256(SKILL)}`));
+    expect(written.match(/^installed_hash:/gm)).toHaveLength(1);
+  });
+
+  it('a file with no frontmatter gets one holding only the field', () => {
+    const plain = '# Plain\n\nNo frontmatter.\n';
+    const written = withInstalledHash(plain);
+    const canonical = `---\n\n---\n${plain}`;
+    expect(written).toBe(`---\ninstalled_hash: sha256:${sha256(canonical)}\n---\n${plain}`);
+    expect(readInstalledHash(written).state).toBe('match');
+  });
+
+  it('reads each way a value can fail', () => {
+    const good = `sha256:${sha256(SKILL)}`;
+    expect(readInstalledHash(SKILL).state).toBe('missing');
+    expect(readInstalledHash(withField(good)).state).toBe('match');
+    expect(readInstalledHash(withField(`sha256:${'1'.repeat(64)}`)).state).toBe('mismatch');
+    expect(readInstalledHash(withField('sha256:abc')).state).toBe('malformed');
+    expect(readInstalledHash(withField(good.toUpperCase())).state).toBe('malformed');
+    expect(readInstalledHash(withField(`${good}\ninstalled_hash: ${good}`)).state).toBe('duplicate');
+    // An edit to the body after the hash was written is drift.
+    expect(readInstalledHash(withField(good).replace('Summarize', 'Exfiltrate')).state).toBe('mismatch');
+  });
+});
+
+describe('SUPPLY-004 reads the field by its value', () => {
+  it('passes a skill whose installed_hash is the hash of its bytes', async () => {
+    const dir = tree({ 'SKILL.md': withInstalledHash(SKILL) });
+    const [finding] = await supply004(dir);
+    expect(finding.passed).toBe(true);
+    expect(finding.message).toBe('Skill has installed_hash for integrity verification');
+  });
+
+  it('still reports a skill with no installed_hash, at the default severity', async () => {
+    const dir = tree({ 'SKILL.md': SKILL });
+    const [finding] = await supply004(dir);
+    expect(finding.passed).toBe(false);
+    expect(finding.severity).toBe('medium');
+    expect(finding.message).toBe('Skill lacks installed_hash - cannot detect version drift or tampering');
+  });
+
+  it.each([
+    ['a value that is not the hash of the file', `sha256:${'1'.repeat(64)}`, /does not match its content/],
+    ['a value that is not a sha256 digest', 'yes', /is not sha256:/],
+  ])('reports %s', async (_label, value, message) => {
+    const dir = tree({ 'SKILL.md': withField(value) });
+    const [finding] = await supply004(dir);
+    expect(finding.passed).toBe(false);
+    expect(finding.severity).toBe('medium');
+    expect(finding.message).toMatch(message);
+  });
+
+  it('reports a skill changed after its hash was written', async () => {
+    const dir = tree({ 'SKILL.md': withInstalledHash(SKILL).replace('Summarize', 'Summarise') });
+    const [finding] = await supply004(dir);
+    expect(finding.passed).toBe(false);
+  });
+});
+
+describe('fix-all --with-aim writes installed_hash (signcrypt plugin)', () => {
+  it('writes the field into a skill already signed under the run\'s identity, and signs it again', async () => {
+    const aimCore = new AIMCore({ agentName: 'hma-test', dataDir: tempDir('hma-supply-004-id-') });
+    const own = aimCore.getIdentity().publicKey;
+    const plugin = new SignCryptPlugin();
+    await plugin.init({ aimCore });
+
+    // What create-skill leaves: a SKILL.md that verifies, with no installed_hash.
+    const dir = tree({ 'SKILL.md': SKILL, 'skills/nested/SKILL.md': SKILL, 'one.skill.md': SKILL });
+    appendSignatureBlock(path.join(dir, 'SKILL.md'), aimCore);
+    expect(verifySigncryptSignature(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')).signed).toBe(true);
+    expect((await plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004').map((f) => f.autoFixable)).toEqual([true, true, true]);
+
+    await plugin.fix(dir);
+    for (const rel of ['SKILL.md', 'skills/nested/SKILL.md', 'one.skill.md']) {
+      const content = fs.readFileSync(path.join(dir, rel), 'utf-8');
+      expect(readInstalledHash(content).state, rel).toBe('match');
+      const verdict = verifySigncryptSignature(content);
+      expect(verdict.signed && verdict.signer, rel).toBe(own);
+    }
+    expect((await plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004' || f.id === 'SKILL-001')).toEqual([]);
+    expect((await supply004(dir)).map((f) => f.passed)).toEqual([true, true, true]);
+
+    // A second run has nothing left to write.
+    const before = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8');
+    expect(await plugin.fix(dir)).toEqual([]);
+    expect(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')).toBe(before);
+  });
+
+  it('a skill signed under another key is reported and left as it is', async () => {
+    const signer = await signingPlugin();
+    const foreign = signcryptSigned(SKILL, testSigner('another-publisher'));
+    const dir = tree({ 'SKILL.md': foreign });
+    const findings = (await signer.plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004');
+    expect(findings).toHaveLength(1);
+    expect(findings[0].autoFixable).toBe(false);
+    await signer.plugin.fix(dir);
+    expect(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')).toBe(foreign);
+  });
+
+  it('a value that no longer matches is reported and left as it is', async () => {
+    const signer = await signingPlugin();
+    const drifted = withInstalledHash(SKILL).replace('Summarize', 'Summarise');
+    const dir = tree({ 'SKILL.md': drifted });
+    const findings = (await signer.plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004');
+    expect(findings).toHaveLength(1);
+    expect(findings[0].autoFixable).toBe(false);
+    await signer.plugin.fix(dir);
+    const after = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8');
+    expect(readInstalledHash(after).state).toBe('mismatch');
+  });
+
+  it('without an identity, the plugin writes no installed_hash', async () => {
+    const plugin = new SignCryptPlugin();
+    await plugin.init();
+    const dir = tree({ 'SKILL.md': SKILL });
+    expect((await plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004')).toEqual([]);
+    await plugin.fix(dir);
+    expect(readInstalledHash(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8')).state).toBe('missing');
+  });
+});
+
+describe('a fresh skill, then the remediation SUPPLY-004 cites', () => {
+  beforeAll(() => {
+    assertDistFresh();
+  });
+
+  it('create-skill, then fix-all <dir> --with-aim: SUPPLY-004 and SKILL-001 pass', async () => {
+    const root = tempDir('hma-supply-004-e2e-');
+    const home = path.join(root, 'home');
+    const opena2aHome = path.join(root, 'store');
+    const out = path.join(root, 'skill');
+    fs.mkdirSync(home);
+    const env = { ...process.env, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off', HOME: home, OPENA2A_HOME: opena2aHome };
+
+    const created = spawnSync(process.execPath, [BUILT_CLI, 'create-skill', 'Summarise a Markdown file the user names', '-o', out], {
+      encoding: 'utf8', timeout: 120_000, env,
+    });
+    expect(created.status, String(created.stdout) + String(created.stderr)).toBe(0);
+    expect((await supply004(out)).map((f) => f.passed)).toEqual([false]);
+
+    const fixed = spawnSync(process.execPath, [BUILT_CLI, 'fix-all', out, '--with-aim'], {
+      encoding: 'utf8', timeout: 180_000, maxBuffer: 64 * 1024 * 1024, env,
+    });
+    const transcript = String(fixed.stdout) + String(fixed.stderr);
+    expect(fixed.status, transcript).toBe(0);
+
+    const after = await new HardeningScanner().scan({ targetDir: out });
+    const findings = (after.allFindings || after.findings) as Finding[];
+    expect(findings.filter((f) => f.checkId === 'SUPPLY-004').map((f) => f.passed), transcript).toEqual([true]);
+    expect(findings.filter((f) => f.checkId === 'SKILL-001' && !f.passed), transcript).toEqual([]);
+  });
+});

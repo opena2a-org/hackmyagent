@@ -542,7 +542,7 @@ Detects supply chain attack vectors and ClawHavoc indicators of compromise.
 | SUPPLY-001 | Medium or High | No | Unverified publisher: skill publisher identity has not been verified (High when the skill also shows malicious signals) |
 | SUPPLY-002 | Medium | No | Skill not in registry: skill has not been registered with a trusted skill registry |
 | SUPPLY-003 | Critical | No | Known malicious skill pattern: skill matches known malicious patterns from the ClawHavoc campaign |
-| SUPPLY-004 | Medium or High | No | Version drift detection: skill lacks an `installed_hash` for detecting unauthorized modifications (High when the skill also shows malicious signals) |
+| SUPPLY-004 | Medium or High | No | Version drift detection: skill lacks an `installed_hash` for detecting unauthorized modifications, or its value is not the sha256 of the file without its signcrypt block and its own `installed_hash` line (High when the skill also shows malicious signals). `fix-all --with-aim` writes a missing one |
 | SUPPLY-005 | Critical | No | ClawHavoc C2 IP detected: skill contains known command-and-control IP address |
 | SUPPLY-006 | Critical | No | ClawHavoc malware filename: skill references known malware payload filename |
 | SUPPLY-007 | High | No | ClawHavoc ClickFix pattern: skill contains social engineering instructions to execute malware |
