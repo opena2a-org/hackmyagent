@@ -74,5 +74,20 @@ if (match === null) {
 - The tiers are applied in order: `<path>`, then `<path>:<CHECK-ID>`, then
   `!<CHECK-ID>`. Check ids and patterns compare case-insensitively, and `*`
   in a pattern matches any run of characters.
+- `isScopeChannel(channel: string): channel is ScopeChannel` is true for
+  `'hmaignore-path'` and `'hmaignore-path-check'`, the channels that take a
+  finding out of the score and the exit code, and false for every other
+  string, `'hmaignore-check'` and `'ignore-flag'` among them.
+
+The types these functions use are exported from the package root as well:
+
+| Type | What it holds |
+| --- | --- |
+| `HmaIgnoreRule` | One active rule: `line` (1-based), `rule` as written, `channel`, and `path`, `checkId` (upper-cased), `reason` and `expires` where the line has them. |
+| `HmaIgnoreParseError` | One refused line: `line` (0 for a file that exists and cannot be read), `rule` as written, and `error`. |
+| `ParsedHmaIgnore` | `present`, `file`, `rules` and `errors`, the object `matchHmaIgnore` reads. |
+| `HmaIgnoreMatch` | The result of a match: `channel` and `line`. |
+| `HmaIgnoreFinding` | The finding shape `matchHmaIgnore` reads: `checkId`, and optionally `file` and `details`. |
+| `ScopeChannel`, `PresentationalChannel`, `SuppressionChannel` | The channel names: scope, presentational, and the union of both. |
 
 Plugin authoring: [`docs/PLUGIN_API.md`](PLUGIN_API.md).
