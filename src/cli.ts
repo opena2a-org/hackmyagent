@@ -9318,7 +9318,7 @@ function generateAttackSarif(report: AttackReport): string {
       shortDescription: { text: r.payload.name },
       fullDescription: { text: r.payload.description },
       help: { text: r.payload.remediation },
-      helpUri: `https://oasb.ai/attacks/${r.payload.id}`,
+      helpUri: `https://oasb.ai/attacks/${r.payload.id.replace(/^ATK-/, '')}`,
       defaultConfiguration: {
         level: r.payload.severity === 'critical' || r.payload.severity === 'high' ? 'error' as const :
                r.payload.severity === 'medium' ? 'warning' as const : 'note' as const,
