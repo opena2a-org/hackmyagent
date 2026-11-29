@@ -178,6 +178,8 @@ function scanInstalledHashes(agentDir: string, ownSigner: string | undefined): F
   for (const file of findFiles(agentDir, /^SKILL\.md$|\.skill\.md$/)) {
     let content: string;
     try {
+      // A link is not written through: the file it names may sit outside the tree.
+      if (!fs.lstatSync(file).isFile()) continue;
       content = fs.readFileSync(file, 'utf-8');
     } catch {
       continue;

@@ -192,6 +192,15 @@ describe('fix-all --with-aim writes installed_hash (signcrypt plugin)', () => {
     expect(readInstalledHash(after).state).toBe('mismatch');
   });
 
+  it('a skill file reached through a symlink is not written through', async () => {
+    const signer = await signingPlugin();
+    const outside = tree({ 'SKILL.md': SKILL });
+    const dir = tree({ 'skills/linked/README.md': '# Linked\n' });
+    fs.symlinkSync(path.join(outside, 'SKILL.md'), path.join(dir, 'skills', 'linked', 'SKILL.md'));
+    await signer.plugin.fix(dir);
+    expect(fs.readFileSync(path.join(outside, 'SKILL.md'), 'utf-8')).toBe(SKILL);
+  });
+
   it('without an identity, the plugin writes no installed_hash', async () => {
     const plugin = new SignCryptPlugin();
     await plugin.init();
