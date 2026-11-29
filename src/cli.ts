@@ -45,6 +45,7 @@ import {
   AttackScanner,
   ATTACK_CATEGORIES,
   PAYLOAD_STATS,
+  getPayloadsByIntensity,
   parseCustomPayloads,
   attackExitCode,
   type AttackCategory,
@@ -544,9 +545,17 @@ import {
 import { CONCEPT_EXPLAINERS, inferConceptFromFix } from './ui/concept-explainers';
 import type { ConceptId } from './types/finding-evidence';
 import { trustAapGate } from './aap';
+import { planUnknownCommand } from './cli-unknown-command';
 
 const program = new Command();
 program.showHelpAfterError('(run with --help for usage)');
+// #1111 — the Commands list of `--help` shows each command's summary (or the
+// first line of its description), one entry per command. The full text,
+// with its exit codes and examples, stays in `<command> --help`. Set before
+// any command is registered, so every sub-program inherits it.
+program.configureHelp({
+  subcommandDescription: (cmd) => cmd.summary() || cmd.description().split('\n')[0],
+});
 
 // Total security check + category counts, derived from the taxonomy map via
 // getCheckCounts() — the single source of truth shared by --help, command
@@ -747,7 +756,7 @@ Examples:
   $ ${CLI_PREFIX} check <package>                Is this package safe to install?
   $ ${CLI_PREFIX} secure                         Full project scan (${CHECK_COUNT} checks)
   $ ${CLI_PREFIX} secure --fix                   Auto-fix with rollback
-  $ ${CLI_PREFIX} attack --local                 Red-team with ${PAYLOAD_STATS.total} payloads
+  $ ${CLI_PREFIX} attack --local                 Generate ${getPayloadsByIntensity('active').length} attack payloads (default intensity)
   $ ${CLI_PREFIX} detect                         Shadow AI audit (agents, MCPs, governance)
   $ ${CLI_PREFIX} scan-soul                      Governance compliance scan
   $ ${CLI_PREFIX} scan example.com               External infrastructure scan`)
@@ -833,6 +842,7 @@ function printSkillPublisher(publisher: PublisherInfo, options: { verbose?: bool
 
 program
   .command('check')
+  .summary('Check a package, repo, skill or local directory before you use it')
   .description(`Check whether a package, repo, skill or local directory is safe before you use it
 
 Remote targets are downloaded and scanned (${CHECK_COUNT} checks + NanoMind) with trust context from the OpenA2A registry. A local path runs the same checks secure runs and reports the same score, without changing anything; to fix what it finds, run ${CLI_PREFIX} secure <dir> --fix.
@@ -12986,6 +12996,7 @@ program
 program
   .command('red-team')
   .argument('<target>', 'Path to artifact to red-team (skill, SOUL.md, MCP config, system prompt)')
+  .summary('Generate attack payloads for an artifact; runs none of them (exits 2)')
   .description('Map an artifact\'s attack surface and generate target-specific attack payloads. Does NOT execute them: no agent is run, so resistance is not measured and no resilience score is reported (see docs/design/redteam-nanomind-judge.md). Exits 2 to mark the unmeasured result.')
   .option('--iterations <n>', 'Reserved for the execution path; inert today (iteration adapts a payload to an observed defense, and nothing is observed)', '5')
   .option('--json', 'Output results as JSON')
@@ -16458,8 +16469,19 @@ async function checkNpmPackage(
     process.exit(0); // exit-no-event(pre-action/L003): runs before any command action arms telemetry
   }
 
+  // #1111 — read after every command is registered: `setup` is refused naming
+  // `nanomind setup`, and `<unknown> --help` reaches the unknown-command error
+  // (exit 1) instead of printing the program help with exit 0.
+  const unknownPlan = planUnknownCommand(program, argvForParse);
+  if (unknownPlan.kind === 'refuse') {
+    // Commander's own refusal path: stderr, the usage hint, exit 1, before any
+    // command action arms telemetry (the same path `unknownCommand()` takes).
+    program.error(unknownPlan.message, { code: 'commander.unknownCommand' });
+  }
+  const argvToParse = unknownPlan.kind === 'strip-help' ? unknownPlan.argv : argvForParse;
+
   try {
-    await program.parseAsync(argvForParse);
+    await program.parseAsync(argvToParse);
   } catch (err) {
     // Fire an error event for the in-flight subcommand, then re-throw so
     // commander's existing exit-code propagation runs.
