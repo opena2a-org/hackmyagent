@@ -106,9 +106,9 @@ async function happyRegistry(over: Partial<Record<string, string>> = {}): Promis
 const patches = (reqs: RecordedRequest[]) => reqs.filter(r => r.method === 'PATCH');
 
 describe('HMA-08.AC3 the command surface', () => {
-  it('HMA-08.AC3 registers mark-stub <id> <status> as a visible top-level command', () => {
+  it('HMA-08.AC3 registers mark-stub <id> <status> as a top-level command that public help does not list', () => {
     if (!canRun()) return;
-    expect(help()).toContain('mark-stub');
+    expect(help()).not.toMatch(/^ {2}(mark-stub|pull-stubs)\b/m);
     expect(help('mark-stub')).toContain('Usage: hackmyagent mark-stub [options] <id> <status>');
   });
 
