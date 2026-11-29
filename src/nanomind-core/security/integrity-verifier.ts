@@ -80,8 +80,11 @@ const MODELS_DIR = join(NANOMIND_DIR, 'models');
 /** Moves the event log off ~/.nanomind when it holds an absolute path. */
 export const EVENT_CHAIN_PATH_ENV = 'NANOMIND_EVENT_CHAIN_PATH';
 // About 5,000 events per segment at roughly 200 bytes each; one rotated
-// segment is kept, so after the first rotation the log never holds much more
-// than 2 MiB on disk.
+// segment is kept, so the live log and the rotated segment together hold
+// about 2 MiB on disk. The upgrade case is the exception: a log written
+// before this cap existed that is between 1 MiB and 2 MiB at its first
+// rotation is kept as the rotated segment, so until the next rotation the
+// two files can hold up to 3 MiB. One past 2 MiB is removed instead.
 export const EVENT_CHAIN_MAX_BYTES = 1024 * 1024;
 const TAIL_CHUNK_BYTES = 4096;
 // An append holds `<path>.lock` from reading the last event to writing the

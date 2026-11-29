@@ -423,7 +423,7 @@ describe('Integrity Verifier', () => {
   });
 
   // --------------------------------------------------------------------------
-  // Tamper-Evident Event Chain
+  // Hash-Linked Integrity Event Log
   // --------------------------------------------------------------------------
 
   describe('EventChain', () => {

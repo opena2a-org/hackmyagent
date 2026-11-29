@@ -4,11 +4,31 @@
  * of the file: a long-lived log reached 100+ MB and every append re-parsed
  * all of it.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, statSync, readdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { EventChain, sha256, type TamperEvent } from '../../src/nanomind-core/security/integrity-verifier';
+
+/** Runs just before the next fs.renameSync call, then clears itself. */
+const beforeRename = vi.hoisted(() => ({ hook: null as ((from: string, to: string) => void) | null }));
+
+// Pass-through wrapper of fs.renameSync, so a test can make another process
+// move the live log away between the tail read and the rotation.
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...actual,
+    renameSync: (from: Parameters<typeof actual.renameSync>[0], to: Parameters<typeof actual.renameSync>[1]) => {
+      const hook = beforeRename.hook;
+      beforeRename.hook = null;
+      hook?.(String(from), String(to));
+      return actual.renameSync(from, to);
+    },
+  };
+});
+
+const VERIFIER_SOURCE = join(__dirname, '../../src/nanomind-core/security/integrity-verifier.ts');
 
 const GENESIS = '0'.repeat(64);
 
@@ -36,6 +56,7 @@ describe('integrity event log bounds', () => {
   });
 
   afterEach(() => {
+    beforeRename.hook = null;
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -129,5 +150,40 @@ describe('integrity event log bounds', () => {
     // The next append links on as well; the log grows past the cap rather than losing events.
     expect(chain.append('check_pass', 'still failing').seq).toBe(before.seq + 2);
     expect(statSync(path).size).toBeGreaterThan(maxBytes);
+  });
+
+  it('starts a new chain at seq 0 when another process rotated the log first (ENOENT in rotate)', () => {
+    writeChain(path, 25);
+    const chain = new EventChain(path, { maxBytes: statSync(path).size });
+    let renamed = false;
+    beforeRename.hook = (from) => {
+      renamed = true;
+      // The other process got there first: the live log is gone.
+      unlinkSync(from);
+    };
+
+    let event: TamperEvent | undefined;
+    expect(() => { event = chain.append('check_pass', 'after a concurrent rotation'); }).not.toThrow();
+
+    expect(renamed).toBe(true);
+    expect(event?.seq).toBe(0);
+    expect(event?.prevHash).toBe(GENESIS);
+    expect(chain.readAll()).toEqual([event]);
+    expect(chain.verify()).toEqual({ valid: true, brokenAt: -1 });
+  });
+});
+
+describe('EVENT_CHAIN_MAX_BYTES comment', () => {
+  it('states the upgrade case: the two files can hold up to 3 MiB', () => {
+    const lines = readFileSync(VERIFIER_SOURCE, 'utf-8').split('\n');
+    const at = lines.findIndex(l => l.startsWith('export const EVENT_CHAIN_MAX_BYTES ='));
+    expect(at).toBeGreaterThan(0);
+    let start = at;
+    while (start > 0 && lines[start - 1].startsWith('//')) start--;
+    const comment = lines.slice(start, at).map(l => l.replace(/^\/\/\s?/, '')).join(' ');
+
+    expect(comment).toMatch(/upgrade/i);
+    expect(comment).toMatch(/before this cap existed/);
+    expect(comment).toMatch(/up to 3 MiB/);
   });
 });
