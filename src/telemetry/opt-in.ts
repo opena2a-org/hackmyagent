@@ -49,7 +49,11 @@ const CONSENT_VERSION = '1.0';
 interface Opena2aConfig {
   contribute?: {
     enabled?: boolean;
-    /** When the user said yes (ISO-8601); null after a no. */
+    /**
+     * When the user answered, yes or no (ISO-8601). Earlier versions wrote
+     * `enabled: false` with `consentedAt: null` for a user who had not
+     * answered, so a false without this timestamp is not a recorded no.
+     */
     consentedAt?: string | null;
     consentVersion?: string;
   };
@@ -95,6 +99,11 @@ function writeConfig(config: Opena2aConfig): void {
 /** Cooldown for the consent tip: 30 days after dismissal. */
 const TIP_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** True for a recorded answer time: a non-empty string. */
+function hasAnswerTime(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0;
+}
+
 function createLocalBackend(): ConfigBackend {
   return {
     isContributeEnabled(): boolean {
@@ -106,7 +115,9 @@ function createLocalBackend(): ConfigBackend {
       const config = readConfig();
       if (!config.contribute) config.contribute = {};
       config.contribute.enabled = enabled;
-      config.contribute.consentedAt = enabled ? new Date().toISOString() : null;
+      // Recorded for a no as well: it is what tells an answer apart from the
+      // `enabled: false, consentedAt: null` earlier versions wrote unasked.
+      config.contribute.consentedAt = new Date().toISOString();
       // A version the file already records is kept.
       if (config.contribute.consentVersion === undefined) {
         config.contribute.consentVersion = CONSENT_VERSION;
@@ -129,8 +140,12 @@ function createLocalBackend(): ConfigBackend {
 
     shouldPromptContribute(): boolean {
       const config = readConfig();
-      // Already decided -- do not prompt
-      if (config.contribute?.enabled === true || config.contribute?.enabled === false) {
+      // Already decided -- do not prompt. A yes is enabled true. A no is
+      // enabled false with the time of the answer: a false with no
+      // consentedAt is what earlier versions wrote for a user who never
+      // answered, and reads as undecided.
+      if (config.contribute?.enabled === true) return false;
+      if (config.contribute?.enabled === false && hasAnswerTime(config.contribute.consentedAt)) {
         return false;
       }
       const count = config.telemetry?.scanCount ?? 0;
