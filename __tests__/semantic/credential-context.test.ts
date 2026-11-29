@@ -706,7 +706,7 @@ describe('CredentialContextAnalyzer', () => {
       makeFile('.mcp.json', JSON.stringify({ mcpServers: { srv: { env: { [key]: value } } } }, null, 2), 'mcp_config');
     const semCred004 = (file: AnalysisFile) => analyzer.analyze([file]).filter((f) => f.id === 'SEM-CRED-004');
 
-    it('QGF-256.AC1 does not flag a short lowercase configuration enum under a name-matched MCP env key', () => {
+    it('#857 AC1 does not flag a short lowercase configuration enum under a name-matched MCP env key', () => {
       for (const [key, value] of [
         ['AZURE_DEVOPS_AUTH_METHOD', 'pat'],
         ['AZURE_DEVOPS_AUTH_METHOD', 'oauth'],
@@ -726,7 +726,7 @@ describe('CredentialContextAnalyzer', () => {
       }
     });
 
-    it('QGF-256.AC2 STILL flags every true positive, including under an AUTH-named key (control)', () => {
+    it('#857 AC2 STILL flags every true positive, including under an AUTH-named key (control)', () => {
       // The change is a value gate, and it must not reach the all-letters
       // passphrases. The two AUTH-named keys below also match the `token`
       // alternative of SECRET_KEY_PATTERN, so they pin the value gate, not the
@@ -750,7 +750,7 @@ describe('CredentialContextAnalyzer', () => {
       }
     });
 
-    it('QGF-256.AC3 leaves the SEM-CRED-002 shapes on the same enum unmoved', () => {
+    it('#857 AC3 leaves the SEM-CRED-002 shapes on the same enum unmoved', () => {
       // The SEM-CRED-002 call sites reach these values through
       // `looksLikeSecretValue` and its 8-character floor. A suppression written
       // into the shared `isNonSecretValue` instead of the SEM-CRED-004 gate
@@ -765,7 +765,7 @@ describe('CredentialContextAnalyzer', () => {
       expect(long[0].severity).toBe('high');
     });
 
-    it('QGF-256.AC8 STILL flags a real secret under a key that SECRET_KEY_PATTERN matches only through its auth alternative', () => {
+    it('#857 AC8 STILL flags a real secret under a key that SECRET_KEY_PATTERN matches only through its auth alternative', () => {
       // `GITHUB_AUTH` and `AZURE_DEVOPS_AUTH` carry no other trigger word, so
       // removing the `auth` alternative from the key match the SEM-CRED-004
       // gate reads silences exactly these two cells.

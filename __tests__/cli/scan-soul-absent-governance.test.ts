@@ -10,7 +10,7 @@
  * same exit contract: nothing about the implementation, and that is deliberate.
  * It states the acceptance criterion in the criterion's own terms — non-zero
  * exit, an absence that is REPORTED rather than scored, and no fabricated band
- * — so the criterion is checkable without reading the ruling that produced it.
+ * — so the criterion is checkable without reading the discussion that produced it.
  * If the two files ever disagree, the older one is the record of the decision.
  *
  * ON THE WORDING. The criterion asks for a finding saying the file is ABSENT.

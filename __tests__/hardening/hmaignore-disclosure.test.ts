@@ -2,7 +2,7 @@
  * HMA-21.AC3 — per-rule disclosure and the (checkId, channel) fold.
  *
  * `secure --json` and `check --json` carry a top-level `hmaignore` key iff a
- * `.hmaignore` exists at the target, with the CA's literal shape;
+ * `.hmaignore` exists at the target, with a fixed literal shape;
  * `rules[].checkId` upper-cased, `rules[].rule` as written, `expires` only on
  * active rules; attribution first-matching-rule WITHIN the winning tier
  * (whole-path, then `<path>:<CHECK>`, then `!<CHECK>`), the absorbed narrow

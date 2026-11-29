@@ -40,7 +40,7 @@ const ACCEPT: Accept[] = [
   // matched case-insensitively, stored UPPER-CASED
   { row: 'danger.py:nemo-009 # r', channel: 'hmaignore-path-check', path: 'danger.py', checkId: 'NEMO-009', reason: 'r' },
   { row: 'skills/aria-trap/SKILL.md:AST-CRED-001 # canary telemetry', channel: 'hmaignore-path-check', path: 'skills/aria-trap/SKILL.md', checkId: 'AST-CRED-001', reason: 'canary telemetry' },
-  // the CA's row, now true (the star expression is separate from the id expression)
+  // a wildcard row that is now true (the star expression is separate from the id expression)
   { row: 'SKILL.md:SKILL-* # r', channel: 'hmaignore-path-check', path: 'SKILL.md', checkId: 'SKILL-*', reason: 'r' },
   { row: 'SKILL.md:SKILL-0* # r', channel: 'hmaignore-path-check', path: 'SKILL.md', checkId: 'SKILL-0*', reason: 'r' },
   { row: 'SKILL.md:*-001 # r', channel: 'hmaignore-path-check', path: 'SKILL.md', checkId: '*-001', reason: 'r' },

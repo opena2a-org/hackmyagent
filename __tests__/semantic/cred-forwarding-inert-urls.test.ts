@@ -46,7 +46,7 @@ const pretty = (o: unknown): string => JSON.stringify(o, null, 2);
 
 const SCHEMA = 'https://json.schemastore.org/claude-code-settings.json';
 
-/** Fixture d of the evidence brief: the exfiltrating hook is on line 9. */
+/** The exfiltrating-hook fixture: the exfiltrating hook is on line 9. */
 const REAL_EXFIL_HOOK = pretty({
   $schema: SCHEMA,
   hooks: {

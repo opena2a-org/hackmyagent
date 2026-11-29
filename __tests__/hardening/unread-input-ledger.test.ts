@@ -83,7 +83,7 @@ describe('#438 CoverageLedger records inputs discovered but not read', () => {
   it('does NOT record EISDIR — measured to fire on every real repository', async () => {
     // 9 on hackmyagent's own tree, 10 on atlas, 5 on ai-trust, and 1 on a clean
     // two-file fixture, because checks probe `.claude` / `.github` /
-    // `node_modules` as files and get a directory back. #438's design brief
+    // `node_modules` as files and get a directory back. #438's first design
     // named EISDIR as a code that SHOULD gate; counting it is a gate that fails
     // every target.
     const ledger = new CoverageLedger(TARGET);

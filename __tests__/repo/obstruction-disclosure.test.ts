@@ -171,7 +171,7 @@ describe('#588 a directory the scan cannot list is an unread input on every chan
       if (!makeUnlistable(path.join(dir, 'cfg'))) osDeclined(ctx);
       // The obstruction hides the credential, so against a control that READS
       // it the score must go up — that is #438's phenomenon, and the record is
-      // the disclosure of it. The bound the ruling pins is against the same
+      // the disclosure of it. The bound pinned here is against the same
       // tree with nothing hidden: an obstruction never scores ABOVE the benign
       // tree it obstructs.
       const control = json([...args, makeTree('d000-control', { credential: false })]);

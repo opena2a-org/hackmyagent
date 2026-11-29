@@ -279,7 +279,7 @@ describe('HMA-40: release-artifact-review over poisoned and clean tarballs', { t
   });
 
   it('HMA-40.AC3 an absent integrity manifest fails the review naming self-check-live and nothing else', () => {
-    // The fail-open class the rework ruling names: with the manifest absent
+    // The fail-open class: with the manifest absent
     // the CLI's own startup check answers dev-mode CLEAN, every smoke check
     // passes, and only self-check-live stands between that tarball and a
     // publish.

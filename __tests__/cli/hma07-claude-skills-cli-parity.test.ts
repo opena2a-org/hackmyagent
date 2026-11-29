@@ -5,7 +5,7 @@
  * secure <dir>` is the one users take. A fix that lands in the scanner but is
  * filtered, project-type-gated or noise-floored out of the CLI report is not a
  * fix a user can see, and this repo has shipped exactly that shape of
- * disagreement before (the single-file target work, #220 / audit 2026-06-01).
+ * disagreement before (the single-file target work, #220).
  *
  * Spawn-based, so it is gated on a built `dist/cli.js` exactly like the other
  * spawn suites in this directory. `assertDistFreshIfPresent` (#285) is what

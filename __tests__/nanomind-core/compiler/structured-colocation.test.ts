@@ -2,7 +2,7 @@
  * Unit tests for the structured (JSON) co-location primitives that back the
  * credential-forwarding heuristics (hackmyagent #541, #403, #559).
  *
- * These cover the pure functions only — the parts every chief ruling shares:
+ * These cover the pure functions only — the parts every credential-forwarding check shares:
  * JSONC parsing, leaf collection (keys excluded, scalar array as one leaf),
  * URL span extraction, and origin resolution. The end-to-end firing/suppression
  * behaviour is pinned in cred-forwarding-inert-urls.test.ts.

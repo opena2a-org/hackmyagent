@@ -87,7 +87,7 @@ async function scanOneFile(name: string, content: string, projectType?: ProjectT
   }
 }
 
-// R2-2 — the F3 fix (record coverage only AFTER the analyzers return) survived
+// #474 — the fix that records coverage only AFTER the analyzers return survived
 // reverting with the whole 3,520-test suite green, i.e. it was unguarded. This
 // mock makes the throw reachable from a test: `assertASTIntegrity` throws
 // `SecurityError` on a tamper-failed AST and `enrichFindings` runs in the same
@@ -148,7 +148,7 @@ describe('#456 semantic analyzer-family coverage', () => {
     it('reports 0 of 7 for the package-lock.json the bridge routes past', async () => {
       // The lockfile compiles — it counts toward `compiledArtifacts` — and then
       // hits the bridge's `continue` BEFORE the analyzer routing, so no family
-      // sees it at all. Neither #456 nor its brief anticipated this case; a
+      // sees it at all. #456 did not anticipate this case; a
       // disclosure that only handled 2-of-7 would still overstate it. Until
       // #1027 the same `continue` caught README, CHANGELOG and the rest.
       const result = await scanOneFile('package-lock.json', LOCKFILE, 'library');
@@ -466,7 +466,7 @@ describe('#456 semantic analyzer-family coverage', () => {
   });
 
   it('carries the route, which is the only way to tell WHY a family was blind', async () => {
-    // R2-3 — the field was emitted but nothing asserted it, so dropping it from
+    // #474 — the field was emitted but nothing asserted it, so dropping it from
     // the group key killed no test.
     const dir = await mkdtemp(join(tmpdir(), 'hma-fam-cov-route-'));
     try {

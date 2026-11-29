@@ -1,9 +1,9 @@
 /**
  * An in-process stand-in for the registry's HMA-stub endpoints (HMA-08).
  *
- * The registry leg of this unit — the migration, the server-side `?status=`
- * filter and `PATCH /internal/aria/hma-stubs/:id` — ships separately as
- * REG-10. Every HMA-08 test therefore runs against this, so the two legs land
+ * The registry side of HMA-08 — the migration, the server-side `?status=`
+ * filter and `PATCH /internal/aria/hma-stubs/:id` — ships separately in the
+ * registry. Every HMA-08 test therefore runs against this (#689), so the two sides land
  * independently and no test in this repo needs a live registry.
  *
  * It RECORDS as much as it answers. Half of what this unit promises is about

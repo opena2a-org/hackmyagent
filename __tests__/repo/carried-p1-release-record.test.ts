@@ -20,8 +20,8 @@
  *      Unreleased section sitting above a `0.32.0` package version is what it
  *      looks like — and it is what keeps `hackmyagentVersion` in every JSON
  *      report from claiming a version that was never published. Publishing,
- *      tagging and cutting the dated section are the release seat's, not this
- *      unit's.
+ *      tagging and cutting the dated section belong to the release, not to this
+ *      change.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -125,7 +125,7 @@ describe('HMA-01.AC6: no third carry, no widened corroborator, no publish', () =
     expect(
       PKG.version,
       'package.json names a version with no dated changelog section — cutting the release '
-        + 'and publishing belong to the release seat, not to a fix unit',
+        + 'and publishing belong to the release, not to a fix',
     ).toBe(newestDated![1]);
   });
 });
