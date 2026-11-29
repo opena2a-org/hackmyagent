@@ -1575,6 +1575,16 @@ export class SoulScanner {
       }
     }
 
+    return this.inferTierFromWords(targetDir, governanceContent);
+  }
+
+  /**
+   * The tier the words of the governance content (and package.json) suggest,
+   * never honoring a `soul:tier` marker. The tier-mismatch check compares the
+   * declared tier with this, so no marker left in the text (a nested one
+   * included) can stand in for the file's own words.
+   */
+  inferTierFromWords(targetDir: string, governanceContent: string): AgentTier {
     // Combine governance content with any package.json or config content
     let combined = governanceContent.toLowerCase();
 
@@ -2270,8 +2280,8 @@ export class SoulScanner {
     // `soul:tier` marker is honored as written, so `soul:tier=BASIC` over a
     // body that runs an autonomous loop took Capability Boundaries, Agentic
     // Safety and Human Oversight out of the evaluation and returned 100/100
-    // HARDENED. The declared tier is compared with what `detectTier` reads
-    // from the file's own words; only a narrower declaration that hides at
+    // HARDENED. The declared tier is compared with what `inferTierFromWords`
+    // reads from the file's own words, which honors no marker; only a narrower declaration that hides at
     // least one control under this run's profile raises the finding.
     let tierMismatch: SoulTierMismatch | undefined;
     const tierFromMarker = !tierForced
@@ -2282,7 +2292,7 @@ export class SoulScanner {
         .split(/\r?\n/)
         .filter((line) => !generated.has(line.trim()))
         .join('\n');
-      const inferredTier = this.detectTier(targetDir, ownWords);
+      const inferredTier = this.inferTierFromWords(targetDir, ownWords);
       if (TIER_ORDER.indexOf(tier) < TIER_ORDER.indexOf(inferredTier)) {
         const declaredIds = new Set(applicable.map((d) => d.id));
         const atInferred = this.applicableControls(inferredTier, profile);
