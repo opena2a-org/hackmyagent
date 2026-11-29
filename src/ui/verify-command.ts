@@ -124,7 +124,10 @@ export function generateVerifyCommand(
 ): string | undefined {
   if (!f.file) return undefined;
 
-  const line = firstLineFromEvidence(f.evidence) ?? f.line;
+  // Evidence that holds text but no line (`n: 0`, see
+  // `semantic/structural/evidence.ts`) defers to the line the boundary placed.
+  const cited = firstLineFromEvidence(f.evidence);
+  const line = isUsableLine(cited) ? cited : f.line;
   if (!isUsableLine(line)) return undefined;
 
   if (f.commit !== undefined) return historyVerifyCommand(f.commit, f.file, line, scanRoot);

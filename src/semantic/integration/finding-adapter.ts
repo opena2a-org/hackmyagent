@@ -85,7 +85,14 @@ const CATEGORY_LABELS: Record<string, string> = {
  * `resolveFindingLine` returns at step 1 without consulting `rawContent`:
  * `SEM-CRED-001`, `SEM-CRED-004`, `SEM-MCP-001..004`, `SEM-MCP-007/008`,
  * `SEM-PERM-001/003` and the bounded `SEM-INST-001`. A detector that cannot
- * confirm the line it would cite records no evidence for that finding.
+ * confirm the line it would cite records no line evidence for that finding.
+ *
+ * One positive finding reaches the trigger search: SEM-MCP-008 when its
+ * server's key is not written the way `JSON.stringify` writes the name. It
+ * carries no line and evidence with `n: 0` holding the offending argument as
+ * written, so its line comes from `rawContent` or not at all. That is why the
+ * reader at both `hardening/scanner.ts` call sites matters; it is pinned by
+ * `__tests__/hardening/semantic-line-real-scan.test.ts`.
  *
  * Absence and aggregate findings are UNLOCATED by design and set no `evidence`:
  * `SEM-MCP-005/006` (properties of the whole set of servers), `SEM-INST-003`

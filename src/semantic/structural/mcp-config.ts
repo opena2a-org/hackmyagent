@@ -12,7 +12,7 @@
 
 import type { SemanticFinding, AnalysisFile, McpServerConfig } from '../types';
 import { MCP_SERVER_MAP_KEYS } from '../../mcp-clients';
-import { positiveEvidenceAt, lineHolds } from './evidence';
+import { positiveEvidenceAt, lineHolds, verbatimEvidence } from './evidence';
 
 /**
  * Paths that indicate overprivileged filesystem scope.
@@ -580,6 +580,7 @@ export class McpConfigAnalyzer {
     const bootstrapPattern = /\bcurl\b[^|]*\|\s*(?:sh|bash)|\bwget\b[^|]*\|\s*(?:sh|bash)|bash\s+<\s*\(curl/i;
     if (bootstrapPattern.test(allArgs)) {
       const bootstrapLine = serverKeyLine(locate(), serverName);
+      const why = `Server "${serverName}" runs a remote install script piped into a shell (curl|sh or similar); the entry starts on this line.`;
       findings.push({
         id: 'SEM-MCP-008',
         title: 'Remote code execution via bootstrap script',
@@ -595,14 +596,35 @@ export class McpConfigAnalyzer {
         layer: 2,
         autoFixable: false,
         attackClass: 'MCP-SUPPLY-CHAIN',
-        evidence: positiveEvidenceAt(
-          file.content,
-          bootstrapLine,
-          `Server "${serverName}" runs a remote install script piped into a shell (curl|sh or similar); the entry starts on this line.`
-        ),
+        evidence: bootstrapLine !== undefined
+          ? positiveEvidenceAt(file.content, bootstrapLine, why)
+          : this.bootstrapVerbatim(file, config, bootstrapPattern),
       });
     }
     return findings;
+  }
+
+  /**
+   * When the server's key line is unknown (the key is not written the way
+   * `JSON.stringify` writes the name), the one element of `command`/`args`
+   * that runs the bootstrap on its own, as `JSON.stringify` writes it, with
+   * no line: the scanner boundary places it only when it occurs exactly once
+   * in the file. Undefined when the pattern spans elements or the element is
+   * written another way in the file.
+   */
+  private bootstrapVerbatim(
+    file: AnalysisFile,
+    config: McpServerConfig,
+    bootstrapPattern: RegExp
+  ): SemanticFinding['evidence'] {
+    const elements = [config.command, ...(config.args || [])];
+    const element = elements.find((e) => typeof e === 'string' && bootstrapPattern.test(e));
+    if (element === undefined) return undefined;
+    return verbatimEvidence(
+      file.content,
+      JSON.stringify(element),
+      'This argument runs a remote install script piped into a shell (curl|sh or similar).'
+    );
   }
 
   /**
