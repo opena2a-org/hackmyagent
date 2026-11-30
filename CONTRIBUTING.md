@@ -133,27 +133,31 @@ scope, and the report's `Scope` line counts the findings they exclude. It has no
 a check across the tree, and each rule that narrows one check to one file names a file that
 exists. `__tests__/hmaignore-scope-only.test.ts` enforces both.
 
-The scan reports MEDIUM `SANDBOX-001` Container Isolation on `Dockerfile`. There is no file of
-that name at the root: `Dockerfile` is the path the fix would create. The check passes when the
-scanned root holds a `Dockerfile`, `docker-compose.yml` or `docker-compose.yaml`, and this
-repository has none at its root on purpose:
+`SANDBOX-001` Container Isolation reads a `Dockerfile`, `docker-compose.yml` or
+`docker-compose.yaml` at the scanned root. This repository has one of them, the root
+`Dockerfile`, so the check passes, and `SANDBOX-002` and `PROC-001` find its `USER node` line
+and pass as well. That `Dockerfile` builds `dist` from `src` and runs the CLI as the
+unprivileged `node` user:
 
-- hackmyagent ships as an npm package. The `files` list in `package.json` is `dist`,
-  `README.md` and `LICENSE`. The CLI, and `mcp-serve` when an MCP client starts it, run as a
-  local process with the permissions of the user who starts them. `mcp-serve --root` names the
-  directories its tools may read.
-- This repository publishes no container image. Its one Dockerfile,
-  `docs/vhs/docker/Dockerfile`, builds the image that records the terminal demos in `docs/vhs/`.
-  It is not in the npm package, and `SANDBOX-001` does not read it because it is not at the
-  root.
-- A user who wants the scanner isolated from their machine can run it inside a container of
-  their own.
+```bash
+docker build -t hackmyagent .
+docker run --rm --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD":/scan:ro hackmyagent secure /scan
+```
 
-The finding is left visible rather than suppressed. If a `Dockerfile` is added at the root,
-`SANDBOX-001` passes on it and `SANDBOX-002` then checks it for a non-root `USER`, and
-`__tests__/docs/contributing-self-scan.test.ts` fails. That test checks the tree, not this
-section: the change that adds a container file updates both this section and the expectations
-in that test.
+- hackmyagent ships as an npm package, and that stays the supported install. The `files` list
+  in `package.json` is `dist`, `README.md` and `LICENSE`, so neither Dockerfile is in the
+  package. The root `Dockerfile` is a way to run a scan isolated from the rest of the machine,
+  reading only the directory mounted at `/scan`; this repository publishes no image built from
+  it.
+- The other Dockerfile, `docs/vhs/docker/Dockerfile`, builds the image that records the
+  terminal demos in `docs/vhs/`. `SANDBOX-001` does not read it because it is not at the root.
+
+`__tests__/docs/contributing-self-scan.test.ts` checks the tree against this section: the root
+`Dockerfile` runs as a user other than root, and the tracked container files are the two above.
+If a container file is added, removed or moved, that test fails. That test checks the tree, not
+this section: the change that adds a container file updates both this section and the
+expectations in that test.
 
 ## Code style
 
