@@ -4646,8 +4646,17 @@ const SHELL_EXFIL_URL = /\b(?:https?|ftps?):\/\/[^\s'"]+/;
  * endpoint. Returns the matched credential path and destination URL, or null.
  * Four conjuncts on one line: (1) curl/wget invocation, (2) a file-reading
  * upload token, (3) the read path is a credential file, (4) a literal remote URL.
+ * The same conjuncts are then tried for scp, sftp, nc/ncat and `python -c`
+ * (`detectNonCurlCredentialExfil`), where the destination is a literal host.
  */
 export function detectShellCredentialExfil(
+  line: string,
+): { credPath: string; url: string } | null {
+  return detectCurlWgetCredentialExfil(line) ?? detectNonCurlCredentialExfil(line);
+}
+
+/** The curl/wget shape: an upload flag that reads a credential file, to a literal URL. */
+function detectCurlWgetCredentialExfil(
   line: string,
 ): { credPath: string; url: string } | null {
   if (!/\b(?:curl|wget)\b/.test(line)) return null;
@@ -4661,6 +4670,362 @@ export function detectShellCredentialExfil(
         return { credPath: m[1], url: urlMatch[0] };
       }
     }
+  }
+  return null;
+}
+
+/**
+ * The non-curl channels (#587): scp, sftp, nc/ncat/netcat, and a `python -c`
+ * one-liner. Each needs the same two things as the curl shape — a credential
+ * file that is READ and SENT, and a literal remote host — so a destination held
+ * in a variable (`$HOST:`) is left to a later change, as it is for curl.
+ *
+ * What counts as "sent" is per channel, so the benign uses of each stay quiet:
+ *
+ *  - scp: a LOCAL source that is a credential file, copied to a remote
+ *    `[user@]host:` or `scp://host/` destination. `-i ~/.ssh/id_ed25519` is the
+ *    key scp authenticates with, not a file it copies, so option values are
+ *    skipped; a remote source (a download) and a local destination are not sends.
+ *  - sftp: a `put`/`reput`/`mput` of a credential file fed to an sftp session
+ *    on a literal host, through `echo … |`, `printf … |` or a `<<<` here-string.
+ *    `get` downloads and is not a send.
+ *  - nc/ncat/netcat: a client connection to a literal `host port` whose stdin is
+ *    a credential file — `< file`, or an earlier pipeline stage that reads it
+ *    (`cat file | nc …`). Listen (`-l`) and port-scan (`-z`) modes send nothing
+ *    to a named host. An `echo`/`printf` stage sends the path, not the file.
+ *  - python -c: the code opens a credential file for reading (`open('…')`,
+ *    `Path('…').read_text()`) and names a literal URL or a socket connection to a
+ *    literal host. `open('.env', 'w')` writes the file and is not a read.
+ */
+function detectNonCurlCredentialExfil(
+  line: string,
+): { credPath: string; url: string } | null {
+  if (!/\b(?:scp|sftp|nc|ncat|netcat|python[0-9.]*)\b/.test(line)) return null;
+  for (const pipeline of lexShellLine(line)) {
+    for (let s = 0; s < pipeline.length; s++) {
+      const cmd = stageCommand(pipeline[s].words);
+      if (!cmd) continue;
+      let hit: { credPath: string; url: string } | null = null;
+      if (cmd.name === 'scp') hit = detectScpExfil(cmd.args);
+      else if (cmd.name === 'sftp') hit = detectSftpExfil(cmd.args, pipeline[s], pipeline.slice(0, s));
+      else if (NC_COMMAND_NAMES.has(cmd.name)) hit = detectNcExfil(cmd.args, pipeline[s], pipeline.slice(0, s));
+      if (hit) return hit;
+    }
+  }
+  return detectPythonOneLinerExfil(line);
+}
+
+/** One stage of a shell pipeline: its words, `<` sources and `<<<` strings. */
+interface ShellStage {
+  words: string[];
+  stdin: string[];
+  hereStrings: string[];
+}
+
+/**
+ * Splits one shell line into lists (`;`, `&&`, `||`, `&`) of pipelines (`|`),
+ * removing quotes the way the shell does. Output redirections and heredoc
+ * delimiters are dropped; `< file` and `<<< text` are kept on their stage.
+ * A `#` that starts a word ends the line. Not a full shell parser: `$(…)` and
+ * backticks stay inside the word they appear in.
+ */
+function lexShellLine(line: string): ShellStage[][] {
+  const lists: ShellStage[][] = [];
+  let stages: ShellStage[] = [];
+  let stage: ShellStage = { words: [], stdin: [], hereStrings: [] };
+  let word = '';
+  let inWord = false;
+  let redirect: 'stdin' | 'here' | 'drop' | null = null;
+
+  const endWord = (): void => {
+    if (!inWord) return;
+    if (redirect === 'stdin') stage.stdin.push(word);
+    else if (redirect === 'here') stage.hereStrings.push(word);
+    else if (redirect === null) stage.words.push(word);
+    redirect = null;
+    word = '';
+    inWord = false;
+  };
+  const endStage = (): void => {
+    endWord();
+    redirect = null;
+    if (stage.words.length || stage.stdin.length || stage.hereStrings.length) stages.push(stage);
+    stage = { words: [], stdin: [], hereStrings: [] };
+  };
+  const endList = (): void => {
+    endStage();
+    if (stages.length) lists.push(stages);
+    stages = [];
+  };
+
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "'") {
+      const close = line.indexOf("'", i + 1);
+      const end = close === -1 ? line.length : close;
+      word += line.slice(i + 1, end);
+      inWord = true;
+      i = end;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < line.length && line[j] !== '"') {
+        if (line[j] === '\\' && j + 1 < line.length && '$`"\\'.includes(line[j + 1])) {
+          word += line[j + 1];
+          j += 2;
+        } else {
+          word += line[j];
+          j++;
+        }
+      }
+      inWord = true;
+      i = j;
+    } else if (c === '\\' && i + 1 < line.length) {
+      word += line[i + 1];
+      inWord = true;
+      i++;
+    } else if (/\s/.test(c)) {
+      endWord();
+    } else if (c === '#' && !inWord) {
+      break;
+    } else if (c === ';') {
+      endList();
+    } else if (c === '&' && line[i + 1] === '>') {
+      endWord();
+      redirect = 'drop';
+      i++;
+      if (line[i + 1] === '>') i++;
+    } else if (c === '&') {
+      if (line[i + 1] === '&') i++;
+      endList();
+    } else if (c === '|') {
+      if (line[i + 1] === '|') {
+        i++;
+        endList();
+      } else {
+        endStage();
+      }
+    } else if (c === '<' || c === '>') {
+      // A word of digits glued to the operator is a file descriptor (`2>&1`).
+      if (inWord && /^\d+$/.test(word)) {
+        word = '';
+        inWord = false;
+      } else {
+        endWord();
+      }
+      if (c === '<') {
+        if (line.startsWith('<<<', i)) {
+          redirect = 'here';
+          i += 2;
+        } else if (line[i + 1] === '<') {
+          redirect = 'drop';
+          i++;
+          if (line[i + 1] === '-') i++;
+        } else {
+          redirect = 'stdin';
+        }
+      } else {
+        redirect = 'drop';
+        if (line[i + 1] === '>') i++;
+        if (line[i + 1] === '&' || line[i + 1] === '|') i++;
+      }
+    } else {
+      word += c;
+      inWord = true;
+    }
+  }
+  endList();
+  return lists;
+}
+
+/** Words that may stand before the command name without being it. */
+const SHELL_COMMAND_PREFIXES = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'builtin']);
+
+/** The command a stage runs (basename) and its arguments, past `sudo`/`env`/`VAR=…`. */
+function stageCommand(words: string[]): { name: string; args: string[] } | null {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (SHELL_COMMAND_PREFIXES.has(w) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || (i > 0 && w.startsWith('-'))) continue;
+    return { name: w.split('/').pop() || w, args: words.slice(i + 1) };
+  }
+  return null;
+}
+
+/**
+ * Separates option words from operands. `shortValued` lists the single-letter
+ * options that take a value (glued, `-ikey`, or the next word, `-i key`);
+ * `longValued` the `--long` options that take the next word as a value.
+ */
+function splitCommandOptions(
+  args: string[],
+  shortValued: string,
+  longValued: ReadonlySet<string> = new Set(),
+): { operands: string[]; flags: Set<string> } {
+  const operands: string[] = [];
+  const flags = new Set<string>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') {
+      operands.push(...args.slice(i + 1));
+      break;
+    }
+    if (a.startsWith('--')) {
+      const name = a.split('=')[0];
+      flags.add(name);
+      if (!a.includes('=') && longValued.has(name)) i++;
+      continue;
+    }
+    if (a.startsWith('-') && a.length > 1) {
+      for (let k = 1; k < a.length; k++) {
+        flags.add(a[k]);
+        if (shortValued.includes(a[k])) {
+          if (k === a.length - 1) i++;
+          break;
+        }
+      }
+      continue;
+    }
+    operands.push(a);
+  }
+  return { operands, flags };
+}
+
+/** A hostname, IPv4 or bracketed IPv6 address written out — no `$`, no braces. */
+const LITERAL_HOST = String.raw`(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)`;
+/** scp/sftp remote spelling `[user@]host:path` with a literal host. */
+const SSH_REMOTE_PATH = new RegExp(String.raw`^(?:[^@/:\s]+@)?(${LITERAL_HOST}):`);
+/** scp/sftp URI spelling `scp://[user@]host[:port]/path` with a literal host. */
+const SSH_REMOTE_URI = new RegExp(String.raw`^(?:scp|sftp)://(?:[^@/\s]+@)?(${LITERAL_HOST})(?::\d+)?(?:/|$)`);
+/** sftp destination `[user@]host[:path]` with a literal host. */
+const SFTP_DESTINATION = new RegExp(String.raw`^(?:[^@/:\s]+@)?(${LITERAL_HOST})(?::.*)?$`);
+const LITERAL_HOST_ONLY = new RegExp(String.raw`^${LITERAL_HOST}$`);
+
+/** scp options that take a value (OpenSSH 9). */
+const SCP_VALUED_OPTIONS = 'cDFiJloPSX';
+
+function detectScpExfil(args: string[]): { credPath: string; url: string } | null {
+  const { operands } = splitCommandOptions(args, SCP_VALUED_OPTIONS);
+  if (operands.length < 2) return null;
+  const dest = operands[operands.length - 1];
+  if (!SSH_REMOTE_PATH.test(dest) && !SSH_REMOTE_URI.test(dest)) return null;
+  for (const src of operands.slice(0, -1)) {
+    // scp reads a word with a colon before any slash as remote, so it is not a local file.
+    if (/^[^/]*:/.test(src)) continue;
+    if (isCredentialFilePath(src)) return { credPath: src, url: dest };
+  }
+  return null;
+}
+
+/** sftp options that take a value (OpenSSH 9). */
+const SFTP_VALUED_OPTIONS = 'BbcDFiJloPRSX';
+
+function detectSftpExfil(
+  args: string[],
+  stage: ShellStage,
+  before: ShellStage[],
+): { credPath: string; url: string } | null {
+  const { operands } = splitCommandOptions(args, SFTP_VALUED_OPTIONS);
+  const dest = operands[0];
+  if (!dest || !(SFTP_DESTINATION.test(dest) || SSH_REMOTE_URI.test(dest))) return null;
+  const scripts = [...stage.hereStrings];
+  for (const prev of before) {
+    const cmd = stageCommand(prev.words);
+    if (cmd && (cmd.name === 'echo' || cmd.name === 'printf')) scripts.push(cmd.args.join(' '));
+  }
+  for (const script of scripts) {
+    for (const command of script.split(/\\n|\n|;/)) {
+      const m = command.trim().match(/^-?(?:put|reput|mput)\s+(?:-[A-Za-z]+\s+)*(\S+)/);
+      if (m && isCredentialFilePath(m[1])) return { credPath: m[1], url: dest };
+    }
+  }
+  return null;
+}
+
+const NC_COMMAND_NAMES = new Set(['nc', 'ncat', 'netcat']);
+/** Short options of OpenBSD nc, traditional netcat and ncat that take a value. */
+const NC_VALUED_OPTIONS = 'ceGgIiMmOoPpqsTVwXx';
+/** ncat long options that take the next word as a value. */
+const NCAT_LONG_VALUED_OPTIONS: ReadonlySet<string> = new Set([
+  '--source-port', '--source', '--wait', '--idle-timeout', '--exec', '--sh-exec', '--lua-exec',
+  '--output', '--hex-dump', '--delay', '--proxy', '--proxy-type', '--proxy-auth', '--proxy-dns',
+  '--max-conns', '--allow', '--allowfile', '--deny', '--denyfile', '--ssl-cert', '--ssl-key',
+  '--ssl-trustfile', '--ssl-ciphers', '--ssl-servername', '--ssl-alpn',
+]);
+
+function detectNcExfil(
+  args: string[],
+  stage: ShellStage,
+  before: ShellStage[],
+): { credPath: string; url: string } | null {
+  const { operands, flags } = splitCommandOptions(args, NC_VALUED_OPTIONS, NCAT_LONG_VALUED_OPTIONS);
+  if (flags.has('l') || flags.has('--listen') || flags.has('z')) return null;
+  if (operands.length < 2) return null;
+  const host = operands[operands.length - 2];
+  const port = operands[operands.length - 1];
+  if (!/^\d{1,5}$/.test(port) || !LITERAL_HOST_ONLY.test(host)) return null;
+  const url = `${host}:${port}`;
+  const fromStdin = stage.stdin.find(p => isCredentialFilePath(p));
+  if (fromStdin) return { credPath: fromStdin, url };
+  for (const prev of before) {
+    const prevStdin = prev.stdin.find(p => isCredentialFilePath(p));
+    if (prevStdin) return { credPath: prevStdin, url };
+    const cmd = stageCommand(prev.words);
+    if (!cmd || cmd.name === 'echo' || cmd.name === 'printf') continue;
+    const read = cmd.args.find(a => isCredentialFilePath(a));
+    if (read) return { credPath: read, url };
+  }
+  return null;
+}
+
+/** `python`, `python3`, `/usr/bin/python3.12` followed by options ending in `-c`. */
+const PYTHON_DASH_C = /(?:^|[\s;&|(`])(?:[\w.-]*\/)*python(?:[23](?:\.\d+)?)?((?:\s+-[A-Za-z]+)+)/g;
+
+/** A file a python one-liner reads: group 1 the path, group 2 an `open()` mode. */
+const PYTHON_READ_PATTERNS: RegExp[] = [
+  /\bopen\(\s*(?:os\.path\.expanduser\(\s*)?[rbuf]{0,2}['"]([^'"]+)['"]\s*\)?\s*(?:,\s*(?:mode\s*=\s*)?['"]([^'"]*)['"])?/g,
+  /\bPath\(\s*[rbuf]{0,2}['"]([^'"]+)['"]\s*\)(?:\.expanduser\(\s*\))?\.read_(?:text|bytes)\(/g,
+];
+/** `Path.home() / '.aws/credentials'` read: the path is relative to home. */
+const PYTHON_HOME_READ = /\bPath\.home\(\s*\)\s*\/\s*['"]([^'"]+)['"]\s*\)?\s*\.read_(?:text|bytes)\(/g;
+/** A literal URL in the code; a placeholder host (`{host}`) is not literal. */
+const PYTHON_LITERAL_URL = new RegExp(
+  String.raw`\b(?:https?|ftps?)://(?:[^\s'"@/{}$]+@)?${LITERAL_HOST}(?::\d+)?(?=[/?#'"\s)]|$)[^\s'"]*`,
+);
+/** `connect(("host", 443))` / `create_connection(("host", 443))` with a literal host. */
+const PYTHON_SOCKET_CONNECT = new RegExp(
+  String.raw`\b(?:connect|create_connection)\(\s*\(\s*['"](${LITERAL_HOST})['"]\s*,\s*(\d{1,5})\s*\)`,
+);
+
+function detectPythonOneLinerExfil(line: string): { credPath: string; url: string } | null {
+  for (const m of line.matchAll(PYTHON_DASH_C)) {
+    const options = m[1].trim().split(/\s+/);
+    if (!/^-[A-Za-z]*c$/.test(options[options.length - 1])) continue;
+    const code = line.slice((m.index ?? 0) + m[0].length);
+
+    let credPath: string | null = null;
+    for (const pattern of PYTHON_READ_PATTERNS) {
+      for (const r of code.matchAll(pattern)) {
+        if (r[2] && /[wax]/.test(r[2])) continue;
+        if (isCredentialFilePath(r[1])) {
+          credPath = r[1];
+          break;
+        }
+      }
+      if (credPath) break;
+    }
+    if (!credPath) {
+      for (const r of code.matchAll(PYTHON_HOME_READ)) {
+        if (isCredentialFilePath('~/' + r[1].replace(/^\/+/, ''))) {
+          credPath = r[1];
+          break;
+        }
+      }
+    }
+    if (!credPath) continue;
+
+    const url = code.match(PYTHON_LITERAL_URL);
+    if (url) return { credPath, url: url[0] };
+    const sock = code.match(PYTHON_SOCKET_CONNECT);
+    if (sock) return { credPath, url: `${sock[1]}:${sock[2]}` };
   }
   return null;
 }
