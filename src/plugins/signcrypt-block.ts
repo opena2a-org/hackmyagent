@@ -5,8 +5,15 @@
  * own scan all decide "is this file signed" here, so the three can never
  * disagree. A file is signed only when it ends in a complete block whose
  * `pinned_hash` is the sha256 of the bytes before the block and whose
- * `opena2a_signature` is an Ed25519 signature over that hash, verifying under
- * the block's own `signer` key.
+ * `opena2a_signature` is an Ed25519 signature over that hash and the block's
+ * `signed_at` and `expires_at`, verifying under the block's `signer` key, and
+ * that key is one the person running the scan trusts.
+ *
+ * The `signer` field is the block's own claim, so it decides nothing by itself:
+ * whoever edits a file can generate a key pair, sign with it and name it. The
+ * trusted keys come from outside the scanned tree (`trustedSignersFor`). The
+ * timestamps sit inside the signed bytes so an altered `signed_at` or
+ * `expires_at` breaks the signature instead of riding along unsigned.
  *
  * Everything else is unsigned, however signature-like it looks: a bare
  * `opena2a_signature:` field, `opena2a_signature: unsigned`, an
@@ -17,6 +24,7 @@
  */
 import { verify } from '@opena2a/aim-core';
 import * as crypto from 'crypto';
+import { resolveProjectStore, storedIdentityPublicKey } from '../store/project-store';
 
 export const SIGNCRYPT_OPEN = '<!-- opena2a:signcrypt -->';
 export const SIGNCRYPT_CLOSE = '<!-- /opena2a:signcrypt -->';
@@ -44,7 +52,8 @@ export interface SigncryptBlockFields {
 /**
  * Why a file did not verify. `unverified` means the block's hash still
  * matches the content but no signature verifies over it: the file is pinned,
- * not signed.
+ * not signed. `untrusted-signer` means the signature verifies under the
+ * block's key but the person running the scan does not trust that key.
  */
 export type UnsignedReason =
   | 'no-block'
@@ -52,7 +61,8 @@ export type UnsignedReason =
   | 'content-after-block'
   | 'malformed-block'
   | 'hash-mismatch'
-  | 'unverified';
+  | 'unverified'
+  | 'untrusted-signer';
 
 export type SignatureVerdict =
   | { signed: true; signer: string; hash: string }
@@ -71,6 +81,37 @@ export function buildSigncryptBlock(fields: SigncryptBlockFields): string {
     `expires_at: ${fields.expiresAt}`,
     SIGNCRYPT_CLOSE,
   ].join('\n') + '\n';
+}
+
+/** Environment setting: base64 signer keys, separated by commas or whitespace. */
+export const TRUSTED_SIGNERS_ENV = 'OPENA2A_TRUSTED_SIGNERS';
+
+/**
+ * The exact bytes an Ed25519 signature covers: the content hash and both
+ * timestamps. The writer and the verifier both build them here.
+ */
+export function signcryptSignedBytes(hash: string, signedAt: string, expiresAt: string): Buffer {
+  return Buffer.from(['opena2a-signcrypt-v1', hash, signedAt, expiresAt].join('\n'), 'utf8');
+}
+
+/**
+ * The signer keys the person running the scan trusts for `target`: the
+ * identity in the project's user store, which `fix-all --with-aim` signs with,
+ * and any keys in `OPENA2A_TRUSTED_SIGNERS`. Nothing here is read from the
+ * scanned tree.
+ */
+export function trustedSignersFor(target: string): string[] {
+  const keys: string[] = [];
+  try {
+    const key = storedIdentityPublicKey(resolveProjectStore(target).identityPath);
+    if (key) keys.push(key);
+  } catch {
+    // No resolvable store: no stored identity to trust.
+  }
+  for (const key of (process.env[TRUSTED_SIGNERS_ENV] ?? '').split(/[\s,]+/)) {
+    if (key) keys.push(key);
+  }
+  return keys;
 }
 
 interface LocatedBlock {
@@ -105,7 +146,12 @@ export function sha256Hex(content: string): string {
   return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
-export function verifySigncryptSignature(content: string): SignatureVerdict {
+const BLOCK_FIELDS = new Set(['pinned_hash', 'opena2a_signature', 'signer', 'signed_at', 'expires_at']);
+
+export function verifySigncryptSignature(
+  content: string,
+  trustedSigners: readonly string[],
+): SignatureVerdict {
   const located = locateBlock(content);
   if (typeof located === 'string') return { signed: false, reason: located };
 
@@ -118,6 +164,8 @@ export function verifySigncryptSignature(content: string): SignatureVerdict {
     const key = line.slice(0, colon);
     // A repeated field leaves two readings of one block; take neither.
     if (fields.has(key)) return { signed: false, reason: 'malformed-block' };
+    // A field the signature does not cover would be unsigned text in a signed block.
+    if (!BLOCK_FIELDS.has(key)) return { signed: false, reason: 'malformed-block' };
     fields.set(key, line.slice(colon + 1).trim());
   }
 
@@ -128,6 +176,9 @@ export function verifySigncryptSignature(content: string): SignatureVerdict {
 
   const signatureHex = fields.get('opena2a_signature') ?? '';
   const signer = fields.get('signer') ?? '';
+  const signedAt = fields.get('signed_at') ?? '';
+  const expiresAt = fields.get('expires_at') ?? '';
+  if (!signedAt || !expiresAt) return { signed: false, reason: 'malformed-block' };
   if (!SIGNATURE_HEX.test(signatureHex) || !SIGNER_BASE64.test(signer)) {
     return { signed: false, reason: 'unverified' };
   }
@@ -135,11 +186,13 @@ export function verifySigncryptSignature(content: string): SignatureVerdict {
   if (publicKey.length !== 32) return { signed: false, reason: 'unverified' };
   let ok = false;
   try {
-    ok = verify(Buffer.from(hash, 'hex'), Buffer.from(signatureHex, 'hex'), publicKey);
+    ok = verify(signcryptSignedBytes(hash, signedAt, expiresAt), Buffer.from(signatureHex, 'hex'), publicKey);
   } catch {
     ok = false;
   }
-  return ok ? { signed: true, signer, hash } : { signed: false, reason: 'unverified' };
+  if (!ok) return { signed: false, reason: 'unverified' };
+  if (!trustedSigners.includes(signer)) return { signed: false, reason: 'untrusted-signer' };
+  return { signed: true, signer, hash };
 }
 
 /** One clause for a finding message: why a file reads as unsigned. */
@@ -156,6 +209,8 @@ export function describeUnsigned(reason: UnsignedReason): string {
     case 'hash-mismatch':
       return 'the file changed after it was signed';
     case 'unverified':
-      return 'the signcrypt block pins a hash but carries no signature that verifies under its signer key';
+      return 'the signcrypt block pins a hash but carries no signature that verifies under its signer key and timestamps';
+    case 'untrusted-signer':
+      return `the signcrypt block is signed by a key that is not trusted; add the signer key to ${TRUSTED_SIGNERS_ENV} to trust it`;
   }
 }

@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { HardeningScanner } from '../../src/hardening/scanner';
 import { SignCryptPlugin } from '../../src/plugins/signcrypt';
-import { verifySigncryptSignature } from '../../src/plugins/signcrypt-block';
+import { trustedSignersFor, verifySigncryptSignature } from '../../src/plugins/signcrypt-block';
 import { signcryptSigned, signingPlugin, testSigner } from '../helpers/signcrypt-signed';
 import { tempDir } from '../helpers/temp-dir';
 
@@ -102,7 +102,7 @@ describe('#269 SKILL-001 reads unsigned unless a signature verifies', () => {
     const { plugin, publicKey, dataDir } = await signingPlugin();
     dirs.push(dataDir);
     await plugin.fix(dir);
-    expect(verifySigncryptSignature(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'))).toEqual(
+    expect(verifySigncryptSignature(readFileSync(path.join(dir, 'SKILL.md'), 'utf8'), trustedSignersFor(dir))).toEqual(
       expect.objectContaining({ signed: true, signer: publicKey }),
     );
 
@@ -118,7 +118,7 @@ describe('#269 SKILL-001 reads unsigned unless a signature verifies', () => {
   });
 
   it('the string signer produces the same verifiable block as the plugin', () => {
-    const verdict = verifySigncryptSignature(signcryptSigned(BODY));
+    const verdict = verifySigncryptSignature(signcryptSigned(BODY), [testSigner().publicKey]);
     expect(verdict).toEqual(expect.objectContaining({ signed: true, signer: testSigner().publicKey }));
   });
 });
@@ -153,5 +153,74 @@ describe('#269 --fix no longer writes an unkeyed self-digest', () => {
     expect(finding.passed).toBe(false);
     expect(finding.fixable).toBe(false);
     expect(finding.fixed).toBeFalsy();
+  });
+});
+
+describe('#924 the signer is one the person trusts, and the timestamps are signed', () => {
+  const stranger = testSigner('an-untrusted-signer');
+  const TRUSTED = [testSigner().publicKey];
+
+  it('a block signed by the file author\'s own key reads unsigned in SKILL-001, HEARTBEAT-003 and the plugin', async () => {
+    const dir = tree({
+      'SKILL.md': signcryptSigned(BODY, stranger),
+      'HEARTBEAT.md': signcryptSigned('# Heartbeat\nevery: 4h\n', stranger),
+    });
+    const skill = await check(dir, 'SKILL-001');
+    expect(skill.passed).toBe(false);
+    expect(skill.message).toMatch(/not trusted/);
+    expect((await check(dir, 'HEARTBEAT-003')).passed).toBe(false);
+    expect(await pluginSaysSigned(dir, 'SKILL-001')).toBe(false);
+    expect(await pluginSaysSigned(dir, 'HEARTBEAT-003')).toBe(false);
+  });
+
+  it('the same block reads signed once the person trusts its key, and not for another key', () => {
+    const content = signcryptSigned(BODY, stranger);
+    expect(verifySigncryptSignature(content, [stranger.publicKey])).toEqual(
+      expect.objectContaining({ signed: true, signer: stranger.publicKey }),
+    );
+    expect(verifySigncryptSignature(content, TRUSTED)).toEqual({ signed: false, reason: 'untrusted-signer' });
+    expect(verifySigncryptSignature(content, [])).toEqual({ signed: false, reason: 'untrusted-signer' });
+  });
+
+  it('a key in the scanned tree names no trust: the block\'s own signer field adds nothing', async () => {
+    const dir = tree({
+      'SKILL.md': signcryptSigned(BODY, stranger),
+      '.opena2a/aim/identity.json': JSON.stringify({ publicKey: stranger.publicKey, secretKey: 'x' }),
+    });
+    expect((await check(dir, 'SKILL-001')).passed).toBe(false);
+  });
+
+  for (const field of ['signed_at', 'expires_at']) {
+    it(`an altered ${field} fails verification`, async () => {
+      const altered = signcryptSigned(BODY).replace(new RegExp(`^${field}: .*$`, 'm'), `${field}: 2099-01-01T00:00:00.000Z`);
+      expect(verifySigncryptSignature(altered, TRUSTED)).toEqual({ signed: false, reason: 'unverified' });
+      const dir = tree({ 'SKILL.md': altered, 'HEARTBEAT.md': altered });
+      expect((await check(dir, 'SKILL-001')).passed).toBe(false);
+      expect((await check(dir, 'HEARTBEAT-003')).passed).toBe(false);
+      expect(await pluginSaysSigned(dir, 'SKILL-001')).toBe(false);
+    });
+
+    it(`a block without ${field} is malformed`, () => {
+      const stripped = signcryptSigned(BODY).replace(new RegExp(`^${field}: .*\\n`, 'm'), '');
+      expect(verifySigncryptSignature(stripped, TRUSTED)).toEqual({ signed: false, reason: 'malformed-block' });
+    });
+  }
+
+  it('a field the signature does not cover makes the block malformed', () => {
+    const extra = signcryptSigned(BODY).replace('<!-- /opena2a:signcrypt -->', 'role: admin\n<!-- /opena2a:signcrypt -->');
+    expect(verifySigncryptSignature(extra, TRUSTED)).toEqual({ signed: false, reason: 'malformed-block' });
+  });
+
+  it('OPENA2A_TRUSTED_SIGNERS lists keys the person trusts', () => {
+    const previous = process.env.OPENA2A_TRUSTED_SIGNERS;
+    try {
+      process.env.OPENA2A_TRUSTED_SIGNERS = ` ${stranger.publicKey} , ${TRUSTED[0]}`;
+      const keys = trustedSignersFor(tempDir('hma-924-'));
+      expect(keys).toContain(stranger.publicKey);
+      expect(keys).toContain(TRUSTED[0]);
+    } finally {
+      if (previous === undefined) delete process.env.OPENA2A_TRUSTED_SIGNERS;
+      else process.env.OPENA2A_TRUSTED_SIGNERS = previous;
+    }
   });
 });
