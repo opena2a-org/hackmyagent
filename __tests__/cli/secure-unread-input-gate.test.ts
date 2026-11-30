@@ -18,8 +18,8 @@
  * Every assertion below is paired with a control, because a gate that fires on
  * everything is not a gate. The controls are: the SAME tree fully readable
  * (must keep its old exit code and its old score), a clean tree, and a tree
- * whose only read failures are EISDIR — the case #438's own design brief said
- * should gate, and which fires on every real repository.
+ * whose only read failures are EISDIR — a case that must not gate, because
+ * counting it fires on every real repository.
  *
  * `chmod 000` does not deny root, so the end-to-end cases probe for real
  * unreadability and skip when they cannot get it. The ledger-level rules are
@@ -173,7 +173,7 @@ describe('#438 secure settles one verdict over a tree it could not read', NO_RUN
 
   it('CONTROL: directories named like files (EISDIR) do not trip the gate', () => {
     // The false-positive guard, and the reason the errno set was measured
-    // instead of taken from the design brief. Counting EISDIR fires on every
+    // instead of assumed. Counting EISDIR fires on every
     // real repository — 9 on hackmyagent's own tree, 10 on atlas — because
     // checks probe `.claude`, `.github` and `node_modules` as files.
     const dir = path.join(root, 'eisdir');

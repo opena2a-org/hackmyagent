@@ -1,5 +1,5 @@
 /**
- * QGF-254 — `adm-zip` reaches no first-party call site, and this is what says so.
+ * #779 — `adm-zip` reaches no first-party call site, and this is what says so.
  *
  * `adm-zip` is in this tree for exactly one reason: `onnxruntime-node@1.30.0`
  * declares it. Nothing under `src/` imports it, requires it, dynamically
@@ -118,15 +118,15 @@ afterAll(() => {
 });
 
 describe('the adm-zip advisory reaches no first-party call site', () => {
-  it(`QGF-254.AC1 no source file in the tree reaches adm-zip (${WALKED} files walked)`, () => {
+  it(`#779 AC1 no source file in the tree reaches adm-zip (${WALKED} files walked)`, () => {
     // Printed as well as named: a reporter that elides leaf names still shows
     // the size of the set this walked.
-    console.log(`QGF-254.AC1 walked ${WALKED} source files under ${REPO_ROOT}`);
+    console.log(`#779 AC1 walked ${WALKED} source files under ${REPO_ROOT}`);
     expect(WALKED, 'the walk reached no files, so its zero means nothing').toBeGreaterThan(0);
     expect(assertNoCallSites(REPO_ROOT)).toBe(WALKED);
   });
 
-  it('QGF-254.AC1 every shape it looks for is a real expression, and none of them matches this file', () => {
+  it('#779 AC1 every shape it looks for is a real expression, and none of them matches this file', () => {
     // If a shape were spelled as plain text here, this suite would be its own
     // first finding — which is how a self-scanning gate quietly gets deleted.
     expect(CALL_SITE_SHAPES).toHaveLength(7);
@@ -134,7 +134,7 @@ describe('the adm-zip advisory reaches no first-party call site', () => {
     expect(self.hits, 'the shapes match their own definitions').toEqual([]);
   });
 
-  it('QGF-254.AC2 the same walk fails on a planted import, naming the module and the line', () => {
+  it('#779 AC2 the same walk fails on a planted import, naming the module and the line', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qgf254-adm-zip-planted-'));
     plantedRoots.push(root);
     // A copy of the tree AS THIS WALK SEES IT: every directory it descends

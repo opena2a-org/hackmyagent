@@ -1,10 +1,10 @@
 /**
  * An in-process stand-in for the registry's HMA-stub endpoints (HMA-08).
  *
- * The registry leg of this unit — the migration, the server-side `?status=`
- * filter and `PATCH /internal/aria/hma-stubs/:id` — ships separately as
- * REG-10. Every HMA-08 test therefore runs against this, so the two legs land
- * independently and no test in this repo needs a live registry.
+ * The registry side of this change — the migration, the server-side `?status=`
+ * filter and `PATCH /internal/aria/hma-stubs/:id` — lives in the registry
+ * repository. Every HMA-08 test therefore runs against this, so the two sides
+ * land independently and no test in this repo needs a live registry.
  *
  * It RECORDS as much as it answers. Half of what this unit promises is about
  * requests that must not happen (`--dry-run` sends nothing) or about the

@@ -1,5 +1,5 @@
 /**
- * `scan <target>` reachability (advertised-command audit 2026-09-13, lane F).
+ * `scan <target>` reachability (#750).
  *
  * Measured on 0.33.0 against a live site answering 443:
  *   - `scan https://opena2a.org`  -> Score -1/100, SCAN-UNREACHABLE in 34 ms. The

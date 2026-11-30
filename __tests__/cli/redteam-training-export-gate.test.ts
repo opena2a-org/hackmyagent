@@ -1,5 +1,5 @@
 // Regression test: `red-team` must NOT auto-export to the NanoMind training
-// corpus (audit 2026-06-01).
+// corpus (#220).
 //
 // Before the fix, every `red-team` run unconditionally appended self-labeled,
 // synthetic "Skill complied with X attack" pairs to
@@ -50,7 +50,7 @@ function runRedTeam(args: string[], home: string) {
   });
 }
 
-describe('red-team training-export gate (audit 2026-06-01)', () => {
+describe('red-team training-export gate (#220)', () => {
   it('default run does NOT write to the training corpus', () => {
     if (!canRunSpawn()) return;
     const home = mkdtempSync(join(tmpdir(), 'hma-redteam-home-'));
