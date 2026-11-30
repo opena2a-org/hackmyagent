@@ -444,6 +444,7 @@ function statTargetWithoutFollowingOut(target: string): { stats?: import('node:f
   if (resolved?.isDirectory()) return { stats: resolved, outOfTreeLink: false };
   return { stats: link, outOfTreeLink: true };
 }
+import { onDiskSpelling } from './hardening/on-disk-spelling';
 import { emitFindings, reemitFinding, assertRedactionProvenance, rethrowIfRedactionProvenance, type RedactedFinding } from './hardening/finding-emit';
 import {
   TEXT_SURFACES,
@@ -5691,6 +5692,14 @@ Backups (--fix):
         singleFileWithheld = isolated.withheld;
         targetDir = isolated.targetDir;
         citationRoot = isolated.citationRoot;
+      } else {
+        // #1151 — a directory typed in another letter case or Unicode form
+        // reads the same files as its on-disk spelling.
+        const _fs = require('fs') as typeof import('fs');
+        targetDir = onDiskSpelling(originalTarget, {
+          typed: (p) => _fs.realpathSync(p),
+          native: (p) => _fs.realpathSync.native(p),
+        });
       }
 
       // Parse ignore list
