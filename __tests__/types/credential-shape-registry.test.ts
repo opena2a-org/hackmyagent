@@ -29,6 +29,8 @@ import {
   EXPECTED_GUARDS,
   EXPECTED_VENDOR_ALTERNATIVES,
 } from '../helpers/credential-shape-fixtures';
+import { canonicalCredentialPatternsForTest } from '../../src/nanomind-core/compiler/semantic-compiler';
+import { redactCredentialShapes } from '../../src/nanomind-core/security/defense-in-depth';
 
 const byId = new Map<string, CredentialShape>(CREDENTIAL_SHAPES.map(s => [s.id, s]));
 
@@ -313,6 +315,46 @@ describe('credential shape registry — surfaces carry their reason', () => {
     expect(byId.get('jwt')!.surfaces.has('nanomind-redaction')).toBe(false);
     expect(byId.get('sendgrid-key')!.surfaces.has('ast-canonical')).toBe(false);
     expect(byId.get('entropy-blob')!.surfaces.has('nanomind-redaction')).toBe(false);
+  });
+});
+
+describe('credential shape registry — the hf_ floor exception', () => {
+  // The registry's rule is one floor per shape. `hf_` is the stated exception:
+  // the registry floor (the shared gate) is 20, the canonical scan and the
+  // redactor are 34. These pin all three and the paragraph that states it, so
+  // none of them can move without the rule text being revisited.
+  const BODY = 'QwErTyUiOpAsDfGhJkLzXcVbNm1234567890';
+  const token = (n: number): string => `hf_${BODY.slice(0, n)}`;
+
+  it('the registry floor is 20', () => {
+    const shape = byId.get('huggingface-token')!;
+    expect(shape.kind).toBe('vendor');
+    expect(shape.kind === 'vendor' && shape.body.kind === 'run' && shape.body.min).toBe(20);
+    expect(shapeAlternation(shape)).toBe('hf_[a-zA-Z0-9]{20,}');
+  });
+
+  it('the canonical floor is 34', () => {
+    const entry = canonicalCredentialPatternsForTest().find(p => p.label === 'Hugging Face token');
+    expect(entry, 'no canonical Hugging Face entry').toBeDefined();
+    const hits = (text: string): boolean => new RegExp(entry!.regex.source, entry!.regex.flags).test(text);
+    expect(hits(`token = "${token(34)}"`)).toBe(true);
+    expect(hits(`token = "${token(33)}"`)).toBe(false);
+  });
+
+  it('the redactor floor is 34', () => {
+    expect(redactCredentialShapes(`token = "${token(34)}"`)).toBe('token = "[REDACTED_HUGGINGFACE_TOKEN]"');
+    expect(redactCredentialShapes(`token = "${token(33)}"`)).not.toContain('[REDACTED_HUGGINGFACE_TOKEN]');
+  });
+
+  it('the rule text states the exception with those floors', () => {
+    const source = readFileSync(join(REPO_ROOT, 'src/types/credential-format.ts'), 'utf8');
+    const start = source.indexOf(' * ONE floor per shape');
+    const end = source.indexOf('export const CREDENTIAL_SHAPES', start);
+    expect(start).toBeGreaterThan(-1);
+    const rule = source.slice(start, end);
+    expect(rule).toContain('EXCEPTION, `hf_`');
+    expect(rule).toContain('`body.min` is 20');
+    expect(rule).toContain('both floor at 34 (`hf_[a-zA-Z0-9]{34,}`)');
   });
 });
 
