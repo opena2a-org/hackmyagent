@@ -65,8 +65,9 @@ describe('onDiskSpelling', () => {
     fs.mkdirSync(dir);
     const link = path.join(root, 'link');
     fs.symlinkSync(dir, link, 'dir');
-    expect(onDiskSpelling(dir)).toBe(dir);
-    expect(onDiskSpelling(link)).toBe(link);
+    const fns = { typed: (p: string) => fs.realpathSync(p), native: (p: string) => fs.realpathSync.native(p) };
+    expect(onDiskSpelling(dir, fns)).toBe(dir);
+    expect(onDiskSpelling(link, fns)).toBe(link);
   });
 });
 

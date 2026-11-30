@@ -5695,7 +5695,11 @@ Backups (--fix):
       } else {
         // #1151 — a directory typed in another letter case or Unicode form
         // reads the same files as its on-disk spelling.
-        targetDir = onDiskSpelling(originalTarget);
+        const _fs = require('fs') as typeof import('fs');
+        targetDir = onDiskSpelling(originalTarget, {
+          typed: (p) => _fs.realpathSync(p),
+          native: (p) => _fs.realpathSync.native(p),
+        });
       }
 
       // Parse ignore list

@@ -15,8 +15,11 @@
  * directory under a linked root) is not rewritten in what the report prints.
  * When they differ the on-disk path is returned. A path that cannot be
  * resolved is returned as typed, and the walk reports what it could read.
+ *
+ * The caller passes the two resolvers (`fs.realpathSync` and
+ * `fs.realpathSync.native`), so this module holds no filesystem namespace of
+ * its own and the choice can be tested on any filesystem.
  */
-import * as nodeFs from 'node:fs';
 
 export interface RealpathFns {
   /** Resolves links, keeps the spelling as typed (`fs.realpathSync`). */
@@ -25,12 +28,7 @@ export interface RealpathFns {
   native: (p: string) => string;
 }
 
-const DEFAULT_FNS: RealpathFns = {
-  typed: (p) => nodeFs.realpathSync(p),
-  native: (p) => nodeFs.realpathSync.native(p),
-};
-
-export function onDiskSpelling(dir: string, fns: RealpathFns = DEFAULT_FNS): string {
+export function onDiskSpelling(dir: string, fns: RealpathFns): string {
   let typed: string;
   let onDisk: string;
   try {
