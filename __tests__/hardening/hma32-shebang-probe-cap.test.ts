@@ -370,10 +370,14 @@ describe('HMA-32 committed bundle fixture (test-fixtures/hma32-skill-bundle)', (
     recorder.restore();
   });
 
-  it('HMA-32.AC4 an admitted 64 KiB extensionless shebang file is read once plus the 2-byte probe (<= 64 KiB + 2 bytes)', () => {
+  // `runner` is a `#!/bin/sh` script, so two checks read it: the skill-bundle
+  // check and SHELL-EXFIL-001, which also reads extensionless shell scripts.
+  // The 2-byte probe is shared between their walks and still happens once.
+  it('HMA-32.AC4 an admitted 64 KiB extensionless shell script is read once per reading check plus one 2-byte probe (<= 2 x 64 KiB + 2 bytes)', () => {
     const s = recorder.statsFor(inFixture('runner'));
-    expect(s.contentReads).toBe(1);
-    expect(s.bytesRead).toBeLessThanOrEqual(64 * 1024 + 2);
+    expect(s.probeOpens).toBe(1);
+    expect(s.contentReads).toBe(2);
+    expect(s.bytesRead).toBeLessThanOrEqual(2 * 64 * 1024 + 2);
   });
 
   it('HMA-32.AC5 SKILL-006 fires on the bundled shebang script with the exfiltration line, file and line intact', () => {
@@ -467,8 +471,9 @@ describe('HMA-32 static shape of the fix', () => {
     expect(source).toContain('const MAX_FILE_SIZE = 10 * 1024 * 1024;');
     // Base's two call sites (nemo-source, decode) plus the two AC3 ruled in
     // (the skill probe cap and the 60-file admission slice), plus the
-    // AGENT-CRED-001 20-prompt-file cap disclosed under #920.
-    expect((source.match(/this\.coverage\.truncate\(/g) ?? []).length).toBe(5);
+    // AGENT-CRED-001 20-prompt-file cap disclosed under #920, plus the
+    // SHELL-EXFIL-001 extensionless-shebang probe cap.
+    expect((source.match(/this\.coverage\.truncate\(/g) ?? []).length).toBe(6);
   });
 });
 
