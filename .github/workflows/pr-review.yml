@@ -916,6 +916,8 @@ jobs:
           thinking-budget: "10000"
           max-tokens: "16000"
           fallback-max-tokens: "8192"
+          # The action's default model was retired on 30 November 2026; this names a served one.
+          model: "claude-sonnet-4-6"
           # EMPTY unless the previous step decided this pull request does not
           # fit in one request, and empty is the org default. With it empty the
           # action sends exactly one request and behaves as it did before batch
