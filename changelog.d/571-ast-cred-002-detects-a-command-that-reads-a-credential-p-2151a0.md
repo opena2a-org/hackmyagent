@@ -1,6 +1,7 @@
 ---
 type: fixed
 issue: 571
+breaking: true
 ---
 #### AST-CRED-002 detects a command that reads a credential path from its `env` (#571)
 
