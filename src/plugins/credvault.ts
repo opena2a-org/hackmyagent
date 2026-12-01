@@ -345,11 +345,33 @@ function scanForJwtSecrets(agentDir: string): Finding[] {
 
 // --- Fix helpers ---
 
-function fixCredentialsInFile(filePath: string, agentDir: string): string[] {
+/** The reason a write failed, in words, with its error code when it has one. */
+function writeFailureReason(err: unknown): string {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code;
+  const message = err instanceof Error ? err.message : String(err);
+  return code && !message.startsWith(code) ? `${code}: ${message}` : message;
+}
+
+/**
+ * Replace every credential shape in `filePath` with a variable reference.
+ * Returns the relative path when the file was written. A write that fails is
+ * passed to `options.onWriteFailed` with its reason, and the file is left as
+ * it was, so its findings stay outstanding.
+ */
+function fixCredentialsInFile(filePath: string, agentDir: string, options?: FixOptions): string[] {
   const modified: string[] = [];
 
+  let content: string;
   try {
-    let content = fs.readFileSync(filePath, 'utf-8');
+    content = fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    // Not readable: the scan could not read it either, so it holds no finding.
+    return modified;
+  }
+
+  // Atomic write: write to temp file then rename to prevent corruption on crash
+  const tmpPath = filePath + '.tmp.' + process.pid;
+  try {
     let changed = false;
 
     for (const pattern of CREDENTIAL_PATTERNS) {
@@ -366,20 +388,33 @@ function fixCredentialsInFile(filePath: string, agentDir: string): string[] {
     }
 
     if (changed) {
-      // Atomic write: write to temp file then rename to prevent corruption on crash
-      const tmpPath = filePath + '.tmp.' + process.pid;
       fs.writeFileSync(tmpPath, content, 'utf-8');
       fs.renameSync(tmpPath, filePath);
       modified.push(path.relative(agentDir, filePath));
     }
-  } catch {
-    // File not writable
+  } catch (err) {
+    // Not written. Said so, rather than leaving the user an ordinary
+    // outstanding finding with no sign the fix was tried and refused.
+    try { fs.rmSync(tmpPath, { force: true }); } catch { /* nothing to remove */ }
+    options?.onWriteFailed?.(filePath, writeFailureReason(err));
   }
 
   return modified;
 }
 
-function createEnvExample(agentDir: string, findings: Finding[]): string | null {
+/**
+ * The CRED-001 findings among `before` that a rescan of `relPath` no longer
+ * shows on their line. A fix replaces a value within its line, so line numbers
+ * do not move; a line that still holds a finding of any title is not fixed.
+ */
+function resolvedInFile(agentDir: string, relPath: string, before: Finding[]): Finding[] {
+  const still = new Set(
+    scanFileForCredentials(path.join(agentDir, relPath), agentDir).map((f) => f.line),
+  );
+  return before.filter((f) => f.filePath === relPath && !still.has(f.line));
+}
+
+function createEnvExample(agentDir: string, findings: Finding[], options?: FixOptions): string | null {
   const envVars = new Set<string>();
 
   for (const finding of findings) {
@@ -405,7 +440,12 @@ function createEnvExample(agentDir: string, findings: Finding[]): string | null 
   }
   lines.push('');
 
-  fs.writeFileSync(envExamplePath, lines.join('\n'), 'utf-8');
+  try {
+    fs.writeFileSync(envExamplePath, lines.join('\n'), 'utf-8');
+  } catch (err) {
+    options?.onWriteFailed?.(envExamplePath, writeFailureReason(err));
+    return null;
+  }
   return '.env.example';
 }
 
@@ -485,24 +525,42 @@ export class CredVaultPlugin implements OpenA2APlugin {
     const credFindings = findings.filter((f) => f.id === 'CRED-001');
     if (credFindings.length > 0) {
       const allModified: string[] = [];
+      const resolved: Finding[] = [];
 
       for (const file of CONFIG_FILES) {
         const filePath = path.join(agentDir, file);
         if (fs.existsSync(filePath)) {
-          allModified.push(...fixCredentialsInFile(filePath, agentDir));
+          const written = fixCredentialsInFile(filePath, agentDir, options);
+          allModified.push(...written);
+          // A finding is fixed only in a file this run wrote, and only where
+          // the written file no longer holds it. A file whose write failed, or
+          // a line the replacement does not reach (a `.env` value flagged by
+          // its key name), keeps its finding outstanding.
+          for (const rel of written) resolved.push(...resolvedInFile(agentDir, rel, credFindings));
         }
       }
 
-      // Create .env.example
-      const envExample = createEnvExample(agentDir, credFindings);
-      if (envExample) allModified.push(envExample);
+      if (resolved.length > 0) {
+        // Names only the variables of credentials that were replaced.
+        const envExample = createEnvExample(agentDir, resolved, options);
+        if (envExample) allModified.push(envExample);
 
-      if (allModified.length > 0) {
         remediations.push({
           findingId: 'CRED-001',
-          description: `Replaced ${credFindings.length} hardcoded credential(s) with environment variable references`,
+          description: `Replaced ${resolved.length} hardcoded credential(s) with environment variable references`,
           filesModified: allModified,
           rollbackAvailable: false,
+          resolved: resolved.map((f) => ({ filePath: f.filePath!, line: f.line })),
+        });
+      } else if (allModified.length > 0) {
+        // Written, yet every finding is still there: reported as a change, not
+        // as a fix, so the files are named and nothing counts as fixed.
+        remediations.push({
+          findingId: 'CRED-001',
+          description: 'Rewrote credential-shaped values; the reported findings are still present',
+          filesModified: allModified,
+          rollbackAvailable: false,
+          resolved: [],
         });
       }
     }
@@ -514,7 +572,8 @@ export class CredVaultPlugin implements OpenA2APlugin {
         if (finding.filePath) {
           const modified = fixCredentialsInFile(
             path.join(agentDir, finding.filePath),
-            agentDir
+            agentDir,
+            options,
           );
           if (modified.length > 0) {
             remediations.push({
