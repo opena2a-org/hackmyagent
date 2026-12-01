@@ -48,7 +48,10 @@ hackmyagent secure --publish                  # push anonymised results to the O
 hackmyagent secure -b oasb-1                  # OASB-1 benchmark (L1, L2, L3)
 hackmyagent secure -b oasb-1 --fail-below 70  # CI gate (adds a floor; the rating gate still applies)
 hackmyagent secure --nanomind                 # AI analyst: per-finding narratives + coverage escalations
+hackmyagent secure --harness                  # + the checks by part of an agent harness, and the parts not examined
 ```
+
+`--harness` adds one block after the usual output, and a `harness` field to `--json`: what it shows and what each part holds are in [Harness view](harness-view.md).
 
 **Reads stay inside the directory you scan.** A symbolic link inside the tree that resolves outside it (`.env -> ~/.aws/credentials`, `skills -> /`) is not followed by any `secure` check or MCP scan tool (the `scan-soul`, `harden-soul` and `detect` governance reads are not yet covered and are tracked as a follow-up): the report lists each such link with where it resolves, and to include that file you point the scan at the directory that really contains it, for example `hackmyagent secure ~/shared`. Withheld links do not change the exit code and are not counted as unread inputs; a link that resolves inside the tree is read normally. There is no flag that follows links out, because the tree being scanned is the one thing a scan must not let choose what it reads.
 

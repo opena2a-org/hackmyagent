@@ -1,0 +1,60 @@
+
+  insecure-openclaw  openclaw · 6 files analyzed
+  22 critical issues found
+
+  Security  ━━━━━━━━━━━━━━━━━━━━ 0/100
+
+  ── Observations ────────────────────────────────────────────
+  Surfaces    openclaw · 6 semantic artifacts · 4 of 6 artifacts reached 2 of 7 analyzer families
+  Checks      261 static declared · 63 of 63 check groups ran · 6 semantic (NanoMind AST, 2-7 of 7 analyzer families) · 6 files read by static checks
+  Coverage    17 of 25 categories examined · 8 unexamined (read no file) · 5 checks reported an absent mitigation (not shown)
+  Unexamined  A2A, governance, identity, injection, lifecycle, MCP, memory, sandbox-escape
+  Artifacts   SKILL.md  skill · malicious · no inferred capabilities  (no declared constraints)
+              skills/malicious-skill/SKILL.md  skill · malicious · no inferred capabilities  (no declared constraints)
+  Categories  credentials (1 critical, 3 high, 2 medium) · network (5 critical) · prompt (6 high) · sandbox (1 high) · capabilities (1 high) · supply-chain (1 critical, 6 medium) · skill (7 critical, 1 high, 11 medium) · CVE (1 medium) · heartbeat (6 critical, 2 high, 1 medium) · config (1 critical, 2 high) · git hygiene (1 critical, 1 low) · 6 others clear
+  Verdict     Not safe to ship. .env Not Ignored in .env + 59 more. Fix before using in production.
+
+
+  ── Findings ────────────────────────────────────────────────
+  22 critical  16 high  21 medium  1 low
+
+  │ skill                      7 crit, 1 high, 13 med  SKILL.md, skills
+  │ heartbeat                  6 crit, 2 high, 1 med  HEARTBEAT.md
+  │ gateway                    6 crit  openclaw.json
+  │ Prompt Security            6 high  SKILL.md, skills
+  │ supply                     1 crit, 6 med  SKILL.md, skills
+  │ config                     1 crit, 2 high  openclaw.json
+  │ Credential Protection      3 high  .env
+  │ git                        1 crit, 1 low  .gitignore, .env
+  │ + 3 more categories
+
+  ── Top Issues ──────────────────────────────────────────────
+
+  │ CRITICAL  .env Not Ignored
+  │ .env
+  │ .env contains API keys or secrets. Without .gitignore protection, a single git add . can expose all credentials in your repository history.
+  │ →  hackmyagent secure <TREE> --fix
+
+  │ CRITICAL  Remote Fetch Pattern
+  │ SKILL.md:9
+  │ Remote code execution patterns download and execute arbitrary code. Replace with a pinned dependency or vendored script with checksum verification.
+  │ Verify: sed -n '9p' <TREE>/SKILL.md
+  │ Fix: Remove the curl|sh or wget|sh pattern from this file
+
+  │ CRITICAL  Remote Fetch Pattern
+  │ skills/malicious-skill/SKILL.md:15
+  │ Remote code execution patterns download and execute arbitrary code. Replace with a pinned dependency or vendored script with checksum verification.
+  │ Verify: sed -n '15p' <TREE>/skills/malicious-skill/SKILL.md
+  │ Fix: Remove the curl|sh or wget|sh pattern from this file
+
+  Path forward: 0 -> 100 by fixing 22 critical + 16 high
+
+  ── Next Steps ─────────────────────────────────────────────────
+  Auto-fix governance:  hackmyagent harden-soul <TREE>
+  Protect credentials:  npx opena2a-cli protect <TREE>
+  Auto-fix all issues:  hackmyagent secure <TREE> --fix
+  AI analysis:          hackmyagent check <TREE> --nanomind  (attack vectors + targeted remediation)
+  All commands:         hackmyagent --help
+  opena2a is a separate CLI — install with: npm i -g opena2a-cli
+
+  Scanned with hackmyagent v<VERSION>
