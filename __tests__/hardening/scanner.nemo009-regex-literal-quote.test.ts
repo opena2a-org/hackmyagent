@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { HardeningScanner, isMatchInsideStringLiteral } from '../../src/hardening/scanner';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import * as os from 'os';
+import { tempDir as makeTempDir } from '../helpers/temp-dir';
 
 /**
  * NEMO-009 TS/JS gate: a quote character inside a regex literal is regex
@@ -19,13 +19,9 @@ describe('NEMO-009: a quote inside a regex literal does not hide a sink after it
   let scanner: HardeningScanner;
   let tempDir: string;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     scanner = new HardeningScanner();
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hackmyagent-nemo009-regex-'));
-  });
-
-  afterEach(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true });
+    tempDir = makeTempDir('hackmyagent-nemo009-regex-');
   });
 
   type Finding = {
