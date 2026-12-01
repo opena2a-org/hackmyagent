@@ -26,7 +26,17 @@
  *   citation the reader cannot check against the finding.
  *
  * A detector never guesses: when it cannot say which line a finding is about,
- * it records no evidence, and the finding stays unlocated.
+ * it records no line evidence, and the finding stays unlocated.
+ *
+ * Verbatim evidence (no line)
+ * ---------------------------
+ * A positive finding whose detector holds the offending text as written in
+ * the file but cannot confirm its line records that text with `n: 0` (see
+ * `verbatimEvidence`). The finding keeps no line of its own. At the scanner
+ * boundary `toSecurityFindings` reads the file and `resolveFindingLine`
+ * places the text only when it occurs exactly once; otherwise the finding
+ * stays unlocated. Today: SEM-MCP-008 when the server's key is not written
+ * the way `JSON.stringify` writes its name.
  */
 
 import type { Evidence } from '../../types/finding-evidence';
@@ -83,6 +93,21 @@ export function positiveEvidenceAt(
   const text = lineText(content, line, secrets);
   if (text === undefined) return undefined;
   return { kind: 'positive', lines: [{ n: line, content: text, why }] };
+}
+
+/**
+ * Positive evidence for text the detector saw in the file at a line it could
+ * not confirm: `trigger` as written in the file, and `n: 0`, which is not a
+ * line. The scanner boundary locates `trigger` in the file's bytes, and cites
+ * a line only when the text occurs there exactly once. Undefined when
+ * `trigger` is not in `content`, so the evidence never holds text the file
+ * does not. A trigger longer than `MAX_EVIDENCE_CHARS` is recorded cut short,
+ * and then is not found, so that finding stays unlocated.
+ */
+export function verbatimEvidence(content: string, trigger: string, why: string): Evidence | undefined {
+  if (!trigger || !content.includes(trigger)) return undefined;
+  const text = trigger.length > MAX_EVIDENCE_CHARS ? `${trigger.slice(0, MAX_EVIDENCE_CHARS)}…` : trigger;
+  return { kind: 'positive', lines: [{ n: 0, content: text, why }] };
 }
 
 /**

