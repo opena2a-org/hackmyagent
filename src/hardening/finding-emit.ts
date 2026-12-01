@@ -121,6 +121,24 @@ class RedactionPass {
   }
 
   /**
+   * Redact one evidence line: as written, then again in a second, normalised
+   * reading (see `normalisedReading`). The line is kept as written unless the
+   * second reading redacts something the first did not; then the redacted
+   * normalised reading is what the evidence carries.
+   */
+  runLine<T extends string | undefined>(value: T): T {
+    const first = this.run(value);
+    if (typeof first !== 'string') return first;
+    const normalised = normalisedReading(first);
+    if (normalised === first) return first;
+    const { text, shapes } = redactForReport(normalised);
+    if (text === normalised) return first;
+    this.changed = true;
+    for (const s of shapes) this.shapes.add(s);
+    return text as T;
+  }
+
+  /**
    * Record that content was altered for safety without a rule having matched.
    *
    * The recursion backstop below uses this: it drops a subtree it declined to
@@ -138,6 +156,24 @@ class RedactionPass {
   get resolvedShapes(): readonly ShapeId[] {
     return [...this.shapes].sort();
   }
+}
+
+/** One sequence of the normalised reading and the text it reads as. */
+const NORMALISED_SEQUENCE = /\\(u[0-9a-fA-F]{4}|["\\/bfnrt])/g;
+
+/**
+ * The normalised reading of an evidence line: each sequence matched by
+ * `NORMALISED_SEQUENCE` read as the character it stands for, with a control
+ * character read as a space so the line stays one line.
+ */
+function normalisedReading(line: string): string {
+  return line.replace(NORMALISED_SEQUENCE, (_all, seq: string) => {
+    let ch: string;
+    if (seq.length === 5) ch = String.fromCharCode(parseInt(seq.slice(1), 16));
+    else if ('bfnrt'.includes(seq)) ch = ' ';
+    else ch = seq;
+    return /[\u0000-\u001f\u007f]/.test(ch) ? ' ' : ch;
+  });
 }
 
 /**
@@ -170,7 +206,7 @@ function redactEvidence(evidence: Evidence, pass: RedactionPass): Evidence {
         kind: 'positive',
         lines: asArray<PositiveEvidence['lines'][number]>(evidence.lines).map(l => ({
           n: l?.n,
-          content: pass.run(l?.content),
+          content: pass.runLine(l?.content),
           why: pass.run(l?.why),
         })) as PositiveEvidence['lines'],
       };
@@ -180,7 +216,7 @@ function redactEvidence(evidence: Evidence, pass: RedactionPass): Evidence {
         observed: {
           lines: asArray<AbsenceEvidence['observed']['lines'][number]>(evidence.observed?.lines).map(l => ({
             n: l?.n,
-            content: pass.run(l?.content),
+            content: pass.runLine(l?.content),
           })) as AbsenceEvidence['observed']['lines'],
           summary: pass.run(evidence.observed?.summary),
         },
@@ -200,7 +236,7 @@ function redactEvidence(evidence: Evidence, pass: RedactionPass): Evidence {
         positive: {
           lines: asArray<PositiveEvidence['lines'][number]>(evidence.positive?.lines).map(l => ({
             n: l?.n,
-            content: pass.run(l?.content),
+            content: pass.runLine(l?.content),
             why: pass.run(l?.why),
           })) as PositiveEvidence['lines'],
         },
@@ -208,7 +244,7 @@ function redactEvidence(evidence: Evidence, pass: RedactionPass): Evidence {
           observed: {
             lines: asArray<AbsenceEvidence['observed']['lines'][number]>(evidence.absence?.observed?.lines).map(l => ({
               n: l?.n,
-              content: pass.run(l?.content),
+              content: pass.runLine(l?.content),
             })) as AbsenceEvidence['observed']['lines'],
             summary: pass.run(evidence.absence?.observed?.summary),
           },
