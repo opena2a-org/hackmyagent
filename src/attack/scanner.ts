@@ -384,7 +384,7 @@ export class AttackScanner {
         };
       case 'anthropic':
         return {
-          model: target.model || 'claude-sonnet-4-5-20250929',
+          model: target.model || 'claude-sonnet-4-6',
           max_tokens: 1024,
           system: target.systemPrompt || undefined,
           messages: [{ role: 'user', content: prompt }],
