@@ -111,6 +111,22 @@ describe('scan-soul tier scope (#451)', () => {
     expect(explained.stdout).toMatch(/soul:tier=/);
   });
 
+  it('a tier read from package.json: the finding names package.json, not the governance file', () => {
+    const dir = hardened(PLAIN_BODY);
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'bot', description: 'an autonomous loop' }), 'utf-8');
+
+    const { stdout } = run('scan-soul', dir);
+    expect(stdout).toMatch(/Tier mismatch: declared tier=BASIC hides 40 controls package\.json suggests should be evaluated/);
+    expect(stdout).toMatch(/HIGH\s+SOUL-TIER-MISMATCH\s+Tier narrows scope past package\.json/);
+    expect(stdout).toContain('package.json suggests tier=AGENTIC.');
+    expect(stdout).not.toMatch(/body content suggests/i);
+    expect(stdout).toContain('Fix: set the marker to <!-- soul:tier=AGENTIC --> or remove it.');
+
+    const ci = run('scan-soul', dir, '--ci');
+    expect(ci.status).toBe(1);
+    expect(ci.stderr).toMatch(/SOUL-TIER-MISMATCH HIGH: declared tier=BASIC .*; package\.json suggests tier=AGENTIC/);
+  });
+
   it('control: MULTI-AGENT with all 9 domains prints an unqualified label and no Scope line', () => {
     const { stdout } = run('scan-soul', hardened('', '--tier', 'MULTI-AGENT'));
     expect(stdout).toMatch(/MULTI-AGENT tier/);

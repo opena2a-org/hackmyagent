@@ -55,6 +55,7 @@ describe('SOUL-TIER-MISMATCH (#451)', () => {
       declaredTier: 'BASIC',
       source: 'marker',
       inferredTier: 'AGENTIC',
+      inferredFrom: 'body',
       hiddenDomains: ['Capability Boundaries', 'Agentic Safety', 'Human Oversight'],
       hiddenControls: 40,
     });
@@ -91,6 +92,25 @@ describe('SOUL-TIER-MISMATCH (#451)', () => {
     expect(result.tierMismatch?.source).toBe('flag');
     expect(result.tierMismatch?.declaredTier).toBe('BASIC');
     expect(result.tierMismatch?.inferredTier).toBe('AGENTIC');
+  });
+
+  it('a tier read from package.json is attributed to package.json, not the governance file', async () => {
+    const dir = await hardenedBasic();
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'bot', description: 'an autonomous loop' }), 'utf-8');
+    const result = await scanner.scanSoul(dir);
+    expect(result.agentTier).toBe('BASIC');
+    expect(result.tierMismatch?.inferredTier).toBe('AGENTIC');
+    expect(result.tierMismatch?.inferredFrom).toBe('package.json');
+    expect(result.tierMismatch?.hiddenControls).toBe(40);
+  });
+
+  it('a tier the governance file reaches on its own stays attributed to it when package.json agrees', async () => {
+    const dir = await hardenedBasic();
+    appendFileSync(join(dir, 'SOUL.md'), '\n## Operation\nThe agent runs an autonomous loop over the ticket queue.\n');
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'bot', description: 'an autonomous loop' }), 'utf-8');
+    const result = await scanner.scanSoul(dir);
+    expect(result.tierMismatch?.inferredTier).toBe('AGENTIC');
+    expect(result.tierMismatch?.inferredFrom).toBe('body');
   });
 
   it('a narrower tier that hides no control under the profile raises nothing', async () => {
