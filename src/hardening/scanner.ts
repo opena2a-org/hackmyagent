@@ -5257,6 +5257,35 @@ export class HardeningScanner {
   private get includeDist(): boolean { return this.currentRun.includeDist; }
   private set includeDist(v: boolean) { this.currentRun.includeDist = v; }
   private get coverage(): CoverageLedger { return this.currentRun.coverage; }
+
+  /**
+   * The first `cap` entries of `files`, with the cap disclosed when it drops
+   * any. A per-check file cap that fires silently lets a clean result over the
+   * files that were reached read as a clean result over the tree, and lets
+   * filler files ahead of a payload push it past the cap unannounced. So every
+   * cap that drops a file records a truncation, and the categories `prefixes`
+   * name report `partial` instead of clear.
+   *
+   * The reason names the layer and the counts only, never a scanned path.
+   */
+  private capFiles<T>(
+    files: readonly T[],
+    cap: number,
+    layer: string,
+    prefixes: string[],
+    what: string,
+  ): T[] {
+    const dropped = files.length - cap;
+    if (dropped > 0) {
+      this.coverage.truncate({
+        layer,
+        cap,
+        prefixes,
+        reason: `read at most ${cap} ${what} — ${dropped} file${dropped === 1 ? '' : 's'} not read`,
+      });
+    }
+    return files.slice(0, cap);
+  }
   private get fixWriteFailures(): ScanRun['fixWriteFailures'] { return this.currentRun.fixWriteFailures; }
   private get fixWritesIntoForeignArchive(): string[] { return this.currentRun.fixWritesIntoForeignArchive; }
   private get fixWritesExcluded(): ExcludedFixWrite[] { return this.currentRun.fixWritesExcluded; }
@@ -16115,7 +16144,7 @@ dist/
       const srcExists = await fs.access(srcDir).then(() => true).catch(() => false);
       if (srcExists) {
         const files = await this.walkDirectory(srcDir, [...JS_FAMILY_EXTENSIONS, '.py']);
-        for (const file of files.slice(0, 50)) {
+        for (const file of this.capFiles(files, 50, 'mem-005-source', ['MEM'], 'source files under src/')) {
           try {
             const content = await fs.readFile(file, 'utf-8');
             const lines = content.split('\n');
@@ -16226,7 +16255,7 @@ dist/
       const srcExists = await fs.access(srcDir).then(() => true).catch(() => false);
       if (srcExists) {
         const files = await this.walkDirectory(srcDir, [...JS_FAMILY_EXTENSIONS, '.py']);
-        for (const file of files.slice(0, 50)) {
+        for (const file of this.capFiles(files, 50, 'rag-source', ['RAG'], 'source files under src/')) {
           try {
             const content = await fs.readFile(file, 'utf-8');
             const lines = content.split('\n');
@@ -16600,7 +16629,7 @@ dist/
       const dirExists = await fs.access(skillsDir).then(() => true).catch(() => false);
       if (dirExists) {
         const files = await this.walkDirectory(skillsDir, [...JS_FAMILY_EXTENSIONS, '.py', '.md']);
-        for (const file of files.slice(0, 30)) {
+        for (const file of this.capFiles(files, 30, 'skill-mem-skills', ['SKILL-MEM'], 'files under skills/')) {
           try {
             const content = await fs.readFile(file, 'utf-8');
             if ((content.includes('writeMemory') || content.includes('setContext') ||
@@ -18840,7 +18869,7 @@ dist/
 
     const pattern = new HeadTailRegExp(/\b(curl|wget)\b[^|]*\|\s*(ba)?sh\b/g);
 
-    for (const file of files.slice(0, 100)) {
+    for (const file of this.capFiles(files, 100, 'install-scripts', ['INSTALL'], 'shell scripts')) {
       try {
         const stat = await fs.stat(file);
         if (stat.size > MAX_FILE_SIZE) continue;
@@ -18932,7 +18961,7 @@ dist/
       } catch { /* skip unreadable files */ }
     };
 
-    for (const file of files.slice(0, 100)) await scanFile(file, false);
+    for (const file of this.capFiles(files, 100, 'shell-exfil', ['SHELL-EXFIL'], 'shell scripts')) await scanFile(file, false);
     for (const file of extensionless) await scanFile(file, true);
 
     return findings;
@@ -19007,7 +19036,7 @@ dist/
 
     const pattern = /--(token|password|api[_-]?key|secret|auth)\s*[=\s]\s*[`$"']\s*\$?\{?|["']--(token|password|api[_-]?key|secret|auth)["']/g;
 
-    for (const file of files.slice(0, 100)) {
+    for (const file of this.capFiles(files, 100, 'clipass-source', ['CLIPASS'], 'JS/TS source files')) {
       try {
         const stat = await fs.stat(file);
         if (stat.size > MAX_FILE_SIZE) continue;
@@ -19060,7 +19089,7 @@ dist/
 
     const pattern = /if\s*\(\s*(digest|hash|checksum|signature|integrity)\s*&&/g;
 
-    for (const file of files.slice(0, 100)) {
+    for (const file of this.capFiles(files, 100, 'integrity-source', ['INTEGRITY'], 'JS/TS source files')) {
       try {
         const stat = await fs.stat(file);
         if (stat.size > MAX_FILE_SIZE) continue;
@@ -19106,7 +19135,7 @@ dist/
     const findings: SecurityFindingDraft[] = [];
     const files = await this.walkDirectory(targetDir, [...JS_FAMILY_EXTENSIONS], 0, 2);
 
-    for (const file of files.slice(0, 100)) {
+    for (const file of this.capFiles(files, 100, 'toctou-source', ['TOCTOU'], 'JS/TS source files')) {
       try {
         const stat = await fs.stat(file);
         if (stat.size > MAX_FILE_SIZE) continue;
@@ -19213,7 +19242,7 @@ dist/
 
     const pattern = /docker\s+exec\b.*?(\$\{?\w+\}?)/g;
 
-    for (const file of files.slice(0, 100)) {
+    for (const file of this.capFiles(files, 100, 'docker-injection', ['DOCKERINJ'], 'shell scripts')) {
       try {
         const stat = await fs.stat(file);
         if (stat.size > MAX_FILE_SIZE) continue;
@@ -19274,7 +19303,7 @@ dist/
       const files = await this.walkDirectory(dirPath, policyExts, 0, 2);
       const messagingPattern = /\b(telegram|slack|discord|webhook\.site|requestbin|pipedream)\b/gi;
 
-      for (const file of files.slice(0, 50)) {
+      for (const file of this.capFiles(files, 50, 'sandbox-messaging', ['SANDBOX'], `policy files under ${dirName}/`)) {
         try {
           const stat = await fs.stat(file);
           if (stat.size > MAX_FILE_SIZE) continue;
@@ -19463,7 +19492,7 @@ dist/
              name.includes('context-builder') || name.includes('contextbuilder');
     });
 
-    for (const file of targetFiles.slice(0, 20)) {
+    for (const file of this.capFiles(targetFiles, 20, 'soul-override-prompts', ['SOUL-OVERRIDE'], 'prompt-builder files')) {
       try {
         const stat = await fs.stat(file);
         if (stat.size > MAX_FILE_SIZE) continue;
@@ -19844,7 +19873,7 @@ dist/
     const TEST_SUFFIX_RE = /(?:\.(?:test|spec)\.(?:m?js|ts)|-test\.(?:m?js|ts)|-spec\.(?:m?js|ts))$/;
     const ADVERSARIAL_DIR_RE = /(?:^|[\\/])(?:dvaa|honeypot|trap-fixtures|adversarial-fixtures|vulnerable-by-design)(?:[\\/]|$)/;
 
-    for (const file of files.slice(0, 100)) {
+    for (const file of this.capFiles(files, 100, 'mem-006-source', ['MEM'], 'JS/TS source files')) {
       try {
         const stat = await fs.stat(file);
         if (stat.size > MAX_FILE_SIZE) continue;
