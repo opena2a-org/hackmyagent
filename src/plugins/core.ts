@@ -44,6 +44,26 @@ export interface FixOptions {
   agentDir?: string;
   /** Interactive mode — prompt before each fix */
   interactive?: boolean;
+  /**
+   * Called with the absolute path of each file a fix is about to write or
+   * create, before it does. `fix-all` passes the backup's guard here, so
+   * `rollback` can undo the run. When it resolves false the file is not
+   * written and the fix is not reported as applied. Absent: no guard.
+   */
+  beforeWrite?: (filePath: string) => Promise<boolean>;
+}
+
+/** Ask `options.beforeWrite` about every path; true when there is no guard. */
+export async function writesAllowed(
+  options: FixOptions | undefined,
+  filePaths: readonly string[],
+): Promise<boolean> {
+  const guard = options?.beforeWrite;
+  if (!guard) return true;
+  for (const filePath of filePaths) {
+    if (!(await guard(filePath))) return false;
+  }
+  return true;
 }
 
 export interface Remediation {

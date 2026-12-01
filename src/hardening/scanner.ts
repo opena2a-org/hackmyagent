@@ -13110,6 +13110,15 @@ dist/
   }
 
   /**
+   * The guard `fix-all` hands its plugins: copies `filePath` into the backup
+   * `beginExternalBackup` took before it is written, and false when no
+   * recoverable copy could be made. See `BackupStore.ensureBackupCovers`.
+   */
+  ensureFixWriteBackup(filePath: string): Promise<boolean> {
+    return this.backups.ensureBackupCovers(filePath);
+  }
+
+  /**
    * Record what a fix stage created, with content hashes, so rollback can
    * remove generated files without guessing. See `BackupStore.recordCreatedFiles`.
    */
