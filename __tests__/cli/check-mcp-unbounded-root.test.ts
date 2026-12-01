@@ -1,6 +1,8 @@
 /**
- * #470 — an MCP server granted an unbounded filesystem root, with no tool key
- * and nothing else wrong in the file, is reported by `check <dir>`.
+ * #740 — an MCP server granted an unbounded filesystem root, with no tool key
+ * and nothing else wrong in the file, is reported by `check <dir>`. This is the
+ * guard for the gap #470 disclosed in the 0.28.0 changelog; #740 is the change
+ * that closed it.
  *
  * Before #740, `check <dir>` ran only the semantic artifact matrix. The
  * structural MCP check that reads a server's arguments (SEM-MCP-001) ran under
@@ -57,7 +59,7 @@ const mcp001 = (findings: any[] | undefined) =>
   (findings ?? []).filter((f: any) => f.checkId === 'SEM-MCP-001' && !f.passed);
 
 beforeAll(() => {
-  const tmp = tempDir('hma-470-');
+  const tmp = tempDir('hma-740-mcp-root-');
   home = path.join(tmp, 'home');
   unbounded = path.join(tmp, 'unbounded');
   scoped = path.join(tmp, 'scoped');
@@ -68,7 +70,7 @@ beforeAll(() => {
   expect(config('/').split('\n')[ARGS_LINE - 1]).toContain('"/"]');
 });
 
-describe('#470 check <dir> reports an unbounded MCP filesystem root', { timeout: 300_000 }, () => {
+describe('#740 check <dir> reports an unbounded MCP filesystem root', { timeout: 300_000 }, () => {
   // A checkout that has not built fails here, naming the command to run.
   beforeAll(assertDistFresh);
 
