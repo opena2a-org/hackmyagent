@@ -10148,6 +10148,7 @@ import type {
   OpenA2APlugin,
   Severity as PluginSeverity,
 } from './plugins/core';
+import { findingResolved } from './plugins/core';
 
 /**
  * What `fix-all --with-aim` prints instead of replacing an identity file it
@@ -10184,7 +10185,7 @@ program
 
 Runs the full plugin suite in order:
   1. Credential Protection     — find hardcoded secrets, replace with env vars
-  2. AI Visibility Protection  — block .env from AI tools, encrypt MCP keys
+  2. AI Visibility Protection  — find credentials AI tools can read (scan only)
   3. File Signing              — sign skills and heartbeats with Ed25519
   4. Skill Safety Scanner      — detect dangerous patterns, pin hashes
 
@@ -10193,6 +10194,12 @@ Dangerous patterns (reverse shells, exfil, etc.) require manual review.
 
 Step 2 requires secretless-ai (npm install -g secretless-ai). If not
 installed, the plugin reports this and continues with the remaining steps.
+Step 2 scans only: secretless-ai writes its own files, which fix-all cannot
+name or report before they change, so its findings stay listed. Commit,
+then run npx secretless-ai init yourself.
+
+A write that fails is printed as FIX-WRITE-FAILED with the file and the
+reason, and that file's findings stay listed.
 
 Use --with-aim to create a cryptographic identity for your agent.
 This enables automatic file signing and audit logging.
@@ -10382,6 +10389,10 @@ Examples:
         let allFindings: PluginFinding[] = [];
         let allRemediations: Remediation[] = [];
         let pluginErrors = 0;
+        // Each write a plugin computed and could not make, by file, with the
+        // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
+        // a refused write. The finding it would have fixed stays outstanding.
+        const writeFailures: Array<{ plugin: string; file: string; reason: string }> = [];
 
         for (const { name, plugin } of plugins) {
           if (!options.json) {
@@ -10393,11 +10404,21 @@ Examples:
             const findings = await plugin.scan(targetDir);
 
             let remediations: Remediation[] = [];
+            const failedHere: Array<{ plugin: string; file: string; reason: string }> = [];
             if (!options.scanOnly && findings.length > 0) {
               remediations = await plugin.fix(targetDir, {
                 dryRun: options.dryRun ?? false,
+                onWriteFailed: (filePath, reason) => {
+                  const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
+                  failedHere.push({ plugin: name, file: rel || path.basename(filePath), reason });
+                },
+                // Every write is one the plugin names and makes itself, so a
+                // refused one is reported above; a step another package
+                // writes for (secretless-ai's init) does not run.
+                externalWrites: false,
               });
             }
+            writeFailures.push(...failedHere);
 
             results.push({ name, findings, remediations });
             allFindings.push(...findings);
@@ -10408,6 +10429,21 @@ Examples:
                 console.log(`  ${colors.green}[+] No issues found${RESET()}`);
               } else {
                 console.log(`  Found ${findings.length} issue(s)`);
+                for (const failure of failedHere) {
+                  console.log(
+                    `  ${colors.brightRed}[!!] FIX-WRITE-FAILED ${escapePathForDisplay(failure.file)} — ${escapeForDisplay(failure.reason)}${RESET()}`
+                  );
+                  console.log(`       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`);
+                }
+                if (
+                  name === 'AI Visibility Protection'
+                  && !options.scanOnly
+                  && remediations.length === 0
+                  && findings.some((f) => f.autoFixable)
+                ) {
+                  console.log(`  ${colors.yellow}[~] Not applied: secretless-ai writes its own files, which fix-all cannot name or report before they change.${RESET()}`);
+                  console.log(`      Commit first, then run: npx secretless-ai init`);
+                }
                 if (remediations.length > 0) {
                   // Under --dry-run nothing is written, so "Fixed 3" claimed
                   // work that did not happen (#253). Report the preview in the
@@ -10458,10 +10494,15 @@ Examples:
         //
         // The preview list itself is unaffected: the "Fixes Available" block
         // renders `allRemediations`, which is deliberately not filtered here.
+        //
+        // A remediation that names the findings it `resolved` fixes only
+        // those: Credential Protection's one CRED-001 remediation used to
+        // clear every CRED-001 finding, so a file whose write was refused, or
+        // that the fix did not change, lost its finding while the credential
+        // stayed on disk.
         const appliedRemediations = options.dryRun ? [] : allRemediations;
-        const fixedIds = new Set(appliedRemediations.map((r) => r.findingId));
         const remainingFindings = allFindings.filter(
-          (f) => !fixedIds.has(f.id) || !f.autoFixable
+          (f) => !findingResolved(f, appliedRemediations)
         );
 
         // JSON output
@@ -10474,6 +10515,15 @@ Examples:
             totalFindings: allFindings.length,
             totalFixed: allRemediations.length,
             remainingIssues: unfixed.length,
+            remainingFindings: unfixed,
+            // Each write a fix computed and could not make, by file, with the
+            // reason. The finding it would have fixed is in remainingFindings.
+            writeFailures: writeFailures.map((w) => ({
+              checkId: 'FIX-WRITE-FAILED',
+              plugin: w.plugin,
+              file: w.file,
+              reason: w.reason,
+            })),
             pluginErrors,
             scanComplete: pluginErrors === 0,
             plugins: results.map((r) => ({

@@ -44,6 +44,22 @@ export interface FixOptions {
   agentDir?: string;
   /** Interactive mode — prompt before each fix */
   interactive?: boolean;
+  /**
+   * Told of each file a fix computed a change for and could not write, with
+   * the reason. `fix-all` prints each one as FIX-WRITE-FAILED, the way
+   * `secure --fix` does; the finding the write would have removed stays
+   * outstanding.
+   */
+  onWriteFailed?: (filePath: string, reason: string) => void;
+  /**
+   * False when the caller lets a fix write only files the plugin itself names
+   * and writes, one at a time. A step whose files another package writes and
+   * names only afterwards (secretless-ai's `init`) then does not run, and its
+   * findings stay outstanding: nothing could report a refused write in it, or
+   * hand its files to a backup before they change. `fix-all` passes false.
+   * Absent: such a step runs.
+   */
+  externalWrites?: boolean;
 }
 
 export interface Remediation {
@@ -55,6 +71,28 @@ export interface Remediation {
   filesModified: string[];
   /** Whether a rollback is available */
   rollbackAvailable: boolean;
+  /**
+   * The findings this remediation removed, by file and line. When present,
+   * only these count as fixed: a finding with the same id in a file the fix
+   * did not change, or on a line it left as it was, stays outstanding.
+   * Absent: every auto-fixable finding with `findingId` counts as fixed.
+   */
+  resolved?: Array<{ filePath: string; line?: number }>;
+}
+
+/**
+ * Whether `finding` is fixed by one of `remediations`. A remediation that
+ * lists what it `resolved` fixes only those; one that does not fixes every
+ * auto-fixable finding with its id. A finding that is not auto-fixable is
+ * never fixed: a remediation records an attempt, not a resolution.
+ */
+export function findingResolved(finding: Finding, remediations: readonly Remediation[]): boolean {
+  if (!finding.autoFixable) return false;
+  return remediations.some((r) =>
+    r.findingId === finding.id
+    && (r.resolved === undefined
+      || r.resolved.some((x) =>
+        x.filePath === finding.filePath && (x.line === undefined || x.line === finding.line))));
 }
 
 export interface PluginStatus {

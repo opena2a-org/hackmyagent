@@ -208,6 +208,13 @@ export class SecretlessPlugin implements OpenA2APlugin {
 
     if (!fixAllowedByPolicy(this.aimCore, 'secretless', agentDir)) return [];
 
+    // secretless-ai's `init` writes its files itself and names them only after
+    // it has written them, so a caller that lets a fix write only files the
+    // plugin names first (fix-all) cannot learn of a refused write in it or
+    // keep a copy of a file before it changes. The step does not run there,
+    // and its findings stay outstanding; a dry run previews nothing for it.
+    if (options?.externalWrites === false) return [];
+
     if (options?.dryRun) {
       return findings
         .filter((f) => f.autoFixable)
