@@ -1,6 +1,5 @@
 /**
- * `red-team <target> --json` must not echo the credentials it read
- * (advertised-command audit 2026-09-13, lane F).
+ * `red-team <target> --json` must not echo the credentials it read (#750).
  *
  * Measured on 0.33.0: `red-team ./.mcp.json --json` on a config whose first
  * long line is a `postgresql://user:PLACEHOLDER@host/db` connection string put

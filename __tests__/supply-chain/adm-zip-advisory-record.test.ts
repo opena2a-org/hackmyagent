@@ -1,5 +1,5 @@
 /**
- * QGF-254 — the known-open record for `GHSA-vwc7-r8mq-g2x9`, and the readings
+ * #779 — the known-open record for `GHSA-vwc7-r8mq-g2x9`, and the readings
  * that keep it from going stale unwitnessed.
  *
  * Neither of this repository's advisory instruments can see this finding:
@@ -49,7 +49,7 @@ const lines = (rel: string): string[] =>
 const call = (name: string, args: string): string => `${name}(${args})`;
 
 describe('the adm-zip advisory is recorded as known-open, with its evidence inline', () => {
-  it('QGF-254.AC3 the record lives on a surface the attribution gate walks', () => {
+  it('#779 AC3 the record lives on a surface the attribution gate walks', () => {
     // The repository is public, so this record is covered by the tree's own
     // no-internal-attribution gate rather than by a rule restated here. The
     // surfaces are read out of that gate so the two cannot drift apart.
@@ -65,7 +65,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(surfaces).toContain(RECORD_PATH.split('/')[0]);
   });
 
-  it('QGF-254.AC3 it names the advisory and states the verdict in the words that were ruled', () => {
+  it('#779 AC3 it names the advisory and states the verdict in the words that were ruled', () => {
     expect(flat).toContain('GHSA-vwc7-r8mq-g2x9');
     expect(flat).toContain(
       "not reachable through first-party code; reachable inside onnxruntime-node's " +
@@ -73,14 +73,14 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     );
   });
 
-  it('QGF-254.AC3 it never calls the advisory settled and never calls it out of reach', () => {
+  it('#779 AC3 it never calls the advisory settled and never calls it out of reach', () => {
     // Both words would be false. There is no patched version to move to, and
     // the postinstall path IS reached — just not from first-party code.
     expect(record.toLowerCase()).not.toContain('unreachable');
     expect(record.toLowerCase()).not.toContain('fixed');
   });
 
-  it('QGF-254.AC3 it states the single edge into this tree, inline', () => {
+  it('#779 AC3 it states the single edge into this tree, inline', () => {
     expect(flat).toContain('onnxruntime-node@1.30.0');
     expect(flat).toContain('adm-zip: ^0.6.0');
     expect(flat).toContain(
@@ -89,7 +89,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(flat).toContain('"hasInstallScript": true');
   });
 
-  it('QGF-254.AC3 it states that this tree pins the package and that the pin reaches no consumer', () => {
+  it('#779 AC3 it states that this tree pins the package and that the pin reaches no consumer', () => {
     expect(flat).toContain('adm-zip: ^0.6.0');
     expect(flat).toContain('`overrides` block in `package.json`');
     expect(flat).toContain('the `node_modules/adm-zip` entry in `package-lock.json`');
@@ -101,18 +101,18 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(flat).toContain('it is not asserted by this file');
   });
 
-  it('QGF-254.AC3 it states that no first-party module calls the package', () => {
+  it('#779 AC3 it states that no first-party module calls the package', () => {
     expect(flat).toContain('No module under `src/` imports, requires, dynamically imports or calls');
     expect(flat).toContain('__tests__/supply-chain/adm-zip-call-sites.test.ts');
   });
 
-  it('QGF-254.AC3 it states that the postinstall requires the package before any early exit', () => {
+  it('#779 AC3 it states that the postinstall requires the package before any early exit', () => {
     expect(flat).toContain('script/install.js:22');
     expect(flat).toContain('install-utils.js:11');
     expect(flat).toContain('before any early exit');
   });
 
-  it('QGF-254.AC3 it states the extraction, its overwrite and its predictable destination', () => {
+  it('#779 AC3 it states the extraction, its overwrite and its predictable destination', () => {
     expect(flat).toContain('install-utils.js:156');
     expect(flat).toContain(call('new AdmZip', 'packageFilePath'));
     expect(flat).toContain('install-utils.js:183');
@@ -122,7 +122,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(flat).toContain('recursive mkdir');
   });
 
-  it('QGF-254.AC3 it states the conditions the extraction runs under, and who the actor is', () => {
+  it('#779 AC3 it states the conditions the extraction runs under, and who the actor is', () => {
     expect(flat).toContain('default linux/x64 install');
     expect(flat).toContain('cuda12');
     expect(flat).toContain('not bundled in the npm');
@@ -131,7 +131,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(flat).toContain('local user of the same host');
   });
 
-  it('QGF-254.AC3 it states why neither instrument can report the finding', () => {
+  it('#779 AC3 it states why neither instrument can report the finding', () => {
     expect(flat).toContain('.github/workflows/dependency-audit.yml:81');
     expect(flat).toContain('npm audit --package-lock-only --audit-level=high');
     expect(flat).toContain('scripts/audit-consumer-resolution.mjs:139');
@@ -140,7 +140,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(flat).toContain('.github/workflows/dependency-audit.yml:24-28');
   });
 
-  it('QGF-254.AC3 the two instrument citations really are those lines today', () => {
+  it('#779 AC3 the two instrument citations really are those lines today', () => {
     expect(lines('.github/workflows/dependency-audit.yml')[80].trim()).toBe(
       'run: npm audit --package-lock-only --audit-level=high',
     );
@@ -149,7 +149,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     );
   });
 
-  it('QGF-254.AC3 the waiver list it says is empty really is empty', () => {
+  it('#779 AC3 the waiver list it says is empty really is empty', () => {
     const script = fs.readFileSync(
       path.join(REPO_ROOT, 'scripts', 'audit-consumer-resolution.mjs'),
       'utf8',
@@ -163,7 +163,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(entries, `the waiver list now holds: ${entries.join(' | ')}`).toEqual([]);
   });
 
-  it('QGF-254.AC3 the manifest citations really carry those values today', () => {
+  it('#779 AC3 the manifest citations really carry those values today', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
     const lock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package-lock.json'), 'utf8'));
     const found = manifestCitationDrift(pkg, lock);
@@ -176,7 +176,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(record).not.toMatch(/package(-lock)?\.json:\d/);
   });
 
-  it('QGF-254.AC3 it carries the advisory facts only beside their read date and re-read command', () => {
+  it('#779 AC3 it carries the advisory facts only beside their read date and re-read command', () => {
     expect(flat).toContain('are not derivable from this repository');
     expect(flat).toContain('read a live advisory');
     expect(flat).toContain('Read on **2026-09-19**');
@@ -192,7 +192,7 @@ describe('the adm-zip advisory is recorded as known-open, with its evidence inli
     expect(flat).toContain('A non-null answer from that command reopens this entry');
   });
 
-  it('QGF-254.AC3 it cites the ruling behind these readings by its stamp', () => {
+  it('#779 AC3 it cites the ruling behind these readings by its stamp', () => {
     expect(flat).toContain('2026-09-19T18:08:05Z');
   });
 });
@@ -248,7 +248,7 @@ describe('the manifest citations are anchored on content, not on lines', () => {
 });
 
 // ---------------------------------------------------------------------------
-// QGF-254.AC4 — the four readings cannot go stale unwitnessed
+// #779 AC4 — the four readings cannot go stale unwitnessed
 // ---------------------------------------------------------------------------
 
 interface Readings {
@@ -315,12 +315,12 @@ describe('the record cannot go stale unwitnessed', () => {
   const stated = statedReadings(record);
   const fresh = (): any => JSON.parse(lockText);
 
-  it('QGF-254.AC4 the four readings the record states still match the lockfile', () => {
+  it('#779 AC4 the four readings the record states still match the lockfile', () => {
     const found = drift(stated, lockfileReadings(fresh()));
     expect(found, `the advisory record no longer matches the tree:\n${found.join('\n')}`).toEqual([]);
   });
 
-  it('QGF-254.AC4 the readings are the ones this contract measured at its base', () => {
+  it('#779 AC4 the readings are the ones this contract measured at its base', () => {
     // Pinned as literals as well as compared, so a delivery that edits BOTH the
     // record and the lockfile still has to move a number a reader can see.
     expect(stated['declarer count']).toBe('1');
@@ -329,7 +329,7 @@ describe('the record cannot go stale unwitnessed', () => {
     expect(stated['resolved version']).toBe('0.6.1');
   });
 
-  it('QGF-254.AC4 it reds when a second package declares adm-zip, naming the count', () => {
+  it('#779 AC4 it reds when a second package declares adm-zip, naming the count', () => {
     const lock = fresh();
     lock.packages['node_modules/some-other-thing'] = { dependencies: { 'adm-zip': '^0.5.0' } };
     const found = drift(stated, lockfileReadings(lock));
@@ -337,7 +337,7 @@ describe('the record cannot go stale unwitnessed', () => {
     expect(found.join('\n')).toContain('now carries "2"');
   });
 
-  it('QGF-254.AC4 it reds when the declaring path moves, naming the path', () => {
+  it('#779 AC4 it reds when the declaring path moves, naming the path', () => {
     const lock = fresh();
     lock.packages['node_modules/elsewhere'] = lock.packages['node_modules/onnxruntime-node'];
     delete lock.packages['node_modules/onnxruntime-node'];
@@ -346,7 +346,7 @@ describe('the record cannot go stale unwitnessed', () => {
     expect(found.join('\n')).toContain('now carries "node_modules/elsewhere"');
   });
 
-  it('QGF-254.AC4 it reds when the declared range moves, naming the range', () => {
+  it('#779 AC4 it reds when the declared range moves, naming the range', () => {
     const lock = fresh();
     lock.packages['node_modules/onnxruntime-node'].dependencies['adm-zip'] = '^0.7.0';
     const found = drift(stated, lockfileReadings(lock));
@@ -354,7 +354,7 @@ describe('the record cannot go stale unwitnessed', () => {
     expect(found.join('\n')).toContain('now carries "^0.7.0"');
   });
 
-  it('QGF-254.AC4 it reds when the resolved version moves, naming the version', () => {
+  it('#779 AC4 it reds when the resolved version moves, naming the version', () => {
     const lock = fresh();
     lock.packages['node_modules/adm-zip'].version = '0.6.2';
     const found = drift(stated, lockfileReadings(lock));

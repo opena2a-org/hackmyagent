@@ -324,7 +324,7 @@ describe('HMA-41 the false-negative cost is measured, not silently paid', () => 
 });
 
 describe('HMA-41 delivery invariants', () => {
-  it('HMA-41.AC7 package.json names a released version: a fix leg bumps nothing, the release seat cuts the release', () => {
+  it('HMA-41.AC7 package.json names a released version: a fix bumps nothing, the release cuts the release', () => {
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
     const changelog = virtualChangelog();
     const newestDated = /^## \[(\d+\.\d+\.\d+)\] - /m.exec(changelog);

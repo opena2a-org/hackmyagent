@@ -1,6 +1,6 @@
 /**
  * HMA-31 — the sink corroborator's string-literal predicate lexes regex
- * literals (shape a of the ruling), so a same-line regex no longer downgrades
+ * literals, so a same-line regex no longer downgrades
  * a UNICODE-STEGO-002 decoder from CRITICAL to MEDIUM.
  *
  * The defect: `isMatchInsideStringLiteral` counted quote characters and its
@@ -10,7 +10,7 @@
  * `corroborated ? 'critical' : 'medium'` and MEDIUM exits 0, so one zero-cost
  * line beside the sink walked a live decoder past a CI gate.
  *
- * Also closed here, as ruled:
+ * Also closed here:
  *  - N1 (HMA-31.AC3): `eval` and `(` separated by a newline corroborate again.
  *    The two per-line patterns stay byte-identical; the trailing sink token is
  *    carried across the line boundary as state.
@@ -525,8 +525,8 @@ describe('HMA-31.AC10: the undecidable-slash walk cannot be amplified by a craft
   });
 });
 
-describe('HMA-31.AC6: nothing outside the ruling moves', () => {
-  it('HMA-31.AC6 the ruled surfaces of scanner.ts are unmoved at the delivered commit', async () => {
+describe('HMA-31.AC6: nothing outside the change moves', () => {
+  it('HMA-31.AC6 the pinned surfaces of scanner.ts are unmoved at the delivered commit', async () => {
     const source = await fs.readFile(SCANNER_SOURCE, 'utf-8');
 
     // The severity expression is untouched.

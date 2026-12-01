@@ -1,5 +1,5 @@
 /**
- * Regression test: single-FILE skill targets (audit 2026-06-01).
+ * Regression test: single-FILE skill targets (#220).
  *
  * `secure SKILL.md` (a lone file, not a directory) returned a false-clean
  * verdict — ~98/100 "Usable with caveats" — on a malicious skill containing a
@@ -77,7 +77,7 @@ function highOrCritical(findings: Array<{ severity: string; passed: boolean }>) 
   return findings.filter(f => !f.passed && (f.severity === 'high' || f.severity === 'critical'));
 }
 
-describe('single-file skill target (audit 2026-06-01)', () => {
+describe('single-file skill target (#220)', () => {
   let scanner: HardeningScanner;
   let tempDir: string;
 
@@ -167,7 +167,7 @@ const BENIGN_MCP = JSON.stringify({
   },
 }, null, 2);
 
-describe('single-file MCP target (audit 2026-06-01)', () => {
+describe('single-file MCP target (#220)', () => {
   let scanner: HardeningScanner;
   let tempDir: string;
 

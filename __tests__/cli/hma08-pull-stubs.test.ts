@@ -109,7 +109,7 @@ describe('HMA-08.AC1 the status vocabulary belongs to the registry', () => {
     if (!canRun()) return;
     // Deliberately longer than the 200-byte clip the pre-fix build applied:
     // the allowed set is the one thing the CLI no longer knows, so truncating
-    // the answer that carries it defeats the whole ruling.
+    // the answer that carries it defeats the point of the change.
     const allowed = 'status must be one of: draft, reviewed, integrated, rejected';
     const filler = 'x'.repeat(240);
     const body = `{"error":"invalid status","detail":"${filler}","allowed":"${allowed}"}`;

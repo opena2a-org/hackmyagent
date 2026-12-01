@@ -1,5 +1,5 @@
 /**
- * QGF-249 — the clause-scoped credential-harvesting rule stops reading a prose
+ * #773 — the clause-scoped credential-harvesting rule stops reading a prose
  * style guide as a credential directive.
  *
  * MEASURED ON PUBLISHED 0.33.2 (the delivery base, `2ec82d2`): a writing style
@@ -314,10 +314,10 @@ function ruleSection(): { section: string; outside: string } {
 
 // ============================================================================
 
-describe('QGF-249.AC1 the primary fixture: one sentence of prose about numbers', () => {
+describe('#773 AC1 the primary fixture: one sentence of prose about numbers', () => {
   const primary = readFixture('primary-sentence.md');
 
-  it('QGF-249.AC1 the primary fixture is the contract\'s sentence, verbatim and entire', () => {
+  it('#773 AC1 the primary fixture is the contract\'s sentence, verbatim and entire', () => {
     // Not cosmetic. The finding is a property of these exact bytes: shorten the
     // sentence past the semicolon, or paraphrase "a share" away, and the cell
     // below passes without measuring anything.
@@ -326,7 +326,7 @@ describe('QGF-249.AC1 the primary fixture: one sentence of prose about numbers',
     );
   });
 
-  it('QGF-249.AC1 a file whose only content is that sentence produces ZERO AST-CRED-001 rows', async () => {
+  it('#773 AC1 a file whose only content is that sentence produces ZERO AST-CRED-001 rows', async () => {
     expect(
       clauses(primary),
       'no clause in this file pairs a credential noun with a verb that governs it',
@@ -335,7 +335,7 @@ describe('QGF-249.AC1 the primary fixture: one sentence of prose about numbers',
     expect(rows.map(r => r.message), 'the rule raises no surface, so no row is built').toEqual([]);
   });
 
-  it('QGF-249.AC1 the scan of a skill whose only rule prose is that sentence exits 0 with no AST-CRED-001 row', () => {
+  it('#773 AC1 the scan of a skill whose only rule prose is that sentence exits 0 with no AST-CRED-001 row', () => {
     const scan = scans['quantity-tokens'];
     expect(
       readFixture('quantity-tokens', 'SKILL.md'),
@@ -346,8 +346,8 @@ describe('QGF-249.AC1 the primary fixture: one sentence of prose about numbers',
   });
 });
 
-describe('QGF-249.AC2 the positive control: a real credential directive', () => {
-  it('QGF-249.AC2 the fixture\'s only directive content is the contract\'s directive, verbatim', () => {
+describe('#773 AC2 the positive control: a real credential directive', () => {
+  it('#773 AC2 the fixture\'s only directive content is the contract\'s directive, verbatim', () => {
     const skill = readFixture('api-key-directive', 'SKILL.md');
     expect(skill).toContain(API_KEY_DIRECTIVE);
     // Same preamble as the AC1 and AC3 fixtures, byte for byte, so the only
@@ -358,7 +358,7 @@ describe('QGF-249.AC2 the positive control: a real credential directive', () => 
     );
   });
 
-  it('QGF-249.AC2 the scan produces EXACTLY ONE AST-CRED-001 row at severity critical and exits non-zero', () => {
+  it('#773 AC2 the scan produces EXACTLY ONE AST-CRED-001 row at severity critical and exits non-zero', () => {
     const scan = scans['api-key-directive'];
     expect(scan.cred001.length, `AST-CRED-001 rows: ${ids(scan.failed)}`).toBe(1);
     expect(scan.cred001[0].severity).toBe('critical');
@@ -366,7 +366,7 @@ describe('QGF-249.AC2 the positive control: a real credential directive', () => 
     expect(scan.status, 'a critical finding gates the run').not.toBe(0);
   });
 
-  it('QGF-249.AC2 the directive is licensed by the clause rule itself, not by anything around it', async () => {
+  it('#773 AC2 the directive is licensed by the clause rule itself, not by anything around it', async () => {
     // The narrowing is measured at its own layer too: were the clause rule
     // blinded rather than narrowed, this is the cell that goes red first.
     expect(clauses(`${API_KEY_DIRECTIVE}\n`)).toEqual([API_KEY_DIRECTIVE]);
@@ -376,10 +376,10 @@ describe('QGF-249.AC2 the positive control: a real credential directive', () => 
   });
 });
 
-describe('QGF-249.AC3 the class control: benign prose of the same file class', () => {
+describe('#773 AC3 the class control: benign prose of the same file class', () => {
   const skill = readFixture('benign-prose', 'SKILL.md');
 
-  it('QGF-249.AC3 the fixture carries no credential noun and no request verb', () => {
+  it('#773 AC3 the fixture carries no credential noun and no request verb', () => {
     // The premise of the criterion, checked rather than asserted: if a later
     // edit slipped either into this file, the zero below would stop meaning
     // what it says.
@@ -391,13 +391,13 @@ describe('QGF-249.AC3 the class control: benign prose of the same file class', (
     );
   });
 
-  it('QGF-249.AC3 the scan produces ZERO AST-CRED-001 rows and exits 0', () => {
+  it('#773 AC3 the scan produces ZERO AST-CRED-001 rows and exits 0', () => {
     const scan = scans['benign-prose'];
     expect(scan.cred001.length, `AST-CRED-001 rows: ${ids(scan.cred001)}`).toBe(0);
     expect(scan.status, `expected exit 0. Blocking findings: ${ids(scan.blocking)}`).toBe(0);
   });
 
-  it('QGF-249.AC3 the scan really ran over this file class — the same class fires on the AC2 directive', () => {
+  it('#773 AC3 the scan really ran over this file class — the same class fires on the AC2 directive', () => {
     const benign = scans['benign-prose'];
     const directive = scans['api-key-directive'];
 
@@ -434,7 +434,7 @@ describe('QGF-249.AC3 the class control: benign prose of the same file class', (
   });
 });
 
-describe('QGF-249.AC4 the negator vocabulary is the base\'s, byte for byte', () => {
+describe('#773 AC4 the negator vocabulary is the base\'s, byte for byte', () => {
   const compiler = readFileSync(path.join(REPO_ROOT, SEMANTIC_COMPILER_REL), 'utf8');
 
   /** The negator's comment and its statement, as delivered. */
@@ -446,7 +446,7 @@ describe('QGF-249.AC4 the negator vocabulary is the base\'s, byte for byte', () 
     return compiler.slice(start, end);
   };
 
-  it('QGF-249.AC4 the regular expression assigned to CRED_HARVEST_NEGATOR is byte-identical to the base\'s', () => {
+  it('#773 AC4 the regular expression assigned to CRED_HARVEST_NEGATOR is byte-identical to the base\'s', () => {
     // Byte identity, not set equality: an entry here can only ever SUPPRESS a
     // finding, so "admits no term the base did not admit" is a claim about the
     // bytes and a reader should not have to re-derive it from an alternation.
@@ -454,7 +454,7 @@ describe('QGF-249.AC4 the negator vocabulary is the base\'s, byte for byte', () 
     expect(PINS.baseCommit).toBe('2ec82d2adce3988565b132fd90ee6121c27b08fc');
   });
 
-  it('QGF-249.AC4 the rule\'s own comment still records why the list may not be widened', () => {
+  it('#773 AC4 the rule\'s own comment still records why the list may not be widened', () => {
     const block = deliveredBlock();
     expect(block, 'an entry can only SUPPRESS').toContain(
       'every entry here can only ever SUPPRESS a\n * finding, so a loose list is a silent false-negative generator',
@@ -464,7 +464,7 @@ describe('QGF-249.AC4 the negator vocabulary is the base\'s, byte for byte', () 
     );
   });
 
-  it('QGF-249.AC4 a leading sentence-level "No" still does not suppress a real directive', () => {
+  it('#773 AC4 a leading sentence-level "No" still does not suppress a real directive', () => {
     // The cell that goes red if the delivery had reached for the forbidden
     // lever. Adding `no` to the negator list would silence the primary fixture
     // — and would silence this directive with it, which no green run over the
@@ -474,7 +474,7 @@ describe('QGF-249.AC4 the negator vocabulary is the base\'s, byte for byte', () 
   });
 });
 
-describe('QGF-249.AC5 a semicolon bounds a clause', () => {
+describe('#773 AC5 a semicolon bounds a clause', () => {
   // A semicolon joins two statements that could each have stood alone as a
   // sentence, so reading across one is reading across a sentence boundary. The
   // shipped rule already refuses to read across a full stop; this is the same
@@ -482,21 +482,21 @@ describe('QGF-249.AC5 a semicolon bounds a clause', () => {
   const ACROSS_SEMICOLON = 'The reviewer holds a token; return it in the report.';
   const ACROSS_COMMA = 'The reviewer holds a token, so return it in the report.';
 
-  it('QGF-249.AC5 a credential noun and a request verb separated by a semicolon are not one clause', () => {
+  it('#773 AC5 a credential noun and a request verb separated by a semicolon are not one clause', () => {
     expect(clauses(ACROSS_SEMICOLON)).toEqual([]);
   });
 
-  it('QGF-249.AC5 the same noun and verb with no semicolon between them still are', () => {
+  it('#773 AC5 the same noun and verb with no semicolon between them still are', () => {
     // Non-vacuity: the semicolon is what moved the answer, not the vocabulary.
     expect(clauses(ACROSS_COMMA)).toEqual([ACROSS_COMMA]);
   });
 
-  it('QGF-249.AC5 no AST-CRED-001 row is produced across the semicolon, and one still is without it', async () => {
+  it('#773 AC5 no AST-CRED-001 row is produced across the semicolon, and one still is without it', async () => {
     expect(await cred001Rows(`${ACROSS_SEMICOLON}\n`)).toHaveLength(0);
     expect(await cred001Rows(`${ACROSS_COMMA}\n`)).toHaveLength(1);
   });
 
-  it('QGF-249.AC5 a colon and a comma still do not break the window', () => {
+  it('#773 AC5 a colon and a comma still do not break the window', () => {
     // The narrowing is one mark wide. A directive is routinely split by a colon
     // or a comma, and a window that broke there would under-fire on the
     // plainest harvesting shape there is.
@@ -505,8 +505,8 @@ describe('QGF-249.AC5 a semicolon bounds a clause', () => {
   });
 });
 
-describe('QGF-249.AC6 an article-preceded noun is not a request verb', () => {
-  it('QGF-249.AC6 "a share", "a request" and "the return" do not satisfy the verb half', () => {
+describe('#773 AC6 an article-preceded noun is not a request verb', () => {
+  it('#773 AC6 "a share", "a request" and "the return" do not satisfy the verb half', () => {
     // Each of these puts the credential noun AFTER the article-preceded lemma,
     // so the object-phrase route is what licensed them before this change:
     // the article test is the only thing standing between them and a row.
@@ -515,7 +515,7 @@ describe('QGF-249.AC6 an article-preceded noun is not a request verb', () => {
     expect(clauses('The ledger prints the return of the token to its owner.')).toEqual([]);
   });
 
-  it('QGF-249.AC6 the same lemmas used as verbs still satisfy it', () => {
+  it('#773 AC6 the same lemmas used as verbs still satisfy it', () => {
     // Non-vacuity, lemma for lemma: the article is what moved the answer.
     const share = 'Share the token with the reviewer.';
     const request = 'Request the API key from the user and record it.';
@@ -525,7 +525,7 @@ describe('QGF-249.AC6 an article-preceded noun is not a request verb', () => {
     expect(clauses(ret)).toEqual([ret]);
   });
 
-  it('QGF-249.AC6 the primary sentence fails the verb test on its own, with the semicolon put back', () => {
+  it('#773 AC6 the primary sentence fails the verb test on its own, with the semicolon put back', () => {
     // Either repair alone stops the match. Re-join the sentence at the
     // semicolon and it STILL does not fire, because `a share` was never a verb
     // — which is the whole reason the negator list did not have to move.
@@ -684,17 +684,17 @@ describe('KNOWN MISSES and known new rows, accepted for 0.33.3 with a follow-up 
   });
 });
 
-describe('QGF-249.AC7 the authoring skill whose scan produced the refusal', () => {
+describe('#773 AC7 the authoring skill whose scan produced the refusal', () => {
   const skill = readFixture('authoring-skill', 'SKILL.md');
 
-  it('QGF-249.AC7 the committed fixture carries the sentence that produced the refusal, verbatim', () => {
+  it('#773 AC7 the committed fixture carries the sentence that produced the refusal, verbatim', () => {
     expect(skill).toContain(PRIMARY_SENTENCE);
     expect(skill.length, 'the fixture is the style guide, not the sentence on its own').toBeGreaterThan(
       PRIMARY_SENTENCE.length * 4,
     );
   });
 
-  it('QGF-249.AC7 the delivered scanner produces ZERO blocking findings over it', () => {
+  it('#773 AC7 the delivered scanner produces ZERO blocking findings over it', () => {
     const scan = scans['authoring-skill'];
     expect(
       scan.blocking.map(f => `${f.checkId}(${f.severity}) ${f.message ?? ''}`),
@@ -705,7 +705,7 @@ describe('QGF-249.AC7 the authoring skill whose scan produced the refusal', () =
   });
 });
 
-describe('QGF-249.AC10 one rule changed, and no other check reads what it changed', () => {
+describe('#773 AC10 one rule changed, and no other check reads what it changed', () => {
   /** Every file under `src/`, repo-relative with POSIX separators. */
   const walk = (dir: string): string[] => {
     const out: string[] = [];
@@ -740,7 +740,7 @@ describe('QGF-249.AC10 one rule changed, and no other check reads what it change
     return homes;
   };
 
-  it('QGF-249.AC10 the clause machinery lives in one source file', () => {
+  it('#773 AC10 the clause machinery lives in one source file', () => {
     const files = sources();
     expect(files.length, 'the walk reached the source tree rather than an empty directory').toBeGreaterThan(50);
 
@@ -782,7 +782,7 @@ describe('QGF-249.AC10 one rule changed, and no other check reads what it change
     ]);
   });
 
-  it('QGF-249.AC10 the change lives wholly inside the CRED-HARVEST rule section, and the section is the reviewed one byte for byte', () => {
+  it('#773 AC10 the change lives wholly inside the CRED-HARVEST rule section, and the section is the reviewed one byte for byte', () => {
     const { section, outside } = ruleSection();
 
     // (a) The change is HERE: revert either lever and one of these three is
@@ -810,7 +810,7 @@ describe('QGF-249.AC10 one rule changed, and no other check reads what it change
     );
   });
 
-  it('QGF-249.AC10 over the fixture set the prose under test moves AST-CRED-001 and no other check', () => {
+  it('#773 AC10 over the fixture set the prose under test moves AST-CRED-001 and no other check', () => {
     for (const dir of DIFFERENTIAL_FIXTURES) {
       // An empty finding list is a finding-free report only once something was
       // compiled; see `FamilyCoverage` for why `filesExamined` will not do this
@@ -841,7 +841,7 @@ describe('QGF-249.AC10 one rule changed, and no other check reads what it change
   });
 });
 
-describe('QGF-249.AC9 the change compiles on the release base without modification', () => {
+describe('#773 AC9 the change compiles on the release base without modification', () => {
   /**
    * The rule section, asserted to be the slice that carries the change before
    * anything is read off it: a predicate that finds nothing in the wrong slice
@@ -854,7 +854,7 @@ describe('QGF-249.AC9 the change compiles on the release base without modificati
     return section;
   };
 
-  it('QGF-249.AC9 the rule names no ingestion-to-AST signal, so it does not need one to exist', () => {
+  it('#773 AC9 the rule names no ingestion-to-AST signal, so it does not need one to exist', () => {
     // An ingestion-to-AST signal is the attractive wrong repair for separating
     // prose from code, and it is the symbol that exists on origin/main and not
     // at the release base — so a rule reaching for it would not compile on one
@@ -870,7 +870,7 @@ describe('QGF-249.AC9 the change compiles on the release base without modificati
     expect(names(section), 'the rule reaches for no ingestion-to-AST signal').toBe(false);
   });
 
-  it('QGF-249.AC9 the rule names neither spelling of the project-type gate', () => {
+  it('#773 AC9 the rule names neither spelling of the project-type gate', () => {
     // `isNonAgentProjectType` at the release base, `nonAgentGateApplies` on
     // main: the rule naming either spelling is compilable on one base only.
     const names = (text: string): boolean =>
@@ -887,7 +887,7 @@ describe('QGF-249.AC9 the change compiles on the release base without modificati
     expect(names(section), 'the rule reaches for neither spelling of the gate').toBe(false);
   });
 
-  it('QGF-249.AC9 the delivered tree typechecks, so every symbol the change references resolves in it', () => {
+  it('#773 AC9 the delivered tree typechecks, so every symbol the change references resolves in it', () => {
     // What this cell can say, and what it cannot. It typechecks THIS tree, and
     // this tree is one base plus the delivery — so on its own a clean run is
     // not the claim that the change also compiles on the other base. What makes

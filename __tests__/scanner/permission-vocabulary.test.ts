@@ -355,7 +355,7 @@ describe('what this deliberately does not do', () => {
   // Recorded as a decision, not discovered as a bug: the walk is an allowlist
   // of grant keys, so an unrecognised key stays silent even holding `Bash(*)`.
   // Three releases have been blocked by this module's false positives and none
-  // by its misses. A new schema key is a review trigger in the council ledger.
+  // by its misses. A new schema key is added to the walk by its own change (#364).
   it('stays silent on a grant under a key it does not recognise', () => {
     expect(walkConfigForGrants({ someFutureKey: ['Bash(*)'] })).toBeUndefined();
   });
