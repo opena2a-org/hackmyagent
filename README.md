@@ -24,7 +24,7 @@ npx hackmyagent secure
   [...]
   ── Observations ────────────────────────────────────────────
   Surfaces    library · 5 semantic artifacts · all 5 artifacts reached 0-6 of 7 analyzer families
-  Checks      261 static declared · 63 of 63 check groups ran · 5 semantic (NanoMind AST, 0-6 of 7 analyzer families) · 5 files read by static checks
+  Checks      277 static declared · 63 of 63 check groups ran · 5 semantic (NanoMind AST, 0-6 of 7 analyzer families) · 5 files read by static checks
   [...]
   ── Findings ────────────────────────────────────────────────
   [...]
@@ -53,7 +53,7 @@ No config file or flag is needed. `[...]` marks omitted lines. The full output, 
 ## What it finds
 
 - **Shadow AI**: the AI assistants, MCP servers and agent projects on a machine (`detect`). Example: `1 project MCP server with sensitive access`.
-- **Credentials and risky configuration**: 261 static checks, from MCP configs to supply chain and sandbox escape. Example: `CRITICAL  Overprivileged MCP server scope`.
+- **Credentials and risky configuration**: 277 static checks, from MCP configs to supply chain and sandbox escape. Example: `CRITICAL  Overprivileged MCP server scope`.
 - **Undeclared capabilities and scanner evasion**: 29 semantic checks over skills, prompts and configs. Example: `CRITICAL  Data Exfiltration Surface`.
 - **Weak governance**: SOUL.md graded against a 9-domain model (`scan-soul`). Example: `Missing   SOUL-IH-003  Role-play refusal`.
 - **Text that gives orders**: pull-request bodies, issues and comments (`scan-text`). Example: `TEXT-001  HIGH  Instruction-override payload`.

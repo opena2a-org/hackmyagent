@@ -1042,13 +1042,30 @@ export function getCanonicalClass(family: string): CanonicalClass {
 }
 
 /**
- * Check-ID prefixes for the NanoMind semantic (AST) layer. Everything else in
- * the taxonomy is a static rule check.
+ * The NanoMind semantic checks are the distinct check ids the seven AST
+ * analyzers (src/nanomind-core/analyzers/*-analyzer.ts) emit: every `AST-` id,
+ * and the three `UNICODE-STEGO` ids the stego analyzer emits. Those three are
+ * semantic checks, not static ones, so the two catalogs do not overlap. The
+ * `SEM-` ids are emitted by the structural layer (src/semantic/structural),
+ * which is rule-based and runs no analyzer, so they are static checks.
+ * Everything else in the taxonomy is a static rule check.
+ * `__tests__/hardening/check-count-consistency.test.ts` holds this set to the
+ * ids the analyzers emit.
  */
-const SEMANTIC_CHECK_PREFIXES = ['SEM-', 'AST-'] as const;
+const SEMANTIC_CHECK_PREFIX = 'AST-';
+const SEMANTIC_NON_AST_CHECK_IDS: ReadonlySet<string> = new Set([
+  'UNICODE-STEGO-001',
+  'UNICODE-STEGO-004',
+  'UNICODE-STEGO-005',
+]);
 
 function isSemanticCheckId(checkId: string): boolean {
-  return SEMANTIC_CHECK_PREFIXES.some(p => checkId.startsWith(p));
+  return checkId.startsWith(SEMANTIC_CHECK_PREFIX) || SEMANTIC_NON_AST_CHECK_IDS.has(checkId);
+}
+
+/** The counted ids `semanticChecks` counts: the check ids the NanoMind analyzers emit. */
+export function getSemanticCheckIds(): string[] {
+  return getCountedCheckIds().filter(isSemanticCheckId);
 }
 
 /** Category slug for a check ID: everything before the trailing "-NNN" index. */
@@ -1060,9 +1077,9 @@ function categoryOf(checkId: string): string {
 export interface CheckCounts {
   /** Total distinct checks (static + semantic). */
   total: number;
-  /** Static rule checks (non SEM-/AST-). */
+  /** Static rule checks: every counted id that is not semantic. */
   static: number;
-  /** NanoMind semantic (AST) checks present in the taxonomy. */
+  /** NanoMind semantic checks: the counted ids the AST analyzers emit (getSemanticCheckIds). */
   semantic: number;
   /** Distinct categories across all checks. */
   totalCategories: number;
