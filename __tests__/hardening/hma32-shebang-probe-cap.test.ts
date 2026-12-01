@@ -472,8 +472,16 @@ describe('HMA-32 static shape of the fix', () => {
     // Base's two call sites (nemo-source, decode) plus the two AC3 ruled in
     // (the skill probe cap and the 60-file admission slice), plus the
     // AGENT-CRED-001 20-prompt-file cap disclosed under #920, plus the
-    // SHELL-EXFIL-001 extensionless-shebang probe cap.
-    expect((source.match(/this\.coverage\.truncate\(/g) ?? []).length).toBe(6);
+    // SHELL-EXFIL-001 extensionless-shebang probe cap, plus the one in
+    // `capFiles`, through which the per-check caps disclose under #546.
+    expect((source.match(/this\.coverage\.truncate\(/g) ?? []).length).toBe(7);
+    // `capFiles` is called from exactly the per-check caps ruled in by #546.
+    const capFilesLayers = [...source.matchAll(/this\.capFiles\(\w+, \d+, '([\w-]+)'/g)].map(m => m[1]);
+    expect(capFilesLayers.sort()).toEqual([
+      'clipass-source', 'docker-injection', 'install-scripts', 'integrity-source',
+      'mem-005-source', 'mem-006-source', 'rag-source', 'sandbox-messaging',
+      'shell-exfil', 'skill-mem-skills', 'soul-override-prompts', 'toctou-source',
+    ]);
   });
 });
 
