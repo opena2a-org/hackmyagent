@@ -9,8 +9,9 @@ import type {
   FixOptions,
   PluginInitOptions,
 } from './core';
-import { fixAllowedByPolicy } from './core';
+import { fixAllowedByPolicy, writesAllowed } from './core';
 import type { AIMCore } from '@opena2a/aim-core';
+import * as path from 'path';
 
 // --- Types for secretless-ai dynamic import ---
 // These mirror secretless-ai's exported types without requiring a compile-time dependency.
@@ -225,14 +226,30 @@ export class SecretlessPlugin implements OpenA2APlugin {
 
     if (hasExposure) {
       try {
+        // secretless-ai writes the files itself, so the guard is asked before
+        // it runs about the settings file of every tool it will configure.
+        const offered = new Set<string>();
+        if (options?.beforeWrite) {
+          const settingsFiles = this.api.detectAITools(agentDir)
+            .map((t) => path.resolve(agentDir, t.settingsFile));
+          if (!(await writesAllowed(options, settingsFiles))) return [];
+          for (const f of settingsFiles) offered.add(f);
+        }
+
         const initResult = this.api.init(agentDir);
 
         if (initResult.toolsConfigured.length > 0 || initResult.filesCreated.length > 0) {
           const allFiles = [...initResult.filesCreated, ...initResult.filesModified];
+          // A file secretless-ai wrote that the guard was not asked about is
+          // named, so the user knows the backup does not hold it.
+          const unguarded = options?.beforeWrite
+            ? allFiles.filter((f) => !offered.has(path.resolve(agentDir, f)))
+            : [];
           remediations.push({
             findingId: 'SLAI-001',
             description: `Blocked credential visibility for ${initResult.toolsConfigured.length} ` +
-              `AI tool(s): ${initResult.toolsConfigured.join(', ')}`,
+              `AI tool(s): ${initResult.toolsConfigured.join(', ')}` +
+              (unguarded.length > 0 ? `; not in the backup: ${unguarded.join(', ')}` : ''),
             filesModified: allFiles,
             rollbackAvailable: false,
           });

@@ -10200,8 +10200,9 @@ The private key never enters the project tree: it lives in your user
 store, $OPENA2A_HOME/projects/<key>/aim/ (default root ~/.opena2a); each
 run prints the exact path.
 
-fix-all keeps no backup: commit before running it, or preview with
---dry-run. rollback does not cover fix-all.
+Before it changes a file, fix-all copies it into a backup outside the
+project, the same record secure --fix keeps; the rollback command undoes
+the run. When no backup can be taken, nothing is written.
 
 Exit codes:
   ${EXIT_PASS}  no critical or high issue remains after fixing
@@ -10383,6 +10384,30 @@ Examples:
         let allRemediations: Remediation[] = [];
         let pluginErrors = 0;
 
+        // A run that writes takes a backup first, the record `secure --fix`
+        // keeps, so `rollback` can undo it. Every plugin write is offered to
+        // the backup before it happens; with no backup, no write is made and
+        // every finding stays outstanding.
+        let fixBackup: string | null = null;
+        let backupRefused = false;
+        let backupScanner: HardeningScanner | undefined;
+        let beforeWrite: ((filePath: string) => Promise<boolean>) | undefined;
+        if (writes) {
+          const scanner = new HardeningScanner();
+          backupScanner = scanner;
+          fixBackup = await scanner.beginExternalBackup(targetDir);
+          backupRefused = fixBackup === null;
+          beforeWrite = fixBackup === null
+            ? async () => false
+            : (filePath: string) => scanner.ensureFixWriteBackup(filePath);
+          if (fixBackup === null) {
+            process.stderr.write(
+              `\nfix-all did NOT modify anything: no backup could be taken for ${escapePathForDisplay(targetDir)}, `
+              + `and fix-all writes nothing it cannot roll back. The scan still runs.\n\n`,
+            );
+          }
+        }
+
         for (const { name, plugin } of plugins) {
           if (!options.json) {
             console.log(`${colors.cyan}> ${name}${RESET()}`);
@@ -10396,6 +10421,7 @@ Examples:
             if (!options.scanOnly && findings.length > 0) {
               remediations = await plugin.fix(targetDir, {
                 dryRun: options.dryRun ?? false,
+                ...(beforeWrite ? { beforeWrite } : {}),
               });
             }
 
@@ -10433,6 +10459,18 @@ Examples:
               console.log();
             }
           }
+        }
+
+        // Files a plugin created are recorded with their hash, so `rollback`
+        // removes them (and keeps one edited since). A run that changed
+        // nothing leaves no backup, so `rollback` still undoes the run before.
+        if (backupScanner && fixBackup) {
+          await backupScanner.recordCreatedFiles(
+            targetDir,
+            fixBackup,
+            allRemediations.flatMap((r) => r.filesModified),
+          );
+          if (await backupScanner.discardExternalBackupIfEmpty()) fixBackup = null;
         }
 
         // What still counts as outstanding after the fix pass.
@@ -10604,7 +10642,13 @@ Examples:
               console.log(`  ${rel.padEnd(36)} ${what}`);
             }
           }
-          console.log(`fix-all keeps no backup: commit before running it, or preview with --dry-run. rollback does not cover fix-all.\n`);
+          if (fixBackup) {
+            console.log(`Backup taken before any write. Undo this run: ${CLI_PREFIX} rollback ${citationTarget(targetDir)}\n`);
+          } else if (backupRefused) {
+            console.log(`Nothing was written: no backup could be taken, and fix-all writes nothing it cannot roll back.\n`);
+          } else {
+            console.log(`This run changed no file, so it kept no backup.\n`);
+          }
         }
 
         // All clear message

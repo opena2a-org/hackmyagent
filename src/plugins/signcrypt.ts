@@ -9,7 +9,7 @@ import type {
   FixOptions,
   PluginInitOptions,
 } from './core';
-import { fixAllowedByPolicy } from './core';
+import { fixAllowedByPolicy, writesAllowed } from './core';
 import type { AIMCore } from '@opena2a/aim-core';
 import { resolveProjectStore, type ProjectStore } from '../store/project-store';
 import {
@@ -205,6 +205,21 @@ export function appendSignatureBlock(
   aimCore?: AIMCore,
   trustedSigners: readonly string[] = [],
 ): AppliedBlock | undefined {
+  const planned = planSignatureBlock(filePath, aimCore, trustedSigners);
+  if (!planned) return undefined;
+  fs.writeFileSync(filePath, planned.content, 'utf-8');
+  return planned.applied;
+}
+
+/**
+ * What `appendSignatureBlock` would write, without writing it: the new
+ * content and the block in it. Undefined when it would write nothing.
+ */
+function planSignatureBlock(
+  filePath: string,
+  aimCore?: AIMCore,
+  trustedSigners: readonly string[] = [],
+): { content: string; applied: AppliedBlock } | undefined {
   const content = fs.readFileSync(filePath, 'utf-8');
 
   const verdict = verifySigncryptSignature(content, trustedSignersWith(trustedSigners, aimCore));
@@ -236,8 +251,7 @@ export function appendSignatureBlock(
   const block = buildSigncryptBlock({
     hash, signatureHex, signerKey: signer ?? 'none', signedAt: now, expiresAt,
   });
-  fs.writeFileSync(filePath, body + block, 'utf-8');
-  return { hash, signer };
+  return { content: body + block, applied: { hash, signer } };
 }
 
 function saveSignatureRecord(agentDir: string, record: SignatureRecord): void {
@@ -331,8 +345,12 @@ export class SignCryptPlugin implements OpenA2APlugin {
 
       const fullPath = path.join(agentDir, finding.filePath);
       if (!computeFileHash(fullPath)) continue; // Skip missing, too-large, or non-regular files
-      const applied = appendSignatureBlock(fullPath, this.aimCore, this.trustedSigners(agentDir));
-      if (!applied) continue;
+      const planned = planSignatureBlock(fullPath, this.aimCore, this.trustedSigners(agentDir));
+      if (!planned) continue;
+      // Both files this iteration writes are offered to the guard first.
+      if (!(await writesAllowed(options, [fullPath, path.join(agentDir, SIGNATURE_DIR, SIGNATURES_FILE)]))) continue;
+      fs.writeFileSync(fullPath, planned.content, 'utf-8');
+      const applied = planned.applied;
 
       const now = new Date().toISOString();
       saveSignatureRecord(agentDir, {

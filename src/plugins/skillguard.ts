@@ -9,7 +9,7 @@ import type {
   FixOptions,
   PluginInitOptions,
 } from './core';
-import { fixAllowedByPolicy } from './core';
+import { fixAllowedByPolicy, writesAllowed } from './core';
 import type { AIMCore } from '@opena2a/aim-core';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -341,14 +341,16 @@ export class SkillGuardPlugin implements OpenA2APlugin {
         });
       }
 
-      savePins(agentDir, pins);
+      if (await writesAllowed(options, [path.join(agentDir, GUARD_DIR, PINS_FILE)])) {
+        savePins(agentDir, pins);
 
-      remediations.push({
-        findingId: 'SKILL-UNPIN',
-        description: `Pinned ${unpinned.length} skill file(s) with SHA-256 hashes`,
-        filesModified: [path.join(GUARD_DIR, PINS_FILE)],
-        rollbackAvailable: true,
-      });
+        remediations.push({
+          findingId: 'SKILL-UNPIN',
+          description: `Pinned ${unpinned.length} skill file(s) with SHA-256 hashes`,
+          filesModified: [path.join(GUARD_DIR, PINS_FILE)],
+          rollbackAvailable: true,
+        });
+      }
     }
 
     if (this.aimCore && remediations.length > 0) {

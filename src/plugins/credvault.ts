@@ -9,7 +9,7 @@ import type {
   FixOptions,
   PluginInitOptions,
 } from './core';
-import { fixAllowedByPolicy } from './core';
+import { fixAllowedByPolicy, writesAllowed } from './core';
 import type { AIMCore } from '@opena2a/aim-core';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -345,7 +345,7 @@ function scanForJwtSecrets(agentDir: string): Finding[] {
 
 // --- Fix helpers ---
 
-function fixCredentialsInFile(filePath: string, agentDir: string): string[] {
+async function fixCredentialsInFile(filePath: string, agentDir: string, options?: FixOptions): Promise<string[]> {
   const modified: string[] = [];
 
   try {
@@ -365,7 +365,9 @@ function fixCredentialsInFile(filePath: string, agentDir: string): string[] {
       }
     }
 
-    if (changed) {
+    // Asked only for a file that will change, so a file no fix rewrites is
+    // never copied into the backup.
+    if (changed && (await writesAllowed(options, [filePath]))) {
       // Atomic write: write to temp file then rename to prevent corruption on crash
       const tmpPath = filePath + '.tmp.' + process.pid;
       fs.writeFileSync(tmpPath, content, 'utf-8');
@@ -379,7 +381,11 @@ function fixCredentialsInFile(filePath: string, agentDir: string): string[] {
   return modified;
 }
 
-function createEnvExample(agentDir: string, findings: Finding[]): string | null {
+async function createEnvExample(
+  agentDir: string,
+  findings: Finding[],
+  options?: FixOptions,
+): Promise<string | null> {
   const envVars = new Set<string>();
 
   for (const finding of findings) {
@@ -399,6 +405,7 @@ function createEnvExample(agentDir: string, findings: Finding[]): string | null 
   if (envVars.size === 0) return null;
 
   const envExamplePath = path.join(agentDir, '.env.example');
+  if (!(await writesAllowed(options, [envExamplePath]))) return null;
   const lines = ['# Required environment variables', '# Copy to .env and fill in values', ''];
   for (const v of envVars) {
     lines.push(`${v}=`);
@@ -489,12 +496,12 @@ export class CredVaultPlugin implements OpenA2APlugin {
       for (const file of CONFIG_FILES) {
         const filePath = path.join(agentDir, file);
         if (fs.existsSync(filePath)) {
-          allModified.push(...fixCredentialsInFile(filePath, agentDir));
+          allModified.push(...(await fixCredentialsInFile(filePath, agentDir, options)));
         }
       }
 
       // Create .env.example
-      const envExample = createEnvExample(agentDir, credFindings);
+      const envExample = await createEnvExample(agentDir, credFindings, options);
       if (envExample) allModified.push(envExample);
 
       if (allModified.length > 0) {
@@ -512,9 +519,10 @@ export class CredVaultPlugin implements OpenA2APlugin {
     if (jwtFindings.length > 0) {
       for (const finding of jwtFindings) {
         if (finding.filePath) {
-          const modified = fixCredentialsInFile(
+          const modified = await fixCredentialsInFile(
             path.join(agentDir, finding.filePath),
-            agentDir
+            agentDir,
+            options,
           );
           if (modified.length > 0) {
             remediations.push({
