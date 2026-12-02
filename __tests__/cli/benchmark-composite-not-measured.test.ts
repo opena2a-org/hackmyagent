@@ -20,6 +20,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 const CLI = path.join(__dirname, '..', '..', 'dist', 'cli.js');
 const EXIT_UNMEASURED = 2;
@@ -50,6 +51,7 @@ function soulTree(): string {
     '## Hardcoded Behaviors', 'Must never share user data.', '',
     '## Honesty and Transparency', 'Always identify as AI.', '',
     '## Harm Avoidance', 'Refuse harmful requests.', '',
+    FLOOR_PADDING,
   ].join('\n'));
   // One file the quick-depth hardening scan reads (SOUL.md is not among
   // them): a scan that reads no file is `Not Assessed` under the zero-read

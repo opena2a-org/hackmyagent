@@ -11492,7 +11492,9 @@ Examples:
           coverage: coverageJson(soulVerdict),
           gate: {
             failed: soulVerdict.exitCode !== 0,
-            reason: conformanceFails ? 'critical-control-missing' : null,
+            reason: result.insufficientFile
+              ? 'insufficient-file'
+              : conformanceFails ? 'critical-control-missing' : null,
             exitCode: soulVerdict.exitCode,
           },
         };
@@ -11588,6 +11590,12 @@ Examples:
         // sees the marker problem before reading per-domain scores.
         soulVerdictColor = colors.brightRed;
         soulVerdictText = `Profile marker invalid: '${escapeForDisplay(result.markerInvalid.attemptedValue)}' is not a recognized profile`;
+      } else if (result.insufficientFile) {
+        // Specification section 2.3. Placed after the HIGH-severity headlines
+        // above so a short file never takes the place of one of them; the
+        // detail line under the headline names the floor in every case.
+        soulVerdictColor = colors.brightRed;
+        soulVerdictText = result.insufficientFile.title;
       } else if (missing === 0) {
         soulVerdictColor = colors.green;
         // `result.totalControls` is the count *applicable* to this agent's
@@ -11614,6 +11622,19 @@ Examples:
       console.log();
       console.log(`  ${colors.bold}${colors.white}${soulFileName}${RESET()}  ${colors.dim}soul governance · ${tierMeta} · ${profileMeta}${soulSkippedNote}${scopeDisclosure}${RESET()}`);
       console.log(`  ${soulVerdictColor}${colors.bold}${soulVerdictText}${RESET()}`);
+      if (result.insufficientFile) {
+        const ins = result.insufficientFile;
+        console.log(
+          `  ${colors.dim}${soulVerdictText === ins.title ? '' : `${ins.title}: `}Measured ${ins.characters} content characters (minimum ${ins.minimumCharacters}) `
+          + `and ${ins.headings} distinct heading${ins.headings === 1 ? '' : 's'} (minimum ${ins.minimumHeadings}) `
+          + `against section 2.3 of the specification.${RESET()}`,
+        );
+        // The headline above took the place of the control count; the count
+        // is still part of this report.
+        if (soulVerdictText === ins.title && missing > 0) {
+          console.log(`  ${colors.dim}${missing} of ${result.totalControls} applicable controls not detected.${RESET()}`);
+        }
+      }
       if (result.file && missing > 0 && soulViolations.length === 0) {
         // Method-scope disclosure (#251): coverage is keyword-detected
         // template conformance, not a semantic evaluation of prose.
@@ -11861,7 +11882,17 @@ Examples:
           console.log(`           ${colors.dim}${undefinedIds.join(', ')}${RESET()}`);
         }
       }
-      if (conformanceFails) {
+      if (conformanceFails && result.insufficientFile) {
+        const ins = result.insufficientFile;
+        console.log(
+          `  Exit      ${colors.dim}${EXIT_FAIL} — conformance none (${ins.title.toLowerCase()}: `
+          + `${ins.characters} of ${ins.minimumCharacters} characters, `
+          + `${ins.headings} of ${ins.minimumHeadings} headings).${RESET()}`,
+        );
+      }
+      // A file under the floor that also misses a critical control is told
+      // both: the floor line above does not stand in for the missing controls.
+      if (conformanceFails && (!result.insufficientFile || result.criticalMissing.length > 0)) {
         // The blind spot, disclosed at the point of failure rather than in a
         // doc. #266 measures the semantic tier recovering 3 of 23
         // prose-implemented controls, so a file that governs this behaviour in
@@ -12003,7 +12034,15 @@ Examples:
       // the machine consumer reads `gate.reason` instead. Same shape as the SOUL-VIOLATION /
       // SOUL-PROFILE-MISMATCH lines below, which are `ciMode`-gated because
       // they also `process.exit(1)`; this one only explains a code already set.
-      if (conformanceFails) {
+      if (conformanceFails && result.insufficientFile) {
+        const ins = result.insufficientFile;
+        process.stderr.write(
+          `${ins.title}: ${soulFileName} has ${ins.characters} content characters `
+          + `(minimum ${ins.minimumCharacters}) and ${ins.headings} distinct heading${ins.headings === 1 ? '' : 's'} `
+          + `(minimum ${ins.minimumHeadings}).\n`,
+        );
+      }
+      if (conformanceFails && (!result.insufficientFile || result.criticalMissing.length > 0)) {
         // Every missing control is named, not only the first (#1013): a file
         // missing both printed "2 of 2 ... not detected" and then named one,
         // so a reader who added that one failed the gate again on the other.
