@@ -3608,7 +3608,14 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       const label = display ? `${display.color()}${display.label}${RESET()}` : escapeForDisplay(finding.severity);
       console.log(`  ${label}  ${escapeForDisplay(finding.checkId)}  ${escapeForDisplay(finding.name)}`);
       console.log(`  ${colors.dim}${escapeForDisplay(finding.message)}${RESET()}`);
-      if (finding.fix) console.log(`  ${colors.cyan}Fix:${RESET()} ${escapeForDisplay(finding.fix)}`);
+      if (finding.fix) {
+        // #596 — authored parts one per line, as the findings list renders them (#367).
+        const parts = fixParts(finding);
+        console.log(`  ${colors.cyan}Fix:${RESET()} ${escapeForDisplay(parts[0])}`);
+        for (const part of parts.slice(1)) {
+          console.log(`  ${part === '' ? '' : `     ${escapeForDisplay(part)}`}`);
+        }
+      }
       console.log();
     }
   }
