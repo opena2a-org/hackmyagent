@@ -103,4 +103,23 @@ describe('#388 check --json discloses the scan it ran', { timeout: 300_000 }, ()
     expect(gitHygiene).toBeDefined();
     expect(gitHygiene.state).toBe('examined');
   });
+
+  it('a class that lists the credential family says it is the semantic one only', () => {
+    // `familiesExamined: ["credentials", "code"]` on its own read as "the
+    // credentials in config.js were checked". Every class short of the full
+    // suite now carries its shortfall beside the list.
+    if (!existsSync(CLI)) return;
+    const dir = mkdtempSync(path.join(tmpdir(), 'hma-quick-scope-cred-'));
+    writeFileSync(path.join(dir, 'package.json'), '{"name":"t","version":"1.0.0"}');
+    writeFileSync(path.join(dir, 'config.js'), 'const K = "sk-ant-FAKE-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";\n');
+
+    const partial: Array<{ familiesExamined: string[]; examplePaths: string[]; shortfall: string }> =
+      payloadFor(dir).coverage.semanticFamilyCoverage.partial;
+    const withCredentials = partial.filter((g) => g.familiesExamined.includes('credentials'));
+    expect(withCredentials.map((g) => g.examplePaths).flat().sort()).toEqual(['config.js', 'package.json']);
+    for (const group of withCredentials) {
+      expect(group.shortfall).toContain('analysis did not run');
+      expect(group.shortfall).toContain("not the scan's credential coverage");
+    }
+  });
 });

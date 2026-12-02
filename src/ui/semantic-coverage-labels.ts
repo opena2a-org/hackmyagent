@@ -19,30 +19,11 @@
 import {
   ANALYZER_FAMILIES,
   ANALYZER_FAMILY_COUNT,
+  FAMILY_PROSE,
+  joinProse,
 } from '../nanomind-core/analyzers/family-coverage.js';
 import type { AnalyzerFamily } from '../nanomind-core/analyzers/family-coverage.js';
 import type { SemanticFamilyCoverage } from '../nanomind-core/scanner-bridge.js';
-
-/**
- * How each family is named in prose. The internal keys are plural and terse
- * (`capabilities`, `stego`); a user-facing sentence needs the analysis's name.
- */
-const FAMILY_PROSE: Record<AnalyzerFamily, string> = {
-  capabilities: 'capability',
-  credentials: 'credential',
-  governance: 'governance',
-  scope: 'scope',
-  prompt: 'prompt',
-  code: 'code',
-  stego: 'steganography',
-};
-
-/** `a, b and c` — an Oxford-comma-free list, matching the CLI's existing prose. */
-function joinProse(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? '';
-  if (items.length === 2) return `${items[0]} and ${items[1]}`;
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
 
 export interface SemanticCoverageDisclosure {
   /** Appended to the Surfaces line, after `N semantic artifact(s)`. */
