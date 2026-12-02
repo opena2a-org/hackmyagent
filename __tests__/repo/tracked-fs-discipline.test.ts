@@ -167,6 +167,10 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
       + 'that fails with an errno other than not-there withholds the pass of the check that lost '
       + 'it and is disclosed by the scanner itself as SCAN-UNREAD-001 (#613)',
   },
+  'hardening/read-without-waiting.ts': {
+    count: 2,
+    why: 'openSync/readFileSync on a descriptor opened with O_NONBLOCK, for the governance probe in scanner-bridge.ts, which confines the path with readStaysInsideTree first; the async half imports only constants and opens through the tracked (confined) namespace. Reads of a FIFO, socket or device through the async half report to the ledger',
+  },
   'semantic/llm/budget.ts': { count: 1, why: 'LLM state dir, outside any scan target' },
   'semantic/llm/cache.ts': { count: 1, why: 'LLM state dir, outside any scan target' },
 };

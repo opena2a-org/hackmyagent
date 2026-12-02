@@ -46,6 +46,7 @@ const { readFile, readdir, stat, open } = trackedFs;
 // with a `chmod` remedy naming a file that is not the problem. A citation
 // re-read may lose a line number; it may not invent a lost input.
 import { readFileSync } from 'node:fs';
+import { readFileSyncWithoutWaiting } from '../hardening/read-without-waiting';
 import { join, relative, extname, isAbsolute } from 'node:path';
 
 import type { SecurityFinding, SecurityFindingDraft, Severity, ProjectType, NanoMindIntentSignal } from '../hardening/security-check.js';
@@ -350,7 +351,7 @@ export async function runNanoMindScan(
         currentLedger()?.noteWithheldLink(relative(targetDir, candidate), stays.resolved, 'readFileSync');
         continue;
       }
-      const govContent = readFileSync(candidate, 'utf-8');
+      const govContent = readFileSyncWithoutWaiting(candidate, 'utf-8');
       projectConstraints = extractDeclaredConstraints(govContent);
       break; // Use the first governance file found
     } catch {

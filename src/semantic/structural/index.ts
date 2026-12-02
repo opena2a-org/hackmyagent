@@ -13,7 +13,11 @@
 // exit 0 — the same defect, on a documented flag. The 2026-08-05 coverage
 // decision's review trigger is exactly "any new file-read path that bypasses
 // the tracked `fs` namespace".
-import { fs } from '../../hardening/tracked-fs';
+import { fs as trackedNamespace } from '../../hardening/tracked-fs';
+import { withoutWaiting } from '../../hardening/read-without-waiting';
+
+/** The tracked namespace, with a `readFile` that does not wait on a FIFO (see `read-without-waiting.ts`). */
+const fs = withoutWaiting(trackedNamespace);
 import * as path from 'path';
 import type { SemanticFinding, AnalysisFile, FileType } from '../types';
 import { CredentialContextAnalyzer } from './credential-context';
