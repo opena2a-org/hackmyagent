@@ -497,6 +497,8 @@ import {
   sarifRunProperties,
   type SuppressionDisclosure,
 } from './output/suppression-disclosure';
+import { reportTruncations, truncationSentence } from './output/coverage-disclosure';
+import type { CoverageTruncationRecord } from './hardening/security-check';
 import { generateBenchmarkReport, failingRecordsForControl, type BenchmarkWithheld } from './benchmarks/benchmark-report';
 import { levelPopulation } from './benchmarks/oasb-1';
 import { UsageError, usageError, isRefusal, networkTimeoutError } from './checker/errors';
@@ -4569,7 +4571,12 @@ function escapeHtml(str: string): string {
 }
 
 // SARIF output for non-benchmark secure scans
-function generateScanSarif(findings: SecurityFinding[], targetDir: string, disclosure: SuppressionDisclosure = {}): string {
+function generateScanSarif(
+  findings: SecurityFinding[],
+  targetDir: string,
+  disclosure: SuppressionDisclosure = {},
+  truncations: readonly CoverageTruncationRecord[] = [],
+): string {
   assertRedactionProvenance(findings, 'sarif-scan');
   const issues = findings.filter(f => countsAgainstScore(f));
   // #452 — `tool.driver.rules` holds one descriptor per RULE. It was built
@@ -4628,7 +4635,12 @@ function generateScanSarif(findings: SecurityFinding[], targetDir: string, discl
     ...(f.commit ? { properties: { commit: f.commit } } : {}),
   }));
 
-  const runProperties = sarifRunProperties(disclosure);
+  // #926 — every cap that stopped the scan short of the whole tree, on the key
+  // `secure --json` uses, so a clean SARIF over a capped tree says so.
+  const runProperties = {
+    ...sarifRunProperties(disclosure),
+    ...(truncations.length > 0 ? { truncations: [...truncations] } : {}),
+  };
 
   return JSON.stringify({
     $schema: SARIF_SCHEMA_URL,
@@ -4645,13 +4657,17 @@ function generateScanSarif(findings: SecurityFinding[], targetDir: string, discl
       results,
       // #465 — what `--ignore` / `.hmaignore` withheld, so a failing run over
       // the listed results is reconciled by the document itself.
-      ...(runProperties ? { properties: runProperties } : {}),
+      ...(Object.keys(runProperties).length > 0 ? { properties: runProperties } : {}),
     }],
   }, null, 2);
 }
 
 // HTML report for non-benchmark secure scans
-function generateScanHtmlReport(scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string } & SuppressionDisclosure, targetDir: string): string {
+function generateScanHtmlReport(
+  scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string } & SuppressionDisclosure,
+  targetDir: string,
+  truncations: readonly CoverageTruncationRecord[] = [],
+): string {
   assertRedactionProvenance(scanResult.findings, 'html-scan');
   const issues = scanResult.findings.filter(isMeasured).filter(f => countsAgainstScore(f));
   // Verified fixes only, so "Auto-Fixed" and "issues" stay disjoint and the
@@ -4741,6 +4757,22 @@ function generateScanHtmlReport(scanResult: { findings: SecurityFinding[]; score
         </div>
       </div>
     </div>
+
+    ${truncations.length > 0 ? `
+    <div class="section">
+      <h2>Coverage</h2>
+      <p>${escapeHtml(truncationSentence(truncations) ?? '')}</p>
+      <table>
+        <thead><tr><th>Layer</th><th>Cap</th><th>Checks</th><th>Reason</th></tr></thead>
+        <tbody>${truncations.map((t) => `
+          <tr>
+            <td><code>${escapeHtml(t.layer)}</code></td>
+            <td>${t.cap}</td>
+            <td>${t.prefixes.map((p) => `<code>${escapeHtml(p)}</code>`).join(' ')}</td>
+            <td>${escapeHtml(t.reason)}</td>
+          </tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
 
     ${issues.length > 0 ? `
     <div class="section">
@@ -6843,9 +6875,17 @@ Backups (--fix):
         return;
       }
 
+      // #926 — the caps the terminal coverage line counts as `partial`, for
+      // the SARIF and HTML files: the ledger's records plus the semantic cap.
+      const reportCaps = reportTruncations(result.coverage?.truncations, {
+        truncated: nmResult.compileSetTruncated,
+        compiled: nmResult.compiledArtifacts,
+        prefixes: SEMANTIC_PREFIXES,
+      });
+
       // Handle SARIF/HTML/ASP for non-benchmark mode
       if (format === 'sarif') {
-        const output = generateScanSarif(result.findings, targetDir, result);
+        const output = generateScanSarif(result.findings, targetDir, result, reportCaps);
         if (options.output) {
           require('fs').writeFileSync(options.output, output);
           console.error(`Report written to ${options.output}`);
@@ -6859,7 +6899,7 @@ Backups (--fix):
       }
 
       if (format === 'html') {
-        const output = generateScanHtmlReport(result, targetDir);
+        const output = generateScanHtmlReport(result, targetDir, reportCaps);
         if (options.output) {
           require('fs').writeFileSync(options.output, output);
           console.error(`Report written to ${options.output}`);
