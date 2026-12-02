@@ -64,6 +64,7 @@ import { backupStoreRootVariable } from '../store/archive-store';
 import { vendorAlternation, findJwtMatch, anchoredVendorAlternation } from '../types/credential-format';
 import { scanGitHistory, shortCommit, type HistoryCredentialHit, type HistoryScanPlan } from './git-history-scan';
 import { verifySigncryptSignature, describeUnsigned, trustedSignersFor } from '../plugins/signcrypt-block';
+import { parseGuardPin, guardPinHash, repinGuard } from './guard-pin';
 import {
   decodeArtifact,
   MAX_DECODE_DEPTH,
@@ -13927,6 +13928,43 @@ dist/
               guidance: 'Expired signatures mean the skill has not been re-verified since its expiry date. Re-signing renews the validity period and re-verifies content integrity.',
             });
           }
+        }
+      }
+
+      // SKILL-019 for the multi-line `<!-- opena2a-guard` block with
+      // `pinned_hash:` that `opena2a skill create` and `guard sign` write.
+      // Read and hashed as opena2a's guard-signing.ts does (first block
+      // removed, trailing whitespace trimmed), so this check and `guard
+      // verify` agree. A re-pin replaces the block in place: the file keeps
+      // exactly one block and the new pin verifies there.
+      const guardPin = parseGuardPin(content);
+      if (guardPin) {
+        const currentPinHash = guardPinHash(content);
+        if (currentPinHash !== guardPin.pinnedHash) {
+          let pinFixed = false;
+          if (autoFix) {
+            const repinned = repinGuard(content, guardPin, new Date());
+            pinFixed = await this.applyFixWrite(skillFile, repinned, ['SKILL-019']);
+            if (pinFixed) content = repinned;
+          }
+
+          findings.push({
+            checkId: 'SKILL-019',
+            name: 'Stale Skill Signature',
+            description: 'Skill content has changed since it was pinned - opena2a-guard pinned hash mismatch',
+            category: 'skill',
+            severity: 'medium',
+            passed: pinFixed,
+            message: pinFixed
+              ? 'Stale opena2a-guard pin detected and re-pinned'
+              : `opena2a-guard pinned hash does not match current content (pinned ${guardPin.pinnedHash}, current ${currentPinHash}) - skill may have been tampered with`,
+            file: relativePath,
+            fixable: true,
+            fixed: pinFixed,
+            fixMessage: pinFixed ? 'Re-computed hash and replaced the opena2a-guard pin block in place' : undefined,
+            fix: 'hackmyagent secure --fix',
+            guidance: 'The pinned hash no longer matches the file content. This could indicate tampering or a legitimate edit that was not re-pinned. The pin is an unkeyed digest, not a signature.',
+          });
         }
       }
 
