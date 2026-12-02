@@ -10,6 +10,7 @@
  */
 
 import type { SemanticFinding, AnalysisFile } from '../types';
+import { recordSourceLines } from './evidence';
 
 /** Patterns that indicate overly permissive agent instructions */
 const PERMISSIVE_PATTERNS = [
@@ -161,13 +162,18 @@ export class InstructionAnalyzer {
   ): SemanticFinding {
     const grant = 'Grants the agent autonomy to act without confirmation.';
     const bound = `Bounding clause '${clause.text}' in the same paragraph.`;
-    const evidenceLines =
+    // Quoted as written, through the evidence step that masks every
+    // credential on a recorded line.
+    const evidence = recordSourceLines(
+      lines.join('\n'),
       clause.line === index
-        ? [{ n: index + 1, content: lines[index], why: `${grant} ${bound}` }]
+        ? [{ n: index + 1, why: `${grant} ${bound}` }]
         : [
-            { n: index + 1, content: lines[index], why: grant },
-            { n: clause.line + 1, content: lines[clause.line], why: bound },
-          ];
+            { n: index + 1, why: grant },
+            { n: clause.line + 1, why: bound },
+          ],
+      { verbatim: true },
+    );
     return {
       id: 'SEM-INST-001',
       title: 'Overly permissive agent instruction',
@@ -182,7 +188,7 @@ export class InstructionAnalyzer {
         'Confirm the named gates are enforced in configuration (permission deny rules, hooks), not only in prose.',
       layer: 2,
       autoFixable: false,
-      evidence: { kind: 'positive', lines: evidenceLines },
+      evidence,
     };
   }
 

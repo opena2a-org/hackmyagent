@@ -25,6 +25,7 @@ import {
   redactSecretsForReportReporting,
 } from '../nanomind-core/security/defense-in-depth';
 import { FIX_LINES } from './fix-lines';
+import { maskUrlPasswords, sourceLineMaskingOf } from '../types/source-line-mask';
 
 /**
  * Unforgeable witness that a finding passed the boundary.
@@ -103,7 +104,15 @@ export function redactForReport(value: string): { text: string; shapes: ShapeId[
   }
   const detected = redactDetectedCredentialShapesReporting(value);
   const report = redactSecretsForReportReporting(detected.text);
-  return { text: report.text, shapes: [...new Set([...detected.shapes, ...report.shapes])].sort() };
+  // Last, the password of any URL the two passes left, with the same masking
+  // the structural detectors' evidence step applies to a source line. A
+  // command a finding repeats (a `curl … | sh` in its message, fix or
+  // evidence) can carry one under any scheme, and the report table's
+  // connection-string rule reads four.
+  const url = maskUrlPasswords(report.text);
+  const shapes = new Set<ShapeId>([...detected.shapes, ...report.shapes]);
+  if (url.masked) shapes.add('connection-string');
+  return { text: url.text, shapes: [...shapes].sort() };
 }
 
 /** Accumulates redaction outcomes across every field of one finding. */
@@ -128,6 +137,16 @@ class RedactionPass {
    */
   markChanged(): void {
     this.changed = true;
+  }
+
+  /**
+   * Record content a producer masked before the draft reached the boundary,
+   * with the shapes it named. The masked text is inert here (a marker matches
+   * no rule), so without this the finding would read `'clean'` over a removal.
+   */
+  markMaskedUpstream(shapes: readonly ShapeId[]): void {
+    this.changed = true;
+    for (const s of shapes) this.shapes.add(s);
   }
 
   get status(): 'applied' | 'clean' {
@@ -393,6 +412,12 @@ export function emitFinding(draft: SecurityFindingDraft): RedactedFinding {
   }
 
   if (draft.evidence !== undefined) {
+    // The structural detectors record a source line through one step
+    // (`semantic/structural/evidence.ts`), which masks it before it gets here
+    // and says what it masked on the evidence object. The status is derived
+    // from that record, never from the masked text.
+    const masking = sourceLineMaskingOf(draft.evidence);
+    if (masking) pass.markMaskedUpstream(masking.shapes);
     emitted.evidence = redactEvidence(draft.evidence, pass);
   }
   if (draft.rationale !== undefined) {

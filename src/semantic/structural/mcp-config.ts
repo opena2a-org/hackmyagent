@@ -13,6 +13,7 @@
 import type { SemanticFinding, AnalysisFile, McpServerConfig } from '../types';
 import { MCP_SERVER_MAP_KEYS } from '../../mcp-clients';
 import { positiveEvidenceAt, lineHolds } from './evidence';
+import { SECRET_KEY_ARG } from './secret-args';
 
 /**
  * Paths that indicate overprivileged filesystem scope.
@@ -44,8 +45,11 @@ const SANDBOX_BYPASS_FLAGS = [
   '--no-zygote',
 ];
 
-/** Patterns in args that look like secrets */
-const SECRET_ARG_PATTERNS = [
+/**
+ * Patterns in args that look like secrets. Exported for the evidence step
+ * (`evidence.ts`), which masks every argument SEM-MCP-003 would report.
+ */
+export const SECRET_ARG_PATTERNS: readonly RegExp[] = [
   /sk-[a-zA-Z0-9_-]{20,}/,
   /ghp_[a-zA-Z0-9]{36}/,
   /github_pat_/,
@@ -54,9 +58,6 @@ const SECRET_ARG_PATTERNS = [
   /xox[baprs]-/,
   /AIza[0-9A-Za-z_-]{35}/,
 ];
-
-/** Key-name pattern for secret args */
-const SECRET_KEY_ARG = /^--(token|key|secret|password|api[-_]?key|auth|credential)$/i;
 
 /** Known legitimate @modelcontextprotocol package suffixes */
 const KNOWN_MCP_PACKAGES = new Set([
@@ -272,27 +273,32 @@ export class McpConfigAnalyzer {
     let argIndex = -1;
     for (const arg of args) {
       argIndex++;
-      if (SANDBOX_BYPASS_FLAGS.some((flag) => arg.includes(flag))) {
+      // The flag found in the argument is what the finding names. The
+      // argument itself can carry more (`--no-sandbox --token=<v>` as one
+      // string), and the description and fix do not repeat it; the evidence
+      // quotes its line through the masking step.
+      const bypassFlag = SANDBOX_BYPASS_FLAGS.find((flag) => arg.includes(flag));
+      if (bypassFlag !== undefined) {
         const argLine = this.locateArg(file, locate, serverName, argIndex, arg);
         const lineNum = argLine ?? this.findLineNumber(file.content, arg);
         findings.push({
           id: 'SEM-MCP-002',
           title: 'Sandbox bypass in MCP server',
-          description: `MCP server "${serverName}" uses sandbox bypass flag "${arg}" in ${file.path}.`,
+          description: `MCP server "${serverName}" uses sandbox bypass flag "${bypassFlag}" in ${file.path}.`,
           rationale:
             'Sandbox bypass flags disable security boundaries that prevent the agent from accessing system resources. This significantly increases the blast radius of any compromise.',
           category: 'mcp-config',
           severity: 'high',
           file: file.path,
           line: lineNum,
-          recommendation: `Remove the "${arg}" flag from "${serverName}" or document why sandbox bypass is required.`,
+          recommendation: `Remove the "${bypassFlag}" flag from "${serverName}" or document why sandbox bypass is required.`,
           layer: 2,
           autoFixable: false,
           attackClass: 'MCP-PRIV-ESC',
           evidence: positiveEvidenceAt(
             file.content,
             argLine,
-            `Server "${serverName}" starts with the sandbox bypass flag "${arg}", which removes the boundary that limits what the server can reach.`
+            `Server "${serverName}" starts with the sandbox bypass flag "${bypassFlag}", which removes the boundary that limits what the server can reach.`
           ),
         });
       }
@@ -336,7 +342,7 @@ export class McpConfigAnalyzer {
               file.content,
               argLine,
               `Server "${serverName}" has a credential-like value in its args. Args are visible to the LLM and in process listings.`,
-              [arg]
+              { alsoMask: [arg] }
             ),
           });
           break;
@@ -367,7 +373,7 @@ export class McpConfigAnalyzer {
               file.content,
               argLine,
               `Server "${serverName}" passes "${arg}" followed by its value on the command line, where process listings and the LLM can read it.`,
-              [nextArg]
+              { alsoMask: [nextArg] }
             ),
           });
         }

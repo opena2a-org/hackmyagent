@@ -537,16 +537,14 @@ function detectUrlPasswords(file: AnalysisFile): SemanticFinding[] {
       if (isPlaceholderUrlPassword(password)) continue;
       if (isVisualFiller(password, MIN_DRAWN_ONLY_CORE_CHARS)) continue;
 
-      // Classification only. The line below already redacts every occurrence of `password`
-      // out of `safeContent`; this parenthetical was the one place the same secret's first
+      // Classification only. The evidence step below masks every occurrence of `password`
+      // out of the recorded line; this parenthetical was the one place the same secret's first
       // 5 characters still reached `description`.
       const urlPwMasked = '[REDACTED]';
-      // Redact every occurrence of the raw password from the line before placing it
-      // into structured evidence. Split-on-`:pw@` only catches the URL slot, but
-      // the same secret can appear in comments, sibling assignments, or doc strings
-      // on the same line. split/join catches all occurrences without partial-leak
-      // and stays ES2020-safe (replaceAll is ES2021).
-      const safeContent = line.split(password).join('[REDACTED]');
+      // The line is recorded through the evidence step, which masks every
+      // occurrence of the password (not only the URL slot: the same secret can
+      // appear in comments, sibling assignments, or doc strings on the same
+      // line) together with every other credential on the line.
       if (isDefaultUrlPassword(password) && isLocalOrPlaceholderHost(match[3])) {
         findings.push({
           id: 'SEM-CRED-001',
@@ -561,16 +559,12 @@ function detectUrlPasswords(file: AnalysisFile): SemanticFinding[] {
           recommendation: 'Replace it with a reference such as ${DB_PASSWORD} before deploying.',
           layer: 2,
           autoFixable: false,
-          evidence: {
-            kind: 'positive',
-            lines: [
-              {
-                n: i + 1,
-                content: safeContent.trim(),
-                why: `URL uses a placeholder or default password (${urlPwMasked}). Replace it with a reference before deploying.`,
-              },
-            ],
-          },
+          evidence: positiveEvidenceAt(
+            file.content,
+            i + 1,
+            `URL uses a placeholder or default password (${urlPwMasked}). Replace it with a reference before deploying.`,
+            { alsoMask: [password] }
+          ),
           concept: 'secretless-vault',
         });
         continue;
@@ -589,16 +583,12 @@ function detectUrlPasswords(file: AnalysisFile): SemanticFinding[] {
           'opena2a protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.',
         layer: 2,
         autoFixable: false,
-        evidence: {
-          kind: 'positive',
-          lines: [
-            {
-              n: i + 1,
-              content: safeContent.trim(),
-              why: `URL contains inline password (${urlPwMasked}). Connection strings with embedded passwords are logged by proxies, shell history, and process listings, and bypass .env file protections.`,
-            },
-          ],
-        },
+        evidence: positiveEvidenceAt(
+          file.content,
+          i + 1,
+          `URL contains inline password (${urlPwMasked}). Connection strings with embedded passwords are logged by proxies, shell history, and process listings, and bypass .env file protections.`,
+          { alsoMask: [password] }
+        ),
         concept: 'secretless-vault',
       });
     }
@@ -906,7 +896,7 @@ function detectMcpEnvSecrets(file: AnalysisFile): SemanticFinding[] {
             file.content,
             lineNum,
             `Server "${serverName}" sets ${key} to a ${mcpSecType} in its env block. MCP configs are commonly committed to version control.`,
-            [value]
+            { alsoMask: [value] }
           ),
         });
       }
