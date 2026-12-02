@@ -703,9 +703,8 @@ export function isDeclaredExcludedCheckId(checkId: string): boolean {
 /**
  * Inventory keys that no command can report, so no count includes them.
  * They stay TAXONOMY_MAP keys because the map is also the attack-family
- * register: the HMA-NMC entries classify what the exported NemoClawScanner
- * class emits for a library caller, and the attack-family census reads every
- * family the map holds. Every user-facing count reads getCheckCounts(), which
+ * register, and the attack-family census reads every family the map holds.
+ * Every user-facing count reads getCheckCounts(), which
  * leaves these out, and `check-metadata --json` publishes this list as
  * `notCounted`. The reverse census
  * (`__tests__/hardening/counted-check-emitters.test.ts`) holds the list to the
@@ -740,12 +739,6 @@ const NOT_COUNTED: readonly NotCountedCheckIds[] = [
     family: 'FAKETOOL',
     ids: numberedIds('FAKETOOL', 1, 10),
     reason: 'No detector emits these ids. The fake-tool family exists as `attack` payloads (ATK-FAKETOOL-001..010), which are requests sent to a live endpoint, not checks a scan reports.',
-  },
-  {
-    family: 'HMA-NMC',
-    ids: Object.keys(TAXONOMY_MAP).filter((id) => id.startsWith('HMA-NMC-')),
-    notWiredEmitter: 'NemoClawScanner',
-    reason: 'Emitted only by the NemoClawScanner class, which no command runs: `secure` and `secure-nemoclaw` run the general checks, the NEMO-* NemoClaw checks among them. These ids are counted once a command runs that class.',
   },
   {
     family: 'PARSE',

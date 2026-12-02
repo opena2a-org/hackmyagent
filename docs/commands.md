@@ -8,7 +8,7 @@ HackMyAgent's main commands, their flags, and the exit codes. The [README](../RE
 
 | Surface | Command | What gets scanned |
 |---|---|---|
-| Your own project | `hackmyagent secure` | 261 static checks + NanoMind on current directory |
+| Your own project | `hackmyagent secure` | 289 static checks + NanoMind on current directory |
 | A local directory | `hackmyagent check ./my-agent/` | tree + auto-detected artifacts |
 | An npm package | `hackmyagent check express` | downloads tarball, scans before you install |
 | A PyPI package | `hackmyagent check pip:requests` | downloads sdist, scans before you install |
@@ -144,7 +144,7 @@ With `--grant`, `trust` is gated by the [Agent Authorization Protocol](https://g
 
 ### OpenClaw and NemoClaw auto-detection
 
-`hackmyagent secure` runs the OpenClaw check groups and the NemoClaw sandbox checks (`NEMO-`) as part of the standard suite on any target. No separate command needed. The gateway (`GATEWAY-`) and CVE (`CVE-`) findings count only when the target is an OpenClaw project, one that holds `.openclaw/`, `.moltbot/`, `.clawdbot/`, `openclaw.json`, `HEARTBEAT.md`, `SKILL.md`, a `*.skill.md` file or a `skills/` directory. An install in your home directory outside the target (`~/.openclaw`, `~/.nemoclaw`, `~/.openshell`, `~/.moltbot`, `~/.clawdbot`) is listed under Machine Posture with the `secure` command that scans it; it is not scanned or scored in that run.
+`hackmyagent secure` runs the OpenClaw check groups and the NemoClaw sandbox checks (`NEMO-`) as part of the standard suite on any target. No separate command needed. The gateway (`GATEWAY-`) and CVE (`CVE-`) findings count only when the target is an OpenClaw project, one that holds `.openclaw/`, `.moltbot/`, `.clawdbot/`, `openclaw.json`, `HEARTBEAT.md`, `SKILL.md`, a `*.skill.md` file or a `skills/` directory, or one that holds `openclaw.plugin.json` or `.nemoclaw/` and whose package is not a web app, an API or an MCP server. When the target holds `.nemoclaw/`, or your home directory holds a NemoClaw install, `secure` also runs the NemoClaw runtime checks (`HMA-NMC-`) on that directory and on this machine (containers, listening ports, processes, shell history). They print in their own section and in the `nemoClaw` field of `--json`, are not included in the score or the exit code, and are skipped with `--no-machine-posture`. An install in your home directory outside the target (`~/.openclaw`, `~/.nemoclaw`, `~/.openshell`, `~/.moltbot`, `~/.clawdbot`) is listed under Machine Posture with the `secure` command that scans it; apart from the NemoClaw runtime checks, it is not scanned or scored in that run.
 
 ## Using with opena2a-cli
 
