@@ -10230,6 +10230,8 @@ program
 
 Runs the full plugin suite in order:
   1. Credential Protection     — find hardcoded secrets, replace with env vars
+                                 in config files; report those in source
+                                 files (.py, .js, .ts, ...) without rewriting
   2. AI Visibility Protection  — find credentials AI tools can read (scan only)
   3. File Signing              — sign skills and heartbeats with Ed25519
   4. Skill Safety Scanner      — detect dangerous patterns, pin hashes
