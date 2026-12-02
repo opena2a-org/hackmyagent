@@ -96,6 +96,26 @@ describe('UNICODE-STEGO on minified vendored Unicode regex data (#447)', () => {
     expect(hits).toContain('UNICODE-STEGO-001');
   });
 
+  // #999: UNICODE-STEGO-004 reports the unassigned U+E0200-EFFFF. One of them
+  // in a minified bundle keeps the file reported, even inside a sorted table.
+  it('reports plane-14 code points above U+E01FF in a minified bundle, alone or inside a table', async () => {
+    for (const cp of [0xE0200, 0xE1000, 0xEFFFF]) {
+      const ch = String.fromCodePoint(cp);
+      const alone = project({ [VENDOR]: xregexpMin(`;var t="x${ch}"`) });
+      const aloneHits = (await stego(alone)).filter((f) => f.file === VENDOR);
+      expect(aloneHits.length, cp.toString(16)).toBeGreaterThan(0);
+
+      const inTable = project({ [VENDOR]: xregexpMin().replace(DEFAULT_IGNORABLE, DEFAULT_IGNORABLE + ch) });
+      const tableHits = (await stego(inTable)).filter((f) => f.file === VENDOR);
+      expect(tableHits.length, cp.toString(16)).toBeGreaterThan(0);
+    }
+    // Alone in a minified bundle with no other reported code point, -004 names it.
+    const only = project({ 'static/only.min.js': `var t="x${String.fromCodePoint(0xE0200)}";` });
+    const hit = (await stego(only)).find((f) => f.file === 'static/only.min.js');
+    expect(hit?.checkId).toBe('UNICODE-STEGO-004');
+    expect(hit?.severity).toBe('high');
+  });
+
   it('still reports the same table in a file that is not minified', async () => {
     const dir = project({ 'src/table.js': `module.exports = "${DEFAULT_IGNORABLE}";\n` });
     const hit = (await stego(dir)).find((f) => f.checkId === 'UNICODE-STEGO-001' && f.file === 'src/table.js');
@@ -115,6 +135,14 @@ describe('UNICODE-STEGO on minified vendored Unicode regex data (#447)', () => {
     it('rejects a run with too few ranges or out of order', () => {
       expect(isMinifiedUnicodeClassData('x.min.js', 'var a="\u200B-\u200F";')).toBe(false);
       expect(isMinifiedUnicodeClassData('x.min.js', `var a="${INHERITED}\u200B";`)).toBe(false);
+    });
+
+    it('rejects a file holding a plane-14 code point above U+E01FF, even as a table entry', () => {
+      for (const cp of [0xE0200, 0xE1000, 0xEFFFF]) {
+        const ch = String.fromCodePoint(cp);
+        expect(isMinifiedUnicodeClassData('x.min.js', `var a="${INHERITED}${ch}";`), cp.toString(16)).toBe(false);
+        expect(isMinifiedUnicodeClassData('x.min.js', `var a="${INHERITED}";var b="${ch}";`), cp.toString(16)).toBe(false);
+      }
     });
 
     it('rejects a script that is neither named .min nor has a minified line', () => {

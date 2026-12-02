@@ -3765,7 +3765,8 @@ function removeFileFix(relativePath: string, why: string): string {
 
 /**
  * The raw-byte search that lists every code point UNICODE-STEGO-004 counts,
- * U+E0000-U+E01FF, whose UTF-8 is F3 A0 80 80 through F3 A0 87 BF.
+ * all of plane 14, U+E0000-U+EFFFF, whose UTF-8 is F3 A0 80 80 through
+ * F3 AF BF BF.
  *
  * The Fix used to be `xxd <file> | grep "f3a0"`. xxd prints the bytes in
  * pairs, so a character starting at an odd byte offset appeared as `..f3 a0..`
@@ -3775,7 +3776,7 @@ function removeFileFix(relativePath: string, why: string): string {
  * dash does not read), and `-nbo` prints one row per match with its line and
  * byte offset.
  */
-const STEGO_004_BYTE_SEARCH = `LC_ALL=C grep -nbo "$(printf '\\363\\240[\\200-\\207][\\200-\\277]')"`;
+const STEGO_004_BYTE_SEARCH = `LC_ALL=C grep -nbo "$(printf '\\363[\\240-\\257][\\200-\\277][\\200-\\277]')"`;
 
 const STEGO_004_REMEDY =
   'Delete each one; where a string literal needs the code point, write it as an escape sequence such as \\u{E0041} instead of the raw character.';
@@ -3791,8 +3792,8 @@ const STEGO_004_REMEDY =
  * names a file that does not exist.
  */
 function stegoPlane14Fix(relativePath: string): string {
-  return commandNaming(relativePath, (q) => `${STEGO_004_BYTE_SEARCH} ${q}   # one row per invisible plane-14 character (U+E0000-U+E01FF): line:byte offset. ${STEGO_004_REMEDY}`)
-    ?? `Find the invisible plane-14 characters (U+E0000-U+E01FF) in the file named in this finding with a hex editor (UTF-8 bytes F3 A0 80 80 through F3 A0 87 BF, at any offset). ${STEGO_004_REMEDY} Its name contains characters that cannot be shown truthfully in a shell command, so no runnable citation is offered.`;
+  return commandNaming(relativePath, (q) => `${STEGO_004_BYTE_SEARCH} ${q}   # one row per invisible plane-14 character (U+E0000-U+EFFFF): line:byte offset. ${STEGO_004_REMEDY}`)
+    ?? `Find the invisible plane-14 characters (U+E0000-U+EFFFF) in the file named in this finding with a hex editor (UTF-8 bytes F3 A0 80 80 through F3 AF BF BF, at any offset). ${STEGO_004_REMEDY} Its name contains characters that cannot be shown truthfully in a shell command, so no runnable citation is offered.`;
 }
 
 /**
@@ -4141,10 +4142,17 @@ function isEmojiVariationSelector(buf: Buffer, vsStart: number): boolean {
 /**
  * The code points UNICODE-STEGO-001 and UNICODE-STEGO-004 report: variation
  * selectors, zero-width characters, U+FEFF, bidi overrides and isolates, and
- * plane 14 (U+E0000-E01FF).
+ * all of plane 14 (U+E0000-EFFFF).
  */
 const STEGO_INVISIBLE_CODEPOINT =
-  /[\u{FE00}-\u{FE0F}\u{200B}-\u{200D}\u{FEFF}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{E0000}-\u{E01FF}]/gu;
+  /[\u{FE00}-\u{FE0F}\u{200B}-\u{200D}\u{FEFF}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{E0000}-\u{EFFFF}]/gu;
+
+/**
+ * The last code point the #447 table exemption was measured on. UNICODE-STEGO-004
+ * reports the unassigned U+E0200-EFFFF as well (#999); one of those in a file
+ * keeps the file reported, whatever surrounds it.
+ */
+const STEGO_CLASS_DATA_MAX = 0xE01FF;
 
 /** The first two UTF-8 bytes of every code point in U+E0000-E0FFF. */
 const PLANE_14_LEAD = Buffer.from([0xF3, 0xA0]);
@@ -4185,6 +4193,7 @@ export function isMinifiedUnicodeClassData(relativePath: string, content: string
     const at = m.index ?? 0;
     // A BOM at offset 0 is not reported by UNICODE-STEGO-001.
     if (at === 0 && m[0] === '\uFEFF') continue;
+    if (m[0].codePointAt(0)! > STEGO_CLASS_DATA_MAX) return false;
     found = true;
     if (at < runEnd) continue;
     let start = at;
@@ -17339,10 +17348,10 @@ dist/
         // - Control characters (U+0000-001F, U+007F-009F)
         // - Variation selectors (U+FE00-FE0F)
         // - Zero-width characters (U+200B-200F, U+2060, U+FEFF)
-        // - Plane-14 invisibles (U+E0000-E01FF), the range UNICODE-STEGO-004
+        // - Plane-14 invisibles (U+E0000-EFFFF), the range UNICODE-STEGO-004
         //   reports: the Tags block U+E0000-E007F, the Variation Selectors
-        //   Supplement U+E0100-E01EF and the unassigned U+E0080-E00FF and
-        //   U+E01F0-E01FF (#959)
+        //   Supplement U+E0100-E01EF and the unassigned U+E0080-E00FF (#959)
+        //   and U+E01F0-EFFFF (#959, #999)
         // - Combining marks and other invisible codepoints
         let visibleChars = 0;
         for (const ch of matchedStr) {
@@ -17352,8 +17361,7 @@ dist/
           if (cp >= 0x200B && cp <= 0x200F) continue; // zero-width chars
           if (cp === 0x2060 || cp === 0xFEFF) continue; // word joiner, BOM
           if (cp >= 0xFE00 && cp <= 0xFE0F) continue; // variation selectors
-          if (cp >= 0xE0000 && cp <= 0xE00FF) continue; // Tags block and unassigned U+E0080-E00FF
-          if (cp >= 0xE0100 && cp <= 0xE01FF) continue; // variation selector supplement and unassigned U+E01F0-E01FF
+          if (cp >= 0xE0000 && cp <= 0xEFFFF) continue; // plane 14: Tags block, variation selector supplement, unassigned
           visibleChars++;
         }
         const byteLength = Buffer.byteLength(matchedStr, 'utf-8');
@@ -17386,9 +17394,10 @@ dist/
       }
 
       // UNICODE-STEGO-004: Tag Character Block Presence
-      // Scan for any U+E0000-U+E01FF characters (broader than 001: adds the Tags
-      // block U+E0000-E007F and the unassigned U+E0080-E00FF)
-      // UTF-8 encoding: F3 A0 80 80 through F3 A0 87 BF
+      // Scan for any plane-14 character, U+E0000-U+EFFFF (broader than 001:
+      // adds the Tags block U+E0000-E007F and the unassigned U+E0080-E00FF and
+      // U+E0200-EFFFF, #999)
+      // UTF-8 encoding: F3 A0 80 80 through F3 AF BF BF
       let hasTagBlock = false;
       let tagBlockLine = 1;
       currentLine = 1;
@@ -17401,9 +17410,10 @@ dist/
         if (
           rawBuffer[i] === 0xF3 &&
           i + 3 < rawBuffer.length &&
-          rawBuffer[i + 1] === 0xA0 &&
+          rawBuffer[i + 1] >= 0xA0 &&
+          rawBuffer[i + 1] <= 0xAF &&
           rawBuffer[i + 2] >= 0x80 &&
-          rawBuffer[i + 2] <= 0x87
+          rawBuffer[i + 2] <= 0xBF
         ) {
           hasTagBlock = true;
           tagBlockLine = currentLine;
@@ -17413,7 +17423,7 @@ dist/
 
       if (hasTagBlock && !isUnicodeClassData) {
         // Only add UNICODE-STEGO-004 if we did not already flag tag chars in 001
-        // (004 is broader - covers U+E0000-U+E01FF, 001 only covers U+E0100-E01FF)
+        // (004 is broader - covers U+E0000-U+EFFFF, 001 only covers U+E0100-E01FF)
         const already001 = findings.some(
           (f) => f.checkId === 'UNICODE-STEGO-001' && f.file === relativePath
         );
@@ -17421,16 +17431,16 @@ dist/
           findings.push({
             checkId: 'UNICODE-STEGO-004',
             name: 'Invisible Plane-14 Characters Detected',
-            description: 'Source file contains Unicode Tags block, Variation Selectors Supplement or unassigned plane-14 characters (U+E0000-U+E01FF), which have no visible rendering and can be used to hide data',
+            description: 'Source file contains Unicode Tags block, Variation Selectors Supplement or unassigned plane-14 characters (U+E0000-U+EFFFF), which have no visible rendering and can be used to hide data',
             category: 'unicode-stego',
             severity: 'high',
             passed: false,
-            message: `Found invisible plane-14 characters (U+E0000-U+E01FF) in ${relativePath}`,
+            message: `Found invisible plane-14 characters (U+E0000-U+EFFFF) in ${relativePath}`,
             file: relativePath,
             line: tagBlockLine,
             fixable: false,
             fix: stegoPlane14Fix(relativePath),
-            guidance: 'Unicode Tags block, Variation Selectors Supplement and unassigned plane-14 characters (U+E0000-U+E01FF) are invisible and have no legitimate use in source code. They can encode hidden data or malicious payloads. Remove all of these characters.',
+            guidance: 'Unicode Tags block, Variation Selectors Supplement and unassigned plane-14 characters (U+E0000-U+EFFFF) are invisible and have no legitimate use in source code. They can encode hidden data or malicious payloads. Remove all of these characters.',
           });
         }
       }

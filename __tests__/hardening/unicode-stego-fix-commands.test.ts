@@ -160,7 +160,7 @@ describe('UNICODE-STEGO Fix commands (#999)', () => {
     const plain = await finding('UNICODE-STEGO-004', 'tag-block.js');
     expect(plain.name).toBe('Invisible Plane-14 Characters Detected');
     expect(plain.fix).toBe(
-      `LC_ALL=C grep -nbo "$(printf '\\363\\240[\\200-\\207][\\200-\\277]')" tag-block.js   # one row per invisible plane-14 character (U+E0000-U+E01FF): line:byte offset. Delete each one; where a string literal needs the code point, write it as an escape sequence such as \\u{E0041} instead of the raw character.`,
+      `LC_ALL=C grep -nbo "$(printf '\\363[\\240-\\257][\\200-\\277][\\200-\\277]')" tag-block.js   # one row per invisible plane-14 character (U+E0000-U+EFFFF): line:byte offset. Delete each one; where a string literal needs the code point, write it as an escape sequence such as \\u{E0041} instead of the raw character.`,
     );
 
     await fs.rm(path.join(dir, 'tag-block.js'));
@@ -190,8 +190,9 @@ describe('UNICODE-STEGO Fix commands (#999)', () => {
         parts.push(prefix, ch);
         offset += prefix.length + ch.length;
       });
-      // U+E0200 (F3 A0 88 80) is outside the range the check counts.
-      parts.push(Buffer.from('a'), Buffer.from(String.fromCodePoint(0xe0200)), Buffer.from('\n'));
+      // U+F0000 (F3 B0 80 80), the first code point of plane 15, is outside
+      // the range the check counts, and so is U+DFFFF (F3 9F BF BF) below it.
+      parts.push(Buffer.from('a'), Buffer.from(String.fromCodePoint(0xf0000)), Buffer.from(String.fromCodePoint(0xdffff)), Buffer.from('\n'));
       return { bytes: Buffer.concat(parts), rows };
     }
     function run(command: string): string[] {
@@ -212,5 +213,10 @@ describe('UNICODE-STEGO Fix commands (#999)', () => {
     const high = withOffsets([0xe0100, 0xe01ef, 0xe01f0, 0xe01ff]);
     await fs.writeFile(path.join(dir, 'high.js'), high.bytes);
     expect(run(printed.replace(' odd.js ', ' high.js '))).toEqual(high.rows);
+
+    // #999: and U+E0200-U+EFFFF, the unassigned rest of plane 14.
+    const rest = withOffsets([0xe0200, 0xe0fff, 0xe1000, 0xe8000, 0xeffff]);
+    await fs.writeFile(path.join(dir, 'rest.js'), rest.bytes);
+    expect(run(printed.replace(' odd.js ', ' rest.js '))).toEqual(rest.rows);
   });
 });

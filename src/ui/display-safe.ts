@@ -81,7 +81,7 @@
  * (`\p{Cn}`) and renders as nothing in the same way, so `a<U+E0200>b` printed
  * as `ab`. The display escaper does not wait for a check to report a code
  * point before showing it: the whole plane is invisible, so the whole plane is
- * escaped.
+ * escaped. UNICODE-STEGO-004 reports the whole plane too.
  *
  * One deliberate exemption: U+FE0E or U+FE0F FOLLOWING a pictograph is text or
  * emoji presentation, not concealment — the character it modifies is visible
