@@ -1570,18 +1570,46 @@ describe('UNICODE-STEGO checks', () => {
       }
     });
 
-    it('still counts the first code point after U+E01FF as visible', async () => {
+    /**
+     * #999: UNICODE-STEGO-004 reports all of plane 14, so the unassigned
+     * U+E0200-EFFFF is invisible here too.
+     */
+    it('counts U+E0200-EFFFF as invisible, the rest of plane 14', async () => {
+      const cases: Array<[string, number[]]> = [
+        ['eval-e0200.js', [0xF3, 0xA0, 0x88, 0x80]], // U+E0200
+        ['eval-e1000.js', [0xF3, 0xA1, 0x80, 0x80]], // U+E1000
+        ['eval-effff.js', [0xF3, 0xAF, 0xBF, 0xBF]], // U+EFFFF
+      ];
+      for (const [file, bytes] of cases) {
+        const payload: number[] = [];
+        for (let i = 0; i < 30; i++) payload.push(...bytes);
+        await fs.writeFile(
+          path.join(tempDir, file),
+          Buffer.concat([Buffer.from('eval("'), Buffer.from(payload), Buffer.from('");\n')]),
+        );
+      }
+
+      const findings = await scanForUnicodeStego();
+      for (const [file] of cases) {
+        const stego003 = findings.filter((f) => f.checkId === 'UNICODE-STEGO-003' && f.file === file);
+        expect(stego003, file).toHaveLength(1);
+        expect(stego003[0].severity).toBe('critical');
+        expect(stego003[0].message).toBe(`Found eval/Function with 0 visible chars but 120 bytes in ${file}`);
+      }
+    });
+
+    it('still counts the first code point after plane 14 as visible', async () => {
       const payload: number[] = [];
-      // U+E0200 = F3 A0 88 80, outside the range the checks report.
-      for (let i = 0; i < 30; i++) payload.push(0xF3, 0xA0, 0x88, 0x80);
+      // U+F0000 = F3 B0 80 80, the first code point of plane 15.
+      for (let i = 0; i < 30; i++) payload.push(0xF3, 0xB0, 0x80, 0x80);
       await fs.writeFile(
-        path.join(tempDir, 'eval-e0200.js'),
+        path.join(tempDir, 'eval-f0000.js'),
         Buffer.concat([Buffer.from('eval("'), Buffer.from(payload), Buffer.from('");\n')]),
       );
 
       const findings = await scanForUnicodeStego();
       expect(
-        findings.filter((f) => f.checkId === 'UNICODE-STEGO-003' && f.file === 'eval-e0200.js'),
+        findings.filter((f) => f.checkId === 'UNICODE-STEGO-003' && f.file === 'eval-f0000.js'),
       ).toHaveLength(0);
     });
 
@@ -1618,8 +1646,8 @@ describe('UNICODE-STEGO checks', () => {
       expect(stego004[0].passed).toBe(false);
     });
 
-    it('names the U+E0000-U+E01FF range its byte check covers', async () => {
-      // The byte check matches F3 A0 80-87 with any fourth byte: U+E0000 through U+E01FF.
+    it('names the U+E0000-U+EFFFF range its byte check covers', async () => {
+      // The byte check matches F3 A0-AF 80-BF with any fourth byte: U+E0000 through U+EFFFF.
       const content = Buffer.concat([
         Buffer.from('const z = "test'),
         Buffer.from([0xF3, 0xA0, 0x80, 0x81]), // U+E0001
@@ -1633,8 +1661,8 @@ describe('UNICODE-STEGO checks', () => {
       );
 
       expect(stego004.length).toBe(1);
-      expect(stego004[0].description).toContain('(U+E0000-U+E01FF)');
-      expect(stego004[0].guidance).toContain('(U+E0000-U+E01FF)');
+      expect(stego004[0].description).toContain('(U+E0000-U+EFFFF)');
+      expect(stego004[0].guidance).toContain('(U+E0000-U+EFFFF)');
     });
 
     it('names the Unicode blocks in its range instead of calling all of it the Tag block', async () => {
@@ -1657,10 +1685,78 @@ describe('UNICODE-STEGO checks', () => {
       expect(stego004.length).toBe(1);
       for (const text of [stego004[0].description, stego004[0].guidance]) {
         expect(text).toContain('Unicode Tags block, Variation Selectors Supplement');
-        expect(text).toContain('unassigned plane-14 characters (U+E0000-U+E01FF)');
+        expect(text).toContain('unassigned plane-14 characters (U+E0000-U+EFFFF)');
         expect(text).not.toMatch(/tag block characters|the Unicode Tag block/i);
       }
-      expect(stego004[0].message).toBe('Found invisible plane-14 characters (U+E0000-U+E01FF) in tag-names.js');
+      expect(stego004[0].message).toBe('Found invisible plane-14 characters (U+E0000-U+EFFFF) in tag-names.js');
+    });
+
+    /**
+     * #999: U+E0200-EFFFF is unassigned and renders as nothing, like the rest
+     * of plane 14, and the display escaper already escapes it. The check read
+     * only U+E0000-E01FF, so a file whose only invisible code points lay above
+     * U+E01FF raised no finding.
+     */
+    it('reports plane-14 code points above U+E01FF, at any byte offset and line', async () => {
+      const cases: Array<[string, number]> = [
+        ['plane14-e0200.js', 0xE0200],
+        ['plane14-e02ff.js', 0xE02FF],
+        ['plane14-e0fff.js', 0xE0FFF],
+        ['plane14-e1000.js', 0xE1000],
+        ['plane14-e8000.js', 0xE8000],
+        ['plane14-effff.js', 0xEFFFF],
+      ];
+      for (const [file, cp] of cases) {
+        await fs.writeFile(
+          path.join(tempDir, file),
+          Buffer.concat([
+            Buffer.from('const a = 1;\nconst z = "ab'),
+            Buffer.from(String.fromCodePoint(cp)),
+            Buffer.from('";\n'),
+          ]),
+        );
+      }
+
+      const findings = await scanForUnicodeStego();
+      for (const [file] of cases) {
+        const stego004 = findings.filter((f) => f.checkId === 'UNICODE-STEGO-004' && f.file === file);
+        expect(stego004, file).toHaveLength(1);
+        expect(stego004[0].severity).toBe('high');
+        expect(stego004[0].passed).toBe(false);
+        expect(stego004[0].line).toBe(2);
+        expect(stego004[0].message).toBe(`Found invisible plane-14 characters (U+E0000-U+EFFFF) in ${file}`);
+      }
+    });
+
+    it('reports a plane-14 code point above U+E01FF in a doc file and in a comment', async () => {
+      const cp = Buffer.from(String.fromCodePoint(0xE0200));
+      await fs.writeFile(path.join(tempDir, 'README.md'), Buffer.concat([Buffer.from('# Title'), cp, Buffer.from('\n')]));
+      await fs.writeFile(path.join(tempDir, 'notes.ts'), Buffer.concat([Buffer.from('// '), cp, Buffer.from('\n')]));
+
+      const findings = await scanForUnicodeStego();
+      for (const file of ['README.md', 'notes.ts']) {
+        const stego004 = findings.filter((f) => f.checkId === 'UNICODE-STEGO-004' && f.file === file);
+        expect(stego004, file).toHaveLength(1);
+        expect(stego004[0].severity).toBe('high');
+      }
+    });
+
+    it('does not report the code points just outside plane 14', async () => {
+      const cases: Array<[string, number]> = [
+        ['plane13-dffff.js', 0xDFFFF], // F3 9F BF BF
+        ['plane15-f0000.js', 0xF0000], // F3 B0 80 80
+      ];
+      for (const [file, cp] of cases) {
+        await fs.writeFile(
+          path.join(tempDir, file),
+          Buffer.concat([Buffer.from('const z = "'), Buffer.from(String.fromCodePoint(cp)), Buffer.from('";\n')]),
+        );
+      }
+
+      const findings = await scanForUnicodeStego();
+      for (const [file] of cases) {
+        expect(findings.filter((f) => f.file === file), file).toEqual([]);
+      }
     });
 
     it('the UNICODE-STEGO-001 and -004 definitions `explain` prints use the same names', () => {
@@ -1672,7 +1768,7 @@ describe('UNICODE-STEGO checks', () => {
           expect(text, id).not.toMatch(/tag characters|tag block characters|the Unicode Tag block/i);
         }
       }
-      expect(getCheckDefinition('UNICODE-STEGO-004')!.fix).toContain('invisible plane-14 characters (U+E0000-U+E01FF)');
+      expect(getCheckDefinition('UNICODE-STEGO-004')!.fix).toContain('invisible plane-14 characters (U+E0000-U+EFFFF)');
     });
 
     it('does not duplicate when 001 already flagged tag characters', async () => {

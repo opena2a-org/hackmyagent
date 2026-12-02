@@ -1892,10 +1892,10 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
   },
   'UNICODE-STEGO-004': {
     name: 'Invisible Plane-14 Characters Detected',
-    description: 'Source file contains Unicode Tags block, Variation Selectors Supplement or unassigned plane-14 characters (U+E0000-U+E01FF), which have no visible rendering and can be used to hide data',
+    description: 'Source file contains Unicode Tags block, Variation Selectors Supplement or unassigned plane-14 characters (U+E0000-U+EFFFF), which have no visible rendering and can be used to hide data',
     category: 'unicode-stego',
-    why: 'Unicode Tags block, Variation Selectors Supplement and unassigned plane-14 characters (U+E0000-U+E01FF) are invisible and have no legitimate use in source code. They can encode hidden data or malicious payloads. Remove all of these characters.',
-    fix: 'LC_ALL=C grep -nbo "$(printf \'\\363\\240[\\200-\\207][\\200-\\277]\')" <file> lists the invisible plane-14 characters (U+E0000-U+E01FF) in the file named in the finding, one row each with its line and byte offset, wherever they start. Delete each one; where a string literal needs the code point, write it as an escape sequence such as \\u{E0041} instead of the raw character.',
+    why: 'Unicode Tags block, Variation Selectors Supplement and unassigned plane-14 characters (U+E0000-U+EFFFF) are invisible and have no legitimate use in source code. They can encode hidden data or malicious payloads. Remove all of these characters.',
+    fix: 'LC_ALL=C grep -nbo "$(printf \'\\363[\\240-\\257][\\200-\\277][\\200-\\277]\')" <file> lists the invisible plane-14 characters (U+E0000-U+EFFFF) in the file named in the finding, one row each with its line and byte offset, wherever they start. Delete each one; where a string literal needs the code point, write it as an escape sequence such as \\u{E0041} instead of the raw character.',
   },
   'UNICODE-STEGO-005': {
     name: 'Homoglyph Confusable Characters Detected',
