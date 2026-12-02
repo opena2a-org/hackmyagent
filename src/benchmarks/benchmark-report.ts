@@ -380,7 +380,9 @@ export function generateBenchmarkReport(
     });
   }
 
-  const rating = calculateRating(l1Compliance, l2Compliance, l3Compliance, level);
+  // Every control in the assessed scope (`controls`: L1 up to `level`, in the
+  // selected category) that produced no result. A passing word needs 0.
+  const rating = calculateRating(l1Compliance, l2Compliance, l3Compliance, level, unverifiedCount);
 
   return {
     benchmark: OASB_1_NAME,

@@ -49,8 +49,11 @@ HMA uses exit codes to signal scan results:
 Any critical or high finding causes exit code `1`, which fails the GitHub Actions step by default.
 
 `--fail-below N` **adds** a score floor. It does not replace the default gate: a
-benchmark whose rating is `Not Passing` or `Needs Improvement`, or whose OASB-2
-conformance is `NONE`, exits 1 whether or not you pass the flag. Before 0.27.0
+benchmark whose rating is `Not Passing`, `Needs Improvement` or `Incomplete`, or
+whose OASB-2 conformance is `NONE`, exits 1 whether or not you pass the flag.
+`Incomplete` is what `secure -b oasb-1` rates a run whose figure would earn
+`Certified`, `Compliant` or `Passing` while a control at the assessed level is
+unverified: those three need every control in scope verified. Before 0.27.0
 `--fail-below 0` silently switched that gate off, so a pipeline could print
 `Rating: Not Passing` and go green.
 
