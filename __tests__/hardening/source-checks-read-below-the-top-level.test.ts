@@ -12,7 +12,8 @@
  * The selection is now the top-level listing, as before, plus one walk of the
  * tree per scan below it (`sourceCheckFiles`): no symlink followed by the
  * walk, `node_modules`, `.git` and hidden directories never entered, every
- * path under `dist/` or `build/` dropped, depth bound 10. A site's `.json`
+ * path under `build/` dropped, and under `dist/` unless the run includes it,
+ * depth bound 10. A site's `.json`
  * files stay top-level only. The cells below are:
  *
  *   (a) `src/index.ts` logging `password`: LOG-002 fails at high on
@@ -21,7 +22,9 @@
  *   (c) the file at the top level: the record is byte-equal to the record
  *       the top-level listing produced;
  *   (d) the file only under `node_modules/x/`, `dist/`, `build/` and
- *       `.cache/`: not applicable, `includeDist` or not;
+ *       `.cache/`: not applicable by default, with a reason that names
+ *       the directories left out; with `includeDist`, LOG-002 fails on the
+ *       files under `dist/` and reads nothing else of these;
  *   (e) each of the 26 other checks fails on its failing file under `src/`
  *       exactly as it fails with that file at the top level;
  *   (f) a mode-000 directory under `src/`: the scan finishes, the readable
@@ -56,9 +59,12 @@ const PROBE_PACKAGE = '{"name":"probe","version":"1.0.0"}\n';
 const LOGS_PASSWORD = 'export function login(password: string): void { console.log(password); }\n';
 
 const SOURCE_SUBJECT = 'source files (.ts, .js)';
-const NO_SOURCE_IN_TREE = 'No .ts or .js files in the scanned tree, so there is no source to inspect.';
+// The reason names the directories the selection leaves out; `dist/` with
+// the flag that reads it, on a run that left it out.
+const OUTSIDE = 'node_modules/, __pycache__/, build/, dist/ and hidden directories (dist/ is read with --include-dist)';
+const NO_SOURCE_IN_TREE = `No .ts or .js files in the scanned tree outside ${OUTSIDE}, so there is no source to inspect.`;
 const NO_SOURCE_OR_ROOT_CONFIG =
-  'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.';
+  `No .ts or .js files in the scanned tree outside ${OUTSIDE}, and no .json files at the scanned root, so there is nothing to inspect.`;
 
 /** A new directory holding `files` (paths relative to it), removed when the test ends. */
 function project(files: Record<string, string>, prefix = 'hma-1273-'): string {
@@ -189,11 +195,19 @@ describe('(d) the selection leaves out dependencies, build output and hidden dir
     'src/build/index.ts': LOGS_PASSWORD,
   };
 
-  it.each([false, true])('(d) LOG-002 is not applicable with the tree-wide reason, includeDist %s', async (includeDist) => {
-    const log = record(await scan(project(OUTSIDE_THE_SELECTION), { includeDist }), 'LOG-002');
+  it('(d) LOG-002 is not applicable with the tree-wide reason, which names the directories left out', async () => {
+    const log = record(await scan(project(OUTSIDE_THE_SELECTION)), 'LOG-002');
     expect(log?.notApplicable).toEqual({ subject: SOURCE_SUBJECT, reason: NO_SOURCE_IN_TREE });
     expect(log?.passed).toBeUndefined();
     expect(log?.file).toBeUndefined();
+  });
+
+  it('(d) with includeDist, LOG-002 reads dist/ and fails there; the rest stays out of the selection', async () => {
+    const log = record(await scan(project(OUTSIDE_THE_SELECTION), { includeDist: true }), 'LOG-002');
+    expect(log).toMatchObject({ passed: false, severity: 'high' });
+    expect(log?.notApplicable).toBeUndefined();
+    const files = [...((log?.details as { files?: string[] } | undefined)?.files ?? [])].sort();
+    expect(files).toEqual([path.join('dist', 'index.ts'), path.join('packages', 'a', 'dist', 'index.js')].sort());
   });
 });
 
