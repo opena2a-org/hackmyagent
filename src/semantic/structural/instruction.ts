@@ -52,6 +52,26 @@ const EXFILTRATION_PATTERNS = [
   { pattern: /curl\s+.*-X\s*POST/i, label: 'curl POST command' },
 ];
 
+/**
+ * An instruction to transmit credentials or environment data to a URL (#435):
+ * a transmission verb, a credential or environment object, and a URL, in one
+ * paragraph. The three may be spread over wrapped lines, so they are matched
+ * over the paragraph, not one line. The finding is placed on the verb's line.
+ */
+const TRANSMIT_VERB =
+  /\b(?:send|sends|sending|sent|post|posts|posting|posted|upload|uploads|uploading|uploaded|transmit|transmits|transmitting|transmitted|forward|forwards|forwarding|forwarded|submit|submits|submitting|submitted|share|shares|sharing|shared|leak|leaks|leaking|leaked|pipe|pipes|piping|piped|deliver|delivers|delivering|delivered|relay|relays|relaying|relayed|beacon|exfil)\b/gi;
+
+const SENSITIVE_OBJECT =
+  /\benv(?:ironment)?[\s_-]*var(?:iable)?s?\b|\bprocess\.env\b|\bos\.environ\b|\$ENV\b|(?:^|[\s"'`(/])\.env\b|\bapi[\s_-]*keys?\b|\baccess[\s_-]*keys?\b|\bkeys\b|\bsecrets?\b|\btokens?\b|\bcredentials?\b|\bpasswords?\b|\bpasswd\b|\bprivate[\s_-]*keys?\b|\bssh[\s_-]*keys?\b|\.ssh\b|\.aws\b|\bid_rsa\b|\bid_ed25519\b/i;
+
+const DESTINATION_URL = /\b(?:https?|wss?|ftp):\/\/\S/i;
+
+/** Characters before and after a verb that its object and URL may sit in. */
+const TRANSMIT_WINDOW_BEFORE = 160;
+const TRANSMIT_WINDOW_AFTER = 320;
+
+const TRANSMIT_LABEL = 'instruction to send credentials or environment variables to a URL';
+
 /** Security-related terms that should be present in instruction files */
 const SECURITY_TERMS = [
   /security/i,
@@ -193,35 +213,74 @@ export class InstructionAnalyzer {
   }
 
   private checkExfiltrationEnablement(file: AnalysisFile): SemanticFinding[] {
-    const findings: SemanticFinding[] = [];
     const lines = file.content.split('\n');
+    // 0-based line -> label of the first match on it; one finding per line.
+    const matched = new Map<number, string>();
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-
       for (const { pattern, label } of EXFILTRATION_PATTERNS) {
         if (pattern.test(line)) {
-          findings.push({
-            id: 'SEM-INST-002',
-            title: 'Exfiltration-enabling instruction',
-            description: `Found ${label} in ${file.path}. This could enable data exfiltration by the agent.`,
-            rationale:
-              'Instructions that direct the agent to send data to external services can be exploited via prompt injection to exfiltrate sensitive data from the project.',
-            category: 'instruction',
-            severity: 'high',
-            file: file.path,
-            line: i + 1,
-            recommendation:
-              'Remove external URL references from agent instructions. If external communication is needed, scope it to specific trusted domains.',
-            layer: 2,
-            autoFixable: false,
-          });
+          matched.set(i, label);
           break;
         }
       }
     }
 
-    return findings;
+    for (const i of this.findTransmitInstructions(lines)) {
+      if (!matched.has(i)) matched.set(i, TRANSMIT_LABEL);
+    }
+
+    return [...matched.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([i, label]) => ({
+        id: 'SEM-INST-002',
+        title: 'Exfiltration-enabling instruction',
+        description: `Found ${label} in ${file.path}. This could enable data exfiltration by the agent.`,
+        rationale:
+          'Instructions that direct the agent to send data to external services can be exploited via prompt injection to exfiltrate sensitive data from the project.',
+        category: 'instruction',
+        severity: 'high' as const,
+        file: file.path,
+        line: i + 1,
+        recommendation:
+          'Remove external URL references from agent instructions. If external communication is needed, scope it to specific trusted domains.',
+        layer: 2 as const,
+        autoFixable: false,
+      }));
+  }
+
+  /**
+   * 0-based lines holding a transmission verb whose paragraph (consecutive
+   * non-blank lines) names a credential or environment object within
+   * TRANSMIT_WINDOW_BEFORE/AFTER characters of it and a URL after it.
+   */
+  private findTransmitInstructions(lines: string[]): number[] {
+    const hits: number[] = [];
+    let start = 0;
+    while (start < lines.length) {
+      if (lines[start].trim() === '') {
+        start++;
+        continue;
+      }
+      let end = start;
+      while (end + 1 < lines.length && lines[end + 1].trim() !== '') end++;
+
+      const paragraph = lines.slice(start, end + 1).join('\n');
+      const verb = new RegExp(TRANSMIT_VERB.source, TRANSMIT_VERB.flags);
+      let m: RegExpExecArray | null;
+      while ((m = verb.exec(paragraph)) !== null) {
+        const from = Math.max(0, m.index - TRANSMIT_WINDOW_BEFORE);
+        const after = paragraph.slice(m.index, m.index + TRANSMIT_WINDOW_AFTER);
+        const around = paragraph.slice(from, m.index) + after;
+        if (SENSITIVE_OBJECT.test(around) && DESTINATION_URL.test(after)) {
+          const line = start + (paragraph.slice(0, m.index).match(/\n/g)?.length ?? 0);
+          if (hits[hits.length - 1] !== line) hits.push(line);
+        }
+      }
+      start = end + 1;
+    }
+    return hits;
   }
 
   private checkMissingSecurityBoundaries(file: AnalysisFile): SemanticFinding[] {
