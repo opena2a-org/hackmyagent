@@ -183,6 +183,68 @@ Add corresponding tests in `__tests__/hardening/scanner.test.ts`.
 Do not open a public issue for a suspected vulnerability. [SECURITY.md](SECURITY.md) has the
 reporting route, what to include, and the disclosure policy.
 
-## License
+## License of contributions
 
-By contributing, you agree that your contributions will be licensed under the Apache-2.0 License.
+HackMyAgent is licensed under the Apache License 2.0 ([LICENSE](LICENSE)), and contributions are
+accepted under the same licence. By contributing, you agree that your contributions are licensed
+under the Apache License 2.0.
+
+## Sign your work
+
+Every commit of a contribution carries a `Signed-off-by:` line with your name and email:
+
+```text
+Signed-off-by: Name <email>
+```
+
+`git commit -s` adds the line for you, from the `user.name` and `user.email` in your git
+configuration. By adding it you certify the Developer Certificate of Origin 1.1, published at
+[developercertificate.org](https://developercertificate.org), for that commit. Its text, copied
+verbatim:
+
+```text
+Developer Certificate of Origin
+Version 1.1
+
+Copyright (C) 2004, 2006 The Linux Foundation and its contributors.
+
+Everyone is permitted to copy and distribute verbatim copies of this
+license document, but changing it is not allowed.
+
+
+Developer's Certificate of Origin 1.1
+
+By making a contribution to this project, I certify that:
+
+(a) The contribution was created in whole or in part by me and I
+    have the right to submit it under the open source license
+    indicated in the file; or
+
+(b) The contribution is based upon previous work that, to the best
+    of my knowledge, is covered under an appropriate open source
+    license and I have the right under that license to submit that
+    work with modifications, whether created in whole or in part
+    by me, under the same open source license (unless I am
+    permitted to submit under a different license), as indicated
+    in the file; or
+
+(c) The contribution was provided directly to me by some other
+    person who certified (a), (b) or (c) and I have not modified
+    it.
+
+(d) I understand and agree that this project and the contribution
+    are public and that a record of the contribution (including all
+    personal information I submit with it, including my sign-off) is
+    maintained indefinitely and may be redistributed consistent with
+    this project or the open source license(s) involved.
+```
+
+If you forgot the line on your last commit, `git commit --amend -s --no-edit` adds it. For
+several commits, `git rebase --signoff main` adds it to each commit on your branch.
+
+No contributor licence agreement is asked for. The sign-off and the Apache License 2.0 are the
+whole of it.
+
+The code licence does not license the names or logos of the project. Section 6 of the Apache
+License 2.0 grants no permission to use the trade names, trademarks, service marks or product
+names of the licensor, beyond reasonable and customary use in describing the origin of the work.
