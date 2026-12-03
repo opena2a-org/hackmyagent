@@ -335,6 +335,19 @@ function escapeRegExp(s: string): string {
 }
 
 /**
+ * Pass 2 of `rebrandCommandCitations` on its own: `opena2a <verb>` becomes
+ * `npx opena2a-cli <verb>` when `opena2a` is not on PATH, and nothing else in
+ * the text changes. `detect` prints its opena2a commands through this, so its
+ * report names the protect command the way `secure` does (#1111).
+ *
+ * Human-readable text only — never call this on JSON / SARIF output.
+ */
+export function rebrandOpena2aCitations(text: string): string {
+  if (!text || opena2aIsOnPath()) return text;
+  return text.replace(OPENA2A_CITATION_RE, (_m, verb: string) => `npx ${OPENA2A_PACKAGE} ${verb}`);
+}
+
+/**
  * Rewrite command citations in a string so they are runnable for the reader.
  *
  * Two independent passes:
@@ -364,9 +377,7 @@ export function rebrandCommandCitations(text: string): string {
     // function return is inserted literally; `verb` is the one capture group.
     out = out.replace(CITATION_RE, (_m, verb: string) => `${CLI_PREFIX} ${verb}`);
   }
-  if (!opena2aIsOnPath()) {
-    out = out.replace(OPENA2A_CITATION_RE, (_m, verb: string) => `npx ${OPENA2A_PACKAGE} ${verb}`);
-  }
+  out = rebrandOpena2aCitations(out);
   // Pass 3 runs LAST, on purpose: passes 1 and 2 have already normalised the
   // tool name, so this only has to recognise `${CLI_PREFIX}` and
   // `npx opena2a-cli` rather than every spelling the call sites use.

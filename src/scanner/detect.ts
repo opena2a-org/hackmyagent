@@ -25,7 +25,7 @@ import { deriveCheckVerdict, fullCoverage, unmeasuredBanner, coverageJson, unmea
 import { readStaysInsideTree } from '../hardening/contain';
 import { withheldLinkRecords, withheldLinkLines } from '../hardening/withheld-links';
 import type { WithheldLink } from '../hardening/coverage-ledger';
-import { CLI_PREFIX } from '../cli-prefix';
+import { CLI_PREFIX, rebrandOpena2aCitations } from '../cli-prefix';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -350,7 +350,9 @@ export function remedyLines(
   const p = palette;
   const lines: string[] = [];
   if (f.remediation) {
-    lines.push(`  ${pipe} ${p.cyan}Fix:${p.reset} ${p.cyan}${f.remediation}${p.reset}`);
+    // The JSON `remediation` keeps `opena2a <verb>`; the printed line names
+    // the command the way `secure` prints it (#1111).
+    lines.push(`  ${pipe} ${p.cyan}Fix:${p.reset} ${p.cyan}${rebrandOpena2aCitations(f.remediation)}${p.reset}`);
     if (f.remediationNote) lines.push(`  ${pipe} ${f.remediationNote}`);
   } else if (f.remediationNote) {
     lines.push(`  ${pipe} ${p.cyan}Fix:${p.reset} ${f.remediationNote}`);
@@ -2265,7 +2267,7 @@ function formatText(
       const where = config.evidence?.line === undefined ? '' : ` line ${config.evidence.line}`;
       const at = config.evidence ? dim(`${where}: `) + quoted(config.evidence.token) : '';
       if (config.risk === 'critical') {
-        lines.push(`    ${yellow('Contains hardcoded credentials')}${at} ${dim('—')} ${cyan('opena2a protect .')}`);
+        lines.push(`    ${yellow('Contains hardcoded credentials')}${at} ${dim('—')} ${cyan(rebrandOpena2aCitations('opena2a protect .'))}`);
       } else if (config.risk === 'high') {
         lines.push(`    ${yellow('Grants broad permissions')}${at}`);
       }
@@ -2324,10 +2326,10 @@ function formatText(
   }
   if (hasFindings) {
     if (result.aiConfigs.some((cc) => cc.risk === 'critical')) {
-      steps.push({ label: 'Protect credentials:', cmd: `opena2a protect ${targetDir}`, desc: 'encrypt hardcoded secrets into secure vault' });
+      steps.push({ label: 'Protect credentials:', cmd: rebrandOpena2aCitations(`opena2a protect ${targetDir}`), desc: 'encrypt hardcoded secrets into secure vault' });
     }
     if (projectMcp.length > 0) {
-      steps.push({ label: 'Audit MCP servers:', cmd: 'opena2a mcp audit', desc: 'list servers and verify capability risk' });
+      steps.push({ label: 'Audit MCP servers:', cmd: rebrandOpena2aCitations('opena2a mcp audit'), desc: 'list servers and verify capability risk' });
     }
   }
 

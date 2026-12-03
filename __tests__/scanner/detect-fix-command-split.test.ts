@@ -63,7 +63,8 @@ describe('remedyLines: only a command takes the command colour', () => {
       verify: "sed -n '1p' ./.cursorrules",
     };
     const lines = remedyLines(f, '|', MARKED);
-    expect(commandSpans(lines)).toEqual(['Fix:', 'opena2a protect .']);
+    // Printed as `secure` prints it: `opena2a` is not on PATH standalone (#1111).
+    expect(commandSpans(lines)).toEqual(['Fix:', 'npx opena2a-cli protect .']);
     expect(lines).toContain('  | Migrates hardcoded secrets into the Secretless vault.');
     // With a fix command present, Verify stays secondary.
     expect(lines).toContain("  | [D]Verify:[/] [D]sed -n '1p' ./.cursorrules[/]");
@@ -159,9 +160,9 @@ describe('detect --json: remediation is a command or null', () => {
 describe('detect text: the Fix line holds the command and nothing after it', () => {
   it('the credential Fix line ends at the command and the note follows on its own line', () => {
     const lines = runDetect(path.join(root, 'cred'), false).split('\n');
-    const at = lines.findIndex((l) => /Fix: opena2a protect /.test(l));
+    const at = lines.findIndex((l) => /Fix: npx opena2a-cli protect /.test(l));
     expect(at, 'no protect Fix line in the report').toBeGreaterThanOrEqual(0);
-    expect(lines[at]).toMatch(/Fix: opena2a protect \S*cred$/);
+    expect(lines[at]).toMatch(/Fix: npx opena2a-cli protect \S*cred$/);
     expect(lines[at + 1]).toMatch(/Migrates hardcoded secrets into the Secretless vault/);
   });
 

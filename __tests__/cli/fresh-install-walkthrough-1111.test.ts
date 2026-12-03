@@ -6,7 +6,9 @@
  *   - three `secure <dir> --json` runs printed no contribution tip, yet the
  *     third stored `contributePromptDismissedAt`, so the tip's 30-day cooldown
  *     started on a run that never showed it;
- *   - `red-team <SOUL.md>` printed the truncated label `Governance ment.:`.
+ *   - `red-team <SOUL.md>` printed the truncated label `Governance ment.:`;
+ *   - standalone, `secure` printed `npx opena2a-cli protect <dir>` while
+ *     `detect` printed `opena2a protect <dir>`, a command not on PATH.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -54,6 +56,59 @@ describe('#1111 fresh-install walkthrough items', { timeout: 300_000 }, () => {
     // The count proves the contribution path ran on each of the three runs.
     expect(config.telemetry.scanCount).toBe(3);
     expect(config.telemetry.contributePromptDismissedAt).toBeUndefined();
+  });
+
+  describe('`detect` names the protect command the way `secure` does', () => {
+    /** Placeholder value. Shaped like the real thing, obviously not real. */
+    const FAKE_ANTHROPIC = ['sk', '-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE'].join('');
+    let target: string;
+
+    beforeAll(() => {
+      target = tempDir('hma-1111-vault-');
+      writeFileSync(join(target, 'package.json'), '{"name":"p","version":"1.0.0"}\n');
+      writeFileSync(join(target, '.cursorrules'), `api_key: ${FAKE_ANTHROPIC}\n`);
+      writeFileSync(join(target, '.mcp.json'), '{"mcpServers":{"x":{"command":"node","args":["server.js"]}}}\n');
+    });
+
+    /** Each `<name> protect` and `<name> mcp audit` command a report prints. */
+    function protectNames(out: string): string[] {
+      return [...out.matchAll(/((?:npx\s+)?[\w-]+)\s+protect\b/g)].map((m) => m[1]);
+    }
+
+    it('RED-ON-BASE: standalone, both print `npx opena2a-cli protect` and never a bare `opena2a protect`', () => {
+      const detect = cli(['detect', target, '--ci']);
+      const secure = cli(['secure', target]);
+      for (const [name, r] of [['detect', detect], ['secure', secure]] as const) {
+        const names = protectNames(r.stdout);
+        expect(names.length, `${name} printed no protect command:\n${r.stdout}`).toBeGreaterThan(0);
+        expect(new Set(names), `${name}:\n${r.stdout}`).toEqual(new Set(['npx opena2a-cli']));
+      }
+      // The three places `detect` cites it: the Fix line, the AI config list
+      // and the Protect credentials step.
+      expect(detect.stdout).toMatch(/Fix: npx opena2a-cli protect \S/);
+      expect(detect.stdout).toMatch(/Contains hardcoded credentials.* npx opena2a-cli protect \./);
+      expect(detect.stdout).toMatch(/Protect credentials:\s+npx opena2a-cli protect \S/);
+      expect(detect.stdout).toMatch(/Audit MCP servers:\s+npx opena2a-cli mcp audit/);
+      expect(detect.stdout).not.toMatch(/(?<!-cli )opena2a (protect|mcp)/);
+    });
+
+    it('run as `opena2a scan`, both print `opena2a protect`', () => {
+      const env = { HMA_CLI_PREFIX: 'opena2a scan' };
+      for (const args of [['detect', target, '--ci'], ['secure', target]]) {
+        const r = cli(args, env);
+        const names = protectNames(r.stdout);
+        expect(names.length, `${args[0]} printed no protect command:\n${r.stdout}`).toBeGreaterThan(0);
+        expect(new Set(names), `${args[0]}:\n${r.stdout}`).toEqual(new Set(['opena2a']));
+      }
+    });
+
+    it('`detect --json` keeps `opena2a protect <dir>` in `remediation`', () => {
+      const r = cli(['detect', target, '--ci', '--json']);
+      const doc = JSON.parse(r.stdout) as { findings: Array<{ remediation: string | null }> };
+      const protect = doc.findings.map((f) => f.remediation).filter((x): x is string => !!x && /\sprotect\s/.test(x));
+      expect(protect.length).toBeGreaterThan(0);
+      for (const cmd of protect) expect(cmd).toMatch(/^opena2a protect \S/);
+    });
   });
 
   it('RED-ON-BASE: `red-team` prints the governance label in full', () => {
