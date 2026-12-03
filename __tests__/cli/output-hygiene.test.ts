@@ -148,7 +148,8 @@ describe('red-team accepts a directory (#253.3)', { timeout: 240_000 }, () => {
 
   it('distinguishes a missing path from an unreadable one', () => {
     const res = run(['red-team', join(tmpdir(), 'hma-253-does-not-exist-xyz')]);
-    expect(res.status).toBe(1);
+    // Not measured, the exit every other command gives a missing target (#1111).
+    expect(res.status).toBe(2);
     expect(res.stderr).toContain('No such file or directory');
   });
 });

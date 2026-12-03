@@ -11202,11 +11202,10 @@ Exit codes (#390) — the same on the text and --json channels:
      fails here if a critical control is missing. Use --fail-below
      for a score floor. Same gate as secure -b oasb-2 and detect.
   ${EXIT_UNMEASURED}  nothing was measured, so no score is reported. Not a failing
-     grade — there is nothing to grade. Three cases reach it:
-     no governance file was found; one was found but could not be
-     read; or one was found and is empty. --json says which of the
-     three, in gate.reason. A directory that does not exist exits
-     ${EXIT_UNMEASURED} too.
+     grade — there is nothing to grade. Four cases reach it:
+     the directory does not exist; no governance file was found;
+     one was found but could not be read; or one was found and is
+     empty. --json says which of the last three, in gate.reason.
   ${EXIT_USAGE} the command line could not be parsed.
 
 Examples:
@@ -11247,9 +11246,13 @@ Examples:
         if (options.contribute === undefined) options.contribute = false;
       }
 
+      // A missing directory was not measured: exit 2, the code secure, check,
+      // detect and scan-text give the same case (#1111). It used to exit 1,
+      // the code that means "a critical control was not detected".
       if (!require('fs').existsSync(targetDir)) {
         process.stderr.write(`Error: Directory '${escapePathForDisplay(targetDir)}' does not exist.\n`);
         // Not measured, as for secure, check and scan-text on a missing path (#505).
+        process.stderr.write(`${unmeasuredBanner(unmeasured('target-not-found', `${escapePathForDisplay(targetDir)} does not exist, so nothing was scanned.`))}\n`);
         process.exit(EXIT_UNMEASURED); // exit-unsettled(#350/S026): pre-work refusal; events await the schema reason field (#525)
       }
 
@@ -13181,8 +13184,13 @@ program
       }
       content = readFileSync(target, 'utf-8');
     } catch (err: any) {
-      if (err?.code === 'ENOENT') {
+      if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR') {
+        // A missing target was not measured: exit 2, the code secure, check,
+        // detect, scan-text and scan-soul give the same case (#1111).
         console.error(`No such file or directory: ${escapePathForDisplay(target)}`);
+        console.error(unmeasuredBanner(unmeasured('target-not-found', `${escapePathForDisplay(target)} does not exist, so nothing was scanned.`)));
+        await exitRecorded(EXIT_UNMEASURED, 'unmeasured');
+        return;
       } else {
         console.error(`Cannot read file: ${escapePathForDisplay(target)}`);
       }
