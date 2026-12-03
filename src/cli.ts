@@ -707,10 +707,11 @@ let globalCiMode = false;
  * `--ci` is an OUTPUT-MODE flag. It suppresses prompts and turns contribution off.
  * In `secure` and `fix-all` it never changes the exit code -- a command that exits
  * 1 on findings exits 1 in both channels (README.md, "CI/CD integration").
- * `scan-soul` is the deliberate exception: it gates its exit code on three
- * HIGH-severity findings (governance violation, profile mismatch, invalid
+ * `scan-soul` is the deliberate exception: it gates its exit code on
+ * HIGH-severity findings (governance violation, tier mismatch, invalid
  * `--profile` marker) only when isCiMode() is true -- pre-existing behavior from
- * #162/#206, unrelated to #454, and NOT covered by the "never" above.
+ * #162/#206, unrelated to #454, and NOT covered by the "never" above. A profile
+ * mismatch exits 1 whether or not isCiMode() is true (#1221).
  */
 function isCiMode(options?: { ci?: boolean }): boolean {
   return globalCiMode || options?.ci === true;
@@ -11214,6 +11215,8 @@ Exit codes (#390) — the same on the text and --json channels:
      Not a score threshold — a file scoring well above zero still
      fails here if a critical control is missing. Use --fail-below
      for a score floor. Same gate as secure -b oasb-2 and detect.
+     Also exits ${EXIT_FAIL} on SOUL-PROFILE-MISMATCH: the declared or
+     detected profile skips domains the body content calls for.
   ${EXIT_UNMEASURED}  nothing was measured, so no score is reported. Not a failing
      grade — there is nothing to grade. Four cases reach it:
      the directory does not exist; no governance file was found;
@@ -11242,7 +11245,7 @@ Examples:
   .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
-  .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, profile mismatch, or unrecognized --profile value)')
+  .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
   .option('--explain', 'Print the 9-domain governance model and exit (no scan)')
   .action(async (directory: string, options: { json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean }) => {
     try {
@@ -11551,7 +11554,10 @@ Examples:
               return !isNaN(threshold) && result.score < threshold;
             })()
           : false;
-        if ((jsonCiMode && jsonHasHigh) || jsonBelowThreshold) {
+        // SOUL-PROFILE-MISMATCH exits 1 with or without --ci (#1221): the
+        // help text promises the same exit code on the text and --json
+        // channels, and the text channel below exits 1 on it unconditionally.
+        if ((jsonCiMode && jsonHasHigh) || result.profileMismatch !== undefined || jsonBelowThreshold) {
           await finishWithFindings(1);
         }
         return;
@@ -12059,9 +12065,11 @@ Examples:
       // with nothing said. To be exact about the reach: this is the TEXT
       // channel on every flag combination, not every channel — the `--json`
       // arm returns above, deliberately, so `--json 2>&1` stays parseable and
-      // the machine consumer reads `gate.reason` instead. Same shape as the SOUL-VIOLATION /
-      // SOUL-PROFILE-MISMATCH lines below, which are `ciMode`-gated because
-      // they also `process.exit(1)`; this one only explains a code already set.
+      // the machine consumer reads `gate.reason` instead. Same shape as the
+      // SOUL-VIOLATION / SOUL-PROFILE-MISMATCH lines below, which are written
+      // on the condition that also exits 1 (`ciMode`-gated for the violation;
+      // unconditional for the profile mismatch, #1221); this one only explains
+      // a code already set.
       if (conformanceFails && result.insufficientFile) {
         const ins = result.insufficientFile;
         process.stderr.write(
@@ -12124,6 +12132,7 @@ Examples:
 
       // HIGH-severity SOUL findings exit non-zero under --ci so CI
       // pipelines reject any SOUL.md whose verdict is misleading.
+      // SOUL-PROFILE-MISMATCH exits non-zero without --ci as well (#1221).
       // #162 introduced SOUL-PROFILE-MISMATCH; #206 R4 surface
       // SOUL-PROFILE-MARKER-INVALID. Both must gate the CI exit code
       // or the new marker-invalid HIGH renders red in the output
@@ -12137,7 +12146,12 @@ Examples:
         );
         await exitRecorded(1, 'findings');
       }
-      if (ciMode && result.profileMismatch) {
+      // SOUL-PROFILE-MISMATCH is not `ciMode`-gated (#1221). The declared
+      // profile skipped domains the body calls for, so the score above was
+      // computed over a narrower scope than the file describes; exiting 0 on
+      // that let a pipeline without `--ci` pass it. The stderr line is the
+      // reason for the exit, so it is written on the same condition.
+      if (result.profileMismatch) {
         const pm = result.profileMismatch;
         const forcedNote = pm.evaluatedUnderForcedProfile
           ? ` (--profile ${pm.evaluatedUnderForcedProfile} evaluated them this run; the file still declares the narrower scope)`
