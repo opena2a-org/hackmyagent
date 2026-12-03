@@ -23,7 +23,7 @@
  * silently vanish from a run.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -53,13 +53,101 @@ const CHECK_NAMES = [
   'audit-high',
 ];
 
+/**
+ * The registry every npm command the review runs is pointed at: a stand-in on
+ * the loopback interface that answers every request with 403, in its OWN
+ * process. `review()` blocks this process in `spawnSync`, so a server in this
+ * one would never accept a connection.
+ *
+ * No row needs the real registry. A stand-in tarball has no dependencies, so
+ * its global install and its lockfile resolution fetch nothing, and its audit
+ * has no package to ask about. The delivered tree's dependencies are refused,
+ * which the script reports as `registry unreachable`, the outcome that row
+ * already accepts. Without this the outcome of that row, and how long it took,
+ * depended on whether this machine could reach the registry and on what an
+ * earlier run had left in the npm cache.
+ */
+let registry: { url: string; stop(): Promise<void> };
+
+async function startRefusingRegistry(dir: string): Promise<{ url: string; stop(): Promise<void> }> {
+  const script = path.join(dir, 'refusing-registry.mjs');
+  fs.writeFileSync(script, [
+    "import http from 'node:http';",
+    'const server = http.createServer((req, res) => {',
+    '  req.resume();',
+    "  req.on('end', () => {",
+    "    res.writeHead(403, { 'Content-Type': 'application/json' });",
+    "    res.end(JSON.stringify({ error: 'this registry refuses every request' }));",
+    '  });',
+    '});',
+    "server.listen(0, '127.0.0.1', () => process.stdout.write('PORT ' + server.address().port + '\\n'));",
+  ].join('\n'));
+  const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const port = await new Promise<number>((resolve, reject) => {
+    let buf = '';
+    child.stdout.on('data', (d) => {
+      buf += String(d);
+      const m = /PORT (\d+)/.exec(buf);
+      if (m) resolve(Number(m[1]));
+    });
+    child.on('error', reject);
+    child.on('exit', (code) => reject(new Error(`stand-in registry exited (${code}) before it listened`)));
+  });
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    stop: () => new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve();
+      child.once('exit', () => resolve());
+      child.kill();
+    }),
+  };
+}
+
 let work: string;
-beforeAll(() => {
+beforeAll(async () => {
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'hma40-review-'));
+  registry = await startRefusingRegistry(work);
 });
-afterAll(() => {
+afterAll(async () => {
+  await registry?.stop();
   fs.rmSync(work, { recursive: true, force: true });
 });
+
+/**
+ * The npm configuration every review runs under: the refusing registry for
+ * every scope, a cache of its own so an earlier run's packages cannot stand in
+ * for the registry, empty user and global configuration files so neither can
+ * name another registry, no retries, and no update check. Every Node process
+ * the review starts, npm included, is preloaded with loopback-only.cjs, which
+ * refuses at once any connection to a host that is not loopback, and no proxy
+ * variable reaches it (see `withoutProxy`), so the registry is reached
+ * directly and nothing else is reached at all.
+ */
+const LOOPBACK_ONLY = path.join(__dirname, '..', 'helpers', 'loopback-only.cjs');
+
+function offlineNpmEnv(): Record<string, string> {
+  // Two files: npm refuses to load one file as both.
+  const userconfig = path.join(work, 'empty-user-npmrc');
+  const globalconfig = path.join(work, 'empty-global-npmrc');
+  for (const f of [userconfig, globalconfig]) {
+    if (!fs.existsSync(f)) fs.writeFileSync(f, '');
+  }
+  return {
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${JSON.stringify(LOOPBACK_ONLY)}`.trim(),
+    npm_config_registry: registry.url,
+    npm_config_cache: path.join(work, 'npm-cache'),
+    npm_config_userconfig: userconfig,
+    npm_config_globalconfig: globalconfig,
+    npm_config_fetch_retries: '0',
+    npm_config_update_notifier: 'false',
+  };
+}
+
+/**
+ * True for a proxy variable. A proxy on a loopback port passes the preload and
+ * reaches any host from there, so none is handed to the review.
+ */
+const PROXY_VARIABLE = /^(?:(?:https?|all|no)_proxy|node_use_env_proxy)$/i;
 
 /**
  * The stand-in CLI. It honours the exact surface the review script drives:
@@ -192,11 +280,14 @@ interface Review {
 function review(tarball: string): Review {
   // npm_config_* stripped: `npm test` exports its own configuration to every
   // child, and the script's inner `npm install -g` / `npm audit` must see the
-  // environment the release review job gives them, not vitest's.
+  // environment the release review job gives them, not vitest's. Then the
+  // offline npm configuration above, so no row reaches a real registry, and
+  // no proxy variable.
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined && !/^npm_/i.test(k)) env[k] = v;
+    if (v !== undefined && !/^npm_/i.test(k) && !PROXY_VARIABLE.test(k)) env[k] = v;
   }
+  Object.assign(env, offlineNpmEnv());
   const r = spawnSync(process.execPath, [SCRIPT, '--tarball', tarball], {
     encoding: 'utf8',
     env,
@@ -352,10 +443,11 @@ describe('HMA-40: release-artifact-review over poisoned and clean tarballs', { t
 
   it('HMA-40.AC2+AC3 the tarball packed from the delivered tree has no failing check, and exits 0 exactly when nothing was a precondition', () => {
     // `npm pack` exactly as the release build job runs it. Where a
-    // precondition holds (no dist/ built, or no registry from this runner)
-    // the script must report it and exit non-zero — a green that skipped a
-    // check is the thing BD12 forbids — so this row accepts either a full
-    // pass or a disclosed precondition, and never a FAIL.
+    // precondition holds (no dist/ built, or, as under the refusing registry
+    // every row here runs against, no registry to install the dependencies
+    // from) the script must report it and exit non-zero — a green that
+    // skipped a check is the thing BD12 forbids — so this row accepts either
+    // a full pass or a disclosed precondition, and never a FAIL.
     const packOut = execFileSync('npm', ['pack', '--pack-destination', work], {
       cwd: ROOT,
       encoding: 'utf8',
