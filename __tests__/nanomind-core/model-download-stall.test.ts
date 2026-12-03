@@ -171,6 +171,10 @@ describe('secure finishes its report when the model download stalls', () => {
         HMA_TEST_STALL_PORT: String(server.port),
       };
       for (const name of PROXY_VARIABLES) delete env[name];
+      // A machine with no model: the suite names one copy of the model to
+      // every scan through NANOMIND_MODEL_DIR, and a scan that finds it
+      // tries no download, which is the request this case stalls.
+      delete env.NANOMIND_MODEL_DIR;
 
       const BUDGET_MS = 60_000;
       const started = Date.now();

@@ -47,6 +47,7 @@ vi.mock('../../src/nanomind-core/inference/tme-classifier', async (importOrigina
 }));
 
 import { TMENeuralClassifier } from '../../src/nanomind-core/inference/tme-neural';
+import { MODEL_FILES } from '../../src/nanomind-core/inference/tme-classifier';
 import { SemanticCompiler } from '../../src/nanomind-core/compiler/semantic-compiler';
 import { analyzePrompt } from '../../src/nanomind-core/analyzers/prompt-analyzer';
 import type { NeuralVerdictSource } from '../../src/nanomind-core/types';
@@ -200,6 +201,14 @@ function scan(target: string, home: string): ScanReading {
 }
 
 function seedPinnedCache(): boolean {
+  // The suite names one copy of the pinned model to every scan through
+  // NANOMIND_MODEL_DIR (__tests__/helpers/model-cache.ts). Both HOMEs read it
+  // ahead of their own folders, so neither goes to the network, and the empty
+  // HOME's scan leaves no cache of its own to copy.
+  const named = process.env.NANOMIND_MODEL_DIR;
+  if (named && MODEL_FILES.every(f => existsSync(join(named, f.name)))) {
+    return true;
+  }
   const from = join(emptyHome, '.nanomind', 'models');
   const to = join(populatedHome, '.nanomind', 'models');
   if (!existsSync(to) && existsSync(from)) cpSync(from, to, { recursive: true });
