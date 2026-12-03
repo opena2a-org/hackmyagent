@@ -108,7 +108,7 @@ hackmyagent harden-soul                   # generate or update governance sectio
 hackmyagent harden-soul --dry-run         # preview without writing
 ```
 
-Auto-detects governance file in this priority: `SOUL.md`, `system-prompt.md`, `CLAUDE.md`, `.cursorrules`, `agent-config.yaml`. `scan-soul` gates without a flag: it exits 1 when conformance is `none`, meaning a critical control was not detected, whatever the score (the same gate `secure -b oasb-2` and `detect` apply). Over a tree with no governance file it exits 2 and reports nothing. `--fail-below` adds a score floor on top. Run `hackmyagent scan-soul --help` for the full exit-code contract.
+Auto-detects governance file in this priority: `SOUL.md`, `system-prompt.md`, `CLAUDE.md`, `.cursorrules`, `agent-config.yaml`. `scan-soul` gates without a flag: it exits 1 when conformance is `none`, meaning a critical control was not detected, whatever the score (the same gate `secure -b oasb-2` and `detect` apply). It also exits 1 on SOUL-PROFILE-MISMATCH, a declared or detected profile that skips domains the body content calls for. Over a tree with no governance file it exits 2 and reports nothing. `--fail-below` adds a score floor on top. Run `hackmyagent scan-soul --help` for the full exit-code contract.
 
 ### `detect` (shadow AI audit)
 

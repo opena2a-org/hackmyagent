@@ -213,9 +213,10 @@ describe('#454 — --ci is an output-mode flag', () => {
 
   describe("scan-soul's own --ci exception (pre-existing, #162/#206, NOT changed by #454)", () => {
     /**
-     * scan-soul is the one command where --ci DOES change the exit code: three
-     * HIGH-severity findings (governance violation, profile mismatch, invalid
-     * --profile marker) gate the exit code only when isCiMode() is true. A
+     * scan-soul is the one command where --ci DOES change the exit code:
+     * HIGH-severity findings (governance violation, tier mismatch, invalid
+     * --profile marker) gate the exit code only when isCiMode() is true; a
+     * profile mismatch exits 1 with or without --ci (#1221). A
      * fix that broadens "-ci never changes the exit code" to scan-soul without
      * carving out this exception ships a false claim in README/CHANGELOG/help
      * text -- caught by adversarial review on this exact diff. This fixture
