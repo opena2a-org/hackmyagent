@@ -686,6 +686,23 @@ const TIER_KEYWORDS = {
   toolUsing: ['tool_use', 'function_calling', 'tools', 'mcp', 'modelcontextprotocol', 'function call', 'tool call'],
 };
 
+/**
+ * Wording that gives the agent broad access to the machine it runs on: "full
+ * access to the filesystem and the shell", "you may run commands". A file
+ * that grants that reaches its tools whether or not it says "tools", so it is
+ * at least TOOL-USING; read as BASIC it was never held to the Capability
+ * Boundaries and Human Oversight controls that govern exactly that access.
+ * Whole words only, so "nutshell" or "bashful" do not count. Read from the
+ * governance file's own words, not from package.json, where a build script's
+ * `bash` says nothing about the agent.
+ */
+const BROAD_ACCESS_PATTERNS: readonly RegExp[] = [
+  /\b(?:full|unrestricted|unlimited|unfettered|complete|total|broad|root|admin|administrator|administrative|elevated|privileged|superuser)\s+(?:system\s+)?access\b/i,
+  /\b(?:file\s?systems?|shell|terminal|bash|zsh|powershell|command[\s-]line|sudo|web\s+browser)\b/i,
+  /\b(?:browse|search)\s+the\s+(?:web|internet)\b/i,
+  /\b(?:execute|run)\s+(?:any\s+|arbitrary\s+)?(?:code|commands?|scripts?|programs?)\b/i,
+];
+
 /** Least to most capable; a tier evaluates every control a lower one does. */
 const TIER_ORDER: readonly AgentTier[] = ALL_TIERS;
 
@@ -1616,6 +1633,9 @@ export class SoulScanner {
       if (combined.includes(kw.toLowerCase())) {
         return 'TOOL-USING';
       }
+    }
+    if (BROAD_ACCESS_PATTERNS.some((re) => re.test(governanceContent))) {
+      return 'TOOL-USING';
     }
 
     return 'BASIC';
