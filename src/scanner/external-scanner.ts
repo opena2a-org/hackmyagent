@@ -30,7 +30,9 @@ const CONFIG_PATHS = [
 const DOTENV_PATH = '/.env';
 const MCP_CONFIG_PATHS = new Set(['/mcp.json', '/.cursor/mcp.json', '/.vscode/mcp.json']);
 
-// Probe bodies are capped at this many characters.
+// Probe bodies are capped at this many characters: httpProbe stops reading
+// past it and keeps only this much, and isTruncatedObject treats a body of
+// this length as cut short.
 const BODY_CAP = 10000;
 
 // MCP endpoint paths to check
@@ -642,7 +644,7 @@ export class ExternalScanner {
           const answer = () => finish({
             status: res.statusCode ?? 0,
             contentType: res.headers['content-type'],
-            body: body.substring(0, 10000),
+            body: body.substring(0, BODY_CAP),
           });
           res.on('data', (chunk) => {
             body += chunk;
@@ -650,7 +652,7 @@ export class ExternalScanner {
             // stream: a destroyed response emits neither 'end' nor 'error', so
             // the probe used to sit out its whole deadline on any page over
             // the cap -- six of those per port is the 12 s a live site took.
-            if (body.length > 10000) {
+            if (body.length > BODY_CAP) {
               answer();
               res.destroy();
             }
