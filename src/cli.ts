@@ -8386,10 +8386,17 @@ Examples:
         // is a path out of the tree. Display, not a command, so it takes the
         // path escaping.
         console.log(`Target: ${escapePathForDisplay(result.target)}`);
-        // A critical or high finding caps the score below the moderate grade
-        // (the run exits 1); the line names the uncapped value and the cause.
-        const capNote = scanScoreCapNote(result);
-        console.log(`Score: ${gradeColor}${result.score}/100 (${result.grade})${RESET()}${capNote}`);
+        // No open port means nothing was tested: the scanner returns score -1
+        // with grade N/A, and printing `-1/100 (N/A)` read as a measured
+        // (and failing) number. Say it was not measured instead.
+        if (result.score < 0 || result.grade === 'N/A') {
+          console.log('Score: not measured');
+        } else {
+          // A critical or high finding caps the score below the moderate grade
+          // (the run exits 1); the line names the uncapped value and the cause.
+          const capNote = scanScoreCapNote(result);
+          console.log(`Score: ${gradeColor}${result.score}/100 (${result.grade})${RESET()}${capNote}`);
+        }
         console.log(`Open Ports: ${result.openPorts.length > 0 ? result.openPorts.join(', ') : 'None detected'}`);
         // Three states, said apart: the host answered (a refused port counts),
         // it never answered, or its name never resolved. 0.33.0 printed
