@@ -247,6 +247,18 @@ function matchesBaseline(body: string, path: string, baseline: Baseline): boolea
   return !!keys && !!baseKeys && keys.size === baseKeys.size && [...keys].every((k) => baseKeys.has(k));
 }
 
+/**
+ * Whether the baseline request got an answer to compare with. When it got
+ * none (refused, reset, timed out), a 200 is reported without the comparison,
+ * and the finding says so.
+ */
+function baselineCompared(baseline: Baseline): boolean {
+  return baseline.result?.body !== undefined;
+}
+
+const BASELINE_NOT_COMPARED =
+  'the comparison with the answer for a path that does not exist did not run: that request got no answer';
+
 /** A dotenv file opens with a `KEY=value` line, whatever the content type. */
 function looksLikeDotenv(body: string): boolean {
   const first = body.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== '' && !l.startsWith('#'));
@@ -573,6 +585,8 @@ export class ExternalScanner {
         hasConfigShape(path, result.body) &&
         !matchesBaseline(result.body, path, await baseline)
       ) {
+        const compared = baselineCompared(await baseline);
+        const shape = path === DOTENV_PATH ? 'opening with a KEY=value line' : 'with a JSON object';
         findings.push({
           id: generateId(),
           checkId: 'CONFIG-EXPOSED',
@@ -581,9 +595,9 @@ export class ExternalScanner {
           description: `Configuration file ${path} is publicly accessible`,
           port,
           path,
-          evidence: path === DOTENV_PATH
-            ? `HTTP 200 at ${path} opening with a KEY=value line, unlike the answer for a path that does not exist`
-            : `HTTP 200 at ${path} with a JSON object, unlike the answer for a path that does not exist`,
+          evidence: compared
+            ? `HTTP 200 at ${path} ${shape}, unlike the answer for a path that does not exist`
+            : `HTTP 200 at ${path} ${shape}; ${BASELINE_NOT_COMPARED}`,
           impact: 'Configuration files may contain sensitive settings, API keys, or server details',
           fix: 'Remove file from public access or configure web server to deny access',
           verify: curlVerify(baseUrl + path),
@@ -608,7 +622,9 @@ export class ExternalScanner {
           description: 'Agent system instructions file is publicly accessible',
           port,
           path,
-          evidence: `Found CLAUDE.md at ${path}`,
+          evidence: baselineCompared(await baseline)
+            ? `Found CLAUDE.md at ${path}`
+            : `Found CLAUDE.md at ${path}; ${BASELINE_NOT_COMPARED}`,
           impact: 'System instructions reveal agent behavior, capabilities, and potential weaknesses',
           fix: 'Remove file from public access or configure web server to deny access',
           verify: curlVerify(baseUrl + path),
