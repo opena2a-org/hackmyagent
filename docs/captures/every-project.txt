@@ -17,7 +17,7 @@
 
   │ CRITICAL  AI config files contain credential references
   │ .claude/settings.json:3 — "ANTHROPIC_API_KEY" = Anthropic API key: [REDACTED]
-  │ Fix: opena2a protect deploy-runbook-agent
+  │ Fix: npx opena2a-cli protect deploy-runbook-agent
   │ Migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.
   │ Verify: sed -n '3p' deploy-runbook-agent/.claude/settings.json
 
@@ -30,7 +30,7 @@
   invoice-reconciliation-agent  1 critical · 2 high · 1 medium · 1 low
   │ CRITICAL  AI config files contain credential references
   │ CLAUDE.md:19 — "ANTHROPIC_API_KEY" = Anthropic API key: [REDACTED]
-  │ Fix: opena2a protect invoice-reconciliation-agent
+  │ Fix: npx opena2a-cli protect invoice-reconciliation-agent
   │ Migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.
   │ Verify: sed -n '19p' invoice-reconciliation-agent/CLAUDE.md
 
@@ -48,7 +48,7 @@
   hr-onboarding-assistant  1 critical · 1 high · 1 medium · 1 low
   │ CRITICAL  AI config files contain credential references
   │ .cursorrules:15 — "OPENAI_API_KEY" = OpenAI project key: [REDACTED]
-  │ Fix: opena2a protect hr-onboarding-assistant
+  │ Fix: npx opena2a-cli protect hr-onboarding-assistant
   │ Migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.
   │ Verify: sed -n '15p' hr-onboarding-assistant/.cursorrules
 
