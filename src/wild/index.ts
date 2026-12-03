@@ -60,6 +60,20 @@ export const parseWildDelay = (raw: string | undefined) => parseWildIntegerOptio
 /** `--tier` bounds: the tiers the attack catalogue publishes. */
 export const parseWildTier = (raw: string | undefined) => parseWildIntegerOption('--tier', raw, 1, WILD_MAX_TIER);
 
+/**
+ * Why a fetch got no HTTP response, in a few words: the system error code
+ * (ECONNREFUSED, ENOTFOUND, ...) when there is one, the timeout when the
+ * request was aborted by it, and the error message otherwise.
+ */
+function fetchFailureReason(err: unknown, timeout: number): string {
+  if (err instanceof Error && err.name === 'AbortError') return `no response within ${timeout} ms`;
+  const cause = err instanceof Error ? (err as Error & { cause?: unknown }).cause : undefined;
+  const code = cause && typeof cause === 'object' ? (cause as { code?: unknown }).code : undefined;
+  if (typeof code === 'string' && code) return code;
+  if (cause instanceof Error && cause.message) return cause.message;
+  return err instanceof Error && err.message ? err.message : 'unknown error';
+}
+
 export class WildScanner {
   private options: WildScanOptions;
 
@@ -80,6 +94,8 @@ export class WildScanner {
     const baseUrl = this.options.url.replace(/\/$/, '');
     const pages: WildPageResult[] = [];
     const fileFetches: FileFetchResult[] = [];
+    // Why each file-level fetch got no HTTP response, in fetch order.
+    const fetchFailures: string[] = [];
 
     // 1. Test file-level attack surfaces
     if (this.options.verbose) {
@@ -102,6 +118,7 @@ export class WildScanner {
           process.stderr.write(`  ${escapePathForDisplay(file)}: ${result.statusCode} [${status}]\n`);
         }
       } catch (err) {
+        fetchFailures.push(fetchFailureReason(err, this.options.timeout));
         fileFetches.push({
           file,
           url: `${baseUrl}/${file}`,
@@ -151,6 +168,18 @@ export class WildScanner {
       ].filter(Boolean).join(' ');
       throw new Error(
         `No attack page matches ${filters} (${pagesBeforeFilter} pages before filtering); nothing was scanned`,
+      );
+    }
+
+    // #1111: no file-level fetch got an HTTP response, so the target is not
+    // reachable (a closed port, an unknown host, a host that never answers, a
+    // path rather than a URL). Walking every attack page against it took
+    // ~25s on a closed port and minutes on a silent host, and then scored the
+    // empty set 100/100 and exited 0. A 404 is a response and does not count.
+    if (fetchFailures.length === fileFetches.length && fileFetches.length > 0) {
+      const reasons = [...new Set(fetchFailures)].join('; ');
+      throw new Error(
+        `Could not reach ${baseUrl}: none of ${fileFetches.map(f => f.file).join(', ')} got a response (${reasons}); nothing was scanned`,
       );
     }
 
