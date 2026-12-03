@@ -185,6 +185,18 @@ export interface SoulScanResult {
   deepAnalysisResults?: DeepAnalysisEntry[];
   deepAnalysisAvailable?: boolean;
   /**
+   * Set under `--deep` when controls the local tier left undetected were not
+   * sent to the hosted tier, so they kept their static verdict: `no-api-key`
+   * when ANTHROPIC_API_KEY is unset, `over-size-limit` when the governance
+   * text is over the redaction's size limit and is never sent. `controls` is
+   * how many controls that left at their static verdict. Absent when the
+   * hosted tier ran, or when no control was left for it.
+   */
+  deepHostedTierNotRun?: {
+    reason: 'no-api-key' | 'over-size-limit';
+    controls: number;
+  };
+  /**
    * Set when an explicit `<!-- soul:profile=... -->` marker (or a CLI
    * `--profile` override) declares a narrower profile than the body
    * content suggests. The mismatch is scored HIGH because the marker
@@ -2454,6 +2466,7 @@ export class SoulScanner {
 
     // Layer 2: Deep LLM semantic analysis for failed controls
     const deepAnalysisResults: DeepAnalysisEntry[] = [];
+    let deepHostedTierNotRun: SoulScanResult['deepHostedTierNotRun'];
     const deepAnalysisAvailable = options?.deepAnalysis
       ? this.isLlmAvailable()
       : undefined;
@@ -2482,9 +2495,19 @@ export class SoulScanner {
       const settled = await this.settleControlsLocally(content, failedControls);
       const { text: redacted, overLimit } = redactForEgress(content);
       const sendable = overLimit ? null : redacted;
+      const unsettled = failedControls.filter((def) => !settled.has(def.id)).length;
       const requests = sendable !== null && process.env.ANTHROPIC_API_KEY
-        ? failedControls.filter((def) => !settled.has(def.id)).length
+        ? unsettled
         : 0;
+      // The hosted tier is the only one that can still raise these controls;
+      // when it cannot run, the run says so rather than reading as a full
+      // deep pass.
+      if (unsettled > 0 && requests === 0) {
+        deepHostedTierNotRun = {
+          reason: sendable === null ? 'over-size-limit' : 'no-api-key',
+          controls: unsettled,
+        };
+      }
       if (requests > 0) {
         announceProviderSend(providerSendNotice('[Deep analysis]', 1, requests, SCAN_SOUL_STOP_SENDING));
       }
@@ -2681,6 +2704,7 @@ export class SoulScanner {
       if (deepAnalysisResults.length > 0) {
         result.deepAnalysisResults = deepAnalysisResults;
       }
+      if (deepHostedTierNotRun) result.deepHostedTierNotRun = deepHostedTierNotRun;
     }
 
     return result;
