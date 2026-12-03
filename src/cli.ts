@@ -12784,7 +12784,7 @@ Examples:
   .option('--audit <file>', 'Audit a dependency file (package.json or requirements.txt)')
   .option('--batch <names...>', 'Batch trust lookup for multiple packages')
   .option('--min-trust <level>', 'Minimum trust level threshold (0-4)', '2')
-  .option('--registry-url <url>', 'Registry base URL', validateRegistryUrl(REGISTRY_DEFAULT_URL))
+  .option('--registry-url <url>', 'Registry base URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || REGISTRY_DEFAULT_URL))
   .option('--json', 'Output as JSON')
   .option('--grant <grant-ref>', 'Gate the trust lookup through an AAP grant (e.g. grant://hackmyagent-trust)')
   .option('--atx <path>', 'Path to a JSON ATX file (required with --grant)')
