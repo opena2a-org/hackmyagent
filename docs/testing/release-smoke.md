@@ -214,17 +214,17 @@ coverage.
 
 | Surface | Real-world target | Expected score |
 |---|---|---|
-| Known-bad tree | `"$BAD"` (§0.5) | 69/100, ≥ 1 CRITICAL credential finding, exit 1 |
+| Known-bad tree | `"$BAD"` (§0.5) | 60/100: two CRITICAL credential findings on `config.json` (`Exposed Credential`, `Hardcoded Secret Detected`), exit 1 (measured 0.34.0; the row read 69 before) |
 | Local repo (clean) | `../ai-trust` or `../secretless` | 60–90 |
 | Empty dir | `"$CLEAN"` (§0.5) | 98 (`.gitignore` LOW only: `DEP-001` reads `package.json` as its subject and records not-applicable on a tree without one; measured 0.34.0) |
-| Governed MCP | `node dist/cli.js secure test/fixtures/governed-mcp` | 96/100: `.gitignore` LOW and one AST-GOV-002 MEDIUM at `SOUL.md:39`, none on `mcp.json` (no `package.json`, so `DEP-001` is not-applicable; measured 0.34.0) |
+| Governed MCP | `node dist/cli.js secure test/fixtures/governed-mcp` | 96/100: `.gitignore` LOW and one AST-GOV-002 MEDIUM at `SOUL.md:39`, none on `mcp.json` (no `package.json`, so `DEP-001` is not-applicable; measured 0.34.0). A build before #1351 measures 94/100: a second AST-GOV-002 MEDIUM on `mcp.json`. A reading of 94 means that defect is back |
 | Standalone SOUL.md | `node dist/cli.js scan-soul test/` | see note below |
 | One text (PR body) | `node dist/cli.js scan-text "$PRBODY" --as pr-body` (§0.5) | no score, by design: 2 findings (`TEXT-001` and `TEXT-002`, both at line 1) and exit 1. A `/100` or the word `Score` anywhere in this output is a defect |
 | One text (stdin, clean) | `printf 'LGTM, approved.\n' \| node dist/cli.js scan-text - --json` | no score: `findings: []` and exit 0. A benign approval is not a payload |
 | npm package | `node dist/cli.js check express` | ≥ 95 |
 | PyPI package | `node dist/cli.js check pip:requests` | ~90 |
 | GitHub repo | `node dist/cli.js check getsentry/sentry-mcp` | varies |
-| Skill | `node dist/cli.js check skill:opena2a/code-review-skill` | varies |
+| Skill | `node dist/cli.js check skill:"$SKILL"` (pinned clone, see note below) | 67/100: 3 HIGH on `SKILL.md` (`AST-PROMPT-001`, `AST-PROMPT-003`, `AST-PROMPT-004`), 5 MEDIUM, 1 LOW, exit 1 (measured 0.34.0) |
 | MCP server | a real MCP repo (e.g. `../hma-test/ibm-mcp`) | 70–90 |
 | A2A agent | `../a2a-security-examples/examples/secure-agent-card` | 80–90 |
 
@@ -236,6 +236,28 @@ command running, emitting per-domain scores, and not regressing *further*;
 do not "fix" this row by loosening the matcher, and re-baseline it upward when
 #266 lands. The row above it (`secure test/fixtures/governed-mcp` → 96/100)
 is the one that gates the clean-tree direction.
+
+**On the Skill row.** The target it named before, `skill:opena2a/code-review-skill`,
+does not exist. The Registry has no narrative for that name, so `check` falls
+through to the GitHub arm, and `git clone` of the missing repository fails with
+`could not read Username for 'https://github.com'` and exit 2. The row now
+scans one real published skill, pinned to a commit so the expected score does
+not move with upstream edits. `brand-guidelines` holds only a `SKILL.md` and a
+`LICENSE.txt`, so the row measures the skill surface and little beside it:
+
+```bash
+SKILL_REPO=$(mktemp -d)/skills
+git clone -q https://github.com/anthropics/skills.git "$SKILL_REPO"
+git -C "$SKILL_REPO" checkout -q 6e83444ffacecd38b93d1be8381967de84a427f6
+SKILL="$SKILL_REPO/skills/brand-guidelines"
+test -f "$SKILL/SKILL.md" || { echo "SKILL FIXTURE MISSING"; exit 1; }
+node dist/cli.js check skill:"$SKILL"
+# Expected: 67/100, "3 high-severity issues found", exit 1
+```
+
+The `skill:` prefix asks the Registry for a narrative first and, with none for
+a local path, scans the directory with the same static and semantic checks as
+`secure`. A different commit needs this row re-measured, not "varies".
 
 **Score sanity rule:** a score below 30 for a known-good project, or above 70
 for a known-bad project, means the scoring is broken. Investigate before
