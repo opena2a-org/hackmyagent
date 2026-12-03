@@ -10,6 +10,7 @@
 import { startupIntegrity } from './startup-integrity';
 import { Command } from 'commander';
 import { UsageExitCommand } from './cli-usage-exit';
+import { scanScoreCapNote } from './scanner/external-scanner';
 import {
   VERSION,
   checkSkill,
@@ -8308,7 +8309,8 @@ Detects externally exposed:
   • Debug/admin interfaces
 
 Scoring: strong (90-100), good (80-89), moderate (70-79), improving (60-69), needs-attention (<60)
-Exit code 1 if critical/high issues found.
+Exit code 1 if critical/high issues found; such a finding also caps the score
+at 69, and the Score line says so when the cap lowers it.
 
 Examples:
   $ ${CLI_PREFIX} scan example.com
@@ -8384,7 +8386,10 @@ Examples:
         // is a path out of the tree. Display, not a command, so it takes the
         // path escaping.
         console.log(`Target: ${escapePathForDisplay(result.target)}`);
-        console.log(`Score: ${gradeColor}${result.score}/100 (${result.grade})${RESET()}`);
+        // A critical or high finding caps the score below the moderate grade
+        // (the run exits 1); the line names the uncapped value and the cause.
+        const capNote = scanScoreCapNote(result);
+        console.log(`Score: ${gradeColor}${result.score}/100 (${result.grade})${RESET()}${capNote}`);
         console.log(`Open Ports: ${result.openPorts.length > 0 ? result.openPorts.join(', ') : 'None detected'}`);
         // Three states, said apart: the host answered (a refused port counts),
         // it never answered, or its name never resolved. 0.33.0 printed

@@ -2,7 +2,7 @@
 Scanning 127.0.0.1:<port> (1 port, 2000ms timeout)...
 
 Target: 127.0.0.1:<port>
-Score: 72/100 (moderate)
+Score: 69/100 (improving)  (capped from 72 to 69: 2 critical findings)
 Open Ports: <port>
 Host: reachable (<port> open)
 Duration: <n>ms

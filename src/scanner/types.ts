@@ -30,8 +30,17 @@ export type PortState = 'open' | 'closed' | 'filtered' | 'unresolved' | 'error';
 export interface ExternalScanResult {
   id: string;
   target: string;
+  /**
+   * The score as printed. Capped at 69, below the moderate grade, when a
+   * critical or high finding is present (the run then exits 1); `rawScore`
+   * holds the value before the cap.
+   */
   score: number;
   grade: string;
+  /** The score before the cap; present only when the cap lowered it. */
+  rawScore?: number;
+  /** True when the score was capped because a critical or high finding is present. */
+  scoreClamped?: boolean;
   findings: ExternalFinding[];
   duration: number;
   timestamp: Date;

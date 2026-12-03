@@ -9,6 +9,7 @@ import * as https from 'https';
 import { randomBytes } from 'crypto';
 import type { ExternalScanResult, ExternalFinding, ScannerOptions, FindingSeverity, PortState } from './types';
 import { citationPath, shellQuote } from '../ui/shell-quote';
+import { clampScoreToVerdictBand } from '../ui/verdict-band';
 
 // Default ports to scan
 export const DEFAULT_PORTS = [80, 443];
@@ -70,6 +71,28 @@ function calculateGrade(score: number): string {
   if (score >= 70) return 'moderate';
   if (score >= 60) return 'improving';
   return 'needs-attention';
+}
+
+/**
+ * The suffix of `scan`'s Score line when a critical or high finding capped
+ * the score: the value before the cap and the findings that set it. Empty
+ * when nothing was capped.
+ */
+export function scanScoreCapNote(result: {
+  score: number;
+  rawScore?: number;
+  scoreClamped?: boolean;
+  findings: readonly { severity: string }[];
+}): string {
+  if (!result.scoreClamped || result.rawScore === undefined) return '';
+  const critical = result.findings.filter((f) => f.severity === 'critical').length;
+  const high = result.findings.filter((f) => f.severity === 'high').length;
+  const counts = [
+    critical > 0 ? `${critical} critical` : '',
+    high > 0 ? `${high} high` : '',
+  ].filter(Boolean).join(', ');
+  const noun = critical + high === 1 ? 'finding' : 'findings';
+  return `  (capped from ${result.rawScore} to ${result.score}: ${counts} ${noun})`;
 }
 
 function isPrivateOrReserved(hostname: string): boolean {
@@ -371,10 +394,15 @@ export class ExternalScanner {
         weightedSum += SEVERITY_WEIGHTS[finding.severity];
       }
       const DECAY_CONSTANT = 150;
-      const score = weightedSum === 0
+      const rawScore = weightedSum === 0
         ? 100
         : Math.round(100 * Math.exp(-weightedSum / DECAY_CONSTANT));
 
+      // A critical or high finding exits 1, so the score and its grade may not
+      // read moderate or better beside it: the same cap `secure` applies, a
+      // ceiling of 69 that never raises a score. The decay alone gave two
+      // criticals 72/100 (moderate). The uncapped value is kept as `rawScore`.
+      const { score, clamped: scoreClamped } = clampScoreToVerdictBand(rawScore, findings);
       const grade = calculateGrade(score);
       const duration = Date.now() - startTime;
 
@@ -383,6 +411,7 @@ export class ExternalScanner {
         target,
         score,
         grade,
+        ...(scoreClamped ? { rawScore, scoreClamped } : {}),
         findings,
         duration,
         timestamp: new Date(),
