@@ -18022,10 +18022,27 @@ dist/
       try {
         const content = await fs.readFile(file, 'utf-8');
         const lines = content.split('\n');
+        // A spread of process.env bound to a variable first
+        // (`const childEnv = { ...process.env, ...extra }`) and handed over
+        // later as `env: childEnv` or the shorthand `{ env }` passes the same
+        // full environment as the inline form. The binding may span lines.
+        const spreadBindings = new Set<string>();
+        const bindingRe = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;{]{0,200})?=\s*\{[^}]{0,2000}?\.\.\.process\.env\b/g;
+        for (const m of content.matchAll(bindingRe)) spreadBindings.add(m[1]);
+        const isEnvUseOfBinding = (line: string): boolean => {
+          for (const m of line.matchAll(/\benv\s*:\s*([A-Za-z_$][\w$]*)(?![\w$]|\s*[.[(])/g)) {
+            if (spreadBindings.has(m[1])) return true;
+          }
+          if (spreadBindings.has('env') && /(?:^|[{,])\s*env\s*(?:[,}]|$)/.test(line)) return true;
+          return false;
+        };
         const flagged = nemo007SpreadLines(content);
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
-          if (/env:\s*\{[^}]*\.\.\.process\.env/.test(line)) flagged.add(i);
+          if (
+            /env:\s*\{[^}]*\.\.\.process\.env/.test(line) ||
+            (spreadBindings.size > 0 && isEnvUseOfBinding(line))
+          ) flagged.add(i);
         }
         for (const i of [...flagged].sort((a, b) => a - b)) {
           nemo007Found = true;
