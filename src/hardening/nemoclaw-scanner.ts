@@ -231,7 +231,7 @@ function lostInputFinding(lost: LostInput): RedactedFinding {
 // Detection helpers
 // ---------------------------------------------------------------------------
 
-function detectInstallation(): {
+function detectInstallation(nemoclawDir: string): {
   hasBinary: boolean;
   hasConfig: boolean;
   hasDocker: boolean;
@@ -239,7 +239,7 @@ function detectInstallation(): {
 } {
   const hasBinary = safeExec('which nemoclaw') !== null;
   const hasConfig =
-    existsSync(NEMOCLAW_DIR) || existsSync(OPENSHELL_DIR) || existsSync(OPENCLAW_DIR);
+    existsSync(nemoclawDir) || existsSync(OPENSHELL_DIR) || existsSync(OPENCLAW_DIR);
   const hasDocker = safeExec('docker info') !== null;
   const hasK3s = safeExec('which k3s') !== null || existsSync('/etc/rancher/k3s');
   return { hasBinary, hasConfig, hasDocker, hasK3s };
@@ -250,6 +250,18 @@ function detectInstallation(): {
 // ---------------------------------------------------------------------------
 
 export class NemoClawScanner {
+  /**
+   * The NemoClaw directory the checks read: `~/.nemoclaw` unless the caller
+   * names another, as `secure` does for a project that holds its own
+   * `.nemoclaw/`. Every other input (`~/.openshell`, `~/.openclaw`, shell
+   * history, Docker, listening ports, processes) is the machine's either way.
+   */
+  private readonly nemoclawDir: string;
+
+  constructor(options: { nemoclawDir?: string } = {}) {
+    this.nemoclawDir = options.nemoclawDir ?? NEMOCLAW_DIR;
+  }
+
   /** Inputs the current scan lost, keyed by path so each is disclosed once. */
   private lostInputs = new Map<string, LostInput>();
   /** Checks that lost at least one input, and so cannot report a pass. */
@@ -270,7 +282,7 @@ export class NemoClawScanner {
   ): Promise<SecurityFinding[]> {
     this.lostInputs = new Map();
     this.checksMissingInput = new Set();
-    const install = detectInstallation();
+    const install = detectInstallation(this.nemoclawDir);
 
     if (!install.hasBinary && !install.hasConfig && !install.hasDocker) {
       return [
@@ -350,7 +362,7 @@ export class NemoClawScanner {
     const lost: LostInput[] = [];
 
     // Gather candidate files
-    const nemoConfig = path.join(NEMOCLAW_DIR, 'config');
+    const nemoConfig = path.join(this.nemoclawDir, 'config');
     if (existsSync(nemoConfig)) configFiles.push(nemoConfig);
 
     // .env files in working dir
@@ -383,8 +395,8 @@ export class NemoClawScanner {
     }
 
     // Also scan ~/.nemoclaw/ recursively for any files
-    if (existsSync(NEMOCLAW_DIR)) {
-      configFiles.push(...listFilesRecursive(NEMOCLAW_DIR, 2, lost));
+    if (existsSync(this.nemoclawDir)) {
+      configFiles.push(...listFilesRecursive(this.nemoclawDir, 2, lost));
     }
 
     let foundAny = false;
@@ -660,7 +672,7 @@ export class NemoClawScanner {
   }
 
   private checkNMC005(): SecurityFinding[] {
-    const blueprintsDir = path.join(NEMOCLAW_DIR, 'blueprints');
+    const blueprintsDir = path.join(this.nemoclawDir, 'blueprints');
     if (!existsSync(blueprintsDir)) {
       return [
         finding(
@@ -877,7 +889,7 @@ export class NemoClawScanner {
   }
 
   private checkNMC013(): SecurityFinding {
-    const policiesDir = path.join(NEMOCLAW_DIR, 'policies');
+    const policiesDir = path.join(this.nemoclawDir, 'policies');
 
     if (!existsSync(policiesDir)) {
       return finding('HMA-NMC-013', 'Sandbox egress policy set to allow-all',
@@ -913,7 +925,7 @@ export class NemoClawScanner {
   }
 
   private checkNMC014(): SecurityFinding {
-    const configFile = path.join(NEMOCLAW_DIR, 'config');
+    const configFile = path.join(this.nemoclawDir, 'config');
     const lost: LostInput[] = [];
     const content = safeReadFile(configFile, lost);
     this.recordLost('HMA-NMC-014', lost);
@@ -1016,7 +1028,7 @@ export class NemoClawScanner {
   }
 
   private checkNMC021(): SecurityFinding {
-    const blueprintsDir = path.join(NEMOCLAW_DIR, 'blueprints');
+    const blueprintsDir = path.join(this.nemoclawDir, 'blueprints');
 
     if (!existsSync(blueprintsDir)) {
       return finding('HMA-NMC-021', 'Blueprint not pinned to digest',
@@ -1092,7 +1104,7 @@ export class NemoClawScanner {
   }
 
   private checkNMC023(): SecurityFinding {
-    const configDirs = [OPENCLAW_DIR, NEMOCLAW_DIR, OPENSHELL_DIR];
+    const configDirs = [OPENCLAW_DIR, this.nemoclawDir, OPENSHELL_DIR];
     const httpHeartbeats: Array<{ file: string; url: string }> = [];
     const lost: LostInput[] = [];
 

@@ -1294,6 +1294,17 @@ const CHECK_PROJECT_TYPES: Record<string, ProjectType[]> = {
   'LIFECYCLE-': ['all'],
 };
 
+/**
+ * Whether every entry of CHECK_PROJECT_TYPES that applies to `type` also
+ * applies to `openclaw`, so a target of that type loses no check by being
+ * typed `openclaw`. False for webapp, api and mcp.
+ */
+export function openclawTypeCovers(type: ProjectType): boolean {
+  return Object.values(CHECK_PROJECT_TYPES).every(
+    (types) => types.includes('all') || !types.includes(type) || types.includes('openclaw'),
+  );
+}
+
 /** Scan depth for CAAT tiered scanning */
 export type ScanDepth = 'quick' | 'standard' | 'deep';
 
@@ -7344,13 +7355,16 @@ export class HardeningScanner {
       }
     } catch {}
 
-    // Check for openclaw.json
-    try {
-      await fs.access(path.join(targetDir, 'openclaw.json'));
-      if (!platforms.includes('openclaw')) {
-        platforms.push('openclaw');
-      }
-    } catch {}
+    // Check for openclaw.json, an OpenClaw plugin manifest, and a NemoClaw
+    // directory (NemoClaw runs OpenClaw inside its sandbox)
+    for (const marker of ['openclaw.json', 'openclaw.plugin.json', '.nemoclaw']) {
+      try {
+        await fs.access(path.join(targetDir, marker));
+        if (!platforms.includes('openclaw')) {
+          platforms.push('openclaw');
+        }
+      } catch {}
+    }
 
     // Check for SKILL.md files (OpenClaw skill project)
     try {
@@ -7396,6 +7410,24 @@ export class HardeningScanner {
       return 'openclaw';
     } catch {}
 
+    // An OpenClaw plugin manifest or a NemoClaw directory makes the target an
+    // OpenClaw project only where that type reports everything the type the
+    // package settles on would: never in place of webapp, api or mcp, whose
+    // checks the openclaw type does not run.
+    const packageType = await this.detectPackageProjectType(targetDir);
+    if (openclawTypeCovers(packageType)) {
+      for (const marker of ['openclaw.plugin.json', '.nemoclaw']) {
+        try {
+          await fs.access(path.join(targetDir, marker));
+          return 'openclaw';
+        } catch {}
+      }
+    }
+    return packageType;
+  }
+
+  /** The project type package.json, setup.py or pyproject.toml settles on. */
+  private async detectPackageProjectType(targetDir: string): Promise<ProjectType> {
     try {
       const pkgPath = path.join(targetDir, 'package.json');
       const content = await fs.readFile(pkgPath, 'utf-8');

@@ -521,6 +521,17 @@ export interface ScanResult {
    */
   machinePosture?: MachinePostureSummary[];
   /**
+   * The NemoClaw check group (HMA-NMC), run when the target holds a
+   * `.nemoclaw/` directory or this machine has a `~/.nemoclaw` install.
+   *
+   * Advisory, on the same contract as `machinePosture`: these checks read the
+   * machine (Docker containers, listening ports, processes, shell history,
+   * `~/.openshell`, `~/.openclaw`) as well as the NemoClaw directory, so they
+   * never enter `findings`, `score` or the exit code. Present only when the
+   * group ran.
+   */
+  nemoClaw?: NemoClawGroupReport;
+  /**
    * What this scan ACTUALLY examined, measured at runtime.
    *
    * Before this existed, the Observations block derived its coverage claim
@@ -741,6 +752,16 @@ export interface CoverageTruncationRecord {
  * it, not its findings. A real `~/.openclaw` measured 1780 findings — enumerating
  * them into a target-scoped report buries the target's own.
  */
+/** What the NemoClaw check group (HMA-NMC) read and reported in one `secure` run. */
+export interface NemoClawGroupReport {
+  /** Home-relative display path of the NemoClaw directory the checks read. */
+  dir: string;
+  /** `target` for the scan target's own `.nemoclaw/`, `home` for `~/.nemoclaw`. */
+  source: 'target' | 'home';
+  /** Every record the group produced, passed and failed. */
+  findings: SecurityFinding[];
+}
+
 export interface MachinePostureSummary {
   /** Vendor label, e.g. `OpenClaw`. */
   name: string;

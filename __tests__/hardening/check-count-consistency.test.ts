@@ -65,11 +65,15 @@ describe('check-count single source of truth', () => {
     // census (counted-check-emitters.test.ts) holds every counted id to an
     // emitter a command reaches. The parse, faketool, askill and hma-nmc
     // categories held only those ids.
-    expect(counts.total).toBe(306);
-    expect(counts.static).toBe(261);
+    //
+    // 306/261/82/67 → 334/289/83/68: `secure` runs NemoClawScanner when the
+    // target holds `.nemoclaw/` or `~/.nemoclaw` exists, so the 28 HMA-NMC
+    // ids, and their hma-nmc category, are counted again.
+    expect(counts.total).toBe(334);
+    expect(counts.static).toBe(289);
     expect(counts.semantic).toBe(45);
-    expect(counts.totalCategories).toBe(82);
-    expect(counts.staticCategories).toBe(67);
+    expect(counts.totalCategories).toBe(83);
+    expect(counts.staticCategories).toBe(68);
   });
 
   const staticFigures = (text: string): number[] =>

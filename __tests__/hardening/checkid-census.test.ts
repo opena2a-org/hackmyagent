@@ -523,11 +523,15 @@ describe('check-metadata carries the coverage and the exclusions (spawn)', () =>
     expect(Object.keys(payload.checks).sort()).toEqual([...getCountedCheckIds()].sort());
     expect(payload.notCounted).toEqual(getNotCountedCheckIds());
     const notCountedIds: string[] = payload.notCounted.flatMap((e: { ids: string[] }) => e.ids);
-    for (const id of ['PARSE-001', 'FAKETOOL-010', 'PERSIST-004', 'ASKILL-002', 'HMA-NMC-001']) {
+    for (const id of ['PARSE-001', 'FAKETOOL-010', 'PERSIST-004', 'ASKILL-002']) {
       expect(notCountedIds).toContain(id);
       expect(payload.checks[id], `${id} is not a check any command reports`).toBeUndefined();
     }
     expect(payload.checks['PERSIST-001']).toBeDefined();
+    // `secure` runs the NemoClaw group (HMA-NMC) when a NemoClaw directory is
+    // present, so its ids are counted.
+    expect(notCountedIds).not.toContain('HMA-NMC-001');
+    expect(payload.checks['HMA-NMC-001']).toBeDefined();
 
     expect(Array.isArray(payload.exclusions)).toBe(true);
     const byFamily = new Map<string, { family: string; ids: string[]; pattern?: string; reason: string }>(

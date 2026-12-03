@@ -30,6 +30,7 @@ export type {
   SecurityFinding,
   ScanResult,
   MachinePostureSummary,
+  NemoClawGroupReport,
   Severity,
 } from './security-check';
 

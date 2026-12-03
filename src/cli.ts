@@ -406,6 +406,8 @@ import {
 } from './hardening/coverage-ledger';
 import type { ScanResult, SuppressionChannel, SecurityFindingDraft, WithheldLinkRecord } from './hardening/security-check';
 import { readStaysInsideTree } from './hardening/contain';
+import { NemoClawScanner } from './hardening/nemoclaw-scanner';
+import type { NemoClawGroupReport } from './hardening/security-check';
 import { resolveHistoryScan, shortCommit, HistoryScanRefusal, type HistoryScanPlan } from './hardening/git-history-scan';
 import { mergeWithheldLinks, retargetInstruction, withheldLinkLines, withheldLinkRecords } from './hardening/withheld-links';
 
@@ -1624,6 +1626,12 @@ interface UnifiedCheckDisplayOptions {
    * on a runner and 0 on a laptop with an AI runtime installed.
    */
   machinePosture?: MachinePostureEntry[];
+  /**
+   * The NemoClaw check group (HMA-NMC), when it ran. Advisory, on the
+   * `machinePosture` contract: its own section, never counted toward the
+   * target score or the exit code.
+   */
+  nemoClaw?: NemoClawGroupReport;
   /** When set, this path is used in Next Steps hints instead of `name`. Use for local directory targets (e.g., `secure`). */
   nextStepsTarget?: string;
   /**
@@ -3568,10 +3576,45 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         `  ${colors.white}${escapeForDisplay(entry.name)}${RESET()}`
         + `  ${colors.dim}${escapePathForDisplay(entry.dir)}${RESET()}`,
       );
+      if (opts.nemoClaw?.source === 'home' && opts.nemoClaw.dir === entry.dir) {
+        console.log(`  ${colors.dim}The NemoClaw checks (HMA-NMC) read it; their results are in the section below.${RESET()}`);
+      }
       if (entry.scanCommand !== null) {
         console.log(`  ${colors.cyan}Scan it:${RESET()} ${escapeForDisplay(entry.scanCommand)}`);
       } else {
         console.log(`  ${colors.dim}The path above is an escaped rendering, so no pasteable command can name it. Scan it by its real path.${RESET()}`);
+      }
+      console.log();
+    }
+  }
+
+  // ── NemoClaw checks (HMA-NMC) ───────────────────────────────────────
+  // Run when the target holds `.nemoclaw/` or this machine has
+  // `~/.nemoclaw`. Advisory, like the posture above: the checks read this
+  // machine as well as the NemoClaw directory, so they are reported here and
+  // never scored.
+  const nemoClaw = opts.nemoClaw;
+  if (nemoClaw) {
+    const nmcMeasured = nemoClaw.findings.filter(isMeasured);
+    const nmcIssues = nmcMeasured.filter(f => !f.passed);
+    const nmcPassed = nmcMeasured.filter(f => f.passed).length;
+    divider('NemoClaw checks (HMA-NMC)');
+    console.log(`  ${colors.dim}Read ${escapePathForDisplay(nemoClaw.dir)} and this machine's NemoClaw runtime: containers, listening ports, processes, shell history.${RESET()}`);
+    console.log(`  ${colors.dim}Not included in the score above, the findings above, or the exit code.${RESET()}`);
+    console.log(`  ${nemoClaw.findings.length} checks · ${nmcIssues.length} issue${nmcIssues.length === 1 ? '' : 's'} · ${nmcPassed} passed`);
+    console.log();
+    for (const finding of nmcIssues) {
+      const display = SEVERITY_DISPLAY[finding.severity as Severity];
+      const label = display ? `${display.color()}${display.label}${RESET()}` : escapeForDisplay(finding.severity);
+      console.log(`  ${label}  ${escapeForDisplay(finding.checkId)}  ${escapeForDisplay(finding.name)}`);
+      console.log(`  ${colors.dim}${escapeForDisplay(finding.message)}${RESET()}`);
+      if (finding.fix) {
+        // #596 — authored parts one per line, as the findings list renders them (#367).
+        const parts = fixParts(finding);
+        console.log(`  ${colors.cyan}Fix:${RESET()} ${escapeForDisplay(parts[0])}`);
+        for (const part of parts.slice(1)) {
+          console.log(`  ${part === '' ? '' : `     ${escapeForDisplay(part)}`}`);
+        }
       }
       console.log();
     }
@@ -6344,6 +6387,24 @@ Backups (--fix):
         if (posture.length > 0) {
           result.machinePosture = posture;
         }
+
+        // The NemoClaw check group (HMA-NMC) runs when the target holds a
+        // `.nemoclaw/` directory or this machine has a `~/.nemoclaw` install.
+        // Same advisory contract and same gate as the posture above: besides
+        // the NemoClaw directory, these checks read Docker containers,
+        // listening ports, processes, shell history, `~/.openshell` and
+        // `~/.openclaw`, so their result would differ per machine for the
+        // same tree. It lands on `result.nemoClaw`, never in `findings`, the
+        // score or the exit code.
+        const nemoClawDir = nemoClawDirectoryFor(targetDir);
+        if (nemoClawDir) {
+          const nmcFindings = await new NemoClawScanner({ nemoclawDir: nemoClawDir.dir }).scan(targetDir);
+          result.nemoClaw = {
+            dir: homeRelative(nemoClawDir.dir),
+            source: nemoClawDir.source,
+            findings: nmcFindings,
+          };
+        }
       }
 
       // Behavioral simulation: runs on --deep in every output format (#983).
@@ -7146,6 +7207,7 @@ Backups (--fix):
           : undefined,
         artifactSummaries: nmResult.artifactSummaries,
         machinePosture: result.machinePosture,
+        nemoClaw: result.nemoClaw,
         withheldLinks: result.withheldLinks,
         nextStepsTarget: directory,
         governanceHardened: governanceWrite !== null,
@@ -7600,6 +7662,29 @@ function homeRelative(dir: string): string {
   if (dir === home) return '~';
   const withSep = home.endsWith(path.sep) ? home : home + path.sep;
   return dir.startsWith(withSep) ? `~${path.sep}${dir.slice(withSep.length)}` : dir;
+}
+
+/**
+ * The NemoClaw directory `secure` runs the HMA-NMC group over: the target's
+ * own `.nemoclaw/` when it holds one, else `~/.nemoclaw` when this machine has
+ * that install. A target `.nemoclaw` that is a link resolving outside the
+ * target is not read as the target's; the home install, if any, is read
+ * instead. Null when neither is a directory.
+ */
+function nemoClawDirectoryFor(primaryTarget: string): { dir: string; source: 'target' | 'home' } | null {
+  const os = require('os');
+  const path = require('path');
+  const fs = require('fs');
+  const isDirectory = (p: string): boolean => {
+    try { return fs.statSync(p).isDirectory(); } catch { return false; }
+  };
+  const inTarget = path.join(primaryTarget, '.nemoclaw');
+  if (isDirectory(inTarget) && readStaysInsideTree(inTarget, primaryTarget).ok) {
+    return { dir: inTarget, source: 'target' };
+  }
+  const inHome = path.join(os.homedir(), '.nemoclaw');
+  if (isDirectory(inHome)) return { dir: inHome, source: 'home' };
+  return null;
 }
 
 function detectAIInfrastructure(primaryTarget: string): Array<{ name: string; dir: string }> {

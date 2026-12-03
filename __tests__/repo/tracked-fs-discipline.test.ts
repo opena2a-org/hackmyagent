@@ -161,8 +161,9 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
   },
   'hardening/nemoclaw-scanner.ts': {
     count: 1,
-    why: 'sync reads of ~/.nemoclaw, ~/.openclaw, ~/.openshell, shell history and the target '
-      + 'dotfiles, with no caller: `new NemoClawScanner` appears nowhere in src/. Its successful '
+    why: 'sync reads of the NemoClaw directory, ~/.openclaw, ~/.openshell, shell history and the '
+      + 'target dotfiles, run by `secure` as the advisory NemoClaw group (result.nemoClaw), which '
+      + 'never reaches the target findings, score or exit code. Its successful '
       + 'reads report nothing to the ledger, which under-claims coverage. A listing, read or stat '
       + 'that fails with an errno other than not-there withholds the pass of the check that lost '
       + 'it and is disclosed by the scanner itself as SCAN-UNREAD-001 (#613)',

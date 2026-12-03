@@ -8,9 +8,10 @@
  * the counted ids could not be reported by any command: PARSE-001..010,
  * FAKETOOL-001..010, PERSIST-004..010 and ASKILL-002 had no emitter at all,
  * and the 28 HMA-NMC ids were emitted only by NemoClawScanner, a class no
- * command constructs. Those ids stay TAXONOMY_MAP keys (attack-family
+ * command constructed. Those ids stay TAXONOMY_MAP keys (attack-family
  * mappings) and are declared in getNotCountedCheckIds(), which every count
- * subtracts.
+ * subtracts. `secure` now constructs NemoClawScanner, so the HMA-NMC ids are
+ * counted and read here as emitted.
  *
  * "Reached by a command" is measured in two steps. The emitting files are the
  * import closure of src/cli.ts, the one bin entry. Import reach is not enough
@@ -40,6 +41,8 @@ const IMPORT_RE = /(?:\bfrom\s+|\bimport\s*\(\s*|\brequire\s*\(\s*)['"](\.{1,2}\
 // control catalogue), plus the exported `*_CHECK_ID` constants of scan-text.
 const EMISSION_RES = [
   /\b(?:checkId|id):\s*['"`]([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)['"`]/g,
+  // NemoClawScanner's helper calls, which take the id as their first argument.
+  /\b(?:finding|this\.checkPortBinding)\(\s*['"`]([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)['"`]/g,
   /\bexport const [A-Z_]+_CHECK_ID = '([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)'/g,
 ];
 
@@ -136,6 +139,7 @@ function reachablePopulation(leaveOut: ReadonlySet<string>): Set<string> {
 }
 
 const notWiredFiles = new Set(declaringFileOf.values());
+const NEMOCLAW_FILE = join(SRC_ROOT, 'hardening/nemoclaw-scanner.ts');
 const population = reachablePopulation(notWiredFiles);
 
 /** Counted ids with no emitter in the population. */
@@ -193,41 +197,25 @@ describe('every counted check has an emitter a command reaches (#970)', () => {
     ).toEqual([]);
     // The declaration names the ids the issue measured, family by family.
     const byFamily = Object.fromEntries(notCounted.map((e) => [e.family, e.ids.length]));
-    expect(byFamily).toEqual({ ASKILL: 1, FAKETOOL: 10, 'HMA-NMC': 28, PARSE: 10, PERSIST: 7 });
+    expect(byFamily).toEqual({ ASKILL: 1, FAKETOOL: 10, PARSE: 10, PERSIST: 7 });
   });
 
-  it('a not-wired emitter class is declared once, emits its ids, and nothing constructs it', () => {
-    expect(notWired.map((e) => e.notWiredEmitter)).toEqual(['NemoClawScanner']);
-    for (const entry of notWired) {
-      const cls = entry.notWiredEmitter!;
-      const file = declaringFileOf.get(cls);
-      expect(file, `exactly one src file must declare class ${cls}`).toBeDefined();
-      expect(entry.ids.length).toBeGreaterThan(0);
-      const fromClass = quotedIds(sources.get(file!)!);
-      expect(entry.ids.filter((id) => !fromClass.has(id)), `${cls} must emit every id declared for it`).toEqual([]);
-      expect(
-        constructionSites(cls, sources, file!),
-        `${cls} is constructed now: remove its NOT_COUNTED entry in src/hardening/taxonomy.ts so its ids are counted`,
-      ).toEqual([]);
-    }
+  it('no class is declared not wired: secure constructs NemoClawScanner', () => {
+    expect(notWired).toEqual([]);
+    expect(constructionSites('NemoClawScanner', sources, NEMOCLAW_FILE)).toEqual(['cli.ts']);
   });
 
-  it('plant: a source that constructs the not-wired class is reported', () => {
-    const file = declaringFileOf.get('NemoClawScanner')!;
+  it('plant: a source that constructs the class is reported', () => {
     const planted = new Map(sources);
-    planted.set(ENTRY, `${sources.get(ENTRY)}\nconst s = new NemoClawScanner();\n`);
-    expect(constructionSites('NemoClawScanner', planted, file)).toEqual(['cli.ts']);
+    const extra = join(SRC_ROOT, 'index.ts');
+    planted.set(extra, `${sources.get(extra)}\nconst s = new NemoClawScanner();\n`);
+    expect(constructionSites('NemoClawScanner', planted, NEMOCLAW_FILE)).toEqual(['cli.ts', 'index.ts']);
   });
 
-  it('import reach alone would not settle the not-wired ids, which is why the class is guarded', () => {
-    // nemoclaw-scanner.ts is in the closure of cli.ts (hardening/index.ts
-    // re-exports the class), so a reach-only census would read its
-    // `checkId:` sites as reachable emitters.
-    const file = declaringFileOf.get('NemoClawScanner')!;
-    expect(reachable.has(file), 'the not-wired class file is import-reachable from cli.ts').toBe(true);
-    const byImportOnly = reachablePopulation(new Set());
-    const hmaNmc = notWired[0].ids;
-    expect(hmaNmc.some((id) => byImportOnly.has(id))).toBe(true);
-    expect(hmaNmc.filter((id) => population.has(id))).toEqual([]);
+  it('every HMA-NMC id is read as emitted by the class secure constructs', () => {
+    expect(reachable.has(NEMOCLAW_FILE), 'nemoclaw-scanner.ts is import-reachable from cli.ts').toBe(true);
+    const hmaNmc = Object.keys(getTaxonomyMap()).filter((id) => id.startsWith('HMA-NMC-'));
+    expect(hmaNmc.length).toBe(28);
+    expect(hmaNmc.filter((id) => !population.has(id))).toEqual([]);
   });
 });
