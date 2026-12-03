@@ -28,6 +28,12 @@ import { loadOnnxRuntime, onnxRuntimeLoadsQuietly } from './onnx-runtime';
 // together.
 const HF_REVISION = '5b0b37cddeff5ae535a25a06d8a6a555016b33b2';
 const HF_BASE = `https://huggingface.co/opena2a/nanomind-security-classifier/resolve/${HF_REVISION}`;
+/**
+ * The model repository commit the files are pinned to. A cache of the model
+ * kept outside HOME (see NANOMIND_MODEL_DIR) is named by it, so a new model
+ * is filled into a folder of its own.
+ */
+export const MODEL_REVISION = HF_REVISION;
 // `bytes` is each file's size at that commit. The notice printed before a
 // download states the sum of the files it is about to fetch, and a download
 // is checked against it the same way it is checked against the hash.
@@ -240,9 +246,17 @@ export class TMEClassifier {
     // Look for model in standard locations (ordered by preference). The
     // working directory is not one of them: a scan is often run from the root
     // of the tree it scans, and that tree must not supply the classifier.
+    //
+    // NANOMIND_MODEL_DIR names a folder the person who runs the scan has
+    // placed the model in: a machine with no network, or a test suite that
+    // fetches the model once for all of its scans. It is checked like every
+    // other folder here, each file at its pinned size and sha256, and a value
+    // that is empty, names no folder or names one whose files fail the check
+    // leaves the download to happen as it would without it.
     const home = homedir();
     const locations = [
       modelDir,
+      process.env.NANOMIND_MODEL_DIR,
       join(__dirname, '..', '..', '..', 'models'),
       join(home, '.nanomind', 'models'),
       join(home, '.opena2a', 'nanomind', 'models'),

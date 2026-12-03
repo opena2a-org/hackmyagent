@@ -20,6 +20,13 @@ export default defineConfig({
     // was green. Reasoning in vitest.setup.ts; contract pinned by
     // __tests__/harness/hermetic-home.test.ts.
     setupFiles: ['./vitest.setup.ts'],
+    // Fetches the classifier model once for the whole run, into
+    // node_modules/.cache, and names it to every test process through
+    // NANOMIND_MODEL_DIR. Without it, every scan under a new HOME downloaded
+    // the model again: hundreds of downloads per run. A global setup runs
+    // once, in the main process, before any worker starts; vitest.setup.ts
+    // runs once per test file. Reasoning in __tests__/helpers/model-cache.ts.
+    globalSetup: ['./__tests__/helpers/model-cache-setup.ts'],
     // 23 test files spawn `dist/cli.js` and run a real scan. A full scan of
     // the kitchen-sink corpus fixture takes a few seconds idle and comfortably
     // over ten under parallel load, so a 10s cap made every one of them a
