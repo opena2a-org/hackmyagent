@@ -11803,7 +11803,14 @@ Examples:
       const clampNote = result.scoreClamped
         ? `  ${colors.yellow}(score clamped from ${result.rawScore} to ${result.score} -- ${highCount} ${highPlural})${RESET()}`
         : '';
-      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}`);
+      // Under `--deep`, a score the hosted tier never saw is a static floor,
+      // and the line that carries it says so.
+      const hostedNotRun = options.deep ? result.deepHostedTierNotRun : undefined;
+      const hostedNote = hostedNotRun
+        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? 'ANTHROPIC_API_KEY not set' : 'file over the redaction size limit'}; `
+          + `${hostedNotRun.controls} control${hostedNotRun.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
+        : '';
+      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}`);
 
       // ── Domain Scores ──────────────────────────────────────────────
       const DOMAIN_DESCRIPTIONS: Record<string, string> = {
