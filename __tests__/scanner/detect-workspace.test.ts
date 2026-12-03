@@ -261,7 +261,8 @@ describe('detect from a workspace root', () => {
       const single = JSON.parse(run(['--json', project.scanDirectory]).out);
       expect(single).not.toHaveProperty('projects');
       const strip = (r: Record<string, unknown>) => {
-        const { scanTimestamp: _t, coverage: _c, ...rest } = r;
+        // `hackmyagentVersion` stamps a document, not a project entry.
+        const { scanTimestamp: _t, coverage: _c, hackmyagentVersion: _v, ...rest } = r;
         return rest;
       };
       expect(strip(project), `workspace entry differs from detect ${project.scanDirectory}`)

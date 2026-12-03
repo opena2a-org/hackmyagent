@@ -5592,7 +5592,7 @@ Backups (--fix):
   .option('--registry-report', 'Post results to OpenA2A Registry (not with -b)')
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against (not with -b)')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL; REGISTRY_URL in the environment sets the default', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
   .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config; not with -b)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
@@ -6452,6 +6452,9 @@ Backups (--fix):
 
         if (format === 'json') {
           const compositePayload = {
+            // This arm writes its own document (below), so it stamps the
+            // producing build itself, on the key `writeJsonStdout` adds.
+            hackmyagentVersion: VERSION,
             benchmark: 'OASB',
             infraScore,
             govScore,
@@ -6639,6 +6642,9 @@ Backups (--fix):
             // rating, in the same shape `secure --json` carries.
             output = stringifyJsonOutput(
               {
+                // The producing build, on the key `secure --json` carries.
+                // `version` below is the benchmark's own version.
+                hackmyagentVersion: VERSION,
                 ...benchmarkResult,
                 ...(result.coverage?.unreadableInputs
                   ? { unreadableInputs: result.coverage.unreadableInputs }
@@ -8914,7 +8920,7 @@ Examples:
   .option('--registry-report', 'Post results to OpenA2A Registry')
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL; REGISTRY_URL in the environment sets the default', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
   .action(async (targetUrl: string | undefined, options: {
     intensity?: string;
@@ -10264,7 +10270,7 @@ Examples:
   $ ${CLI_PREFIX} fix-all --dry-run           Preview fixes without applying
   $ ${CLI_PREFIX} fix-all --scan-only         Scan without fixing
   $ ${CLI_PREFIX} fix-all --json              JSON output for CI`)
-  .argument('[directory]', 'Agent directory to scan (default: current directory)', '')
+  .argument('[directory]', 'Agent directory to scan (default: current directory)')
   .option('--dry-run', 'Preview fixes without applying them')
   .option('--scan-only', 'Only scan, do not fix')
   .option('--json', 'Output as JSON (for scripting/CI)')
@@ -10272,7 +10278,7 @@ Examples:
   .option('-v, --verbose', 'Show all findings including passed plugins')
   .action(
     async (
-      directory: string,
+      directoryArg: string | undefined,
       options: {
         dryRun?: boolean;
         scanOnly?: boolean;
@@ -10281,6 +10287,10 @@ Examples:
         verbose?: boolean;
       }
     ) => {
+      // No Commander default: its `(default: "")` repeated the description's
+      // own default in `--help`. An omitted directory is the empty string the
+      // checks below already read as the current directory.
+      const directory = directoryArg ?? '';
       try {
         const path = require('path');
         const fs = require('fs');
@@ -10544,6 +10554,15 @@ Examples:
         const remainingFindings = allFindings.filter(
           (f) => !findingResolved(f, appliedRemediations)
         );
+        // The counts the summary prints, in findings, not remediation records:
+        // a plugin may return several remediations for one finding, or one for
+        // a finding that is not auto-fixable and so stays outstanding above.
+        // `fixedCount` is what left `remainingFindings`, so `total - fixed`
+        // is always the remaining count; under --dry-run it is 0, because
+        // nothing was written. `fixableCount` is what the preview would fix.
+        const fixedCount = allFindings.length - remainingFindings.length;
+        const previewIds = new Set(allRemediations.map((r) => r.findingId));
+        const fixableCount = allFindings.filter((f) => previewIds.has(f.id) && f.autoFixable).length;
 
         // JSON output
         if (options.json) {
@@ -10553,7 +10572,7 @@ Examples:
             mode: options.dryRun ? 'dry-run' : options.scanOnly ? 'scan-only' : 'fix',
             aimEnabled: !!aimCore,
             totalFindings: allFindings.length,
-            totalFixed: allRemediations.length,
+            totalFixed: fixedCount,
             remainingIssues: unfixed.length,
             remainingFindings: unfixed,
             // Each write a fix computed and could not make, by file, with the
@@ -10611,8 +10630,8 @@ Examples:
         // Summary
         console.log(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
         console.log(
-          `\nFindings: ${allFindings.length} total | ${allRemediations.length} ` +
-          `${options.dryRun ? 'fixable (nothing written)' : 'fixed'}\n`
+          `\nFindings: ${allFindings.length} total | ` +
+          `${options.dryRun ? `${fixableCount} fixable (nothing written)` : `${fixedCount} fixed`}\n`
         );
 
         // Show remaining issues (not auto-fixed)
@@ -11222,7 +11241,7 @@ Examples:
   .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, sends the governance file, with credential values removed, to api.anthropic.com, and says so on stderr first')
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL; REGISTRY_URL in the environment sets the default', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, profile mismatch, or unrecognized --profile value)')
@@ -13103,7 +13122,7 @@ program
 program
   .command('red-team')
   .argument('<target>', 'Path to artifact to red-team (skill, SOUL.md, MCP config, system prompt)')
-  .description('Map an artifact\'s attack surface and generate target-specific attack payloads. Does NOT execute them: no agent is run, so resistance is not measured and no resilience score is reported (see docs/design/redteam-nanomind-judge.md). Exits 2 to mark the unmeasured result.')
+  .description('Map an artifact\'s attack surface and generate target-specific attack payloads. Does NOT execute them: no agent is run, so resistance is not measured and no resilience score is reported (design: https://github.com/opena2a-org/hackmyagent/blob/main/docs/design/redteam-nanomind-judge.md). Exits 2 to mark the unmeasured result.')
   .option('--iterations <n>', 'Reserved for the execution path; inert today (iteration adapts a payload to an observed defense, and nothing is observed)', '5')
   .option('--json', 'Output results as JSON')
   .option('--export-training', 'Append results to the local training corpus (~/.opena2a/training-data). Off by default; exported pairs are UNSANITIZED and must pass the training sanitizer before any NanoMind training use.')

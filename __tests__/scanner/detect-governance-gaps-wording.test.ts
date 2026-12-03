@@ -199,9 +199,11 @@ describe('detect --json', () => {
    * The key names of 0.33.2's document, its `summary` and one running agent,
    * read from a build of the commit before this change. The wording change
    * adds no key; a later change that does has to update this list on purpose.
+   * `hackmyagentVersion` was added that way: the build stamp every other
+   * `--json` document already carried.
    */
   const DOCUMENT_KEYS = [
-    'agents', 'aiConfigs', 'coverage', 'findings', 'identity', 'mcpServers',
+    'agents', 'aiConfigs', 'coverage', 'findings', 'hackmyagentVersion', 'identity', 'mcpServers',
     'scanDirectory', 'scanTimestamp', 'summary',
   ];
   const SUMMARY_KEYS = [
