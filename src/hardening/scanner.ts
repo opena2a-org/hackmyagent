@@ -20211,7 +20211,9 @@ dist/
 
     // A cap that fires is disclosed, never silent: the prompt files past it
     // are never opened, and a clean result over the ones that were read is
-    // not a clean result over the tree.
+    // not a clean result over the tree. The reason also names the next step:
+    // each scan reads up to the cap, so scanning each sub-directory on its own
+    // reads the prompt files this scan left unread.
     const maxPromptFiles = 20;
     const promptFilesDropped = allFiles.length - maxPromptFiles;
     if (promptFilesDropped > 0) {
@@ -20219,7 +20221,7 @@ dist/
         layer: 'agent-cred-prompts',
         cap: maxPromptFiles,
         prefixes: ['AGENT-CRED'],
-        reason: `read at most ${maxPromptFiles} system-prompt files — ${promptFilesDropped} prompt file${promptFilesDropped === 1 ? '' : 's'} not read`,
+        reason: `read at most ${maxPromptFiles} system-prompt files — ${promptFilesDropped} prompt file${promptFilesDropped === 1 ? '' : 's'} not read; scan each sub-directory separately to have ${promptFilesDropped === 1 ? 'it' : 'them'} read`,
       });
     }
 

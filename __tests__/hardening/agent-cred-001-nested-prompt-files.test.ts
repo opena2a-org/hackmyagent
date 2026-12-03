@@ -174,7 +174,7 @@ describe('#920 AGENT-CRED-001 under its 20-file cap', () => {
         layer: 'agent-cred-prompts',
         cap: 20,
         prefixes: ['AGENT-CRED'],
-        reason: 'read at most 20 system-prompt files — 4 prompt files not read',
+        reason: 'read at most 20 system-prompt files — 4 prompt files not read; scan each sub-directory separately to have them read',
       },
     ]);
     // The renderer prints a truncated category as partial, not clear.
@@ -192,9 +192,36 @@ describe('#920 AGENT-CRED-001 under its 20-file cap', () => {
         layer: 'agent-cred-prompts',
         cap: 20,
         prefixes: ['AGENT-CRED'],
-        reason: 'read at most 20 system-prompt files — 1 prompt file not read',
+        reason: 'read at most 20 system-prompt files — 1 prompt file not read; scan each sub-directory separately to have it read',
       },
     ]);
+  });
+
+  it('reads every prompt file the cap left unread when each sub-directory is scanned separately', async () => {
+    // #926 — the reason names this step, so it has to hold: the root scan
+    // reads the root probe, and one scan per sub-directory reads the rest,
+    // each without reaching the cap.
+    await writeCappedTree();
+
+    const read = new Set<string>();
+    const rootResult = await new HardeningScanner().scan({ targetDir: dir });
+    for (const f of rootResult.findings) {
+      if (f.checkId === 'AGENT-CRED-001' && f.passed === false && f.file) read.add(f.file);
+    }
+    const subDirs = (await fs.readdir(dir, { withFileTypes: true }))
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort();
+    for (const sub of subDirs) {
+      const result = await new HardeningScanner().scan({ targetDir: path.join(dir, sub) });
+      expect(agentCredTruncations(result)).toEqual([]);
+      for (const f of result.findings) {
+        if (f.checkId === 'AGENT-CRED-001' && f.passed === false && f.file) read.add(path.join(sub, f.file));
+      }
+    }
+
+    const queued = ['SOUL.md', path.join('aa', 'SOUL.md'), ...sourceFiles].sort();
+    expect([...read].sort()).toEqual(queued);
   });
 
   it('records no truncation when every prompt file fits under the cap', async () => {
