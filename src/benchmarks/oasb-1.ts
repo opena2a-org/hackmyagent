@@ -90,9 +90,12 @@ export interface BenchmarkResult {
   l3Compliance: number | null;
   /**
    * Rating from the ladder in `calculateRating`. `Not Assessed` when no rung
-   * of the ladder could read a measured level (L1 is `null`).
+   * of the ladder could read a measured level (L1 is `null`). `Incomplete`
+   * when the ladder would award Certified, Compliant or Passing while a
+   * control in the assessed scope is unverified: a passing word needs every
+   * control in scope verified, and `Incomplete` is not a passing word.
    */
-  rating: 'Certified' | 'Compliant' | 'Passing' | 'Needs Improvement' | 'Not Passing' | 'Not Assessed';
+  rating: 'Certified' | 'Compliant' | 'Passing' | 'Needs Improvement' | 'Not Passing' | 'Incomplete' | 'Not Assessed';
   categories: BenchmarkCategoryResult[];
   /** Total controls checked */
   totalControls: number;
@@ -1473,8 +1476,26 @@ export function getCheckIdsForLevel(level: BenchmarkLevel): string[] {
 }
 
 export type BenchmarkRating = BenchmarkResult['rating'];
-/** The words the ladder can award; `Not Assessed` is what it says when it cannot. */
-export type LadderRating = Exclude<BenchmarkRating, 'Not Assessed'>;
+/**
+ * The words the ladder can award; `Not Assessed` is what it says when it
+ * cannot, and `Incomplete` is what a passing rung becomes when a control in
+ * scope is unverified.
+ */
+export type LadderRating = Exclude<BenchmarkRating, 'Not Assessed' | 'Incomplete'>;
+
+/**
+ * The ratings that pass. Each needs every control in the assessed scope
+ * verified (`unverified === 0`); `calculateRating` returns `Incomplete` in
+ * their place otherwise.
+ */
+export const PASSING_RATINGS: ReadonlySet<BenchmarkRating> = new Set<BenchmarkRating>(['Certified', 'Compliant', 'Passing']);
+
+/**
+ * The ratings a benchmark run exits 1 on: measured and not passing, or
+ * measured with controls left unverified. `Not Assessed` is not here: it
+ * raises the not-measured exit code (2) instead.
+ */
+export const FAILING_RATINGS: ReadonlySet<BenchmarkRating> = new Set<BenchmarkRating>(['Not Passing', 'Needs Improvement', 'Incomplete']);
 
 interface LadderRung {
   rating: LadderRating;
@@ -1530,12 +1551,20 @@ const RATING_LADDER: Record<BenchmarkLevel, readonly LadderRung[]> = {
  *
  * Before this, a null-denominator level defaulted to 100 and read as perfect
  * (the sentence in #513's title); rulings of 2026-08-11 and 2026-08-25.
+ *
+ * `unverified` is the number of controls in the assessed scope (every
+ * control at or below `level`) that produced no result. The compliance
+ * figures are passed / (passed + failed), so an unverified control is
+ * outside them; a passing word (`PASSING_RATINGS`) is awarded only when it
+ * is 0, and `Incomplete` is returned in its place otherwise. A failing word
+ * stays as it is: the measured controls already fail.
  */
 export function calculateRating(
   l1Compliance: number | null,
   l2Compliance: number | null,
   l3Compliance: number | null,
-  level: BenchmarkLevel
+  level: BenchmarkLevel,
+  unverified = 0,
 ): BenchmarkRating {
   const byLevel: Record<BenchmarkLevel, number | null> = {
     L1: l1Compliance,
@@ -1547,7 +1576,8 @@ export function calculateRating(
   const num = (v: number | null): number => (v === null ? Number.NaN : v);
   for (const rung of RATING_LADDER[level]) {
     if (rung.reads.some((lv) => byLevel[lv] === null)) continue;
-    if (rung.holds(num(l1Compliance), num(l2Compliance), num(l3Compliance))) return rung.rating;
+    if (!rung.holds(num(l1Compliance), num(l2Compliance), num(l3Compliance))) continue;
+    return PASSING_RATINGS.has(rung.rating) && unverified !== 0 ? 'Incomplete' : rung.rating;
   }
   return 'Not Assessed';
 }

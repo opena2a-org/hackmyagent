@@ -160,14 +160,14 @@ describe('zero-read floor: an empty directory is not assessed', { timeout: 600_0
 describe('zero-read floor: a tree from which one file was read is unaffected', { timeout: 600_000 }, () => {
   // Measured on this branch before the floor existed: a README-only tree
   // reads one file and rates exactly as the empty tree used to.
-  it('T4 text and json: Certified 100% (3/3 verified controls), exit 0', () => {
+  it('T4 text and json: 100% (3/3 verified controls), Incomplete with 19 unverified, exit 1', () => {
     const text = run([oneFile, '-b', 'oasb-1']);
-    expect(text.stdout).toContain('Rating: Certified\n');
+    expect(text.stdout).toContain('Rating: Incomplete\n');
     expect(text.stdout).toContain('Compliance: 100% (3/3 verified controls)');
     expect(text.stdout).not.toContain('no file was read');
-    expect(text.status).toBe(0);
+    expect(text.status).toBe(1);
     const body = json(run([oneFile, '-b', 'oasb-1', '--format', 'json']).stdout);
-    expect(body.rating).toBe('Certified');
+    expect(body.rating).toBe('Incomplete');
     expect(body.compliance).toBe(100);
     expect(body.l1Compliance).toBe(100);
     expect([body.passedControls, body.failedControls, body.unverifiedControls, body.notApplicableControls]).toEqual([3, 0, 19, 4]);

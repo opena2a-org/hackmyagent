@@ -64,17 +64,22 @@ describe('#628 --fail-below on a benchmark arm gates the figure the arm prints',
     expect(bench.out, 'L1 compliance must be 100% on this fixture').toContain('Compliance: 100%');
   });
 
-  it('RED-ON-BASE oasb-1 json: a 100% compliance does not breach --fail-below 100; no hidden-score sentence; exit 0', () => {
+  it('RED-ON-BASE oasb-1 json: a 100% compliance does not breach --fail-below 100; no hidden-score sentence; exit on the rating alone', () => {
     const res = run(['secure', dir, '-b', 'oasb-1', ...QUICK, '--format', 'json', '--fail-below', '100']);
     expect(res.all).not.toMatch(/below threshold/);
-    expect(res.status).toBe(0);
+    // Controls in scope are unverified, so the rating is Incomplete: exit 1
+    // from the rating, never from a threshold.
+    expect(res.err).toContain('Benchmark rating is Incomplete');
+    expect(res.status).toBe(1);
   });
 
-  it('RED-ON-BASE oasb-1 text: no silent exit 1 — a 100% compliance passes --fail-below 99 with no sentence and exit 0', () => {
+  it('RED-ON-BASE oasb-1 text: no silent exit 1 — a 100% compliance passes --fail-below 99 with no threshold sentence; the exit names the rating', () => {
     const res = run(['secure', dir, '-b', 'oasb-1', ...QUICK, '--fail-below', '99']);
     expect(res.out).toContain('Compliance: 100%');
     expect(res.all).not.toMatch(/below threshold/);
-    expect(res.status).toBe(0);
+    // The exit 1 is said: the Incomplete rating, not a hidden figure.
+    expect(res.err).toContain('Benchmark rating is Incomplete');
+    expect(res.status).toBe(1);
   });
 
   it('RED-ON-BASE oasb-2 json: exactly one below-threshold sentence, the composite one', () => {

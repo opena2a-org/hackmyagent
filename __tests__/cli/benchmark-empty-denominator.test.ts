@@ -137,16 +137,17 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
     // The overall figure is over what WAS measured (2/2), not a default.
     expect(body.compliance).toBe(100);
     // Certified reads L3 and Compliant reads L2: both unavailable. Passing
-    // reads L1 alone and holds. The text suffix never reaches json.
-    expect(body.rating).toBe('Passing');
+    // reads L1 alone and holds, and is withheld because controls in scope are
+    // unverified: Incomplete, exit 1. The text suffix never reaches json.
+    expect(body.rating).toBe('Incomplete');
     expect(JSON.stringify(body)).not.toContain('not assessed)');
-    expect(res.status).toBe(0);
+    expect(res.status).toBe(1);
   });
 
-  it('RED-ON-BASE text: -l L3 prints Passing, one "Not assessed at" line per unmeasured level under Unverified:, and says so in the verbose line', () => {
+  it('RED-ON-BASE text: -l L3 prints Incomplete, one "Not assessed at" line per unmeasured level under Unverified:, and says so in the verbose line', () => {
     const res = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L3', '--scan-depth', 'quick', '--no-machine-posture', '--verbose']);
     // The word never travels alone: the null scope rides in the same string.
-    expect(res.out).toContain('Rating: Passing (L2, L3 not assessed)');
+    expect(res.out).toContain('Rating: Incomplete (L2, L3 not assessed)');
     expect(res.out).not.toContain('Rating: Certified');
     expect(res.out).toContain('Compliance by level: L1=100% L2=not assessed L3=not assessed');
     const unverifiedAt = res.out.indexOf('Unverified:');
@@ -171,7 +172,7 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
     expect(l2Line).toContain('0 of 3 automated L2 controls (2.5, 7.4, 9.4) produced a result');
     expect(l2Line).toMatch(/Verify: .*-l L2 --scan-depth quick --no-machine-posture --format json \| jq/);
     expect(l2Line).not.toContain('--json ');
-    expect(res.status).toBe(0);
+    expect(res.status).toBe(1);
   });
 
   // skipIf, not a silent early return: a machine without jq shows the cell as skipped.
@@ -205,7 +206,7 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
 
   it('RED-ON-BASE text: -l L2 prints the L2 line only — a level the run did not examine gets no line', () => {
     const res = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L2', '--scan-depth', 'quick', '--no-machine-posture', '--verbose']);
-    expect(res.out).toContain('Rating: Passing (L2 not assessed)');
+    expect(res.out).toContain('Rating: Incomplete (L2 not assessed)');
     expect(res.out).toContain('Not assessed at L2:');
     expect(res.out).not.toContain('Not assessed at L3:');
     expect(res.out).toContain('L2=not assessed');
@@ -217,7 +218,7 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
     // The verbose line covers the examined levels only; the Spec link prints once.
     expect(res.out).toContain('Compliance by level: L1=100% L2=not assessed\n');
     expect(res.out.split('https://oasb.ai/oasb-1').length - 1).toBe(1);
-    expect(res.status).toBe(0);
+    expect(res.status).toBe(1);
   });
 
   it('RED-ON-BASE text: a run in which no control was measured is Not Assessed at exit 2, with a Verify and a Fix', () => {
@@ -287,10 +288,10 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
 
   it('RED-ON-BASE text: the cited Verify repeats --deep and --static-only', () => {
     const deep = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L3', '--scan-depth', 'quick', '--no-machine-posture', '--deep']);
-    expect(deep.out).toContain('Rating: Passing (L2, L3 not assessed)');
+    expect(deep.out).toContain('Rating: Incomplete (L2, L3 not assessed)');
     expect(citedCommand(deep.out, 'Not assessed at L2:', 'Verify')).toContain(' --deep ');
     const stat = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L3', '--scan-depth', 'quick', '--no-machine-posture', '--static-only']);
-    expect(stat.out).toContain('Rating: Passing (L2, L3 not assessed)');
+    expect(stat.out).toContain('Rating: Incomplete (L2, L3 not assessed)');
     expect(citedCommand(stat.out, 'Not assessed at L2:', 'Verify')).toContain(' --static-only ');
   });
 
@@ -389,11 +390,11 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
 
   it('RED-ON-BASE html: the badge carries the null scope at -l L3', () => {
     const res = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L3', '--scan-depth', 'quick', '--no-machine-posture', '--format', 'html']);
-    expect(res.stdout).toContain('Passing (L2, L3 not assessed)');
+    expect(res.stdout).toContain('Incomplete (L2, L3 not assessed)');
     // The document's title carries the same scope as its badge.
-    expect(res.stdout).toContain('<title>OASB-1 Compliance Report | Passing (L2, L3 not assessed)</title>');
+    expect(res.stdout).toContain('<title>OASB-1 Compliance Report | Incomplete (L2, L3 not assessed)</title>');
     expect(res.stdout).not.toMatch(/null%|NaN|undefined/);
-    expect(res.status).toBe(0);
+    expect(res.status).toBe(1);
   });
 
   it('RED-ON-BASE asp: securityPosture carries the same null levels and rating as json', () => {
@@ -403,8 +404,8 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
     expect(body.securityPosture.l2Compliance).toBeNull();
     expect(body.securityPosture.l3Compliance).toBeNull();
     expect(body.securityPosture.compliance).toBe(100);
-    expect(body.securityPosture.rating).toBe('Passing');
-    expect(res.status).toBe(0);
+    expect(body.securityPosture.rating).toBe('Incomplete');
+    expect(res.status).toBe(1);
   });
 
   it('RED-ON-BASE json: an L1 failure still reads Not Passing at -l L3 when L3 is unmeasured (null rungs are skipped, not failed)', () => {
@@ -428,7 +429,8 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
     const body = parseJson(res.stdout);
     expect(Array.isArray(body.runs)).toBe(true);
     expect(Array.isArray(body.runs[0].results)).toBe(true);
-    expect(res.status).toBe(0);
+    // The exit code follows the rating, which is Incomplete on this tree.
+    expect(res.status).toBe(1);
   });
 
   it('PIN: a measured level below threshold still fails as before (-l L1 at default depth is Not Passing, exit 1, numeric l1Compliance)', () => {
@@ -442,16 +444,19 @@ describe('#458 step 0: an unmeasured benchmark level is null and never feeds the
 
   it('PIN: -l L1 on a measured tree prints the bare word and still cites -l L2 (L2 has automated controls)', () => {
     const res = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L1', '--scan-depth', 'quick', '--no-machine-posture']);
-    expect(res.out).toContain('Rating: Certified\n');
+    // Certified on its figure, Incomplete because L1 controls are unverified.
+    expect(res.out).toContain('Rating: Incomplete\n');
     expect(res.out).not.toContain('not assessed');
     expect(res.out).toContain("secure -b oasb-1 -l L2' for stricter checks");
-    expect(res.status).toBe(0);
+    expect(res.status).toBe(1);
   });
 
   it('PIN (T4): --fail-below at -l L3 compares the measured figure; null L2/L3 do not enter it', () => {
     const ok = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L3', '--scan-depth', 'quick', '--no-machine-posture', '--fail-below', '80']);
     expect(ok.stderr).not.toContain('threshold');
-    expect(ok.status).toBe(0);
+    // No threshold breach; the exit 1 is the Incomplete rating's.
+    expect(ok.stderr).toContain('Benchmark rating is Incomplete');
+    expect(ok.status).toBe(1);
     const low = run(['secure', oneFile, '-b', 'oasb-1', '-l', 'L3', '--no-machine-posture', '--fail-below', '80']);
     expect(low.stderr).toMatch(/Compliance \d+% is below threshold 80%/);
     expect(low.status).toBe(1);

@@ -501,7 +501,7 @@ import {
 import { reportTruncations, truncationSentence } from './output/coverage-disclosure';
 import type { CoverageTruncationRecord } from './hardening/security-check';
 import { generateBenchmarkReport, failingRecordsForControl, type BenchmarkWithheld } from './benchmarks/benchmark-report';
-import { levelPopulation } from './benchmarks/oasb-1';
+import { levelPopulation, FAILING_RATINGS } from './benchmarks/oasb-1';
 import { UsageError, usageError, isRefusal, networkTimeoutError } from './checker/errors';
 import { RootRefusalError } from './mcp/roots';
 import { OTHER_BIRTH_STORE_MEANING } from './store/archive-store';
@@ -3841,6 +3841,7 @@ function generateHtmlReport(result: BenchmarkResult, targetDir: string, flags?: 
     'Passing': '#eab308',
     'Needs Improvement': '#f97316',
     'Not Passing': '#ef4444',
+    'Incomplete': '#f97316',
     'Not Assessed': '#94a3b8',
   }[result.rating] || '#94a3b8';
 
@@ -3850,6 +3851,7 @@ function generateHtmlReport(result: BenchmarkResult, targetDir: string, flags?: 
     'Passing': 'rgba(234, 179, 8, 0.15)',
     'Needs Improvement': 'rgba(249, 115, 22, 0.15)',
     'Not Passing': 'rgba(239, 68, 68, 0.15)',
+    'Incomplete': 'rgba(249, 115, 22, 0.15)',
     'Not Assessed': 'rgba(148, 163, 184, 0.15)',
   }[result.rating] || 'rgba(148, 163, 184, 0.15)';
 
@@ -5251,6 +5253,8 @@ function printBenchmarkReport(result: BenchmarkResult, verbose: boolean, targetD
     'Passing': colors.yellow,
     'Needs Improvement': colors.yellow,
     'Not Passing': colors.red,
+    // A passing word was withheld because a control in scope is unverified.
+    'Incomplete': colors.yellow,
     // Neither green nor red: the ladder did not measure, so it does not say.
     'Not Assessed': colors.dim,
   };
@@ -5297,6 +5301,12 @@ function printBenchmarkReport(result: BenchmarkResult, verbose: boolean, targetD
     if (suppressedN > 0) reasons.push(`${suppressedN} suppressed`);
     const n = result.unverifiedControls;
     console.log(`Unverified: ${n} control${n === 1 ? '' : 's'} (${reasons.join(', ')})`);
+    if (result.rating === 'Incomplete') {
+      console.log(
+        `${' '.repeat('Unverified: '.length)}Certified, Compliant and Passing need every control at ${result.level} verified, ` +
+        `so the rating is Incomplete until ${n === 1 ? 'this control is' : 'these controls are'} verified.`,
+      );
+    }
   }
   if (suppressedControls.length > 0) {
     // Each suppressed control, with the checks set aside and the flag or
@@ -6704,10 +6714,15 @@ Backups (--fix):
         // removed the only gate the benchmark had. `--fail-below` adds a
         // condition; it does not replace one.
         printBenchmarkSuppressionGateNote(benchmarkResult, 'Benchmark compliance');
-        const ratingFails = benchmarkResult.rating === 'Not Passing'
-          || benchmarkResult.rating === 'Needs Improvement';
+        // `Incomplete` is in the set: Certified, Compliant and Passing need
+        // every control in the assessed scope verified, so a run that left
+        // one unverified is not a pass and exits 1.
+        const ratingFails = FAILING_RATINGS.has(benchmarkResult.rating);
         if (ratingFails) {
-          console.error(`Benchmark rating is ${benchmarkResult.rating}. Exiting 1 per "non-compliant in benchmark mode".`);
+          const why = benchmarkResult.rating === 'Incomplete'
+            ? `: ${plural(benchmarkResult.unverifiedControls, 'control')} at ${benchmarkResult.level} ${benchmarkResult.unverifiedControls === 1 ? 'is' : 'are'} unverified, and Certified, Compliant and Passing need every control verified`
+            : '';
+          console.error(`Benchmark rating is ${benchmarkResult.rating}${why}. Exiting 1 per "non-compliant in benchmark mode".`);
         }
 
         // #458 step 0 — `Not Assessed` means the rating ladder could not be
