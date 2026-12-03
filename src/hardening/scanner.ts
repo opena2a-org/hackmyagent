@@ -5322,6 +5322,48 @@ interface ScanRun extends BackupRunState {
   unreadableAll: UnreadInput[];
 }
 
+/**
+ * NEMO-007 over the whole text of a file: for every `env: {` (the colon,
+ * the brace and the space between them may sit on different lines), the
+ * first `...process.env` that follows it before the next `}` is a spread
+ * into that object, wherever the line breaks fall. Returns the 0-based line
+ * of each such spread. Both the next `}` and the next spread only move
+ * forward as the openings do, so the walk is linear in the file's size.
+ */
+function nemo007SpreadLines(content: string): Set<number> {
+  const out = new Set<number>();
+  const spread = '...process.env';
+  const opening = /env:\s*\{/g;
+  let nextClose = -1;
+  let nextSpread = -1;
+  let lineStart = 0;
+  let lineNo = 0;
+  let m: RegExpExecArray | null;
+  while ((m = opening.exec(content)) !== null) {
+    const from = m.index + m[0].length;
+    // Step one past the brace, not past the match, so an opening that
+    // overlaps this one is still tried.
+    opening.lastIndex = m.index + 1;
+    if (nextClose < from) {
+      const close = content.indexOf('}', from);
+      nextClose = close === -1 ? content.length : close;
+    }
+    if (nextSpread < from) {
+      nextSpread = content.indexOf(spread, from);
+      if (nextSpread === -1) break;
+    }
+    if (nextClose < nextSpread) continue;
+    while (lineStart <= nextSpread) {
+      const nl = content.indexOf('\n', lineStart);
+      if (nl === -1 || nl >= nextSpread) break;
+      lineStart = nl + 1;
+      lineNo++;
+    }
+    out.add(lineNo);
+  }
+  return out;
+}
+
 function newScanRun(coverage: CoverageLedger): ScanRun {
   return {
     cliName: 'hackmyagent',
@@ -17980,25 +18022,27 @@ dist/
       try {
         const content = await fs.readFile(file, 'utf-8');
         const lines = content.split('\n');
+        const flagged = nemo007SpreadLines(content);
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
-          if (/env:\s*\{[^}]*\.\.\.process\.env/.test(line)) {
-            nemo007Found = true;
-            findings.push({
-              checkId: 'NEMO-007',
-              name: 'Full process.env passthrough to subprocess',
-              description: 'process.env is spread into subprocess options, leaking all environment variables (including secrets) to child processes.',
-              category: 'nemo-secrets',
-              severity: 'high',
-              passed: false,
-              message: `Full process.env spread into subprocess at line ${i + 1}`,
-              fixable: false,
-              file: path.relative(targetDir, file),
-              line: i + 1,
-              fix: 'env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV }',
-              guidance: 'Spreading process.env leaks all environment variables (including API keys, tokens, database URLs) to child processes. Use an explicit allowlist of only the variables the child needs.',
-            });
-          }
+          if (/env:\s*\{[^}]*\.\.\.process\.env/.test(line)) flagged.add(i);
+        }
+        for (const i of [...flagged].sort((a, b) => a - b)) {
+          nemo007Found = true;
+          findings.push({
+            checkId: 'NEMO-007',
+            name: 'Full process.env passthrough to subprocess',
+            description: 'process.env is spread into subprocess options, leaking all environment variables (including secrets) to child processes.',
+            category: 'nemo-secrets',
+            severity: 'high',
+            passed: false,
+            message: `Full process.env spread into subprocess at line ${i + 1}`,
+            fixable: false,
+            file: path.relative(targetDir, file),
+            line: i + 1,
+            fix: 'env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV }',
+            guidance: 'Spreading process.env leaks all environment variables (including API keys, tokens, database URLs) to child processes. Use an explicit allowlist of only the variables the child needs.',
+          });
         }
       } catch { /* skip */ }
     }
