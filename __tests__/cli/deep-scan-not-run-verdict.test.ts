@@ -174,11 +174,13 @@ describe('#479 false-positive controls', () => {
     expect(run.notRun).toHaveLength(0);
   });
 
-  it('no key, --deep, and nothing for Layer 3 to analyze: no record, exit 0', () => {
+  it('no key, --deep, and nothing for Layer 3 to analyze: no record, exit 2 for the empty tree', () => {
     const run = runSecure(null, ['--deep']);
     expect(run.notRun).toHaveLength(0);
     expect(run.stderr).not.toContain(FIX_LINE);
-    expect(run.code).toBe(0);
+    // The tree is empty, so the run read no file: the not-measured exit, from
+    // the read-no-file floor and not from a deep-scan record.
+    expect(run.code).toBe(2);
   });
 });
 

@@ -78,12 +78,15 @@ function run(dir: string, args: string[]) {
 }
 
 describe('secure --scan-history (#536)', { timeout: 300_000 }, () => {
-  it('control: without the flag the deleted key is not reported and the run passes', () => {
+  it('control: without the flag the deleted key is not reported and the run gives no verdict', () => {
     const r = run(repo, ['--json']);
     const doc = JSON.parse(r.stdout);
     expect(doc.findings.some((f: { checkId: string }) => f.checkId === 'CRED-HIST-001')).toBe(false);
     expect(doc.history).toBeUndefined();
-    expect(r.status).toBe(0);
+    // The tree holds no file once the key's file is deleted, so the run read
+    // nothing and settles at the not-measured exit, not at a pass.
+    expect(doc.measured).toBe(false);
+    expect(r.status).toBe(2);
   });
 
   it('--json reports the key at the commit that added it and exits 1', () => {
@@ -136,7 +139,11 @@ describe('secure --scan-history (#536)', { timeout: 300_000 }, () => {
     expect(critical(history.stdout)).toEqual([]);
     expect(critical(history.stdout)).toEqual(critical(tree.stdout));
     expect(JSON.parse(history.stdout).history).toEqual({ commitsScanned: 1, credentialsFound: 0 });
-    expect(history.status).toBe(tree.status);
+    // The quick tree scan reads no file of this tree, so it gives no verdict
+    // (exit 2); the history pass read a commit and found nothing (exit 0).
+    expect(JSON.parse(tree.stdout).coverage.filesExamined).toBe(0);
+    expect(tree.status).toBe(2);
+    expect(history.status).toBe(0);
   });
 
   it('a real-shaped key added and then deleted in src/config.ts stays critical', () => {

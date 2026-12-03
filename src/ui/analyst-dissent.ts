@@ -169,6 +169,11 @@ export interface VerdictLineInput {
   /** The coverage-gap disclosure for a zero-finding scan over incomplete coverage. Replaces the value. */
   coverageGapVerdict?: string;
   /**
+   * The scan read no file, so no verdict can be given. Replaces the value,
+   * after the two disclosures, so no band sentence survives it.
+   */
+  inconclusiveVerdict?: string;
+  /**
    * #568 — the clause naming an input the run could not read. PREPENDED to
    * whichever sentence the two disclosures leave, so the line leads with it.
    * The caller leaves it unset for a fail-direction band, whose own lead is
@@ -200,6 +205,10 @@ export function composeVerdictLine(input: VerdictLineInput): { value: string; to
   }
   if (input.coverageGapVerdict !== undefined) {
     value = input.coverageGapVerdict;
+    tone = 'warning';
+  }
+  if (input.inconclusiveVerdict !== undefined) {
+    value = input.inconclusiveVerdict;
     tone = 'warning';
   }
   if (input.incompleteLead !== undefined) {

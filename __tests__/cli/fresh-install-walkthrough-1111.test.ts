@@ -45,6 +45,9 @@ describe('#1111 fresh-install walkthrough items', { timeout: 300_000 }, () => {
 
   it('RED-ON-BASE: `secure --json` runs count the scan but do not start the tip cooldown', () => {
     const target = tempDir('hma-1111-target-');
+    // One readable file: a run that read no file gives no verdict and sends
+    // nothing (#1151), so it would never reach the contribution path.
+    writeFileSync(join(target, 'README.md'), '# fixture\n');
     const opena2aHome = tempDir('hma-1111-oa-');
     for (let i = 0; i < 3; i++) {
       const r = cli(['secure', target, '--json'], { OPENA2A_HOME: opena2aHome });

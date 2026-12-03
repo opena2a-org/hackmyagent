@@ -37,6 +37,7 @@ const EXIT_CODE_CHANGES: Record<number, string> = {
   1049: '`rollback` after the directory\'s reported creation time moved back, with an older archive in the tree: exit 0 -> exit 1',
   1051: '`secure --fix` with `HMA_BACKUP_HOME` at a mode 0775 directory, and `rollback` after that store root was made 0775: exit 0 -> exit 1',
   1111: '`telemetry <unknown action>`: exit 0 -> exit 1',
+  1151: '`secure` on a tree from which no file was read: exit 0 -> exit 2',
 };
 
 interface Fragment { name: string; issues: number[]; breaking: string | undefined }
