@@ -41,6 +41,9 @@ src/
   oasb/           # Open Agent Security Benchmark
 ```
 
+`src/cli.ts` and `src/hardening/scanner.ts` are the two files most changes touch. A proposed split
+of both is described in [docs/design/parallel-changes.md](docs/design/parallel-changes.md).
+
 ## Making changes
 
 With write access to this repository, branch here. Without it, work from a fork and read
