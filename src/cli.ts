@@ -12974,11 +12974,11 @@ program
       // `checks` nor any count above includes them.
       notCounted: getNotCountedCheckIds(),
       // The severity column is the inventory
-      // default. Semantic checks (AST-*/SEM-*) assign severity per finding
-      // at analysis time; the fixed-severity sites are pinned via
-      // SEVERITY_OVERRIDES so this table matches what `secure` emits.
+      // default. AST-* semantic checks and SEM-* structural checks assign
+      // severity per finding at analysis time; the fixed-severity sites are
+      // pinned via SEVERITY_OVERRIDES so this table matches what `secure` emits.
       severityNote:
-        'Severities are inventory defaults. AST-* and SEM-* semantic checks assign severity per finding at analysis time; sites that emit one fixed severity are pinned to it here.',
+        'Severities are inventory defaults. AST-* semantic checks and SEM-* structural checks assign severity per finding at analysis time; sites that emit one fixed severity are pinned to it here.',
       checks: metadata,
     });
   });

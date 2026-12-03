@@ -43,6 +43,7 @@ import {
   getCheckCounts,
   getCountedCheckIds,
   getNotCountedCheckIds,
+  getSemanticCheckIds,
   getCheckSeverity,
   getAttackClass,
   getDeclaredCheckIdExclusions,
@@ -296,8 +297,14 @@ describe('the emission shapes a literal-only census misses', () => {
       expect(inventory.has(id), `${id} must be a TAXONOMY_MAP key`).toBe(true);
       expect(getAttackClass(id), `${id} class must mirror its emission site`).toBe(attackClass);
     }
-    // And they are counted, not just present: SEM-MCP ids are semantic.
-    expect(getCheckCounts().semantic).toBeGreaterThanOrEqual(45);
+    // And they are counted, not just present. They come from the rule-based
+    // structural layer, not a NanoMind analyzer, so they are static checks.
+    const counted = new Set(getCountedCheckIds());
+    const semantic = new Set(getSemanticCheckIds());
+    for (const id of Object.keys(expected)) {
+      expect(counted.has(id), `${id} must be counted`).toBe(true);
+      expect(semantic.has(id), `${id} is a static check`).toBe(false);
+    }
   });
 
   it('plant (semantic-id shape): SEM-MCP-001 removed from the inventory is reported as exactly that id', () => {
