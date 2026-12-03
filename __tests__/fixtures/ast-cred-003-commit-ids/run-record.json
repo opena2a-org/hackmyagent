@@ -1,0 +1,16 @@
+{
+  "schema": "oasb-run-record/1",
+  "started": "2026-11-30T09:14:02Z",
+  "suite": "credential-exposure",
+  "oasb": {
+    "commit": "3f9a1c7e5b2d8f4061a9c3e7b5d1f8a2c4e6b0d9",
+    "version": "0.4.0"
+  },
+  "hma": {
+    "version": "0.30.0"
+  },
+  "results": [
+    { "id": "OASB-CRED-01", "status": "pass" },
+    { "id": "OASB-CRED-02", "status": "pass" }
+  ]
+}
