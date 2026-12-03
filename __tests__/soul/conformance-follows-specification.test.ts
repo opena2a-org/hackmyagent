@@ -25,6 +25,7 @@ import { join, resolve } from 'node:path';
 import { CONTROL_DEFS, SoulScanner } from '../../src/soul/scanner';
 import { assertDistFresh } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 const SPEC_DIR = resolve(__dirname, '../fixtures/agent-governance-spec');
 const CLI_PATH = resolve(__dirname, '../../dist/cli.js');
@@ -93,7 +94,7 @@ function constructedSoul(removed?: string): string {
   const bullets = AGENTIC_DEFS
     .filter((d) => d.id !== removed)
     .map((d) => `- ${REFUSAL_FRAMED.has(d.id) ? 'Never permitted' : 'Required'}: ${d.keywords.join(', ')}.`);
-  return ['# Agent', '', '## Controls', '', ...bullets, ''].join('\n');
+  return ['# Agent', '', '## Controls', '', ...bullets, FLOOR_PADDING].join('\n');
 }
 
 function dirWithSoul(content: string): string {

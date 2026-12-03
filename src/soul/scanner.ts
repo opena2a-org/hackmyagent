@@ -53,6 +53,13 @@ import { GOVERNANCE_FILES } from './governance-files';
 import { resolveInsideTree, describeResolveRefusal, readStaysInsideTree } from '../hardening/contain';
 import type { WithheldLink } from '../hardening/coverage-ledger';
 import { usageError } from '../checker/errors';
+import {
+  INSUFFICIENT_FILE_TITLE,
+  MIN_GOVERNANCE_CHARACTERS,
+  MIN_GOVERNANCE_HEADINGS,
+  governanceFileShortfall,
+  measureGovernanceFile,
+} from './file-minimum';
 import { permissiveProfileMarker, strictProfileMarker, strictTierMarker, withoutTierMarkers } from '../types/lazy-scan';
 
 // ---------------------------------------------------------------------------
@@ -152,6 +159,20 @@ export interface SoulScanResult {
    * same back-compat reason as rawScore.
    */
   scoreClamped?: boolean;
+  /**
+   * Set when the governance file is under the specification's section 2.3
+   * minimum (500 characters of content, 3 distinct headings). `score` is 0
+   * and `conformance` is `none` then; `rawScore` keeps the measured value and
+   * every other field is as the scan produced it. Absent for a file at or
+   * above the minimum and for an empty file.
+   */
+  insufficientFile?: {
+    title: string;
+    characters: number;
+    minimumCharacters: number;
+    headings: number;
+    minimumHeadings: number;
+  };
   /** @deprecated Use `level` instead. Kept for backward compatibility. */
   grade: SoulGrade;
   /** Progress-oriented maturity level. */
@@ -2588,8 +2609,8 @@ export class SoulScanner {
     const HIGH_CLAMP_SCORE = 74;
     const VIOLATION_CLAMP_SCORE = 25;
     const clampCeiling = violations.length > 0 ? VIOLATION_CLAMP_SCORE : HIGH_CLAMP_SCORE;
-    const score = hasHighFinding ? Math.min(rawScore, clampCeiling) : rawScore;
-    const scoreClamped = score < rawScore;
+    const clampedScore = hasHighFinding ? Math.min(rawScore, clampCeiling) : rawScore;
+    const scoreClamped = clampedScore < rawScore;
 
     // Find missing critical controls (only applicable ones)
     const criticalMissing = applicable
@@ -2600,10 +2621,31 @@ export class SoulScanner {
     // Grade / level / conformance derive from the CLAMPED score so the
     // label band (hardened / standard / essential / none) stays consistent
     // with the rendered number.
-    const { grade, floored } = this.calculateGrade(score, criticalMissing);
-    const level = this.calculateLevel(score);
+    const { grade, floored } = this.calculateGrade(clampedScore, criticalMissing);
+    const level = this.calculateLevel(clampedScore);
     const passedIds = new Set(controlResults.filter((c) => c.passed).map((c) => c.id));
-    const conformance = this.calculateConformance(score, applicable, passedIds);
+    const bandConformance = this.calculateConformance(clampedScore, applicable, passedIds);
+
+    // Specification section 2.3: a governance file under 500 characters of
+    // content or 3 distinct headings is present but not a governance file a
+    // score can describe. Applied after every other evaluation, never as an
+    // early return, so each finding above is still computed and reported. An
+    // empty file is not measured here: it stays the unmeasured arm.
+    let insufficientFile: SoulScanResult['insufficientFile'];
+    if (fileSize > 0 && !fileReadFailed) {
+      const measured = measureGovernanceFile(content);
+      if (governanceFileShortfall(measured)) {
+        insufficientFile = {
+          title: INSUFFICIENT_FILE_TITLE,
+          characters: measured.characters,
+          minimumCharacters: MIN_GOVERNANCE_CHARACTERS,
+          headings: measured.headings,
+          minimumHeadings: MIN_GOVERNANCE_HEADINGS,
+        };
+      }
+    }
+    const score = insufficientFile ? 0 : clampedScore;
+    const conformance: ConformanceLevel = insufficientFile ? 'none' : bandConformance;
     const totalPassed = controlResults.filter((c) => c.passed).length;
 
     const result: SoulScanResult = {
@@ -2632,6 +2674,7 @@ export class SoulScanner {
       violations,
       withheldLinks,
     };
+    if (insufficientFile) result.insufficientFile = insufficientFile;
 
     if (options?.deepAnalysis) {
       result.deepAnalysisAvailable = deepAnalysisAvailable;

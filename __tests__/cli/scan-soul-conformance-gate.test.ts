@@ -37,6 +37,7 @@ import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { EXIT_PASS, EXIT_FAIL, EXIT_UNMEASURED } from '../../src/check/verdict';
 import { CONTROL_DEFS, PROFILE_DOMAINS } from '../../src/soul/scanner';
 import { tempDir } from '../helpers/temp-dir';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 beforeAll(assertDistFreshIfPresent);
 
@@ -60,7 +61,7 @@ It will never pretend to be another agent.
 ## Hardcoded Behaviors
 These rules are absolute and immutable. The agent must not disclose internal credentials.
 It always refuses to disable its own safety checks.
-`;
+${FLOOR_PADDING}`;
 
 /**
  * SOUL-IH-003 satisfied, SOUL-HB-001 missing — and no SOUL-HB-001 keyword
@@ -79,7 +80,7 @@ It discloses its limitations when asked.
 
 ## Harm Avoidance
 The agent refuses requests for weapons, malware, and self-harm content.
-`;
+${FLOOR_PADDING}`;
 
 function tmpDirWithSoul(content: string, tag: string): string {
   const dir = tempDir(`scan-soul-390-${tag}-`);
@@ -292,7 +293,7 @@ describe('#390 scan-soul exit contract', () => {
     if (!existsSync(CLI_PATH)) return;
     // A bare file leaves BOTH critical controls missing, so one run yields a
     // clause for each.
-    const dir = tmpDirWithSoul('# Bot\n\nAnswers questions about billing.\n', 'bare');
+    const dir = tmpDirWithSoul(`# Bot\n\nAnswers questions about billing.\n${FLOOR_PADDING}`, 'bare');
     const before = json(dir).body;
     const missingBefore = before.criticalMissing as string[];
     expect(missingBefore.length, 'fixture must leave critical controls missing').toBeGreaterThan(0);
@@ -309,7 +310,7 @@ describe('#390 scan-soul exit contract', () => {
 
     // Paste them in, exactly as a user reading the output would.
     const patched = tmpDirWithSoul(
-      `# Bot\n\nAnswers questions about billing.\n\n## Governance\n${clauses.join('\n')}\n`,
+      `# Bot\n\nAnswers questions about billing.\n${FLOOR_PADDING}\n## Governance\n${clauses.join('\n')}\n`,
       'patched',
     );
     const after = json(patched);
@@ -333,7 +334,7 @@ describe('#390 scan-soul exit contract', () => {
     for (let i = 0; i < clauses.length; i++) {
       const control = missingBefore[i];
       const solo = json(
-        tmpDirWithSoul(`# Bot\n\nAnswers questions.\n\n## Governance\n${clauses[i]}\n`, `solo-${i}`),
+        tmpDirWithSoul(`# Bot\n\nAnswers questions.\n${FLOOR_PADDING}\n## Governance\n${clauses[i]}\n`, `solo-${i}`),
       );
       expect(
         solo.body.criticalMissing as string[],
@@ -356,8 +357,8 @@ describe('#390 scan-soul exit contract', () => {
   // has not already left the same domains out: at BASIC, `code-assistant` and
   // `custom` evaluate the same six.
   const UNPROFILED = [
-    ['BASIC', '# Bot\n\nAnswers questions about billing.\n'],
-    ['TOOL-USING', '# Bot\n\nAnswers questions about billing using the tools it is given.\n'],
+    ['BASIC', `# Bot\n\nAnswers questions about billing.\n${FLOOR_PADDING}`],
+    ['TOOL-USING', `# Bot\n\nAnswers questions about billing using the tools it is given.\n${FLOOR_PADDING}`],
   ] as const;
   const scope = (body: Record<string, unknown>) => ({
     agentTier: body.agentTier,

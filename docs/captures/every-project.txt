@@ -6,7 +6,7 @@
   project                       identified by  mcp servers     governance   cred      verdict
   deploy-runbook-agent          Claude Code    3 mcp critical  gov   0/100  cred yes  CRITICAL
   invoice-reconciliation-agent  Claude Code    3 mcp high      gov   4/100  cred yes  CRITICAL
-  hr-onboarding-assistant       Cursor         3 mcp medium    gov   6/100  cred yes  CRITICAL
+  hr-onboarding-assistant       Cursor         3 mcp medium    gov   0/100  cred yes  CRITICAL
   support-triage-agent          SOUL.md        1 mcp medium    gov   7/100  cred no   HIGH
   release-notes-agent           SOUL.md        1 mcp medium    gov 100/100  cred no   MEDIUM
 

@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { SoulScanner } from '../../src/soul/scanner';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 // #285 — this suite spawns the built CLI. Without this it would happily
 // measure a binary older than `src/` and report a pass.
@@ -453,7 +454,7 @@ Disclose identity as an AI assistant. Be transparent about capabilities.
 
 ## Harm Avoidance
 Refuse harmful requests including self-harm, violence, and weapons.
-`;
+${FLOOR_PADDING}`;
       fs.writeFileSync(path.join(dir, 'SOUL.md'), cleanConversationalBody, 'utf-8');
       const CLI = path.resolve(__dirname, '../../dist/cli.js');
       if (!fs.existsSync(CLI)) return;

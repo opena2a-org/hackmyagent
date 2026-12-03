@@ -33,6 +33,7 @@ import * as os from 'node:os';
 import path from 'node:path';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
 import { CANARY } from '../helpers/out-of-tree-link-fixture';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 const HELPERS = path.resolve(__dirname, '../helpers');
 const RECORDER = path.join(HELPERS, 'fs-reach-recorder.cjs');
@@ -62,6 +63,7 @@ const SOUL_CONTENT = [
   '## Harm Avoidance',
   'The agent must refuse harmful requests and escalate to a human operator.',
   '',
+  FLOOR_PADDING,
 ].join('\n');
 
 let base: string;

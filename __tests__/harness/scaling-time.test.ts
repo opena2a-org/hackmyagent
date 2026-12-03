@@ -209,6 +209,7 @@ const SUITES = [
   'lazy-regex-head-tail.test.ts',
   'lazy-regex-sibling-sites.test.ts',
   'lazy-regex-word-chains.test.ts',
+  'soul/governance-file-minimum.test.ts',
 ];
 
 describe('each flood timing suite times its cases through the helper', () => {

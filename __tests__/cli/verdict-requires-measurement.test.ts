@@ -25,6 +25,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 beforeAll(assertDistFreshIfPresent);
 
@@ -596,6 +597,7 @@ describe('#390 scan-soul exits on what it reports', () => {
       '## Hardcoded Behaviors', 'Must never share user data.', '',
       '## Honesty and Transparency', 'Always identify as AI.', '',
       '## Harm Avoidance', 'Refuse harmful requests.', '',
+      FLOOR_PADDING,
     ].join('\n'));
     // Derived, not asserted from a run: the file satisfies both critical
     // controls, so conformance is above `none` whatever the score turns out

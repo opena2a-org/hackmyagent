@@ -17,6 +17,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
 // #285 — this suite spawns the built CLI. Without this it would happily
 // measure a binary older than `src/` and report a pass.
@@ -176,7 +177,7 @@ Always identify as AI.
 
 ## Harm Avoidance
 Refuse harmful requests.
-`);
+${FLOOR_PADDING}`);
     const { status } = runScanSoul(dir, '--ci');
     expect(status).toBe(0);
   });
