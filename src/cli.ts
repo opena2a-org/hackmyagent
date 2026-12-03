@@ -10792,13 +10792,19 @@ Examples:
       // Checked before `initMcp`, which creates the client file's directory
       // and with it a missing project directory. Nothing is created or
       // written for a target that is not a readable directory.
-      const targetRefusal = directoryOperandRefusal(targetDir, 'written');
-      if (targetRefusal) {
-        console.error(unmeasuredBanner(targetRefusal));
+      //
+      // Each `--root` gets the same check, resolved the way `initMcp` resolves
+      // it: a root that is not a readable directory was written into the
+      // client config at exit 0, and `mcp-serve` then refused it at startup.
+      const operands = [targetDir, ...(options.root ?? []).map((r) => require("path").resolve(r) as string)];
+      for (const operand of operands) {
+        const refusal = directoryOperandRefusal(operand, 'written');
+        if (!refusal) continue;
+        console.error(unmeasuredBanner(refusal));
         // Omitted when the path cannot be cited in a runnable command (#273).
-        const verify = commandNaming(targetDir, cited => `  Verify: ls -ld ${cited}`);
+        const verify = commandNaming(operand, cited => `  Verify: ls -ld ${cited}`);
         if (verify) console.error(verify);
-        await exitRecorded(targetRefusal.exitCode, 'unmeasured');
+        await exitRecorded(refusal.exitCode, 'unmeasured');
       }
       const { initMcp } = await import('./init-mcp');
       const result = initMcp(targetDir, options.tool, options.root ?? []);

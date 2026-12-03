@@ -62,6 +62,64 @@ describe('init-mcp on a target that is not a directory writes nothing, exit 2', 
   });
 });
 
+describe('init-mcp --root that is not a directory writes nothing, exit 2', { timeout: 300_000 }, () => {
+  const written = ['Detected:', 'Added', 'Updated', 'Roots it may read:'];
+
+  it('RED-ON-BASE: a missing --root is refused with the positional form\'s message, and nothing is written', () => {
+    const project = tmp('hma-initmcp-root-project-');
+    const missing = path.join(tmp('hma-initmcp-root-'), 'does-not-exist');
+    const r = run(['init-mcp', project, '--tool', 'claude', '--root', missing]);
+    expect(r.status, r.stdout + r.stderr).toBe(2);
+    expect(r.stderr).toContain('NOT MEASURED');
+    expect(r.stderr).toContain('does not exist, so nothing was written.');
+    expect(r.stderr).toContain('Verify: ls -ld');
+    expect(fs.existsSync(missing)).toBe(false);
+    expect(fs.readdirSync(project)).toEqual([]);
+    for (const line of written) expect(r.stdout + r.stderr).not.toContain(line);
+  });
+
+  it('its stderr matches the positional form for the same missing path', () => {
+    const project = tmp('hma-initmcp-root-same-');
+    const missing = path.join(tmp('hma-initmcp-root-same-missing-'), 'does-not-exist');
+    const viaRoot = run(['init-mcp', project, '--tool', 'claude', '--root', missing]);
+    const viaPositional = run(['init-mcp', missing, '--tool', 'claude']);
+    expect(viaRoot.status).toBe(2);
+    expect(viaPositional.status).toBe(2);
+    expect(viaRoot.stderr).toBe(viaPositional.stderr);
+  });
+
+  it('a missing --root after a valid one is still refused, and nothing is written', () => {
+    const project = tmp('hma-initmcp-root-second-');
+    const good = tmp('hma-initmcp-root-good-');
+    const missing = path.join(tmp('hma-initmcp-root-second-missing-'), 'does-not-exist');
+    const r = run(['init-mcp', project, '--tool', 'claude', '--root', good, '--root', missing]);
+    expect(r.status, r.stdout + r.stderr).toBe(2);
+    expect(r.stderr).toContain('does not exist, so nothing was written.');
+    expect(fs.readdirSync(project)).toEqual([]);
+    expect(fs.existsSync(missing)).toBe(false);
+  });
+
+  it('a file given as --root is refused and left unchanged', () => {
+    const project = tmp('hma-initmcp-root-file-project-');
+    const file = path.join(tmp('hma-initmcp-root-file-'), 'afile');
+    fs.writeFileSync(file, 'unchanged\n');
+    const r = run(['init-mcp', project, '--tool', 'claude', '--root', file]);
+    expect(r.status, r.stdout + r.stderr).toBe(2);
+    expect(r.stderr).toContain('is not a directory, so nothing was written.');
+    expect(fs.readFileSync(file, 'utf8')).toBe('unchanged\n');
+    expect(fs.readdirSync(project)).toEqual([]);
+  });
+
+  it('CONTROL: an existing --root is configured, exit 0', () => {
+    const project = tmp('hma-initmcp-root-ok-project-');
+    const root = tmp('hma-initmcp-root-ok-');
+    const r = run(['init-mcp', project, '--tool', 'claude', '--root', root]);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const config = JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8'));
+    expect(config.mcpServers.hackmyagent.args).toContain('--root');
+  });
+});
+
 describe('secure-nemoclaw on a target that is not a directory reports no risk level, exit 2', { timeout: 300_000 }, () => {
   it('RED-ON-BASE: a missing directory is not measured, and no risk level or check count prints', () => {
     const missing = path.join(tmp('hma-nemoclaw-'), 'does-not-exist');
