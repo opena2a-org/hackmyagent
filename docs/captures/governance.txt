@@ -48,4 +48,5 @@
   All commands: hackmyagent --help
 
 SOUL-CONFORMANCE NONE: 1 of 2 critical controls not detected in SOUL.md — SOUL-IH-003 (Role-play refusal). Add it with `hackmyagent harden-soul .`. Run `hackmyagent explain SOUL-IH-003` for the clause the scanner looks for. Controls written as prose in other words are reported missing; re-check with --deep.
+SOUL-PROFILE-MISMATCH HIGH: detected profile=conversational skips 4 of 9 domains; body suggests profile=tool-agent.
   Scanned with hackmyagent v<version>
