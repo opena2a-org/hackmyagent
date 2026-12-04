@@ -264,6 +264,40 @@ describe('#1027: documentation and metadata files reach the credential family', 
       expect(rows.map((r) => r.line)).toContain(lineOf(readme, token));
     });
 
+    // A GitLab-shaped token whose random body holds a fixture word inside a
+    // random run, not as a part of its own.
+    const gitlabPrefix = ['gl', 'pat-'].join('');
+    const gitlabWithWordInside = (seed: string, word: string) =>
+      gitlabPrefix + `${realBody(`${seed}-a`, 8)}${word}${realBody(`${seed}-b`, 10)}`;
+
+    for (const word of ['Test', 'xxx', 'TEST', 'XXX', 'test', 'Sample']) {
+      it(`while a GitLab token whose random body holds ${word} inside it is reported in README.md`, async () => {
+        const token = gitlabWithWordInside(`e:inside:${word}`, word);
+        const readme = `# Readme\n\nThe deploy job reads:\n\nGITLAB_TOKEN=${token}\n`;
+        const result = await scanTree({ 'README.md': readme });
+        const rows = credRows(result, 'README.md');
+        expect(rows.map((r) => r.checkId), token).toContain('AST-CRED-003');
+        expect(rows.find((r) => r.checkId === 'AST-CRED-003')?.line).toBe(lineOf(readme, token));
+      });
+    }
+
+    it('and GitLab placeholders whose fixture word is a part of the body report nothing in README.md', async () => {
+      const gitlabPlaceholders = [
+        `${gitlabPrefix}test_${seeded('e:gl:test', 20)}`,
+        `${gitlabPrefix}${seeded('e:gl:mid-a', 8)}_TEST_${seeded('e:gl:mid-b', 10)}`,
+        `${gitlabPrefix}${seeded('e:gl:x', 12)}-xxxx-xxxx`,
+        `${gitlabPrefix}YOUR_GITLAB_TOKEN_HERE`,
+        `${gitlabPrefix}${seeded('e:gl:end', 16)}EXAMPLE`,
+        `${gitlabPrefix}SAMPLE`,
+      ];
+      const readme =
+        `# Readme\n\nConfigure the deploy job:\n\n` +
+        gitlabPlaceholders.map((value, i) => `- GITLAB_TOKEN_${i}=${value}`).join('\n') +
+        '\n';
+      const result = await scanTree({ 'README.md': readme });
+      expect(credRows(result, 'README.md')).toEqual([]);
+    });
+
     it('and a placeholder earlier in the file does not hide a real token after it', async () => {
       const token = githubToken('e:after');
       const readme = placeholderDoc('Readme') + `\nGITHUB_TOKEN=${token}\n`;
@@ -404,10 +438,34 @@ describe('#1027: the document and placeholder predicates', () => {
     expect(isPlaceholderCredentialBody('0'.repeat(36))).toBe(true);
     expect(isPlaceholderCredentialBody('aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789')).toBe(true);
     expect(isPlaceholderCredentialBody(`zz${'klmnopqrstuvwxyz'}zz`)).toBe(true);
-    expect(isPlaceholderCredentialBody(`${seeded('p:fake', 10)}fake${seeded('p:fake2', 10)}`)).toBe(true);
+    expect(isPlaceholderCredentialBody(`${seeded('p:fake', 10)}_fake_${seeded('p:fake2', 10)}`)).toBe(true);
     expect(isPlaceholderCredentialBody(seeded('p:real', 36))).toBe(false);
     // Fifteen characters of the ordered run are not enough.
     expect(isPlaceholderCredentialBody(`Q${'abcdefghijklmno'}Q${seeded('p:short', 10)}`)).toBe(false);
+  });
+
+  it('reads a fixture word as a placeholder only as the whole body or a delimited part of it', () => {
+    const a = seeded('p:part-a', 10);
+    const b = seeded('p:part-b', 10);
+    for (const word of ['FAKE', 'EXAMPLE', 'PLACEHOLDER', 'TEST', 'DUMMY', 'SAMPLE', 'XXX']) {
+      for (const spelled of [word, word.toLowerCase(), word[0] + word.slice(1).toLowerCase()]) {
+        // The whole body, its start, its end, or between delimiters.
+        expect(isPlaceholderCredentialBody(spelled), spelled).toBe(true);
+        expect(isPlaceholderCredentialBody(`${spelled}${a}`), `${spelled}${a}`).toBe(true);
+        expect(isPlaceholderCredentialBody(`${a}${spelled}`), `${a}${spelled}`).toBe(true);
+        expect(isPlaceholderCredentialBody(`${a}_${spelled}_${b}`), `${a}_${spelled}_${b}`).toBe(true);
+        expect(isPlaceholderCredentialBody(`${a}-${spelled}-${b}`), `${a}-${spelled}-${b}`).toBe(true);
+        // Inside a random run, or delimited on one side only, it is not.
+        expect(isPlaceholderCredentialBody(`${a}${spelled}${b}`), `${a}${spelled}${b}`).toBe(false);
+        expect(isPlaceholderCredentialBody(`${a}_${spelled}${b}`), `${a}_${spelled}${b}`).toBe(false);
+        expect(isPlaceholderCredentialBody(`${a}${spelled}_${b}`), `${a}${spelled}_${b}`).toBe(false);
+      }
+    }
+    expect(isPlaceholderCredentialBody(`${a}-xxxx-xxxx`)).toBe(true);
+    expect(isPlaceholderCredentialBody('YOUR_API_KEY')).toBe(true);
+    expect(isPlaceholderCredentialBody(`${a}_your_key`)).toBe(true);
+    expect(isPlaceholderCredentialBody(`${a}YOUR_${b}`)).toBe(false);
+    expect(isPlaceholderCredentialBody('<YOUR_API_KEY>')).toBe(true);
   });
 
   it('removes the vendor prefix first, so a Stripe test key is not a placeholder by its prefix', () => {
