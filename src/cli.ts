@@ -1632,8 +1632,11 @@ interface UnifiedCheckDisplayOptions {
    * The target `check` takes to scan this artifact again, cited in Next Steps
    * instead of `name` when `name` is a label `check` does not accept: a URL
    * scan is named `gitlab.com/<org>/<repo>` or after the file it downloaded,
-   * and `check` refuses both. Unlike `nextStepsTarget`, it keeps the full
-   * project audit hint.
+   * and `check` refuses both. A GitHub repository whose name holds a dot is
+   * named `<org>/<repo>`, which `check` refuses too, and a PyPI package is
+   * named without its `pip:` prefix, which `check` looks up on npm. Unlike
+   * `nextStepsTarget`, it keeps the full project audit hint. The registry-only
+   * render cites it on its `Fresh scan` line.
    */
   checkTarget?: string;
   /**
@@ -1857,22 +1860,28 @@ function paintNotFoundTone(tone: NotFoundTone, s: string): string {
  * `citationTarget`'s `<dir>`: a placeholder stays a correct instruction, and a
  * command naming bytes the reader cannot see does not.
  */
-function buildRegistryCheckCtas(registry: RegistryTrustData): NextStepsCta[] {
+function buildRegistryCheckCtas(registry: RegistryTrustData, checkTarget?: string): NextStepsCta[] {
   const ctas: NextStepsCta[] = [];
   const normalized = normalizeTrustVerdict(registry.verdict);
   const meterGate = mapScanStatusForMeter(registry.scanStatus);
   const isUnscanned = meterGate === undefined;
+  // #956 — the record's name is not always a target `check` takes for the same
+  // artifact: a PyPI package is stored without the `pip:` prefix `check` needs
+  // (a bare name is looked up on npm), and a GitHub repository whose name holds
+  // a dot is not read as `<org>/<repo>`. The caller that knows the target
+  // passes it; it goes through the same citation form as the name.
+  const target = checkTarget ?? registry.name;
 
   if (isUnscanned || registry.trustLevel <= 2 || normalized === 'blocked' || normalized === 'warning') {
     ctas.push({
       label: 'Fresh scan',
-      command: `${CLI_PREFIX} check ${citationPath(registry.name) ?? '<name>'}`,
+      command: `${CLI_PREFIX} check ${citationPath(target) ?? '<name>'}`,
       primary: true,
     });
   } else {
     ctas.push({
       label: 'Fresh scan',
-      command: `${CLI_PREFIX} check ${citationPath(registry.name) ?? '<name>'}`,
+      command: `${CLI_PREFIX} check ${citationPath(target) ?? '<name>'}`,
       primary: true,
     });
   }
@@ -1897,6 +1906,7 @@ function renderRegistryOnlyCheck(
   registry: RegistryTrustData,
   sourceLabel?: string,
   version?: string,
+  checkTarget?: string,
 ): void {
   const CHECK_LABEL_WIDTH = 10;
   const scanStatusForMeter = mapScanStatusForMeter(registry.scanStatus);
@@ -1952,7 +1962,7 @@ function renderRegistryOnlyCheck(
   // Next steps
   if (!globalCiMode) {
     console.log(`\n  ${colors.dim}──${RESET()} ${colors.bold}Next Steps${RESET()} ${colors.dim}${'─'.repeat(49)}${RESET()}`);
-    const { lines } = renderNextSteps({ ctas: buildRegistryCheckCtas(registry) });
+    const { lines } = renderNextSteps({ ctas: buildRegistryCheckCtas(registry, checkTarget) });
     for (const l of lines) {
       const bullet = l.tone === 'good' ? `${colors.green}${l.bullet}${RESET()}` : `${colors.cyan}${l.bullet}${RESET()}`;
       const label = l.tone === 'good' ? `${colors.bold}${l.label}${RESET()}` : `${colors.cyan}${l.label}${RESET()}`;
@@ -1980,7 +1990,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
   // (which spawns HMA). Closes F5 for this path; the Trust meter gating
   // (F6) lives inside renderCheckBlock itself.
   if (registry?.found && !localScan && !nanomindScan) {
-    renderRegistryOnlyCheck(name, registry, sourceLabel, version);
+    renderRegistryOnlyCheck(name, registry, sourceLabel, version, opts.checkTarget);
     return;
   }
 
@@ -15263,6 +15273,15 @@ async function checkGitHubRepo(
 ): Promise<void> {
   const { org, repo, cloneUrl } = parseGitHubTarget(target);
   const displayName = `${org}/${repo}`;
+  // #956 — the target Next Steps cites for this repository. `<org>/<repo>` is
+  // kept where `check` reads it as a GitHub repository. It does not when the
+  // name holds a dot (`next.js`): `check` refuses that as a skill identifier,
+  // so the line names the repository's URL instead. A name that itself ends in
+  // `.git` is cited by its clone URL, because `check` drops one `.git` from the
+  // end of a URL and would otherwise read a different name.
+  const checkTarget = looksLikeGitHubRepo(displayName)
+    ? displayName
+    : repo.endsWith('.git') ? cloneUrl : `https://github.com/${displayName}`;
 
   // Fetch registry data in parallel with clone (unless --no-registry).
   // One query; the clone path reads the record-or-null view of the same answer.
@@ -15279,7 +15298,7 @@ async function checkGitHubRepo(
         writeJsonStdout({ ...result.data, source: 'registry' });
         return;
       }
-      displayUnifiedCheck({ name: displayName, sourceLabel: 'GitHub', registry: result.data, verbose: !!options.verbose, usedAnalm: resolveNanomindFlag(options) });
+      displayUnifiedCheck({ name: displayName, checkTarget, sourceLabel: 'GitHub', registry: result.data, verbose: !!options.verbose, usedAnalm: resolveNanomindFlag(options) });
       return;
     }
     if (result.status === 'error') {
@@ -15421,6 +15440,7 @@ async function checkGitHubRepo(
     // Display results using unified display
     displayUnifiedCheck({
       name: displayName,
+      checkTarget,
       sourceLabel: 'GitHub',
       remote: true,
       projectType: result.projectType,
@@ -15535,6 +15555,10 @@ async function checkPyPiPackage(
 ): Promise<void> {
   // Strip prefix to get the bare package name
   const name = target.replace(/^(pip|pypi):/, '');
+  // #956 — Next Steps cites the package as it was typed, with its prefix:
+  // `check` looks a bare name up on npm, which is another package, and refuses
+  // one that holds a dot.
+  const checkTarget = target;
 
   // Fetch registry data in parallel with download+scan (unless --no-registry).
   // Mirrors the checkNpmPackage pattern (line ~9271) so both ecosystems share
@@ -15563,7 +15587,7 @@ async function checkPyPiPackage(
         writeJsonStdout({ ...result.data, source: 'registry' });
         return;
       }
-      displayUnifiedCheck({ name, registry: result.data, verbose: !!options.verbose, usedAnalm: resolveNanomindFlag(options) });
+      displayUnifiedCheck({ name, checkTarget, registry: result.data, verbose: !!options.verbose, usedAnalm: resolveNanomindFlag(options) });
       return;
     }
     if (result.status === 'error') {
@@ -15772,6 +15796,7 @@ async function checkPyPiPackage(
 
     displayUnifiedCheck({
       name,
+      checkTarget,
       sourceLabel: 'PyPI',
       remote: true,
       projectType: result.projectType,
