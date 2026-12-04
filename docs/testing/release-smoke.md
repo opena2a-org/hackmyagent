@@ -28,15 +28,16 @@ npx vitest run __tests__/nanomind-core/benign-fp-regression.test.ts
 # Expected: 10 tests pass, FPR = 0/10 = 0%
 ```
 
-Then the classifier pin check, which needs the network. It downloads the three
-model files at the pinned model commit and compares each with the size and
-sha256 pinned in `src/nanomind-core/inference/tme-classifier.ts`. No other test
-reads the real files, so a mistyped pin passes the suite and fails only on a
-user's download:
+Then the classifier pin check. It compares the size and sha256 of each of the
+three model files pinned in `src/nanomind-core/inference/tme-classifier.ts`
+with the record of the model repository at the pinned commit kept under
+`__tests__/fixtures/model-pinned-commit/`. A mistyped pin, or a new commit with
+no record, would otherwise pass the suite and fail only on a user's download.
+It needs no network and runs in `npm test` as well:
 
 ```bash
-HMA_VERIFY_MODEL_PINS=1 npx vitest run __tests__/nanomind-core/tme-classifier-pinned-revision.test.ts
-# Expected: 1 passed (skipped when HMA_VERIFY_MODEL_PINS is not set)
+npx vitest run __tests__/nanomind-core/tme-classifier-pinned-revision.test.ts
+# Expected: 1 passed
 ```
 
 Then the corpus gate, which is BLOCKING. It runs the built CLI over every fixture in the

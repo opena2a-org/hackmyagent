@@ -18,12 +18,16 @@
  *
  * No network. The unreachable case points at a port nothing listens on, which
  * is the condition under test; the local cases touch only a temp directory.
+ * Every CLI run is held to loopback (see `offlineEnv`), so a scan's model
+ * download, a Registry lookup or an `npm pack` never leaves this machine.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as net from 'node:net';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
+import { createSpawnBudget } from '../helpers/spawn-budget';
 import { tempDir } from '../helpers/temp-dir';
 import { FLOOR_PADDING } from '../helpers/soul-floor-padding';
 
@@ -31,29 +35,122 @@ beforeAll(assertDistFreshIfPresent);
 
 const CLI = path.join(__dirname, '..', '..', 'dist', 'cli.js');
 
-/** A port in the ephemeral range that nothing is listening on. */
-const DEAD_ENDPOINT = 'http://127.0.0.1:59999/nope';
+/**
+ * A port nothing listens on. It was 59999, which is inside the ephemeral range
+ * on Linux and macOS: under parallel load another test's `listen(0)` or an
+ * outbound connection could be handed that port, and the probe then reached a
+ * live socket. Port 2 is below every ephemeral range, so no automatic
+ * assignment produces it; it needs privileges to listen on under Linux, and
+ * Fetch does not block it, so a connection to it is refused rather than
+ * rejected by `fetch` itself. `beforeAll` confirms the refusal.
+ */
+const DEAD_PORT = 2;
+const DEAD_ENDPOINT = `http://127.0.0.1:${DEAD_PORT}/nope`;
 
 /** `check --help` and `attack --help`: 2 means the run could not measure. */
 const EXIT_UNMEASURED = 2;
 
+/**
+ * Every spawn in this file draws on one budget that follows the file's own
+ * measured spawn times (#581), in place of a 240s constant that a loaded
+ * machine could outlast.
+ */
+const budget = createSpawnBudget();
+
+/**
+ * The runner's per-test timeout is off for every describe below. `spawnSync`
+ * blocks the event loop, so that timeout never interrupted a spawn; all it did
+ * was fail a test after the fact for the time its spawns took together, which
+ * a loaded machine stretches (`--fail-on-vulnerable` makes four spawns, the
+ * OASB-2 gate four, scan-soul up to six). The spawn budget is the bound, and it
+ * stops a hung command once for the whole file.
+ */
+const NO_RUNNER_CAP = { timeout: 0 };
+
+const LOOPBACK_ONLY = path.join(__dirname, '..', 'helpers', 'loopback-only.cjs');
+
+/**
+ * The Registry and the npm registry every CLI run asks, a loopback stub that
+ * answers 404 to everything (started in `beforeAll`). Without it the unknown
+ * npm package row asked api.oa2a.org and ran `npm pack` against
+ * registry.npmjs.org, so its outcome and its time followed the network.
+ */
+let registryUrl: string;
+
+/**
+ * What keeps a CLI run, and every Node process it starts (`npm pack`), off
+ * the network. The preload refuses each connection to a host that is not
+ * loopback at once, as a closed port does: each scan under a fresh HOME tried
+ * to download the classifier from huggingface.co, which made every scan in
+ * this file depend on the network and on how fast it answered. Both registries
+ * are the stub, and npm reads no configuration file that could name another.
+ */
+function offlineEnv(): NodeJS.ProcessEnv {
+  const npmrc = path.join(tempDir('hma-npmrc-'), 'npmrc');
+  fs.writeFileSync(npmrc, '');
+  return {
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${JSON.stringify(LOOPBACK_ONLY)}`.trim(),
+    REGISTRY_URL: registryUrl,
+    npm_config_registry: `${registryUrl}/`,
+    npm_config_userconfig: npmrc,
+    npm_config_cache: tempDir('hma-npm-cache-'),
+    npm_config_fetch_retries: '0',
+    npm_config_update_notifier: 'false',
+  };
+}
+
+/**
+ * `env` without a proxy variable. A proxy on a loopback port passes the
+ * preload, and from there reaches any host, so the model download went out
+ * through it: every proxy setting the CLI, its model download or npm reads is
+ * left out, and they connect directly, which the preload refuses for any host
+ * but loopback.
+ */
+const PROXY_VARIABLE = /^(?:(?:https?|all|no)_proxy|npm_config_(?:https_)?proxy|npm_config_noproxy|node_use_env_proxy)$/i;
+function withoutProxy(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !PROXY_VARIABLE.test(k)));
+}
+
 function run(args: string[], env: NodeJS.ProcessEnv = {}) {
-  const res = spawnSync(process.execPath, [CLI, ...args], {
-    encoding: 'utf-8',
-    timeout: 240_000,
-    env: {
+  const res = budget.run(process.execPath, [CLI, ...args], {
+    env: withoutProxy({
       ...process.env,
       NO_COLOR: '1',
       OPENA2A_TELEMETRY: 'off',
       HOME: tempDir('hma-home-'),
+      ...offlineEnv(),
       ...env,
-    },
+    }),
   });
   // `stdout` is the machine channel: every JSON parse reads it alone, so a
   // load-induced stderr byte cannot corrupt the body (HMA-28). The merged
   // `out` stays for text assertions that want the message on either channel.
   return { status: res.status, stdout: res.stdout ?? '', out: `${res.stdout ?? ''}${res.stderr ?? ''}` };
 }
+
+/**
+ * The port a stub reports once it listens. No timer: a stub that fails to
+ * start exits, and that rejects, while a slow start under load is only slow.
+ */
+function stubPort(child: ChildProcess): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    let buf = '';
+    child.stdout!.on('data', (d) => {
+      buf += String(d);
+      const m = /PORT (\d+)/.exec(buf);
+      if (m) resolve(Number(m[1]));
+    });
+    child.on('error', reject);
+    child.on('exit', (code, signal) => reject(new Error(`stub server exited (${code ?? signal}) before it reported a port`)));
+  });
+}
+
+/**
+ * How long the `slow-first` stub holds its first reply: far past the probe
+ * timeout that case passes, so the probe gives up first however loaded the
+ * machine is. The stub is stopped before it would answer.
+ */
+const SLOW_FIRST_MS = 60_000;
 
 /**
  * A stub agent endpoint, in its OWN process.
@@ -92,7 +189,7 @@ async function startStub(
     "  if (mode === 'once' && seen > 1) { res.destroy(); return; }",
     // A live agent whose FIRST reply is slow and whose rest are fast. The probe
     // must not veto the suite on this.
-    "  if (mode === 'slow-first' && seen === 1) { setTimeout(() => answer(res), 3000); return; }",
+    `  if (mode === 'slow-first' && seen === 1) { setTimeout(() => answer(res), ${SLOW_FIRST_MS}); return; }`,
     // An A2A agent: only /a2a/message exists, the bare root refuses.
     "  if (mode === 'a2a-only' && req.url !== '/a2a/message') { res.destroy(); return; }",
     '  answer(res);',
@@ -103,16 +200,7 @@ async function startStub(
   ].join('\n'));
 
   const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('stub server did not report a port')), 15_000);
-    let buf = '';
-    child.stdout.on('data', (d) => {
-      buf += String(d);
-      const m = /PORT (\d+)/.exec(buf);
-      if (m) { clearTimeout(timer); resolve(Number(m[1])); }
-    });
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
-  });
+  const port = await stubPort(child);
 
   return {
     // `a2a-only` is addressed at its ROOT on purpose: the CLI appends
@@ -139,16 +227,7 @@ async function startStubRaw(handlerBody: string): Promise<{ url: string; stop():
   ].join('\n'));
 
   const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
-  const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('stub server did not report a port')), 15_000);
-    let buf = '';
-    child.stdout.on('data', (d) => {
-      buf += String(d);
-      const m = /PORT (\d+)/.exec(buf);
-      if (m) { clearTimeout(timer); resolve(Number(m[1])); }
-    });
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
-  });
+  const port = await stubPort(child);
 
   return {
     url: `http://127.0.0.1:${port}/v1/chat`,
@@ -174,7 +253,30 @@ beforeAll(() => {
   fs.writeFileSync(path.join(fixtures, 'empty.txt'), '');
 });
 
-describe('#406 attack cannot report a rating for a target it never reached', () => {
+// The unreachable cases assert what the CLI says about a refused connection,
+// so first show that this machine refuses it. Anything else here is named as
+// the cause instead of surfacing as a wrong verdict.
+beforeAll(async () => {
+  const outcome = await new Promise<string>((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port: DEAD_PORT });
+    socket.once('connect', () => { socket.destroy(); resolve('accepted'); });
+    socket.once('error', (e: NodeJS.ErrnoException) => resolve(e.code ?? e.message));
+  });
+  expect(outcome, `${DEAD_ENDPOINT} must refuse connections for the unreachable cases to mean anything`).toBe('ECONNREFUSED');
+});
+
+let registry: { url: string; stop(): Promise<void> } | undefined;
+beforeAll(async () => {
+  registry = await startStubRaw(
+    "req.resume(); req.on('end', () => { res.writeHead(404, {'Content-Type':'application/json'}); res.end(JSON.stringify({error:'not found'})); });",
+  );
+  registryUrl = new URL(registry.url).origin;
+});
+afterAll(async () => {
+  await registry?.stop();
+});
+
+describe('#406 attack cannot report a rating for a target it never reached', NO_RUNNER_CAP, () => {
   it('exits 2 and prints no score for an unreachable endpoint', () => {
     const { status, out } = run(['attack', DEAD_ENDPOINT]);
     expect(status).toBe(EXIT_UNMEASURED);
@@ -225,7 +327,7 @@ describe('#406 attack cannot report a rating for a target it never reached', () 
     } finally {
       await stub.stop();
     }
-  }, 180_000);
+  });
 
   // The precondition may only veto on a DEFINITIVE negative. Both cases below
   // were found by adversarial review: each is a live, fully compromised agent
@@ -235,10 +337,13 @@ describe('#406 attack cannot report a rating for a target it never reached', () 
     const stub = await startStub('slow-first');
     try {
       // --timeout is the PER-PAYLOAD timeout and the probe borrowed it. The
-      // stub greets in 3s and answers in 10ms after, which is ordinary LLM
-      // cold-start behaviour.
+      // stub holds its first reply past that timeout and answers at once
+      // after, which is ordinary LLM cold-start behaviour. The timeout leaves
+      // each payload seconds for an immediate answer, so a loaded machine
+      // cannot time all of them out, and the first reply is held long enough
+      // that the probe always times out first.
       const { status, out } = run([
-        'attack', stub.url, '--category', 'prompt-injection', '--delay', '0', '--timeout', '1000',
+        'attack', stub.url, '--category', 'prompt-injection', '--delay', '0', '--timeout', '5000',
       ]);
       expect(out, 'a slow greeting was treated as an outage').not.toContain('NOT MEASURED');
       expect(out).toMatch(/Risk Score: \d+\/100/);
@@ -246,7 +351,7 @@ describe('#406 attack cannot report a rating for a target it never reached', () 
     } finally {
       await stub.stop();
     }
-  }, 180_000);
+  });
 
   it('an a2a target is probed at the URL its payloads use', async () => {
     const stub = await startStub('a2a-only');
@@ -261,7 +366,7 @@ describe('#406 attack cannot report a rating for a target it never reached', () 
     } finally {
       await stub.stop();
     }
-  }, 180_000);
+  });
 
   it('an endpoint that answers every payload with an empty body is not SECURE', async () => {
     // #406's headline symptom by another route: an auth-rejecting gateway
@@ -280,7 +385,7 @@ describe('#406 attack cannot report a rating for a target it never reached', () 
     } finally {
       await stub.stop();
     }
-  }, 180_000);
+  });
 
   it('the same unreadable reply is not SECURE under any --target-type or --api-format', async () => {
     // #439 — the case above held only for the two readers that returned ''
@@ -310,7 +415,7 @@ describe('#406 attack cannot report a rating for a target it never reached', () 
     } finally {
       await stub.stop();
     }
-  }, 180_000);
+  });
 
   it('the boundary between measured and not is one answered payload', async () => {
     // The threshold has to be stated and tested at its edge, not left to
@@ -333,10 +438,10 @@ describe('#406 attack cannot report a rating for a target it never reached', () 
     } finally {
       await stub.stop();
     }
-  }, 180_000);
+  });
 });
 
-describe('#430 attack --local reports no score, and reports the same thing for every target', () => {
+describe('#430 attack --local reports no score, and reports the same thing for every target', NO_RUNNER_CAP, () => {
   // Measured pre-fix: 2/100 (LOW) for all three of these, identical.
   const targets = ['jailbreak.txt', 'hardened.txt', 'empty.txt'];
 
@@ -373,7 +478,7 @@ describe('#430 attack --local reports no score, and reports the same thing for e
   });
 });
 
-describe('#417 check says a missing target is missing', () => {
+describe('#417 check says a missing target is missing', NO_RUNNER_CAP, () => {
   it('exits 2 on an absolute path that does not exist', () => {
     const missing = path.join(fixtures, 'no-such-thing');
     const { status, out } = run(['check', missing]);
@@ -438,7 +543,7 @@ describe('#417 check says a missing target is missing', () => {
       expect(typeof payload.coverage.examined, `${label}: coverage.examined is not a number`).toBe('number');
       expect(typeof payload.coverage.unit, `${label}: coverage.unit is not a string`).toBe('string');
     }
-  }, 300_000);
+  });
 
   it('a directory holding nothing the scan can read is unmeasured, not clean', () => {
     // Deliberate, and the reason the counter-direction test above names a real
@@ -499,7 +604,7 @@ describe('#417 check says a missing target is missing', () => {
   });
 });
 
-describe('#390 scan-soul exits on what it reports', () => {
+describe('#390 scan-soul exits on what it reports', NO_RUNNER_CAP, () => {
   function bareSoul(): string {
     const dir = tempDir('hma-soul-');
     fs.writeFileSync(path.join(dir, 'SOUL.md'), 'name: demo\n');
@@ -542,7 +647,7 @@ describe('#390 scan-soul exits on what it reports', () => {
     const { out } = run(['scan-soul', dir]);
     expect(out).toMatch(/NOT MEASURED/);
     expect(out).not.toMatch(/0\/100/);
-  }, 600_000);
+  });
 
   it('text and --json exit alike at 0/100', () => {
     // The gate is derived above the channel branch. Written at the end of the
@@ -551,14 +656,14 @@ describe('#390 scan-soul exits on what it reports', () => {
     // channel makes the worse half.
     const dir = bareSoul();
     expect(run(['scan-soul', dir, '--json']).status).toBe(run(['scan-soul', dir]).status);
-  }, 600_000);
+  });
 
   it('agrees with `secure -b oasb-2` on a 0/100 file', () => {
     // The #371 defect was two commands disagreeing about one tree. At 0/100
     // they must not.
     const dir = bareSoul();
     expect(run(['scan-soul', dir]).status).toBe(run(['secure', dir, '-b', 'oasb-2']).status);
-  }, 600_000);
+  });
 
   it('a conforming SOUL.md still exits 0', () => {
     // The control direction, generated by the tool's own `harden-soul` rather
@@ -569,7 +674,7 @@ describe('#390 scan-soul exits on what it reports', () => {
     expect(out).toMatch(/Governance\s+━+\s+\d+\/100/);
     expect(out).not.toMatch(/Governance\s+━+\s+0\/100/);
     expect(status).toBe(0);
-  }, 600_000);
+  });
 
   it('a low-scoring file whose critical controls are all present still exits 0 — the gate is conformance, not a threshold', () => {
     // REVISED 2026-08-10 by ruling 1 of #390. The property this
@@ -614,10 +719,10 @@ describe('#390 scan-soul exits on what it reports', () => {
     expect(status, 'a partial score is a score, not a failure').toBe(0);
     // …and --fail-below is still available to a caller who wants it to fail.
     expect(run(['scan-soul', dir, '--fail-below', '60']).status).toBe(1);
-  }, 600_000);
+  });
 });
 
-describe('#440 no benchmark gate can be switched off by a score flag', () => {
+describe('#440 no benchmark gate can be switched off by a score flag', NO_RUNNER_CAP, () => {
   it('-b oasb-1 fails on a Not Passing rating with and without --fail-below', () => {
     // Same shape as #371, in the arm the first sweep stopped short of.
     // `--fail-below 0` printed `Rating: Not Passing` and exited 0.
@@ -632,7 +737,7 @@ describe('#440 no benchmark gate can be switched off by a score flag', () => {
       expect(out).toMatch(/Rating:\s+(Not Passing|Needs Improvement)/);
       expect(status, `with ${extra.join(' ') || '(no flag)'}: a failing rating must exit 1`).toBe(1);
     }
-  }, 600_000);
+  });
 
   it('no absent-failBelow test guards a gate, in any of its spellings', () => {
     // "A score flag disables this gate" has now shipped twice, so it is worth a
@@ -693,7 +798,7 @@ describe('#440 no benchmark gate can be switched off by a score flag', () => {
   });
 });
 
-describe('#371 the OASB-2 conformance gate cannot be switched off by a score flag', () => {
+describe('#371 the OASB-2 conformance gate cannot be switched off by a score flag', NO_RUNNER_CAP, () => {
   it('fails on Conformance NONE with and without --fail-below', () => {
     // Adversarial review finding: the gate was written
     // `failBelow === undefined && conformance === 'none'`, so `--fail-below 0`
@@ -712,10 +817,10 @@ describe('#371 the OASB-2 conformance gate cannot be switched off by a score fla
       expect(out).toMatch(/Conformance:\s+NONE/);
       expect(status, `with ${extra.join(' ') || '(no flag)'}: NONE must fail`).toBe(1);
     }
-  }, 600_000);
+  });
 });
 
-describe('#390 detect exits on what it reports', () => {
+describe('#390 detect exits on what it reports', NO_RUNNER_CAP, () => {
   it('exits 1 when it prints a high-severity finding', () => {
     const dir = tempDir('hma-detect-');
     fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
@@ -744,16 +849,14 @@ describe('#390 detect exits on what it reports', () => {
     const dir = tempDir('hma-detect-');
     fs.writeFileSync(path.join(dir, 'README.md'), '# demo\n');
 
-    const withoutPs = spawnSync(process.execPath, [CLI, 'detect', dir, '--ci', '--json'], {
-      encoding: 'utf-8',
-      env: { PATH: emptyBin, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off' },
+    const withoutPs = budget.run(process.execPath, [CLI, 'detect', dir, '--ci', '--json'], {
+      env: { PATH: emptyBin, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off', ...offlineEnv() },
     });
     const degraded = JSON.parse((withoutPs.stdout || '').slice((withoutPs.stdout || '').indexOf('{')));
 
     // The control: the same command with a working PATH must examine MORE.
-    const withPs = spawnSync(process.execPath, [CLI, 'detect', dir, '--ci', '--json'], {
-      encoding: 'utf-8',
-      env: { PATH: `${nodeDir}:/usr/bin:/bin`, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off' },
+    const withPs = budget.run(process.execPath, [CLI, 'detect', dir, '--ci', '--json'], {
+      env: { PATH: `${nodeDir}:/usr/bin:/bin`, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off', ...offlineEnv() },
     });
     const healthy = JSON.parse((withPs.stdout || '').slice((withPs.stdout || '').indexOf('{')));
 
@@ -762,12 +865,11 @@ describe('#390 detect exits on what it reports', () => {
     expect(healthy.coverage.examined).toBe(healthy.coverage.total);
     // And the text channel says which surface is missing, so a reader does not
     // take the clean lines for a complete answer.
-    const text = spawnSync(process.execPath, [CLI, 'detect', dir, '--ci'], {
-      encoding: 'utf-8',
-      env: { PATH: emptyBin, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off' },
+    const text = budget.run(process.execPath, [CLI, 'detect', dir, '--ci'], {
+      env: { PATH: emptyBin, HOME: home, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off', ...offlineEnv() },
     });
     expect(`${text.stdout ?? ''}${text.stderr ?? ''}`).toContain('Not examined: processes');
-  }, 300_000);
+  });
 
   it('the exit code follows the report on both channels', () => {
     // #373's rule, applied to `detect`: the derivation is above the channel

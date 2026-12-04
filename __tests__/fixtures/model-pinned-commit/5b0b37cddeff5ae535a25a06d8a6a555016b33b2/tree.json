@@ -1,0 +1,92 @@
+[
+  {
+    "type": "file",
+    "oid": "3f230f6c33ec8eb6f6a109ad1be139c8b30f8a3e",
+    "size": 1627,
+    "path": ".gitattributes"
+  },
+  {
+    "type": "file",
+    "oid": "feea3f127534f1d1b28b4eb28ded6938434b9db3",
+    "size": 9527,
+    "path": "README.md"
+  },
+  {
+    "type": "file",
+    "oid": "e07e6edad5ce3fc89fffca99f95b8d32be3fad2d",
+    "size": 801,
+    "path": "config.json"
+  },
+  {
+    "type": "file",
+    "oid": "88eb5a777455eca7fa3965b75106285355a4f10d",
+    "size": 8376870,
+    "lfs": {
+      "oid": "d74ef922b13d5c99cae3d984aad72ab62582fa6d05c583264784da83545772df",
+      "size": 8376870,
+      "pointerSize": 132
+    },
+    "xetHash": "a758aef22c6d3df4b23642f2b91f534cc8d972515ba9b27e9874fe8a9f214371",
+    "path": "nanomind-tme-classifier.npz"
+  },
+  {
+    "type": "file",
+    "oid": "f24ae321887d5fdafd1af0798ab373dfc58b57ce",
+    "size": 7338803,
+    "lfs": {
+      "oid": "811b88559a64e7113f956cb63ec347f665691c6800a97f4c137dad207e6029b6",
+      "size": 7338803,
+      "pointerSize": 132
+    },
+    "xetHash": "50f6139ebcadc044fcbe9f1b85d86789af4a98943e27be48ff2062a6b873cc32",
+    "path": "nanomind-tme.bin"
+  },
+  {
+    "type": "file",
+    "oid": "31a61a565c48e90e7497e555af2d55905335aad8",
+    "size": 142990,
+    "lfs": {
+      "oid": "1c9c6db00385e0e871ee6d2508d90a3210eddd4abf45365151fb859d8abab9eb",
+      "size": 142990,
+      "pointerSize": 131
+    },
+    "xetHash": "a1cc57f1125ad49b9aa12a16268ec79099ed4a47058916e56ba40af393efbcbe",
+    "path": "nanomind-tme.onnx"
+  },
+  {
+    "type": "file",
+    "oid": "973a6bf686408e3a95e2b433555e171180a6ad8e",
+    "size": 8380416,
+    "lfs": {
+      "oid": "1367c0d3086b8d5c698dc37ae309c3afdb41ffa4d35ecac9b8f1882ffeb1d018",
+      "size": 8380416,
+      "pointerSize": 132
+    },
+    "xetHash": "391b3cf7e3998e0f6e3f5d2c54c6a94055b0ecb8aca01cb940d41f91c8c673e1",
+    "path": "nanomind-tme.onnx.data"
+  },
+  {
+    "type": "file",
+    "oid": "162e3b7185f15cca74422e9bedb9b4e0a56e6b99",
+    "size": 374,
+    "path": "nanomind-version.json"
+  },
+  {
+    "type": "file",
+    "oid": "952229d378998257422225385631ea4df2ecff1d",
+    "size": 168639,
+    "path": "tokenizer.json"
+  },
+  {
+    "type": "file",
+    "oid": "5b598c93f40747070078a62aa78435d357504755",
+    "size": 40043864,
+    "lfs": {
+      "oid": "0a91aba6b5f00c56632905c350b590298fb2d45c0cf28ade64979eb39c52a481",
+      "size": 40043864,
+      "pointerSize": 133
+    },
+    "xetHash": "a403043850ac02834795a20a2aedaf77d183a12c836052b7763e30527e405ec0",
+    "path": "weights.json"
+  }
+]
