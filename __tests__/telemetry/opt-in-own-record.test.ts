@@ -4,15 +4,17 @@
  *
  *   (a) A yes records when it was given (`consentedAt`, ISO-8601) and the
  *       consent version (`consentVersion`, '1.0' unless the file already names
- *       one); a no sets `enabled` to false and clears `consentedAt`. Every
- *       other key already in the file is kept.
+ *       one); a no sets `enabled` to false and records when it was given
+ *       in `consentedAt` too. Every other key already in the file is kept.
  *   (b) A config directory that does not exist yet is created private
  *       (0o700) by the first write, and the file is 0o600.
  *   (c) Reading the setting from the built module loads no copy of the shared
  *       opena2a config package: not one installed beside hackmyagent, and not
  *       one that only NODE_PATH reaches, as in a consumer tree that hoists it.
- *   (d) An explicit no in the file means no tip, with or without a dismissal
- *       recorded.
+ *   (d) An explicit no in the file (enabled false with `consentedAt` set)
+ *       means no tip, with or without a dismissal recorded. Enabled false
+ *       with `consentedAt` null, which earlier versions wrote for a user who
+ *       never answered, is undecided.
  *   (e) A file whose JSON value is not an object (null, an array, a string, a
  *       number, true) reads as empty: the setting reads as not configured
  *       without a throw, no tip is due, and the scan count writes an object
@@ -117,7 +119,7 @@ describe('(a) the consent record hackmyagent writes', () => {
     expect(after.contribute.consentVersion).toBe('2.0');
   });
 
-  it('a no sets enabled to false, clears consentedAt, and keeps every other key', () => {
+  it('a no sets enabled to false, records consentedAt inside the call window, and keeps every other key', () => {
     const file = useHome(tempDir('hma-optin-a-'));
     const before = {
       version: 1,
@@ -128,11 +130,19 @@ describe('(a) the consent record hackmyagent writes', () => {
     };
     writeConfig(file, before);
 
+    const windowStart = Date.now();
     saveContributeChoice(false);
+    const windowEnd = Date.now();
 
     const after = readConfig(file);
     expect(after.contribute.enabled).toBe(false);
-    expect(after.contribute.consentedAt).toBeNull();
+    // The time of the answer is what tells a no apart from the unanswered
+    // `enabled: false, consentedAt: null` earlier versions wrote.
+    expect(typeof after.contribute.consentedAt).toBe('string');
+    expect(new Date(after.contribute.consentedAt).toISOString()).toBe(after.contribute.consentedAt);
+    const answeredAt = Date.parse(after.contribute.consentedAt);
+    expect(answeredAt).toBeGreaterThanOrEqual(windowStart);
+    expect(answeredAt).toBeLessThanOrEqual(windowEnd);
     // The record names the consent version whichever way the choice went.
     expect(after.contribute.consentVersion).toBe('1.0');
 
@@ -240,7 +250,7 @@ describe('(c) no copy of the shared config package is loaded', () => {
 });
 
 describe('(d) an explicit no in the file means no tip', () => {
-  it('enabled false with no dismissal recorded and a scan count past 3 shows no tip; the same file with no choice does', () => {
+  it('enabled false with consentedAt set, no dismissal recorded and a scan count past 3 shows no tip; the same file with no choice does', () => {
     const file = useHome(tempDir('hma-optin-d-'));
 
     // Control: past the threshold, nothing decided, nothing dismissed.
@@ -248,10 +258,20 @@ describe('(d) an explicit no in the file means no tip', () => {
     expect(shouldPromptContribute()).toBe(true);
 
     writeConfig(file, {
-      contribute: { enabled: false, consentedAt: null, consentVersion: '1.0' },
+      contribute: { enabled: false, consentedAt: '2026-01-02T03:04:05.000Z', consentVersion: '1.0' },
       telemetry: { scanCount: 5, contributePromptDismissedAt: null },
     });
     expect(shouldPromptContribute()).toBe(false);
+  });
+
+  it('enabled false with consentedAt null, as earlier versions wrote unasked, is undecided: the tip is due past 3 scans', () => {
+    const file = useHome(tempDir('hma-optin-d-'));
+
+    writeConfig(file, {
+      contribute: { enabled: false, consentedAt: null, consentVersion: '1.0' },
+      telemetry: { scanCount: 5, contributePromptDismissedAt: null },
+    });
+    expect(shouldPromptContribute()).toBe(true);
   });
 });
 
