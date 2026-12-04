@@ -37,7 +37,7 @@ Artifact → Secure Ingestion → NanoMind Compiler → Signed AST → Analyzers
 | `scope-analyzer.ts` | AST-SCOPE-001 to 004 | Wildcard access and unbounded skill permissions, undeclared permissions, scope mismatch, adversarial configuration directives |
 | `prompt-analyzer.ts` | AST-PROMPT-001 to 004 | Jailbreak susceptibility, capability creep, authority confusion |
 | `code-analyzer.ts` | AST-CODE-001 to 003 | Command injection, unsafe deserialization, path traversal |
-| `stego-analyzer.ts` | UNICODE-STEGO-001, UNICODE-STEGO-004 to 005 | Hidden Unicode (variation selectors, zero-width and bidi characters, tag characters, homoglyphs); separates emoji and i18n use from payload encoding |
+| `stego-analyzer.ts` | UNICODE-STEGO-001, UNICODE-STEGO-004 to 005 | Hidden Unicode (variation selectors, zero-width and bidi characters, invisible plane-14 characters: Tags block, Variation Selectors Supplement and unassigned code points, homoglyphs); separates emoji and i18n use from payload encoding |
 
 AST-CRED-001 and AST-SCOPE-001 are emitted by both the capability analyzer and the credential or scope analyzer. Weak or missing constraints are reported by the governance analyzer (AST-GOV-002, AST-GOV-003), not the capability analyzer.
 
