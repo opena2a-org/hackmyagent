@@ -153,13 +153,21 @@ export function parseTarget(target: string): ParsedTarget {
   // A schemeless `host/path` scans the host, as 0.33.0 did; the path is not
   // part of what a port scan can use.
   const hostOnly = target.split(/[/?#]/)[0];
-  const hostPort = hostOnly.match(/^\[?([^\]/]+?)\]?(?::(\d{1,5}))?$/);
-  if (!hostPort) {
-    throw new Error(`Cannot parse "${target}" as a target. Give a hostname, an IP address, or an http(s) URL.`);
+  // `host`, `host:port`, `[v6]` or `[v6]:port`. A colon anywhere else is not
+  // part of a hostname: `host:http` or `host:` used to become the DNS name
+  // "host:http", which never resolved, and a live server was reported
+  // unreachable instead of the target being refused.
+  const hostPort = hostOnly.match(/^(?:\[([^\]]+)\]|([^\[\]:]+))(?::(\d{1,5}))?$/);
+  const port = hostPort?.[3] !== undefined ? parseInt(hostPort[3], 10) : undefined;
+  if (!hostPort || (hostPort[1] !== undefined && !net.isIPv6(hostPort[1])) || (port !== undefined && (port < 1 || port > 65535))) {
+    throw new Error(
+      `Cannot parse "${target}" as a target. Give a hostname or IP address, optionally with a port ` +
+        `(host:port, port 1-65535; [IPv6]:port for an IPv6 address), or an http(s) URL.`,
+    );
   }
   return {
-    hostname: hostPort[1],
-    urlPort: hostPort[2] ? parseInt(hostPort[2], 10) : undefined,
+    hostname: hostPort[1] ?? hostPort[2],
+    urlPort: port,
   };
 }
 

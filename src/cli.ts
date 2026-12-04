@@ -8324,16 +8324,27 @@ Detects externally exposed:
   • API keys in responses
   • Debug/admin interfaces
 
+Target: a hostname or IP address, host:port ([IPv6]:port for an IPv6
+address), or an http(s) URL. A port in the target is scanned in place of the
+default ports; -p overrides it.
+
 Scoring: strong (90-100), good (80-89), moderate (70-79), improving (60-69), needs-attention (<60)
-Exit code 1 if critical/high issues found; such a finding also caps the score
-at 69, and the Score line says so when the cap lowers it.
+
+Exit codes:
+  0  a port was tested and no critical/high issue was found
+  1  critical/high issues found; such a finding also caps the score at 69,
+     and the Score line says so when the cap lowers it. A target that cannot
+     be parsed also exits 1.
+  2  NOT MEASURED: the target was unreachable, or no scanned port accepted a
+     connection, so nothing was tested
 
 Examples:
   $ ${CLI_PREFIX} scan example.com
+  $ ${CLI_PREFIX} scan 192.168.1.100:3000
   $ ${CLI_PREFIX} scan 192.168.1.100 -p 3000,8080
   $ ${CLI_PREFIX} scan example.com --verbose
   $ ${CLI_PREFIX} scan example.com --json`)
-  .argument('<target>', 'Target hostname or IP address')
+  .argument('<target>', 'Target hostname or IP address, host:port, or http(s) URL')
   .option('--json', 'Output as JSON (for scripting/CI)')
   .option('-p, --ports <ports>', `Comma-separated ports to scan (default: ${DEFAULT_PORTS.join(',')})`)
   .option('-t, --timeout <ms>', 'Connection timeout in milliseconds', '2000')
@@ -8377,17 +8388,24 @@ Examples:
         });
 
         // Exit 1 on a critical or high finding, whichever channel reports it
-        // (`--help`: "Exit code 1 if critical/high issues found"). #445 — the
+        // (`--help`: exit code 1 if critical/high issues found). #445 — the
         // JSON branch returned before this was checked, so `scan --json` exited
         // 0 on a body holding criticals while `scan` exited 1 on the same run,
         // and a CI job piping the JSON never failed.
         const criticalOrHigh = result.findings.some(
           (f) => f.severity === 'critical' || f.severity === 'high'
         );
+        // No port accepted a connection, so nothing was tested: the target was
+        // unreachable, or it answered with no open port among those scanned.
+        // That run exited 0, the code of a clean scan, so a CI job could not
+        // tell an offline target from a secure one. It settles NOT MEASURED
+        // (exit 2) on every channel, as `attack` does for an unreachable target.
+        const notMeasured = result.openPorts.length === 0 && (result.score < 0 || result.grade === 'N/A');
+        const scanExitCode = criticalOrHigh ? 1 : notMeasured ? EXIT_UNMEASURED : 0;
 
         if (options.json) {
           writeJsonStdout(result);
-          if (criticalOrHigh) await finishWithFindings(1);
+          if (scanExitCode !== 0) await finishWithFindings(scanExitCode);
           return;
         }
 
@@ -8476,8 +8494,11 @@ Examples:
           console.log();
         }
 
-        if (criticalOrHigh) {
-          await finishWithFindings(1);
+        if (scanExitCode !== 0) {
+          if (notMeasured) {
+            console.log(`NOT MEASURED: no port accepted a connection, so nothing was tested. Exit code ${EXIT_UNMEASURED}.\n`);
+          }
+          await finishWithFindings(scanExitCode);
           return;
         }
       } catch (error) {
