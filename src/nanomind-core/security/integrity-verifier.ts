@@ -312,6 +312,18 @@ export function defaultEventChainPath(): string {
   return join(homedir(), '.nanomind', 'integrity-events.jsonl');
 }
 
+// Set when this process has written the stderr line for a failed rotation,
+// and the one for a live log that could not be emptied. Each is written once
+// per process: verifyAll() appends on every start and every scan, and a
+// rotation that fails once fails on each of them.
+let rotationFailureReported = false;
+let restartFailureReported = false;
+
+/** The errno code of a failed file operation, for a stderr line. */
+function errorCode(err: unknown): string {
+  return escapeForDisplay(String((err as NodeJS.ErrnoException)?.code ?? 'unknown error'));
+}
+
 /** Blocks this thread for `ms` milliseconds. */
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -332,6 +344,20 @@ function sleepSync(ms: number): void {
  * handled at its first rotation: past 2 x maxBytes it is removed rather than
  * kept as `<path>.1`; between maxBytes and 2 x maxBytes it is kept, so the
  * two files can total up to 3 x maxBytes until the next rotation.
+ *
+ * When the rotation fails (`<path>.1` is a directory, the directory is not
+ * writable) the log is still bounded, and it drops its oldest events, never
+ * the new one. While the new line keeps the live file within 2 x maxBytes it
+ * is appended, linked to the previous event. The append that would take the
+ * file past 2 x maxBytes empties it in place instead and writes its event as
+ * the first of a new chain (seq 0, the genesis prevHash), as after a
+ * rotation; the events that were in the file are lost and none is kept in
+ * `<path>.1`. The first failed rotation in a process writes one stderr line
+ * that names both paths and that byte count; later ones are silent. A single
+ * event longer than 2 x maxBytes is still written, alone in the file. If the
+ * file cannot be emptied either, the event is appended to it, past the
+ * bound, and one more stderr line says so; if it cannot be written, append()
+ * throws, as it does for any failed write, and returns no event.
  *
  * Processes that share the log (several scans started together under one
  * HOME) take turns: an append holds `<path>.lock` from reading the last event
@@ -361,7 +387,15 @@ export class EventChain {
   /**
    * Append an event. Reads only the tail of the log to link to the previous
    * event, and rotates the log first when this line would exceed maxBytes.
-   * The read, the rotation and the write happen under the append lock.
+   * When the rotation fails, the line is appended while it keeps the log
+   * within 2 x maxBytes; past that the log is emptied and the event starts a
+   * new chain (see the class comment). The read, the rotation, the emptying
+   * and the write happen under the append lock, so two processes that share
+   * the log do not both start it anew.
+   *
+   * The event returned is always one that was written. A write that fails
+   * throws (after the lock is released), whether it follows a rotation, an
+   * emptying or neither; after an emptying the log is then left empty.
    */
   append(eventType: TamperEvent['eventType'], detail: string): TamperEvent {
     const dir = dirname(this.chainPath);
@@ -381,8 +415,11 @@ export class EventChain {
       });
 
       let event = linkTo(last);
-      if (size > 0 && size + Buffer.byteLength(JSON.stringify(event)) + 1 > this.maxBytes && this.rotate(size)) {
-        event = linkTo(null);
+      const sizeAfter = size + Buffer.byteLength(JSON.stringify(event)) + 1;
+      if (size > 0 && sizeAfter > this.maxBytes) {
+        if (this.rotate(size) || (sizeAfter > this.maxBytes * 2 && this.empty())) {
+          event = linkTo(null);
+        }
       }
 
       appendFileSync(this.chainPath, JSON.stringify(event) + '\n', 'utf-8');
@@ -492,10 +529,15 @@ export class EventChain {
    * live path is clear: rotated, removed, or already gone because another
    * process rotated it first. A rotation that fails for any other reason
    * (`<path>.1` is a directory, the directory is not writable) returns false
-   * and leaves the live log where it is, so the caller appends to it, linked
-   * to the event it already read. Nothing is thrown: verifyAll() appends its
-   * result before returning it, and an error here would turn a passed
-   * integrity check into a skipped one.
+   * and leaves the live log where it is. The caller then appends to it,
+   * linked to the event it already read, while that keeps the live log
+   * within 2 x maxBytes; the append that would pass 2 x maxBytes empties the
+   * live log instead (see empty()) and starts a new chain, so the oldest
+   * events are dropped and the new one is kept. The first time it returns
+   * false, once per process, it writes one stderr line that names the log,
+   * `<path>.1` and the number of bytes 2 x maxBytes is. Nothing is thrown:
+   * verifyAll() appends its result before returning it, and an error here
+   * would turn a passed integrity check into a skipped one.
    */
   private rotate(size: number): boolean {
     try {
@@ -506,7 +548,47 @@ export class EventChain {
       }
       return true;
     } catch (err) {
-      return (err as NodeJS.ErrnoException).code === 'ENOENT';
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
+      if (!rotationFailureReported) {
+        rotationFailureReported = true;
+        process.stderr.write(
+          `INTEGRITY EVENT LOG ROTATION FAILED (${errorCode(err)}): ${escapePathForDisplay(this.chainPath)} ` +
+          `was not rotated to ${escapePathForDisplay(this.rotatedPath)}; its oldest events are dropped ` +
+          `once it reaches ${this.maxBytes * 2} bytes\n`,
+        );
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Empty the live log in place, for the append that would take it past
+   * 2 x maxBytes after a failed rotation. Returns true when the file is
+   * empty (or was created empty), so the caller writes its event as the
+   * first of a new chain. The caller holds the append lock. The file is
+   * emptied and then appended to, not rewritten from offset 0, so two
+   * processes that could not take the lock still write whole lines.
+   *
+   * Returns false, with the file as it was, when it cannot be opened for
+   * that (it is marked append-only, for example). The caller then appends,
+   * linked to the event it already read, so the new event is not lost and the
+   * log grows past the bound (until an append can remove it, as rotate()
+   * does for a log past 2 x maxBytes); the first time, once per process, one
+   * stderr line says so. Nothing is thrown, for the reason rotate() gives.
+   */
+  private empty(): boolean {
+    try {
+      closeSync(openSync(this.chainPath, 'w'));
+      return true;
+    } catch (err) {
+      if (!restartFailureReported) {
+        restartFailureReported = true;
+        process.stderr.write(
+          `INTEGRITY EVENT LOG NOT EMPTIED (${errorCode(err)}): ${escapePathForDisplay(this.chainPath)} ` +
+          `could not be started anew; new events are appended to it, past ${this.maxBytes * 2} bytes\n`,
+        );
+      }
+      return false;
     }
   }
 
