@@ -27,6 +27,8 @@ import {
   hasAnyCredentialCandidate,
   hasAnchoredVendorCredential,
   matchVendorPrefix,
+  CREDENTIAL_SHAPES,
+  shapeAlternation,
 } from '../../types/credential-format.js';
 import { isCorpusPath, isIntegrityManifestPath } from '../../hardening/path-context.js';
 import { credHarvestNounPattern } from '../compiler/semantic-compiler.js';
@@ -119,9 +121,24 @@ function checkCredentialsInNonEnvContext(
   // values (`$OPENAI_API_KEY`, `${OPENAI_API_KEY}`) deliberately do NOT
   // match. SDKs are also gated — flagging an SDK source file that only
   // mentions the word "credential" was the same false-positive shape.
-  const credLocation = artifactContent !== undefined
-    ? findFirstCredentialFormat(artifactContent)
-    : undefined;
+  //
+  // The CITATION is the producer's, not a re-search. When the canonical scan
+  // located a credential value, the finding cites the leftmost one at the
+  // offset the scan recorded; searching the file again for the first
+  // credential-shaped substring cited whatever came first, so a digest on the
+  // line above a key took the key's citation. A located value also satisfies
+  // the format gate: the producer already matched a credential value there,
+  // with its own placeholder and low-entropy filters, including the name-gated
+  // shapes the shared matcher's character class does not cover.
+  const located = artifactContent !== undefined ? locatedCredentialRisk(ast, artifactContent) : undefined;
+  const credLocation = located !== undefined && artifactContent !== undefined
+    ? {
+        line: lineFromOffset(artifactContent, located.offset),
+        match: maskedValueAt(artifactContent, located.offset) ?? located.evidence,
+      }
+    : artifactContent !== undefined
+      ? findFirstCredentialFormat(artifactContent)
+      : undefined;
   if (!credLocation) {
     return findings;
   }
@@ -556,8 +573,14 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
   // "Credential Harvesting Pattern" from the same surfaces.
   // When the caller supplied no content there are no raw bytes to judge,
   // so doc/test contexts keep the evidence-text check as the fallback.
+  // A credential value the canonical scan located answers this gate as well:
+  // it is a secret-shaped value in the raw bytes, matched where it stands. The
+  // name-gated AWS secret admits `/` and the shared matcher's run does not, so
+  // without this a located secret holding a `/` cleared every other gate and
+  // was dropped here, CRITICAL and line together. An armor header is not a
+  // value and does not answer the gate (see `isArmorHeaderAt`).
   if (artifactContent !== undefined) {
-    if (!hasCredentialFormat(artifactContent)) {
+    if (!hasCredentialFormat(artifactContent) && locatedCredentialRisk(ast, artifactContent) === undefined) {
       return findings;
     }
   } else if (isTestOrDoc && !evidenceShowsCredentialFormat(evidenceTexts)) {
@@ -642,10 +665,18 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
   // read by every instance — so a file with exactly one secret produces
   // exactly the finding it produced before, at the same severity, plus the
   // line it always had the data for.
+  //
+  // An armor header is cited on the same terms the raw-bytes gate set before a
+  // located value could answer it: only when the bytes hold a credential-format
+  // value. So a file whose only located value passed the gate through the
+  // producer gains that value's finding, and a header beside it in that file
+  // takes no citation it did not take before.
   if (artifactContent !== undefined) {
+    const headersCited = hasCredentialFormat(artifactContent);
     const located = new Map<number, string>();
     for (const r of credentialRisks) {
       if (typeof r.offset === 'number' && r.offset >= 0 && !located.has(r.offset)) {
+        if (!headersCited && isArmorHeaderAt(artifactContent, r.offset)) continue;
         located.set(r.offset, r.evidence);
       }
     }
@@ -1251,6 +1282,62 @@ function findFirstCredentialFormat(content: string): { line: number; match: stri
     if (content.charCodeAt(i) === 10 /* \n */) line++;
   }
   return { line, match: maskCredentialValue(hit.value) };
+}
+
+/**
+ * The PEM private-key entry of the shared credential registry, found by id (a
+ * label is display text, never an identity), as a sticky pattern so it answers
+ * for the bytes at one offset and nowhere else. The fix generator reads the
+ * same entry the same way.
+ */
+const PEM_PRIVATE_KEY_SHAPE = CREDENTIAL_SHAPES.find(s => s.id === 'pem-private-key');
+const ARMOR_HEADER_AT =
+  PEM_PRIVATE_KEY_SHAPE !== undefined ? new RegExp(shapeAlternation(PEM_PRIVATE_KEY_SHAPE), 'y') : undefined;
+
+/**
+ * True when a private-key armor header starts at `offset`. The canonical scan
+ * records such a hit at its header line, which marks where a key block starts
+ * but is not itself a credential value: a source file can hold the header as a
+ * constant to recognise keys by, with no key anywhere in it.
+ */
+function isArmorHeaderAt(content: string, offset: number): boolean {
+  if (ARMOR_HEADER_AT === undefined) return false;
+  ARMOR_HEADER_AT.lastIndex = offset;
+  return ARMOR_HEADER_AT.test(content);
+}
+
+/**
+ * The leftmost credential VALUE the canonical scan located, as the offset it
+ * recorded and the classification it emitted, or undefined when it located
+ * none. Read from the risk surfaces, where the producer's offset is carried;
+ * nothing here searches the content again, so the citation is the bytes the
+ * producer matched. Armor headers are passed over (`isArmorHeaderAt`).
+ */
+function locatedCredentialRisk(
+  ast: SecurityAST,
+  content: string,
+): { offset: number; evidence: string } | undefined {
+  let best: { offset: number; evidence: string } | undefined;
+  for (const r of ast.inferredRiskSurface) {
+    if (r.attackClass !== 'CRED-HARVEST') continue;
+    if (typeof r.offset !== 'number' || r.offset < 0 || r.offset >= content.length) continue;
+    if (best !== undefined && r.offset >= best.offset) continue;
+    if (isArmorHeaderAt(content, r.offset)) continue;
+    best = { offset: r.offset, evidence: r.evidence };
+  }
+  return best;
+}
+
+/**
+ * The masked credential-format value that starts at `offset`, read from the
+ * rest of that line only, or undefined when the shared matcher finds none
+ * starting exactly there (a name-gated value holding a `/`, for one). The
+ * caller then shows the producer's classification instead.
+ */
+function maskedValueAt(content: string, offset: number): string | undefined {
+  const lineEnd = content.indexOf('\n', offset);
+  const hit = findCredentialFormatMatch(content.slice(offset, lineEnd === -1 ? content.length : lineEnd));
+  return hit !== undefined && hit.index === 0 ? maskCredentialValue(hit.value) : undefined;
 }
 
 /**
