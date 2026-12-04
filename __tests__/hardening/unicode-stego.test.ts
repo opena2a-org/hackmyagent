@@ -2049,6 +2049,21 @@ describe('UNICODE-STEGO checks', () => {
     });
 
     it.each([
+      ['concat-middle.js', 'const u = "pay" + "р" + "al.com";\n'],
+      ['concat-tight.js', 'fetch("pay"+"р"+"al.com")\n'],
+      ['concat-first.js', "const u = 'р' + 'aypal.com';\n"],
+      ['concat-last.js', "const u = 'paypal.com'.slice(0,2) + 'р';\n"],
+    ])('reports a confusable alone in its own literal in a concatenation: %s', async (file, content) => {
+      const stego005 = await stego005For(file, content);
+      expect(stego005.length).toBe(1);
+      expect(stego005[0].severity).toBe('high');
+    });
+
+    it('does not report a lookup table whose entries are not concatenated', async () => {
+      expect(await stego005For('table-two.ts', "const FOLD = { a: 'а', e: 'е' };\n")).toEqual([]);
+    });
+
+    it.each([
       ['url-in-array.ts', '["pаypal.com"]\n'],
       ['identifier-fn.ts', 'function vаlidate(){}\n'],
       ['import-specifier.js', 'require("lоdash")\n'],

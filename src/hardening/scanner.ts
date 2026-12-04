@@ -2267,6 +2267,28 @@ export function isMatchInsideStringLiteral(line: string, matchIndex: number): bo
   return insideMaskCache![matchIndex] === 1;
 }
 
+/**
+ * Whether the string literal holding `matchIndex` is an operand of a `+`: the
+ * nearest non-blank character before its opening quote, or after its closing
+ * quote, is `+`. False when `matchIndex` is not inside a quoted literal.
+ */
+export function isStringLiteralConcatOperand(line: string, matchIndex: number): boolean {
+  if (!isMatchInsideStringLiteral(line, matchIndex)) return false;
+  const mask = insideMaskCache!;
+  let start = matchIndex;
+  while (start > 0 && mask[start - 1] === 1) start--;
+  let end = matchIndex;
+  while (end + 1 < line.length && mask[end + 1] === 1) end++;
+  const quote = start > 0 ? line[start - 1] : '';
+  if (quote !== '"' && quote !== "'" && quote !== '`') return false;
+  if (line[end] !== quote) return false;
+  let before = start - 2;
+  while (before >= 0 && /\s/.test(line[before])) before--;
+  let after = end + 1;
+  while (after < line.length && /\s/.test(line[after])) after++;
+  return (before >= 0 && line[before] === '+') || (after < line.length && line[after] === '+');
+}
+
 /** End (exclusive) of the word token starting at `i`. */
 function scanWordEnd(line: string, i: number): number {
   let j = i + 1;
@@ -17560,7 +17582,9 @@ dist/
       //  2. A TABLE ENTRY IS NOT A USE. A confusable is reported when it is
       //     mixed into a Latin word (a directly adjacent ASCII letter or digit,
       //     inside a string or not) or forms an identifier outside string
-      //     literals. One standing alone inside a string is a declaration.
+      //     literals. One standing alone inside a string is a declaration,
+      //     unless that string is an operand of `+`: `"pay" + "<letter>" + "al"`
+      //     assembles a word from its parts.
       const blanksJsComments = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(relativePath);
       const homoglyphCommentState = { inBlockComment: false };
       const ASCII_ALNUM = /[A-Za-z0-9]/;
@@ -17609,7 +17633,11 @@ dist/
             const mixed =
               (ci > 0 && ASCII_ALNUM.test(chars[ci - 1])) ||
               (ci + 1 < chars.length && ASCII_ALNUM.test(chars[ci + 1]));
-            if (!mixed && isMatchInsideStringLiteral(codeLine, unitIndex)) {
+            if (
+              !mixed &&
+              isMatchInsideStringLiteral(codeLine, unitIndex) &&
+              !isStringLiteralConcatOperand(codeLine, unitIndex)
+            ) {
               continue; // A table entry, not a use
             }
             homoglyphFound = true;
