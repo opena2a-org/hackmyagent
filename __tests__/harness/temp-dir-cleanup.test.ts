@@ -21,7 +21,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { tempDir } from '../helpers/temp-dir';
@@ -79,24 +79,32 @@ describe('a test run leaves nothing in TMPDIR', () => {
   });
 });
 
-/** Every file vitest can load as a test or test helper. */
+/**
+ * Every file vitest can load as a test or test helper, as git's index lists it.
+ *
+ * The list comes from the index, not from walking the directories: other test
+ * files running at the same time create files under __tests__/ and src/ and
+ * remove them again, and a walk that met one of those mid-run counted it. CI
+ * and the check scan a checkout of commits, where every file is in the index;
+ * a new file is seen once it is added.
+ */
 function testSources(): string[] {
+  const res = spawnSync('git', ['ls-files', '-z', '--cached', '--', '__tests__', 'src'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf-8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (res.status !== 0) {
+    throw new Error(`git ls-files failed (exit ${res.status}): ${res.stderr ?? res.error}`);
+  }
   const out: string[] = [];
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules') walk(full);
-        continue;
-      }
-      const rel = path.relative(REPO_ROOT, full).split(path.sep).join('/');
-      const inTests = rel.startsWith('__tests__/') && /\.(ts|js|cjs|mjs)$/.test(rel);
-      const inSrc = rel.startsWith('src/') && (rel.endsWith('.test.ts') || rel.includes('/__tests__/'));
-      if ((inTests || inSrc) && rel !== HELPER) out.push(rel);
-    }
-  };
-  walk(path.join(REPO_ROOT, '__tests__'));
-  walk(path.join(REPO_ROOT, 'src'));
+  for (const rel of new Set(res.stdout.split('\0').filter(Boolean))) {
+    if (rel.split('/').includes('node_modules')) continue;
+    const inTests = rel.startsWith('__tests__/') && /\.(ts|js|cjs|mjs)$/.test(rel);
+    const inSrc = rel.startsWith('src/') && (rel.endsWith('.test.ts') || rel.includes('/__tests__/'));
+    // A file deleted from the working tree but not yet from the index makes no call.
+    if ((inTests || inSrc) && rel !== HELPER && existsSync(path.join(REPO_ROOT, rel))) out.push(rel);
+  }
   return out.sort();
 }
 
@@ -131,8 +139,11 @@ function mkdtempCalls(rel: string, src = readFileSync(path.join(REPO_ROOT, rel),
 
 describe('temporary directories in tests are made through tempDir', () => {
   it('no test file calls mkdtemp or mkdtempSync outside the helper, beyond the frozen list', () => {
+    const sources = testSources();
+    // Non-vacuity: an empty list would pass any tree.
+    expect(sources).toContain('__tests__/harness/temp-dir-cleanup.test.ts');
     const actual = new Map<string, number[]>();
-    for (const rel of testSources()) {
+    for (const rel of sources) {
       const lines = mkdtempCalls(rel);
       if (lines.length > 0) actual.set(rel, lines);
     }
