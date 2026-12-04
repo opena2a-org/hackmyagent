@@ -128,14 +128,17 @@ function extractLeadingFrontmatterBlock(content: string): string | null {
 }
 
 /**
- * The keys of the top-level object when the file IS a JSON object, or null when it is not.
+ * The key sets of the objects the document is made of: one set when the file IS a JSON
+ * object, one per element object when it IS a JSON array (`[{...}, {...}]`, the form a file
+ * listing several agents takes), and null when it is neither.
  *
- * Structure, not substring (#411): a key counts only at depth 1 of a document that opens with
- * `{`, so a `"agentType"` inside a Markdown code sample, a nested object or a string value
- * never qualifies. Reads strings with their escapes and skips `//` and block comments, so
- * JSONC and trailing commas are accepted the way the mcp_config fallback accepts them.
+ * Structure, not substring (#411): a key counts only at the top level of the document object,
+ * or of an object that is a direct element of the document array, so a `"agentType"` inside a
+ * Markdown code sample, a nested object or a string value never qualifies. Reads strings with
+ * their escapes and skips `//` and block comments, so JSONC and trailing commas are accepted
+ * the way the mcp_config fallback accepts them.
  */
-function topLevelJsonKeys(content: string): Set<string> | null {
+function topLevelObjectKeySets(content: string): { root: '{' | '['; sets: Array<Set<string>> } | null {
   const text = content.replace(/^\uFEFF/, '');
   const n = text.length;
   let i = 0;
@@ -157,8 +160,13 @@ function topLevelJsonKeys(content: string): Set<string> | null {
   };
 
   skipTrivia();
-  if (text[i] !== '{') return null;
-  const keys = new Set<string>();
+  const root = text[i];
+  if (root !== '{' && root !== '[') return null;
+  const sets: Array<Set<string>> = [];
+  // The depth at which keys are read: 1 inside the document object, 2 inside an element
+  // object of the document array.
+  const keyDepth = root === '{' ? 1 : 2;
+  let current: Set<string> | null = null;
   let depth = 0;
   while (i < n) {
     const c = text[i];
@@ -167,9 +175,9 @@ function topLevelJsonKeys(content: string): Set<string> | null {
       while (i < n && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
       const value = text.slice(start, i);
       i++;
-      if (depth === 1) {
+      if (depth === keyDepth && current !== null) {
         skipTrivia();
-        if (text[i] === ':') keys.add(value);
+        if (text[i] === ':') current.add(value);
       }
       continue;
     }
@@ -179,13 +187,29 @@ function topLevelJsonKeys(content: string): Set<string> | null {
     }
     if (c === '{' || c === '[') {
       depth++;
+      if (depth === keyDepth) {
+        current = c === '{' ? new Set<string>() : null;
+        if (current !== null) sets.push(current);
+      }
     } else if (c === '}' || c === ']') {
+      if (depth === keyDepth) current = null;
       depth--;
       if (depth === 0) break;
     }
     i++;
   }
-  return keys;
+  return { root, sets };
+}
+
+/** The keys of the top-level object when the file IS a JSON object, or null when it is not. */
+function topLevelJsonKeys(content: string): Set<string> | null {
+  const doc = topLevelObjectKeySets(content);
+  return doc !== null && doc.root === '{' ? doc.sets[0] ?? null : null;
+}
+
+/** An agent declares itself by `agentType`, or by `capabilities` together with `constraints`. */
+function declaresAgent(keys: Set<string>): boolean {
+  return keys.has('agentType') || (keys.has('capabilities') && keys.has('constraints'));
 }
 
 /**
@@ -212,6 +236,13 @@ const INSTRUCTION_FILE_BASENAMES: ReadonlySet<string> = new Set([
  */
 const SYSTEM_PROMPT_NAME = /^(?:system-prompt|system_prompt|systemprompt)(?:[-_.].*)?$/;
 
+/**
+ * A directory that holds system prompts: `system-prompt/`, `system_prompt/`, `systemprompt/`,
+ * or the plural of any of them. A file under it is a system prompt, as it was before #411,
+ * which read `system-prompt` and `systemprompt` anywhere in the path.
+ */
+const SYSTEM_PROMPT_DIR = /^(?:system-prompt|system_prompt|systemprompt)s?$/;
+
 /** A backup copy is not the file it copies: `system-prompt.md.bak`, `system-prompt.md~`. */
 const BACKUP_SUFFIX = /(?:\.(?:bak|backup|old|orig)|~)$/;
 
@@ -224,6 +255,20 @@ function isSystemPromptPath(path: string | undefined): boolean {
   if (segments.slice(0, -1).includes('.clinerules')) return true;
   if (BACKUP_SUFFIX.test(basename)) return false;
   return SYSTEM_PROMPT_NAME.test(basename);
+}
+
+/** A file, other than a backup copy, under a system prompt directory. */
+function isInSystemPromptDir(path: string | undefined): boolean {
+  if (!path) return false;
+  const segments = path.toLowerCase().split(/[/\\]/);
+  if (BACKUP_SUFFIX.test(segments[segments.length - 1])) return false;
+  return segments.slice(0, -1).some((dir) => SYSTEM_PROMPT_DIR.test(dir));
+}
+
+/** A JSON array with at least one element object whose top-level keys declare an agent. */
+function isAgentArray(content: string): boolean {
+  const doc = topLevelObjectKeySets(content);
+  return doc !== null && doc.root === '[' && doc.sets.some(declaresAgent);
 }
 
 /** The line starting at `pos` without its line terminator, and where the next line starts. */
@@ -457,8 +502,7 @@ const TYPE_SIGNATURES: Array<{
     test: (content, path) => {
       if (path?.includes('agent-config') || path?.includes('.agent.')) return true;
       const keys = topLevelJsonKeys(content);
-      return keys !== null &&
-        (keys.has('agentType') || (keys.has('capabilities') && keys.has('constraints')));
+      return keys !== null && declaresAgent(keys);
     },
     type: 'agent_config',
   },
@@ -489,6 +533,22 @@ const TYPE_SIGNATURES: Array<{
       !/\.md$/i.test(path ?? '') &&
       /sk-ant-|sk-proj-|AKIA[0-9A-Z]{16}|ghp_[a-zA-Z0-9]{36}|-----BEGIN .* KEY-----/.test(content),
     type: 'credential_file',
+  },
+  // The two routes #411 dropped, restored. They come last so that they only take files no
+  // signature above names: a credential file, an env file or an agent card under a
+  // `system-prompt/` directory, or in a JSON array, keeps the type it has.
+  //
+  // Agent config: a JSON array listing agents, `[{ "agentType": ... }, ...]`. Read from the
+  // element objects' top-level keys, as for a single object.
+  {
+    test: (content) => isAgentArray(content),
+    type: 'agent_config',
+  },
+  // System prompt: a file under a `system-prompt/`, `system_prompt/` or `systemprompt/`
+  // directory, or the plural of one. Matched as a whole directory name, not a substring.
+  {
+    test: (_, path) => isInSystemPromptDir(path),
+    type: 'system_prompt',
   },
 ];
 
