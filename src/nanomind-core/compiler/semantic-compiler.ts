@@ -2140,7 +2140,11 @@ export function nameGatedCredentialPatternsForTest(): Array<{ label: string; reg
  * for by narrowing a `{20,}` into a `{20}` or a `{20,256}`, and a test that
  * restated the patterns instead of reading them could not tell.
  */
-export function canonicalCredentialPatternsForTest(): Array<{ label: string; regex: RegExp }> {
+export function canonicalCredentialPatternsForTest(): Array<{
+  label: string;
+  regex: RegExp;
+  accept?: (matched: string, content: string, end: number) => boolean;
+}> {
   return CANONICAL_CREDENTIAL_PATTERNS;
 }
 
