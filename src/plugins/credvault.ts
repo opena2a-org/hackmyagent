@@ -13,6 +13,7 @@ import { fixAllowedByPolicy } from './core';
 import type { AIMCore } from '@opena2a/aim-core';
 import * as fs from 'fs';
 import * as path from 'path';
+import { shapeAlternation, shapesFor } from '../types/credential-format';
 
 // --- Credential patterns (aligned with hackmyagent-core CRED-001) ---
 // Catalog is exported for introspection by the lockstep test against
@@ -64,6 +65,27 @@ const KEY_FILE_EXTENSIONS = ['.key', '.pem', '.p12', '.pfx'];
 const SOURCE_EXTENSIONS = new Set([
   '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.pyi', '.go', '.rs', '.java', '.rb',
 ]);
+
+/**
+ * The shared vendor shapes, read by the source pass (CRED-005) after the
+ * catalog above (#504).
+ *
+ * The catalog is pinned to `@opena2a/credential-patterns` and carries ten
+ * vendors, while `secure` reports every vendor shape in the registry. A source
+ * file holding a GitHub OAuth, server or user token, a GitHub fine-grained
+ * token, a Hugging Face, GitLab or npm token, or an OpenAI key with a 32 to 47
+ * character body made `secure --ci` exit 1 and `fix-all` exit 0 on one tree.
+ * Taking the shapes from the registry, rather than writing them here, keeps
+ * this plugin in step with every shape added there later.
+ *
+ * Left-anchored as the registry's own detector anchors a positive gate, so a
+ * head glued to the end of a word (`task-`, `risk-`) is not read as a key.
+ * The source pass applies these only where the catalog reported nothing on the
+ * line, so a line the catalog reports is reported exactly as before.
+ */
+const REGISTRY_SOURCE_PATTERNS: readonly CredentialPattern[] = shapesFor('vendor-alternation').map(
+  (shape) => ({ name: shape.label, regex: new RegExp(`(?<![A-Za-z0-9])(?:${shapeAlternation(shape)})`, 'g') }),
+);
 
 /** Directories a source sweep never descends into. */
 const SKIPPED_DIRS = new Set([
@@ -262,17 +284,12 @@ function scanSourceFilesForCredentials(agentDir: string): Finding[] {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (line.length > 4096) continue; // Same ReDoS bound as the config pass.
-      for (const pattern of CREDENTIAL_PATTERNS) {
-        const m = pattern.regex.exec(line);
-        if (!m) continue;
-        // `continue`, not `break`: a filtered match from one pattern must not
-        // hide a real key another pattern finds on the same line.
-        if (regexContextMarker.test(m[0]) || placeholderMarker.test(m[0])) continue;
+      const report = (name: string): void => {
         findings.push({
           id: 'CRED-005',
-          title: `Exposed ${pattern.name} in source`,
+          title: `Exposed ${name} in source`,
           description:
-            `${pattern.name} found in ${relativePath} at line ${i + 1}. ` +
+            `${name} found in ${relativePath} at line ${i + 1}. ` +
             'Rotate the credential, then read it from the environment or a secrets manager. ' +
             'fix-all does not rewrite source files.',
           severity: 'critical',
@@ -281,7 +298,38 @@ function scanSourceFilesForCredentials(agentDir: string): Finding[] {
           oasbControl: '1.1',
           autoFixable: false,
         });
+      };
+
+      // The span each catalog pattern matched, reported or not. The registry
+      // pass below leaves these spans as the catalog judged them.
+      const catalogSpans: Array<[number, number]> = [];
+      let reported = false;
+      for (const pattern of CREDENTIAL_PATTERNS) {
+        const m = pattern.regex.exec(line);
+        if (!m) continue;
+        catalogSpans.push([m.index, m.index + m[0].length]);
+        // `continue`, not `break`: a filtered match from one pattern must not
+        // hide a real key another pattern finds on the same line.
+        if (regexContextMarker.test(m[0]) || placeholderMarker.test(m[0])) continue;
+        report(pattern.name);
+        reported = true;
         break; // One finding per line, as the config pass does.
+      }
+      if (reported) continue;
+
+      // The registry's vendor shapes, for what the catalog did not match.
+      // Every match outside a catalog span is reported.
+      registry: for (const pattern of REGISTRY_SOURCE_PATTERNS) {
+        pattern.regex.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = pattern.regex.exec(line)) !== null) {
+          const start = m.index;
+          const end = start + m[0].length;
+          if (!catalogSpans.some(([s, e]) => start < e && s < end)) {
+            report(pattern.name);
+            break registry; // One finding per line.
+          }
+        }
       }
     }
   }
