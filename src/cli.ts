@@ -378,6 +378,7 @@ function governanceVerdict(result: SoulScanResult): CheckVerdict {
 // Per-invocation start times keyed by subcommand name (preAction → postAction).
 const telemetryStartedAt = new Map<string, number>();
 import { getTaxonomyMap, getCheckCounts } from './hardening/taxonomy';
+import { buildHarnessView, renderHarnessBlock, harnessViewJson, type HarnessViewInput } from './hardening/harness-view';
 import {
   deriveCheckVerdict,
   unmeasured,
@@ -5622,7 +5623,8 @@ Backups (--fix):
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean }, cmd: Command) => {
+  .option('--harness', 'After the usual output, show the static checks by the part of an agent harness they read: per part, the checks declared, how many ran, the findings by severity, or "not examined" and why (text and json only; not with -b). See docs/harness-view.md')
+  .action(async (directory: string, options: { harness?: boolean; fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean }, cmd: Command) => {
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -5945,6 +5947,12 @@ Backups (--fix):
       // run asked to read history that quietly read only the tree would report
       // clean on exactly the state the flag exists to examine.
       let historyPlan: HistoryScanPlan | undefined;
+      if (options.harness && options.benchmark !== undefined) {
+        throw usageError`--harness shows the static checks by part of a harness and is not available with -b ${benchmarkAsGiven}. Run secure --harness without -b.`;
+      }
+      if (options.harness && format !== 'text' && format !== 'json') {
+        throw usageError`--harness is printed with text output or carried in --json, not in --format ${format}.`;
+      }
       if (options.since !== undefined && !options.scanHistory) {
         throw usageError`--since sets where --scan-history starts reading. Add --scan-history, or drop --since.`;
       }
@@ -6798,6 +6806,20 @@ Backups (--fix):
           }
         : undefined;
 
+      // `--harness`: the static checks by the part of an agent harness they
+      // read. Built only when asked, so a run without the flag prints and
+      // writes what it did before.
+      const harnessInput: HarnessViewInput | undefined = options.harness
+        ? {
+            findings: result.findings.filter((f) => countsAgainstScore(f)),
+            records: result.allFindings ?? result.findings,
+            suppressed: result.suppressed,
+            outOfScope: result.outOfScope,
+            coverage: result.coverage,
+          }
+        : undefined;
+      const harnessView = harnessInput ? buildHarnessView(harnessInput) : undefined;
+
       if (format === 'json') {
         // Run publish in JSON mode and include result in output
         let publishStatus: Record<string, unknown> | undefined;
@@ -6871,6 +6893,7 @@ Backups (--fix):
           // #983 — what the `--deep` simulation observed. Advisory: nothing
           // above moves with it. Absent without `--deep`.
           ...(simulationReport ? { simulation: simulationReport } : {}),
+          ...(harnessView ? { harness: harnessViewJson(harnessView) } : {}),
         };
         const jsonOutput = publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase;
         // The --output arm below bypasses writeJsonStdout, so the boundary
@@ -7400,6 +7423,12 @@ Backups (--fix):
         printWithheldLine();
       } else {
         await handleContribution(options.contribute, () => secureContributionEvent(targetDir, result, settled, scanDurationMs), options.registryUrl, format);
+      }
+
+      if (harnessView) {
+        console.log(`\n  ${colors.dim}──${RESET()} ${colors.bold}Harness view${RESET()} ${colors.dim}${'─'.repeat(44)}${RESET()}`);
+        for (const line of renderHarnessBlock(harnessView, escapeForDisplay)) console.log(line);
+        console.log();
       }
 
       // Star prompt (interactive TTY only, text format only)

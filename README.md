@@ -153,6 +153,7 @@ Sharing scan findings with the Registry is a separate opt-in (`--contribute`, or
 - [CI/CD](docs/ci.md): non-interactive runs, pull-request gates, credentials in git history, and scanning a pipeline's text.
 - [How it works](docs/how-it-works.md): discovery, static checks, the semantic layer, scoring, the simulation and the self-integrity check.
 - [Install](docs/install.md): Node.js versions, Homebrew, building from source, the install-time download, verifying provenance.
+- [Harness view](docs/harness-view.md): `secure --harness`, the static checks by the part of an agent harness they read, with the parts no check examined.
 - [Security checks](docs/SECURITY_CHECKS.md): check categories with representative checks, what each count includes, and what `--fix` changes.
 - [Use cases](docs/USE-CASES.md): scanning an agent, red-teaming an MCP server, securing OpenClaw and wiring a CI pipeline.
 - [Programmatic API](docs/PROGRAMMATIC_API.md): TypeScript entry points for the scanner, runtime protection and the NanoMind semantic compiler; [plugin authoring](docs/PLUGIN_API.md).

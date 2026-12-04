@@ -1,0 +1,46 @@
+
+  insecure-claude-project  v1.0.0 · library · 3 files analyzed
+  1 critical issue found
+
+  Security  ━━━━━━━━━━━━━━━━━━━━ 66/100
+
+  ── Observations ────────────────────────────────────────────
+  Surfaces    library · 3 semantic artifacts · all 3 artifacts reached 2 of 7 analyzer families
+  Checks      261 static declared · 63 of 63 check groups ran · 3 semantic (NanoMind AST, 2 of 7 analyzer families) · 4 files read by static checks
+  Coverage    17 of 25 categories examined · 8 unexamined (read no file) · 38 checks reported an absent mitigation (not shown)
+  Unexamined  A2A, capabilities, governance, heartbeat, lifecycle, MCP, prompt, skill
+  Categories  sandbox (1 high) · supply-chain (1 medium) · config (1 critical, 1 high) · 14 others clear
+  Verdict     Not safe to ship. Dangerous Bash Permissions in .claude/settings.json + 3 more. Fix before using in production.
+
+
+  ── Findings ────────────────────────────────────────────────
+  1 critical  2 high  1 medium
+
+  │ HIGH  Unrestricted Bash access
+  │ .claude/settings.json
+  │ Unrestricted Bash access allows arbitrary command execution including reading/writing any file, making network requests, installing packages, and modifying system configuration.
+  │ Fix: Restrict Bash to specific commands: "Bash(npm test)", "Bash(git *)" or use deny rules to block dangerous commands.
+
+  │ CRITICAL  Dangerous Bash Permissions
+  │ .claude/settings.json
+  │ Allowing destructive commands means a single AI mistake can delete files, escalate privileges, or weaken permissions. Restrict to safe, reversible operations.
+  │ Fix: Remove rm -rf, sudo, chmod 777 patterns from the allow list in .claude/settings.json
+
+  │ HIGH  Overly Permissive Permissions
+  │ .claude/settings.json:4
+  │ Wildcard permissions give the AI unrestricted shell, read, or write access. Scope each permission to the specific commands and paths your workflow needs. Entries in the deny list are restrictions and are never reported here.
+  │ Verify: sed -n '4p' <TREE>/.claude/settings.json
+  │ Fix: replace "Bash(*)" with "Bash(npm test)" or another entry the prefix bounds
+
+  │ MEDIUM  Dependency Lock File
+  │ package-lock.json
+  │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
+
+  Path forward: 66 -> 97 by fixing 1 critical + 2 high
+
+  ── Next Steps ─────────────────────────────────────────────────
+  Auto-fix all issues:  hackmyagent secure <TREE> --fix
+  AI analysis:          hackmyagent check <TREE> --nanomind  (attack vectors + targeted remediation)
+  All commands:         hackmyagent --help
+
+  Scanned with hackmyagent v<VERSION>

@@ -1330,12 +1330,15 @@ export function summarizeCoverage(
       // unrelated check in the same category flipped the flag on evidence that
       // said nothing about the surface. An inference that fails in both
       // directions is not worth the sentence it prints.
-      c.reason = 'these checks read no file of this kind in the target';
+      c.reason = NO_FILE_READ_REASON;
     }
   }
 
   return [...byCategory.values()].sort((a, b) => a.category.localeCompare(b.category));
 }
+
+/** The reason a category or part is not examined when its checks ran and read no file. */
+export const NO_FILE_READ_REASON = 'these checks read no file of this kind in the target';
 
 /** Registered method names whose prefixes map to `category`. */
 function methodsForCategory(category: string): string[] {
