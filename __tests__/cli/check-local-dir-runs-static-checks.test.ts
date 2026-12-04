@@ -133,6 +133,12 @@ describe('#740 check <local dir> runs the static checks', { timeout: 300_000 }, 
     expect(check.body.score).toBe(secure.body.score);
     const ids = (arr: any[]) => arr.filter((f) => !f.passed).map((f) => f.checkId).sort();
     expect(ids(check.body.details ?? [])).toEqual(ids(secure.body.findings ?? []));
+    // #1111 — the same schema keys: the list on `findings`, and the settled
+    // `verdict`, `exitCode` and `counts`.
+    expect(ids(check.body.findings)).toEqual(ids(secure.body.findings ?? []));
+    expect(check.body.verdict).toBe(secure.body.verdict);
+    expect(check.body.exitCode).toBe(secure.body.exitCode);
+    expect(check.body.counts).toEqual(secure.body.counts);
   });
 
   it('without --offline the local arm takes the same path: static checks run', () => {
