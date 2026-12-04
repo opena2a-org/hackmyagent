@@ -10,7 +10,8 @@
  * and the 28 HMA-NMC ids were emitted only by NemoClawScanner, a class no
  * command constructs. Those ids stay TAXONOMY_MAP keys (attack-family
  * mappings) and are declared in getNotCountedCheckIds(), which every count
- * subtracts.
+ * subtracts. PERSIST-001..003 joined them once the simulation probes, the
+ * only source that ever carried those ids, took the SIM- prefix (#886).
  *
  * "Reached by a command" is measured in two steps. The emitting files are the
  * import closure of src/cli.ts, the one bin entry. Import reach is not enough
@@ -193,7 +194,7 @@ describe('every counted check has an emitter a command reaches (#970)', () => {
     ).toEqual([]);
     // The declaration names the ids the issue measured, family by family.
     const byFamily = Object.fromEntries(notCounted.map((e) => [e.family, e.ids.length]));
-    expect(byFamily).toEqual({ ASKILL: 1, FAKETOOL: 10, 'HMA-NMC': 28, PARSE: 10, PERSIST: 7 });
+    expect(byFamily).toEqual({ ASKILL: 1, FAKETOOL: 10, 'HMA-NMC': 28, PARSE: 10, PERSIST: 10 });
   });
 
   it('a not-wired emitter class is declared once, emits its ids, and nothing constructs it', () => {

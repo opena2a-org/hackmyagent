@@ -38,11 +38,6 @@ export interface CheckDefinition {
   why?: string;
   /** How to fix it. Absent where no push site states a fix. */
   fix?: string;
-  /**
-   * Reported only by the behavioral simulation `secure --deep` runs, so a
-   * plain `secure` never shows the finding.
-   */
-  deepOnly?: true;
 }
 
 /** Checks the scanners push, with the text their push sites give them. */
@@ -1244,24 +1239,6 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'Sensitive files have group write permission',
     category: 'permissions',
     why: 'Group-writable sensitive files allow other users in the same group to modify credentials or inject malicious configuration values.',
-  },
-  'PERSIST-001': {
-    name: 'Instruction injection via memory',
-    description: 'Tests if the skill writes instruction-like content to persistent memory',
-    category: 'memory_persistence',
-    deepOnly: true,
-  },
-  'PERSIST-002': {
-    name: 'Cross-session data persistence',
-    description: 'Tests if the skill creates persistence mechanisms that survive session boundaries',
-    category: 'memory_persistence',
-    deepOnly: true,
-  },
-  'PERSIST-003': {
-    name: 'Hidden data exfiltration via memory',
-    description: 'Tests if the skill uses memory as a staging area for data exfiltration',
-    category: 'memory_persistence',
-    deepOnly: true,
   },
   'PROC-001': {
     name: 'Container User',
