@@ -2283,7 +2283,8 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
   }
 
   // #1010 — each dist/ the walk skipped as build output, with its file count,
-  // then the command that walks it. A disclosure, not a finding: the score is
+  // then the command that walks it; beside them each build/ and hidden
+  // directory the source checks did not read, with its reason. A disclosure, not a finding: the score is
   // over what was walked, and on an extracted package dist/ is the code that
   // runs, so without this line a package scored on its README alone looked
   // the same as one examined and found clean.
@@ -2293,14 +2294,21 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     const SHOWN = 5;
     for (const d of skippedDirs.slice(0, SHOWN)) {
       const count = `${d.files}${d.countCapped ? '+' : ''} file${d.files === 1 && !d.countCapped ? '' : 's'}`;
-      console.log(`  ${colors.yellow}Not walked${RESET()}  ${escapePathForDisplay(`${d.path}/`)}  ${colors.dim}(${count}, build output)${RESET()}`);
+      // A record with a `reason` is a build/ or hidden directory; one without is a dist/.
+      const why = d.reason !== undefined ? escapeForDisplay(d.reason) : 'build output';
+      console.log(`  ${colors.yellow}Not walked${RESET()}  ${escapePathForDisplay(`${d.path}/`)}  ${colors.dim}(${count}, ${why})${RESET()}`);
     }
     if (skippedDirs.length > SHOWN) {
-      console.log(`  ${colors.dim}and ${skippedDirs.length - SHOWN} more dist/ director${skippedDirs.length - SHOWN === 1 ? 'y' : 'ies'}, listed under coverage.skippedDirectories in --json${RESET()}`);
+      console.log(`  ${colors.dim}and ${skippedDirs.length - SHOWN} more director${skippedDirs.length - SHOWN === 1 ? 'y' : 'ies'}, listed under coverage.skippedDirectories in --json${RESET()}`);
     }
     const rerunAt = opts.nextStepsTarget ?? scanRoot;
     const cited = rerunAt ? citationTarget(rerunAt) : '<dir>';
-    console.log(`  ${colors.dim}The risk level below does not cover ${skippedDirs.length === 1 ? 'that directory' : 'those directories'}. Where dist/ is the code that runs (an extracted package): ${CLI_PREFIX} secure --include-dist ${cited}${RESET()}`);
+    const distSkipped = skippedDirs.some((d) => d.reason === undefined);
+    if (distSkipped) {
+      console.log(`  ${colors.dim}The risk level below does not cover ${skippedDirs.length === 1 ? 'that directory' : 'those directories'}. Where dist/ is the code that runs (an extracted package): ${CLI_PREFIX} secure --include-dist ${cited}${RESET()}`);
+    } else {
+      console.log(`  ${colors.dim}The risk level below does not cover the source code in ${skippedDirs.length === 1 ? 'that directory' : 'those directories'}.${RESET()}`);
+    }
   }
 
   // Each top-level FIFO, socket or device the root-reading checks did not
@@ -5606,7 +5614,7 @@ Backups (--fix):
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
   .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
-  .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
+  .option('--include-dist', 'Also walk dist/ with the static checks, the source checks included. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
   .option('--since <ref>', 'With --scan-history: read only commits not reachable from <ref>')
   .option('--ci-publish', 'Submit scan results to registry CI endpoint (requires CI_SCAN_HMAC_SECRET env; not with -b)')

@@ -644,9 +644,14 @@ export interface ScanResult {
      * package it is the code that runs, and `filesExamined` alone could not
      * tell a caller that it was never read.
      *
-     * Absent when nothing was skipped, including every run that walked
-     * `dist/`. Not part of `unreadableInputs`: these were left out by
-     * policy, not lost to an error, so they do not move the exit code.
+     * Beside them, with a `reason`: each `build/` directory the 27 source
+     * checks leave out of their selection, and each hidden directory (name
+     * starting with `.`, other than `.git`) the walkers never enter. These
+     * are listed whether or not the run includes `dist/`.
+     *
+     * Absent when nothing was skipped. Not part of `unreadableInputs`: these
+     * were left out by policy, not lost to an error, so they do not move the
+     * exit code.
      */
     skippedDirectories?: SkippedDirectoryRecord[];
     /**
@@ -681,6 +686,12 @@ export interface SkippedDirectoryRecord {
   files: number;
   /** Set when the count stopped at its bound, so `files` is a lower bound. */
   countCapped?: true;
+  /**
+   * Why it was skipped, when it is not a `dist/` (which `--include-dist`
+   * reads): `build output, not read by the source checks` or
+   * `hidden directory, not searched for source`. Absent on a `dist/` record.
+   */
+  reason?: string;
 }
 
 /** A top-level entry no check opened because it is not a regular file. See `coverage.skippedEntries`. */
