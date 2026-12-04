@@ -94,6 +94,10 @@ const TAIL_CHUNK_BYTES = 4096;
 const EVENT_CHAIN_LOCK_WAIT_MS = 2000;
 const EVENT_CHAIN_LOCK_RETRY_MS = 2;
 const EVENT_CHAIN_LOCK_STALE_MS = 5000;
+// How many times one append reads the end of the log and tries to rotate it.
+// A rotation is given up when the live log is no longer the file that was
+// read (see EventChain.rotate); the append then reads the log again.
+const EVENT_CHAIN_ROTATE_ATTEMPTS = 3;
 // No leading dot: the release artifact review (scripts/release-artifact-review.mjs)
 // refuses any dotfile entry in the published tarball, and this file ships in it.
 const MANIFEST_FILENAME = 'integrity-manifest.json';
@@ -324,6 +328,17 @@ function errorCode(err: unknown): string {
   return escapeForDisplay(String((err as NodeJS.ErrnoException)?.code ?? 'unknown error'));
 }
 
+/**
+ * The live log as readTail() found it: which file it was and how long.
+ * rotate() compares it with the file at the live path before it moves or
+ * removes anything.
+ */
+interface LiveLogSeen {
+  dev: bigint;
+  ino: bigint;
+  size: number;
+}
+
 /** Blocks this thread for `ms` milliseconds. */
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -364,6 +379,15 @@ function sleepSync(ms: number): void {
  * to writing its own, so two appends that hold it do not link to the same
  * event. An append that cannot take the lock appends without it (see
  * acquireLock).
+ *
+ * The lock is not the only guard of `<path>.1`. An append that runs without
+ * it, or whose lock was removed as stale while it still ran, can read the
+ * log, and then another process rotates it and starts a new one. Moving the
+ * file at the live path then would put that new, one-event log over the
+ * segment just rotated. So rotate() looks at the live path again just before
+ * it moves or removes the file, and does neither unless it is still the file
+ * that was read, at the size that was read; the append then reads the log
+ * again and links to what is there now.
  */
 export class EventChain {
   private chainPath: string;
@@ -404,28 +428,47 @@ export class EventChain {
     }
     const release = this.acquireLock();
     try {
-      const { last, size } = this.readTail();
       const timestamp = new Date().toISOString();
-      const linkTo = (prev: TamperEvent | null): TamperEvent => ({
+      const event = this.nextEvent((prev) => ({
         seq: prev ? prev.seq + 1 : 0,
         timestamp,
         eventType,
         detail,
         prevHash: prev ? sha256(JSON.stringify(prev)) : GENESIS_PREV_HASH,
-      });
-
-      let event = linkTo(last);
-      const sizeAfter = size + Buffer.byteLength(JSON.stringify(event)) + 1;
-      if (size > 0 && sizeAfter > this.maxBytes) {
-        if (this.rotate(size) || (sizeAfter > this.maxBytes * 2 && this.empty())) {
-          event = linkTo(null);
-        }
-      }
-
+      }));
       appendFileSync(this.chainPath, JSON.stringify(event) + '\n', 'utf-8');
       return event;
     } finally {
       release?.();
+    }
+  }
+
+  /**
+   * The event append() writes: linked to the last event of the live log, or
+   * the first of a new chain when the log was rotated, removed or emptied to
+   * make room for it.
+   *
+   * When rotate() finds that the live log is not the file read here any more
+   * (another process rotated it or appended to it in between), nothing is
+   * moved and the log is read again, up to EVENT_CHAIN_ROTATE_ATTEMPTS times
+   * in all. If it changed every time, the event is appended, linked to the
+   * last event read, without a rotation; the next append rotates the log.
+   */
+  private nextEvent(linkTo: (prev: TamperEvent | null) => TamperEvent): TamperEvent {
+    for (let attempt = 1; ; attempt++) {
+      const { last, seen } = this.readTail();
+      const event = linkTo(last);
+      if (!seen || seen.size === 0) return event;
+      const sizeAfter = seen.size + Buffer.byteLength(JSON.stringify(event)) + 1;
+      if (sizeAfter <= this.maxBytes) return event;
+
+      const rotated = this.rotate(seen);
+      if (rotated === 'changed') {
+        if (attempt < EVENT_CHAIN_ROTATE_ATTEMPTS) continue;
+        return event;
+      }
+      if (rotated || (sizeAfter > this.maxBytes * 2 && this.empty())) return linkTo(null);
+      return event;
     }
   }
 
@@ -490,20 +533,23 @@ export class EventChain {
   }
 
   /**
-   * Read the file size and the last line without reading the whole file:
+   * Read the last line without reading the whole file, and say which file
+   * was read and how long it was (`seen`, null when there is no live log):
    * start with the final TAIL_CHUNK_BYTES and double until a line break
    * before the last line (or the start of the file) is in the window.
    */
-  private readTail(): { last: TamperEvent | null; size: number } {
+  private readTail(): { last: TamperEvent | null; seen: LiveLogSeen | null } {
     let fd: number;
     try {
       fd = openSync(this.chainPath, 'r');
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { last: null, size: 0 };
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { last: null, seen: null };
       throw err;
     }
     try {
-      const size = fstatSync(fd).size;
+      const stat = fstatSync(fd, { bigint: true });
+      const size = Number(stat.size);
+      const seen: LiveLogSeen = { dev: stat.dev, ino: stat.ino, size };
       let window = TAIL_CHUNK_BYTES;
       for (;;) {
         const start = Math.max(0, size - window);
@@ -515,7 +561,7 @@ export class EventChain {
         const lineStart = text.lastIndexOf('\n') + 1;
         if (lineStart > 0 || start === 0) {
           const line = text.slice(lineStart).trim();
-          return { last: line ? (JSON.parse(line) as TamperEvent) : null, size };
+          return { last: line ? (JSON.parse(line) as TamperEvent) : null, seen };
         }
         window *= 2;
       }
@@ -527,9 +573,21 @@ export class EventChain {
   /**
    * Move the live log aside so a new chain can start. Returns true when the
    * live path is clear: rotated, removed, or already gone because another
-   * process rotated it first. A rotation that fails for any other reason
-   * (`<path>.1` is a directory, the directory is not writable) returns false
-   * and leaves the live log where it is. The caller then appends to it,
+   * process rotated it first.
+   *
+   * `seen` is the file readTail() read. Just before the move (or the removal
+   * of a log past 2 x maxBytes) the live path is looked at again, and when it
+   * holds another file, or the same file at another size, nothing is moved or
+   * removed and 'changed' is returned: another process rotated or wrote the
+   * log since it was read, and the file there now is not the one this append
+   * measured. Without that, the second of two processes that read the same
+   * full log would move the log the first one had just started, one event
+   * long, over the `<path>.1` the first one had just written. The caller
+   * reads the log again.
+   *
+   * A rotation that fails for any other reason (`<path>.1` is a directory,
+   * the directory is not writable) returns false and leaves the live log
+   * where it is. The caller then appends to it,
    * linked to the event it already read, while that keeps the live log
    * within 2 x maxBytes; the append that would pass 2 x maxBytes empties the
    * live log instead (see empty()) and starts a new chain, so the oldest
@@ -539,9 +597,11 @@ export class EventChain {
    * verifyAll() appends its result before returning it, and an error here
    * would turn a passed integrity check into a skipped one.
    */
-  private rotate(size: number): boolean {
+  private rotate(seen: LiveLogSeen): boolean | 'changed' {
     try {
-      if (size > this.maxBytes * 2) {
+      const now = statSync(this.chainPath, { bigint: true });
+      if (now.dev !== seen.dev || now.ino !== seen.ino || Number(now.size) !== seen.size) return 'changed';
+      if (seen.size > this.maxBytes * 2) {
         unlinkSync(this.chainPath);
       } else {
         renameSync(this.chainPath, this.rotatedPath);
