@@ -394,6 +394,7 @@ import {
   type ReadFailureRecord,
 } from './check/verdict';
 import { rewriteRemoteUnreadRemedy, UNREAD_INPUT_CHECK_ID } from './check/remote-unread-remedy';
+import { readNpmPackageVersion } from './check/npm-package-version';
 import { withoutUrlUserinfo } from './check/url-userinfo';
 import { formatRegistryDeps } from './check/registry-deps';
 import { FIX_LINES } from './hardening/fix-lines';
@@ -16305,6 +16306,12 @@ async function checkNpmPackage(
       }
     }
 
+    // The version `npm pack` resolved, as the tarball's own manifest states it,
+    // so the report names what it scanned. Display only: it decides nothing
+    // about what is scanned or reported, and a manifest without a string
+    // version leaves the header as it was.
+    const scannedVersion = await readNpmPackageVersion(packageDir);
+
     // Run full HMA scan + NanoMind (same pipeline as `secure`)
     const scanner = new HardeningScanner();
     const result = await scanner.scan({ targetDir: packageDir, autoFix: false, ...FETCHED_TREE });
@@ -16368,6 +16375,7 @@ async function checkNpmPackage(
             analystFindings,
             analystEscalations,
             coverageSweep,
+            version: scannedVersion,
           },
           registry: registryData,
         }),
@@ -16385,6 +16393,7 @@ async function checkNpmPackage(
     displayUnifiedCheck({
       name,
       projectType: result.projectType,
+      version: scannedVersion !== undefined ? escapeForDisplay(scannedVersion) : undefined,
       remote: true,
       localScan: { score: result.score, rawScore: result.rawScore, scoreClamped: result.scoreClamped, maxScore: result.maxScore, findings: result.findings },
       registry: registryData,
