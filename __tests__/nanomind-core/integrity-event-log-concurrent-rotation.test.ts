@@ -217,4 +217,23 @@ describe('#886 a live log that another process writes during a rotation', () => 
     expect(next).toMatchObject({ seq: 0, prevHash: GENESIS });
     expect(chain.readAll()).toEqual([next]);
   });
+
+  it('stays within twice the cap when it changed at each of the three reads: it is started anew', () => {
+    const { path, size } = fullLog();
+    // Already past 2 x maxBytes, and another process adds to it at every read.
+    const maxBytes = Math.floor(size / 3);
+    const chain = new EventChain(path, { maxBytes });
+
+    let others = 0;
+    fsHooks.afterFstat = () => {
+      appendWithoutLock(path, `another process ${others++}`);
+    };
+    const event = chain.append('check_pass', 'among the others');
+
+    expect(others).toBe(3);
+    expect(event).toMatchObject({ seq: 0, prevHash: GENESIS, detail: 'among the others' });
+    expect(chain.readAll()).toEqual([event]);
+    expect(statSync(path).size).toBeLessThanOrEqual(maxBytes * 2);
+    expect(existsSync(chain.rotatedPath)).toBe(false);
+  });
 });

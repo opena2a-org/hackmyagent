@@ -96,7 +96,8 @@ const EVENT_CHAIN_LOCK_RETRY_MS = 2;
 const EVENT_CHAIN_LOCK_STALE_MS = 5000;
 // How many times one append reads the end of the log and tries to rotate it.
 // A rotation is given up when the live log is no longer the file that was
-// read (see EventChain.rotate); the append then reads the log again.
+// read (see EventChain.rotate); the append then reads the log again. After
+// the last time the log is treated as one whose rotation failed.
 const EVENT_CHAIN_ROTATE_ATTEMPTS = 3;
 // No leading dot: the release artifact review (scripts/release-artifact-review.mjs)
 // refuses any dotfile entry in the published tarball, and this file ships in it.
@@ -387,7 +388,11 @@ function sleepSync(ms: number): void {
  * segment just rotated. So rotate() looks at the live path again just before
  * it moves or removes the file, and does neither unless it is still the file
  * that was read, at the size that was read; the append then reads the log
- * again and links to what is there now.
+ * again and links to what is there now. The look and the move are two calls,
+ * so this narrows the time in which a second process can do that to the time
+ * between them; the lock is what excludes it. A log that is another file at
+ * every look (EVENT_CHAIN_ROTATE_ATTEMPTS of them) is handled as one whose
+ * rotation failed, so the bound of 2 x maxBytes holds for it too.
  */
 export class EventChain {
   private chainPath: string;
@@ -451,8 +456,13 @@ export class EventChain {
    * When rotate() finds that the live log is not the file read here any more
    * (another process rotated it or appended to it in between), nothing is
    * moved and the log is read again, up to EVENT_CHAIN_ROTATE_ATTEMPTS times
-   * in all. If it changed every time, the event is appended, linked to the
-   * last event read, without a rotation; the next append rotates the log.
+   * in all. If it changed every time, the log is handled as after a failed
+   * rotation, without the stderr line: the event is appended, linked to the
+   * last event read, while that keeps the log within 2 x maxBytes, and the
+   * next append rotates the log; past 2 x maxBytes the log is emptied and
+   * the event starts a new chain. The log therefore stays bounded where the
+   * file never compares equal to the one read (for example on a filesystem
+   * whose file numbers are not stable).
    */
   private nextEvent(linkTo: (prev: TamperEvent | null) => TamperEvent): TamperEvent {
     for (let attempt = 1; ; attempt++) {
@@ -463,11 +473,8 @@ export class EventChain {
       if (sizeAfter <= this.maxBytes) return event;
 
       const rotated = this.rotate(seen);
-      if (rotated === 'changed') {
-        if (attempt < EVENT_CHAIN_ROTATE_ATTEMPTS) continue;
-        return event;
-      }
-      if (rotated || (sizeAfter > this.maxBytes * 2 && this.empty())) return linkTo(null);
+      if (rotated === 'changed' && attempt < EVENT_CHAIN_ROTATE_ATTEMPTS) continue;
+      if (rotated === true || (sizeAfter > this.maxBytes * 2 && this.empty())) return linkTo(null);
       return event;
     }
   }
