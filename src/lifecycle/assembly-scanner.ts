@@ -21,7 +21,11 @@
 // through the untracked namespace made the lifecycle category report
 // `filesRead: 0` after reading 177 files, which the renderer then showed as
 // 'no such surface here' — an instrumentation hole rendered as reassurance.
-import { fs } from '../hardening/tracked-fs';
+import { fs as trackedNamespace } from '../hardening/tracked-fs';
+import { withoutWaiting } from '../hardening/read-without-waiting';
+
+/** The tracked namespace, with a `readFile` that does not wait on a FIFO (see `read-without-waiting.ts`). */
+const fs = withoutWaiting(trackedNamespace);
 import * as path from 'path';
 import { htmlComments } from '../types/lazy-scan';
 import type {
