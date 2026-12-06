@@ -257,6 +257,7 @@ describe('#390 scan-soul exit contract', () => {
     expect(all).not.toMatch(/0\/100/);
     expect(all).not.toMatch(/Domain Scores/);
     expect(all).not.toMatch(/Level\s+NONE/);
+    expect(all).not.toMatch(/Conformance\s+NONE/);
     // Naming controls as "Missing" from a file that does not exist is the
     // same false assertion in a different shape.
     expect(all).not.toMatch(/SOUL-IH-003/);

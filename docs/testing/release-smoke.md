@@ -446,7 +446,7 @@ echo "clean: $A vs $B   bad: $C vs $D"
 
 # 1b. scan-soul is the exception: an unrecognized --profile value is a HIGH
 #     finding that gates the exit code ONLY under --ci. test/SOUL.md clears the
-#     conformance gate on its own (exit 0, Level ESSENTIAL+), so this isolates
+#     conformance gate on its own (exit 0, Conformance ESSENTIAL+), so this isolates
 #     the profile gate specifically.
 node dist/cli.js scan-soul test/                    >/dev/null 2>&1; E=$?
 node dist/cli.js scan-soul test/ --profile bogus    >/dev/null 2>&1; F=$?
