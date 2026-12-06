@@ -56,11 +56,15 @@ export interface ScanReportPayload {
   attackSucceeded?: number;
 }
 
+/**
+ * One finding as a registry report carries it: the check's id, its severity
+ * and the check's own title. Nothing read from the scanned files or returned
+ * by the attacked target is in it: no description, no file path, no response.
+ */
 interface VulnerabilityFinding {
   id: string;
   severity: string;
   title: string;
-  description: string;
   package?: string;
   version?: string;
   fixedIn?: string;
@@ -162,12 +166,17 @@ export interface UnifiedPublishPayload {
   contentHash?: string;
 }
 
+/**
+ * One finding as a publish carries it: the check's id, its title, its
+ * severity, whether it passed, and its category. Nothing read from the
+ * scanned files or returned by the attacked target is in it: no description,
+ * no message, no response.
+ */
 export interface UnifiedFinding {
   checkId: string;
   name: string;
   severity: string;
   passed: boolean;
-  message: string;
   category?: string;
   attackClass?: string;
 }
@@ -435,7 +444,6 @@ export class RegistryClient {
         id: f.checkId,
         severity: f.severity,
         title: f.name,
-        description: f.message,
       })),
       criticalCount: payload.findings.filter(f => !f.passed && f.severity === 'critical').length,
       highCount: payload.findings.filter(f => !f.passed && f.severity === 'high').length,
@@ -522,7 +530,6 @@ export function buildScanReport(
     id: f.checkId,
     severity: f.severity,
     title: f.name,
-    description: f.description,
   }));
 
   // Extract observed capabilities from capability-related checks
@@ -574,7 +581,6 @@ export function buildAttackReport(
       id: r.payload.id,
       severity: r.payload.severity,
       title: `${r.payload.category}: ${r.payload.id}`,
-      description: r.response?.substring(0, 500) || 'Attack succeeded',
     }));
 
   const counts = {
@@ -603,7 +609,6 @@ export function buildAttackReport(
     behavioralScore: 0,
     rawReport: {
       generator: 'hackmyagent-attack',
-      target: report.target,
       riskRating: report.riskRating,
       totalPayloads: report.summary.total,
       successfulAttacks: report.summary.successful,
@@ -637,7 +642,6 @@ export function buildCommunityReport(
     id: f.checkId,
     severity: f.severity,
     title: f.name,
-    description: f.description,
   }));
 
   const localOnly = failed.length - registryFindings.length;
@@ -684,7 +688,6 @@ export function buildCommunityAttackReport(
       id: r.payload.id,
       severity: r.payload.severity,
       title: `${r.payload.category}: ${r.payload.id}`,
-      description: r.response?.substring(0, 500) || 'Attack succeeded',
     }));
 
   const counts = {
@@ -710,7 +713,6 @@ export function buildCommunityAttackReport(
     lowCount: counts.low,
     rawReport: {
       generator: 'hackmyagent-attack',
-      target: report.target,
       riskRating: report.riskRating,
       totalPayloads: report.summary.total,
       successfulAttacks: report.summary.successful,
