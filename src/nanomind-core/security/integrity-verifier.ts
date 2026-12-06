@@ -29,6 +29,7 @@
  */
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import {
   readFileSync, existsSync, appendFileSync, mkdirSync, readdirSync, lstatSync,
   openSync, fstatSync, readSync, closeSync, renameSync, unlinkSync, statSync,
@@ -60,6 +61,13 @@ export interface IntegrityManifest {
   files: Record<string, string>;        // relative path -> SHA-256 hash
   modelHash?: string;                    // expected GGUF model hash
   ruleCategories?: number;               // expected rule category count
+  /**
+   * Set only by a build of a source checkout whose HEAD is not the commit of
+   * the release tag `v<version>`: `dev.<commit>`, or `dev` when git could not
+   * name the commit. A release build and the published package carry no such
+   * field. `src/version.ts` appends it to the version the CLI reports.
+   */
+  build?: string;
   signature?: string;                    // HMAC-SHA256 or Ed25519 signature (hex)
 }
 
@@ -238,10 +246,17 @@ let manifestSymlinkRejection: string | null = null;
  * not shipped, so hashing it would make the published manifest (and every
  * digest taken of it) depend on whichever machine ran the build. No
  * `modelHash` is written here for that reason.
+ *
+ * One more input, read from the source and not from the machine: when
+ * `<packageRoot>` is a git checkout whose HEAD is not the release tag, the
+ * manifest records the commit as `build` (see `resolveBuildStamp`). A build
+ * of the release tag, or of a tree with no `.git`, writes the same manifest
+ * as before.
  */
 export function generateManifest(
   packageRoot: string,
   signingKey?: string,
+  git: GitRunner = runGit,
 ): IntegrityManifest {
   const pkgJsonPath = join(packageRoot, 'package.json');
   const pkgJson = JSON.parse(readFileSync(pkgJsonPath, 'utf-8'));
@@ -257,6 +272,9 @@ export function generateManifest(
     files,
   };
 
+  const build = resolveBuildStamp(packageRoot, manifest.version, git);
+  if (build) manifest.build = build;
+
   // Sign if key provided
   if (signingKey) {
     const payload = canonicalManifestPayload(manifest);
@@ -264,6 +282,72 @@ export function generateManifest(
   }
 
   return manifest;
+}
+
+/** Runs `git` against one repository and returns its stdout, or null when it did not run. */
+export type GitRunner = (gitDir: string, args: string[]) => string | null;
+
+/**
+ * `git` on the checkout being built, and on no other repository: `--git-dir`
+ * names it, and every `GIT_*` variable is dropped, so a build started from a
+ * hook of another repository (which sets `GIT_DIR`) does not record that
+ * repository's commit.
+ */
+const runGit: GitRunner = (gitDir, args) => {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!/^GIT_/i.test(key)) env[key] = value;
+  }
+  try {
+    const res = spawnSync('git', [`--git-dir=${gitDir}`, ...args], {
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    return res && typeof res.stdout === 'string' ? res.stdout : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A release version as `package.json` carries it; nothing else is put in a tag name. */
+const RELEASE_VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+const GIT_OBJECT_NAME_RE = /^[0-9a-f]{40,64}$/;
+/** Hex digits of the commit a build stamp shows. */
+const BUILD_COMMIT_DIGITS = 8;
+
+/**
+ * What tells a build of `<packageRoot>` from the release `version` names.
+ *
+ *   undefined        no `.git` beside package.json (a tarball, a container
+ *                    build), or HEAD is the commit of the tag `v<version>`
+ *   dev.<commit>     a checkout of any other commit
+ *   dev              a checkout whose commit git could not name
+ *
+ * `package.json` keeps the version of the last release until the next one,
+ * so without this a build of a later commit reported the release's version.
+ * Only a build runs it: the installed CLI reads the result from the manifest
+ * and never starts git for it.
+ */
+export function resolveBuildStamp(
+  packageRoot: string,
+  version: string,
+  git: GitRunner = runGit,
+): string | undefined {
+  const gitDir = join(packageRoot, '.git');
+  if (!existsSync(gitDir)) return undefined;
+  if (typeof version !== 'string' || !RELEASE_VERSION_RE.test(version)) return 'dev';
+
+  // One call answers both questions. git prints one line per revision: the
+  // commit of HEAD, then the commit of the release tag, or the argument back
+  // when the checkout has no such tag.
+  const out = git(gitDir, ['rev-parse', 'HEAD', `refs/tags/v${version}^{commit}`]);
+  const [head = '', tagged = ''] = (out ?? '').split('\n').map((line) => line.trim());
+  if (!GIT_OBJECT_NAME_RE.test(head)) return 'dev';
+  if (head === tagged) return undefined;
+  return `dev.${head.slice(0, BUILD_COMMIT_DIGITS)}`;
 }
 
 function collectFileHashes(

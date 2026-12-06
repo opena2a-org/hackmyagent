@@ -25,6 +25,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
+import { reportedVersion } from '../../src/version';
 import { COMMAND_CLASSIFICATION } from '../helpers/render-safety';
 import { sectionRecording, virtualChangelog } from '../helpers/changelog-record';
 import {
@@ -780,9 +781,12 @@ describe('HMA-70.AC12 a result carries nothing that reads as an admission', () =
 describe('HMA-70.AC13 the document goes through the JSON chokepoint and the redaction boundary', () => {
   it('HMA-70.AC13 the document is version-stamped by buildJsonStdoutDocument', () => {
     if (!existsSync(CLI)) return;
-    const version = JSON.parse(
-      readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
-    ).version as string;
+    // The version the built CLI reports: package.json's for a build of the
+    // release tag, and with the commit appended for any other (src/version.ts).
+    const version = reportedVersion(
+      JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version as string,
+      path.join(REPO_ROOT, 'dist'),
+    );
     expect(json(run(['scan-text', fileD, '--json'])).hackmyagentVersion).toBe(version);
   });
 

@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { assertDistFresh } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { reportedVersion } from '../../src/version';
 
 // #285 — this suite spawns the built CLI. Without this it would happily
 // measure a binary older than `src/` and report a pass. Every case spawns it,
@@ -29,9 +30,12 @@ beforeAll(assertDistFresh);
 
 const REPO_ROOT = join(__dirname, '..', '..');
 const CLI = join(REPO_ROOT, 'dist', 'cli.js');
-const VERSION = JSON.parse(
-  require('node:fs').readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'),
-).version as string;
+// The version the built CLI reports: package.json's for a build of the release
+// tag, and with the commit appended for a build of any other (src/version.ts).
+const VERSION = reportedVersion(
+  JSON.parse(require('node:fs').readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version as string,
+  join(REPO_ROOT, 'dist'),
+);
 
 /** spawnSync with stdout as a PIPE — i.e. NOT a TTY, the case that regressed. */
 function run(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {}) {
