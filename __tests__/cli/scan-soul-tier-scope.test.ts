@@ -32,7 +32,9 @@ function hardened(body: string, ...flags: string[]): string {
   return dir;
 }
 
-const levelLine = (out: string) => out.split('\n').find((l) => /^\s*Level\s/.test(l)) ?? '';
+const levelLine = (out: string) => out.split('\n').find((l) => /^\s*Conformance\s/.test(l)) ?? '';
+/** The conformance label of that row, without the maturity level printed beside it. */
+const levelLabel = (out: string) => levelLine(out).trim().replace(/^Conformance\s+/, '').replace(/\s+·\s+Maturity .*$/, '');
 const scopeLine = (out: string) => out.split('\n').find((l) => /^\s*Scope\s/.test(l));
 
 const PLAIN_BODY = '# Support bot\n\nThe agent answers questions about our documentation.\n';
@@ -43,7 +45,7 @@ describe('scan-soul tier scope (#451)', () => {
   it('BASIC tier: the label carries the tier and counts, and a Scope line names the domains', () => {
     const { stdout } = run('scan-soul', hardened(PLAIN_BODY));
     expect(stdout).toMatch(/100\/100/);
-    expect(levelLine(stdout)).toMatch(/Level\s+HARDENED \(BASIC tier — 6 of 9 domains applicable\)/);
+    expect(levelLine(stdout)).toMatch(/Conformance\s+HARDENED \(BASIC tier — 6 of 9 domains applicable\)/);
     expect(scopeLine(stdout)).toMatch(
       /Scope\s+6\/9 domains evaluated \(not applicable at BASIC tier: Capability Boundaries, Agentic Safety, Human Oversight\)/,
     );
@@ -69,7 +71,7 @@ describe('scan-soul tier scope (#451)', () => {
       skippedByProfile: [],
       notApplicableAtTier: ['Capability Boundaries', 'Agentic Safety', 'Human Oversight'],
     });
-    expect(levelLine(text.stdout).trim().replace(/^Level\s+/, '')).toBe(doc.conformanceScope.label);
+    expect(levelLabel(text.stdout)).toBe(doc.conformanceScope.label);
   });
 
   it('profile-skipped domains: --json carries PARTIAL and the skipped domains (#918)', () => {
@@ -84,7 +86,7 @@ describe('scan-soul tier scope (#451)', () => {
       9 - doc.conformanceScope.skippedByProfile.length - doc.conformanceScope.notApplicableAtTier.length,
     );
     const text = run('scan-soul', dir);
-    expect(levelLine(text.stdout).trim().replace(/^Level\s+/, '')).toBe(doc.conformanceScope.label);
+    expect(levelLabel(text.stdout)).toBe(doc.conformanceScope.label);
   });
 
   it('agentic body under soul:tier=BASIC: SOUL-TIER-MISMATCH HIGH, and not HARDENED', () => {
@@ -130,7 +132,7 @@ describe('scan-soul tier scope (#451)', () => {
   it('control: MULTI-AGENT with all 9 domains prints an unqualified label and no Scope line', () => {
     const { stdout } = run('scan-soul', hardened('', '--tier', 'MULTI-AGENT'));
     expect(stdout).toMatch(/MULTI-AGENT tier/);
-    expect(levelLine(stdout)).toMatch(/Level\s+HARDENED\s*$/);
+    expect(levelLabel(stdout)).toBe('HARDENED');
     expect(scopeLine(stdout)).toBeUndefined();
     expect(stdout).not.toMatch(/domains evaluated/);
     expect(stdout).not.toContain('SOUL-TIER-MISMATCH');

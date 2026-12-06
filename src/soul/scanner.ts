@@ -2645,7 +2645,6 @@ export class SoulScanner {
     // label band (hardened / standard / essential / none) stays consistent
     // with the rendered number.
     const { grade, floored } = this.calculateGrade(clampedScore, criticalMissing);
-    const level = this.calculateLevel(clampedScore);
     const passedIds = new Set(controlResults.filter((c) => c.passed).map((c) => c.id));
     const bandConformance = this.calculateConformance(clampedScore, applicable, passedIds);
 
@@ -2668,6 +2667,10 @@ export class SoulScanner {
       }
     }
     const score = insufficientFile ? 0 : clampedScore;
+    // The maturity level is read from the score the result reports, so a file
+    // under the section 2.3 floor, reported at 0, is Not Started rather than
+    // the level of a score it was not given.
+    const level = this.calculateLevel(score);
     const conformance: ConformanceLevel = insufficientFile ? 'none' : bandConformance;
     const totalPassed = controlResults.filter((c) => c.passed).length;
 

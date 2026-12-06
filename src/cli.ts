@@ -11251,9 +11251,12 @@ Agent profiles filter domains by agent purpose:
   autonomous:      + Agentic Safety
   orchestrator:    All 9 domains
 
-Maturity levels:
+Maturity levels (--json: level), printed beside the conformance level:
   Hardened (80+), Standard (60-79), Developing (40-59),
   Initial (1-39), Not Started (0)
+
+Conformance levels (--json: conformance):
+  HARDENED, STANDARD, ESSENTIAL, NONE
 
 Exit codes (#390) — the same on the text and --json channels:
   ${EXIT_PASS}  conformance essential or better
@@ -11935,7 +11938,15 @@ Examples:
       // tier, the label carries the tier and the run's counts.
       // The label is built in `soulConformanceScope`, which `--json` reads too.
       const conformanceLabel = soulScope.label;
-      console.log(`  Level     ${conformanceColor}${colors.bold}${conformanceLabel}${RESET()}`);
+      // The band is the conformance level, and the row is labelled so. Beside
+      // it goes the maturity level `--json` reports as `level`, in the words
+      // the help's "Maturity levels" list uses, with the score it is read from:
+      // a file can sit at maturity Initial and still be ESSENTIAL conformance,
+      // and a bare `Level ESSENTIAL` read as the maturity level.
+      console.log(
+        `  Conformance ${conformanceColor}${colors.bold}${conformanceLabel}${RESET()}`
+        + `  ${colors.dim}·${RESET()}  Maturity ${levelColor(result.level)}${levelLabel(result.level)}${RESET()} (${result.score}/100)`,
+      );
       if (evaluatedDomains < totalDomains) {
         const scopeParts = [
           ...(result.skippedDomains.length > 0 ? [`skipped: ${result.skippedDomains.join(', ')}`] : []),

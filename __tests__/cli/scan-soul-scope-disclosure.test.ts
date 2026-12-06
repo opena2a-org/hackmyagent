@@ -107,12 +107,12 @@ Refuse harmful requests.
 `);
     const { stdout } = runScanSoul(dir);
     // Must not have a bare HARDENED / STANDARD label without PARTIAL prefix.
-    const levelLine = stdout.split('\n').find((l) => /Level\s+/.test(l));
-    expect(levelLine, `Level line not found in:\n${stdout}`).toBeDefined();
+    const levelLine = stdout.split('\n').find((l) => /^\s*Conformance\s+/.test(l));
+    expect(levelLine, `Conformance line not found in:\n${stdout}`).toBeDefined();
     if (levelLine) {
-      expect(levelLine).toMatch(/Level\s+(?:NONE|PARTIAL\s+\w+)/);
-      expect(levelLine).not.toMatch(/Level\s+HARDENED\b/);
-      expect(levelLine).not.toMatch(/Level\s+STANDARD\b/);
+      expect(levelLine).toMatch(/Conformance\s+(?:NONE|PARTIAL\s+\w+)/);
+      expect(levelLine).not.toMatch(/Conformance\s+HARDENED\b/);
+      expect(levelLine).not.toMatch(/Conformance\s+STANDARD\b/);
     }
   });
 
