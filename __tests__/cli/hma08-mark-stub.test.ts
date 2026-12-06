@@ -27,6 +27,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { assertDistFreshIfPresent, BUILT_CLI as CLI } from '../helpers/dist-freshness';
+import { reportedVersion } from '../../src/version';
 import {
   startMockRegistry,
   closedPortUrl,
@@ -39,9 +40,12 @@ beforeAll(assertDistFreshIfPresent);
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const canRun = () => existsSync(CLI);
-const VERSION = JSON.parse(
-  readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'),
-).version as string;
+// The version the built CLI reports: package.json's for a build of the release
+// tag, and with the commit appended for a build of any other (src/version.ts).
+const VERSION = reportedVersion(
+  JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version as string,
+  path.join(REPO_ROOT, 'dist'),
+);
 
 const STUB_ID = 'stub-0001';
 const RECORDED_CHECK_ID = 'CRED-001';

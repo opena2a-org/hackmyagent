@@ -64,6 +64,7 @@ const ALLOWLIST: Record<string, string> = {
   'change-scope.ts': 'secure --range / --staged (#537): materializes the base and head trees of a change into a mkdtemp of its own through git checkout-index with a throwaway index, so like extract-archive.ts it CREATES scan targets rather than reading one; its only content reads are re-reads, after the scan has finished, of lines the scan already cited under those temp roots, which must stay off the coverage ledger (see the module docblock)',
   // Off the scan path — other commands.
   'index.ts': 'library entry; re-exports only',
+  'version.ts': 'reads HMA\'s own dist manifest for the build it records, never a target path',
   'init-mcp.ts': 'writes the MCP client config the user names',
   'aap/client.ts': 'AAP command; not reached by secure',
   'aap/trust-gate.ts': 'AAP command; not reached by secure',

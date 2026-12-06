@@ -5,11 +5,13 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { reportedVersion } from './version';
 
 let _version = '0.12.0';
 try {
   const pkgJson = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
-  _version = pkgJson.version;
+  // A build of a commit that is not the release tag names that commit (see ./version).
+  _version = reportedVersion(pkgJson.version, __dirname);
 } catch { /* use fallback */ }
 export const VERSION: string = _version;
 
