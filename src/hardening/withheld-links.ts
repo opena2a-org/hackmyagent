@@ -15,14 +15,27 @@ import type { WithheldLinkRecord } from './security-check';
 import { citationTarget } from '../ui/shell-quote';
 import { escapePathForDisplay } from '../ui/display-safe';
 
+/** The commands whose withheld-link disclosure carries a retarget line. */
+export type RetargetCommand = 'secure' | 'scan-soul';
+
 /**
  * The retarget instruction, in the operator's terms. "point the scan at" is
  * the phrase the README and CHANGELOG use for the same behaviour, and a drift
  * test holds all three to it.
+ *
+ * The command cited is the one that withheld the link: `scan-soul` asks the
+ * reader to rerun `scan-soul`, everything else cites `secure`. Each arm is a
+ * literal so the only spliced operand is the citation-quoted target.
  */
-export function retargetInstruction(resolved: string, cliName: string): string {
+export function retargetInstruction(
+  resolved: string,
+  cliName: string,
+  command: RetargetCommand = 'secure',
+): string {
   const parent = path.dirname(resolved);
-  return `point the scan at ${escapePathForDisplay(parent)}: ${cliName} secure ${citationTarget(parent)}`;
+  return command === 'scan-soul'
+    ? `point the scan at ${escapePathForDisplay(parent)}: ${cliName} scan-soul ${citationTarget(parent)}`
+    : `point the scan at ${escapePathForDisplay(parent)}: ${cliName} secure ${citationTarget(parent)}`;
 }
 
 /** Ledger records plus the retarget copy, deduped by `rel` (first wins). */
