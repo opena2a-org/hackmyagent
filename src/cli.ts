@@ -11358,8 +11358,13 @@ Examples:
       // Links `findGovernanceFile` refused to follow because they resolve
       // outside the scanned tree. A policy skip, not a failure: announced on
       // both channels in the wording `secure` already uses, and the exit code
-      // is the same as for the tree with the link absent.
-      const soulWithheldLinks = withheldLinkRecords(result.withheldLinks ?? [], prefix);
+      // is the same as for the tree with the link absent. The retarget line
+      // cites `scan-soul`, the command that withheld the link.
+      const soulWithheldLinks = withheldLinkRecords(
+        result.withheldLinks ?? [],
+        prefix,
+        (r) => retargetInstruction(r, prefix, 'scan-soul'),
+      );
 
       // #390 — `scan-soul`'s exit contract, settled in ONE place.
       //
