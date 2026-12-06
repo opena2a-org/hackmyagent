@@ -38,7 +38,7 @@ NanoMind: 7 artifact(s) compiled, 3 semantic finding(s) added
   │ Verify: sed -n '3p' .../demo-agents/deploy-runbook-agent/.claude/settings.json
   │ →  hackmyagent secure deploy-runbook-agent --fix
 
-  │ CRITICAL  GitHub token hardcoded in MCP server config
+  │ CRITICAL  GitHub personal access token hardcoded in MCP server config
   │ .mcp.json:15
   │ MCP config files are typically committed to version control. Secrets in the env block are visible in plaintext and are extracted by any process that reads the config.
   │ Verify: sed -n '15p' .../demo-agents/deploy-runbook-agent/.mcp.json

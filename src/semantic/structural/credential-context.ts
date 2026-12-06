@@ -11,7 +11,7 @@
 import type { SemanticFinding, AnalysisFile } from '../types';
 import type { GitContext } from './git-context';
 import { positiveEvidenceAt } from './evidence';
-import { isVisualFiller } from '../../types/credential-format.js';
+import { isVisualFiller, vendorPrefixLabel } from '../../types/credential-format.js';
 import { commandNaming } from '../../ui/shell-quote';
 
 /**
@@ -81,13 +81,14 @@ function classifySecret(key: string, value: string): { type: string; masked: str
   // the user which credential this is.
   const preview = '[REDACTED]';
 
-  // Value-based classification (most reliable)
-  if (/^sk-ant-/.test(v)) return { type: 'Anthropic API key', masked: preview };
-  if (/^sk-proj-/.test(v) || /^sk-[a-zA-Z0-9]{48,}/.test(v)) return { type: 'OpenAI API key', masked: preview };
-  if (/^AKIA[0-9A-Z]{16}/.test(v)) return { type: 'AWS access key', masked: preview };
-  if (/^(ghp_|ghs_|gho_|github_pat_)/.test(v)) return { type: 'GitHub token', masked: preview };
-  if (/^AIza[0-9A-Za-z_-]{35}/.test(v)) return { type: 'Google API key', masked: preview };
-  if (/^xoxb-/.test(v) || /^xoxa-/.test(v)) return { type: 'Slack token', masked: preview };
+  // Value-based classification (most reliable). The vendor is read from the
+  // shared credential shape registry, the same match that masks a value
+  // elsewhere, so a vendor the registry knows is named here without a second
+  // list to keep in step. A hand-written table stood here and had fallen
+  // behind the registry: a Hugging Face, GitLab, npm, Stripe or SendGrid value
+  // was titled by its key name, or as a bare `secret`.
+  const vendor = vendorPrefixLabel(v);
+  if (vendor !== undefined) return { type: vendor, masked: preview };
 
   // Key-name fallback
   const k = key.toLowerCase();

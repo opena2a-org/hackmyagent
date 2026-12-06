@@ -479,8 +479,8 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['[A-Za-z0-9+=_]{40,}'],
     surfaces: new Set<Surface>(['format-scan']),
     rationale:
-      'The anonymous fallback (credential-format.ts:968 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
-      'isCredibleEntropyBlob at credential-format.ts:1090. Deliberately confined to this module: ' +
+      'The anonymous fallback (credential-format.ts:978 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
+      'isCredibleEntropyBlob at credential-format.ts:1100. Deliberately confined to this module: ' +
       'it has no vendor name to report, so promoting it to the redactor or to ' +
       'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1793-1903) is an FP question nobody ' +
       'has measured.',
@@ -848,6 +848,16 @@ function longestVendorPrefix(value: string): { prefix: string; label: string } |
  */
 export function matchVendorPrefix(value: string): string | undefined {
   return longestVendorPrefix(value)?.prefix;
+}
+
+/**
+ * The display label of the vendor shape `value` begins with, or undefined when
+ * the value begins with none. The same match as `matchVendorPrefix`, so a
+ * caller that names a credential and a caller that masks one agree on which
+ * vendor issued it.
+ */
+export function vendorPrefixLabel(value: string): string | undefined {
+  return longestVendorPrefix(value)?.label;
 }
 
 /**
