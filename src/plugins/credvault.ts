@@ -13,6 +13,7 @@ import { fixAllowedByPolicy } from './core';
 import type { AIMCore } from '@opena2a/aim-core';
 import * as fs from 'fs';
 import * as path from 'path';
+import { ROOT_MCP_CONFIG_FILES } from '../hardening/root-mcp-config-files';
 
 // --- Credential patterns (aligned with hackmyagent-core CRED-001) ---
 // Catalog is exported for introspection by the lockstep test against
@@ -36,10 +37,12 @@ export const CREDENTIAL_PATTERNS: CredentialPattern[] = [
   { name: 'SendGrid Key', regex: /SG\.[a-zA-Z0-9_-]{22}\.[a-zA-Z0-9_-]{43}/ },
 ];
 
-const CONFIG_FILES = [
+// The root MCP config spellings come from the scanner's own list (#637), so
+// a credential in `.mcp.json` is read as one in `mcp.json` is.
+const CONFIG_FILES: readonly string[] = [
   'config.json', 'config.yaml', 'config.yml',
   '.env', '.env.local',
-  'package.json', 'mcp.json',
+  'package.json', ...ROOT_MCP_CONFIG_FILES,
   'CLAUDE.md',
   '.openclaw/config.json', '.moltbot/config.json',
   'openclaw.json', 'moltbot.json',
