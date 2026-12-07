@@ -24,6 +24,7 @@
 import { fs as trackedFs } from '../hardening/tracked-fs';
 import { noteReadFailure, noteListFailure, currentLedger } from '../hardening/coverage-ledger';
 import { readStaysInsideTree } from '../hardening/contain';
+import { ROOT_MCP_CONFIG_FILES } from '../hardening/root-mcp-config-files';
 const { readFile, readdir, stat, open } = trackedFs;
 // DELIBERATELY RAW, and the reason is not an oversight (#499).
 //
@@ -110,9 +111,12 @@ export const SECURITY_RELEVANT_EXTENSIONS = new Set([
   '.env', '.cfg', '.ini', '.conf',
 ]);
 
-const SECURITY_RELEVANT_NAMES = new Set([
+/** Files discovered by exact name. The root MCP config spellings come from
+ *  the scanner's own list (#637), so `.mcp.json` is discovered as `mcp.json`
+ *  is. Exported for the contract test. */
+export const SECURITY_RELEVANT_NAMES: ReadonlySet<string> = new Set([
   '.env', '.cursorrules', '.clinerules', '.windsurfrules',
-  'mcp.json', 'agent.json', 'SOUL.md', 'SKILL.md', 'CLAUDE.md',
+  ...ROOT_MCP_CONFIG_FILES, 'agent.json', 'SOUL.md', 'SKILL.md', 'CLAUDE.md',
 ]);
 
 /**
