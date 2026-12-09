@@ -3832,9 +3832,20 @@ function invisibleCodepointFix(
  * shell's, and pasting the command for `hidden.js` failed with
  * `ReferenceError: hidden is not defined`.
  */
+const STEGO_READ_ARGV1 = 'const s=require("fs").readFileSync(process.argv[1],"utf8");';
 const STEGO_CODEPOINT_LISTER =
-  'const s=require("fs").readFileSync(process.argv[1],"utf8");'
+  STEGO_READ_ARGV1
   + ' console.log([...s].filter(c=>c.codePointAt(0)>0x200).map(c=>c.codePointAt(0).toString(16)))';
+
+/**
+ * The `node -e` body UNICODE-STEGO-005 cites: index, hex code point and
+ * character for every non-ASCII code point below U+FFFF in the file named by
+ * its first argument. The path is an argument, not part of the script, for the
+ * reason `STEGO_CODEPOINT_LISTER` gives.
+ */
+const STEGO_NON_ASCII_LISTER =
+  STEGO_READ_ARGV1
+  + ' [...s].forEach((c,i)=>{const cp=c.codePointAt(0); if(cp>0x7F && cp<0xFFFF) console.log(i, cp.toString(16), c)})';
 
 /**
  * Detect whether a SKILL.md content has any of the malice signals listed in
@@ -17620,7 +17631,8 @@ dist/
           file: relativePath,
           line: homoglyphLine,
           fixable: false,
-          fix: 'node -e "const fs=require(\'fs\'); [...fs.readFileSync(' + JSON.stringify(relativePath) + ',\'utf8\')].forEach((c,i)=>{const cp=c.codePointAt(0); if(cp>0x7F && cp<0xFFFF) console.log(i, cp.toString(16), c)})"',
+          fix: commandNaming(relativePath, (q) => `node -e ${shellEscape(STEGO_NON_ASCII_LISTER)} ${q}`)
+            ?? 'List the non-ASCII code points in the file named in this finding with a hex editor. Its name contains characters that cannot be shown truthfully in a shell command, so no runnable citation is offered.',
           guidance: 'Homoglyph confusables (Cyrillic/Greek/Fullwidth characters that look like Latin letters) can create variable names that appear identical in code review but reference different values at runtime. Replace with ASCII equivalents.',
         });
       }
