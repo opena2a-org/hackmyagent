@@ -173,7 +173,8 @@ describe('attack sends the registry one name for a target URL', () => {
     const published = posts(queryRun, '/api/v1/trust/publish');
     expect(tokenNames, queryRun.out).toEqual([expected, expected]);
     expect(reports.map((b) => b.packageName), queryRun.out).toEqual([expected]);
-    expect(reports[0].rawReport.target).toBe(expected);
+    // The report names its target once, as `packageName`: `rawReport` carries no `target`.
+    expect(reports[0].rawReport).not.toHaveProperty('target');
     expect(published.map((b) => b.name), queryRun.out).toEqual([expected]);
     // The name is in every registry request, and the key in none of them.
     for (const q of queryRun.requests.filter((r) => r.url.startsWith('/api/'))) {
@@ -204,7 +205,8 @@ describe('attack sends the registry one name for a target URL', () => {
     expect(published, emptyUserinfoRun.out).toHaveLength(1);
     expect(tokenNames).toEqual([expected, expected]);
     expect(reports[0].packageName).toBe(expected);
-    expect(reports[0].rawReport.target).toBe(expected);
+    // The report names its target once, as `packageName`: `rawReport` carries no `target`.
+    expect(reports[0].rawReport).not.toHaveProperty('target');
     expect(published[0].name).toBe(expected);
   });
 });
