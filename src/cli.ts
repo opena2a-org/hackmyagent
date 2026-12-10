@@ -5604,7 +5604,7 @@ Backups (--fix):
   .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to api.anthropic.com, and says so on stderr first; .env and config files are never sent')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
-  .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
+  .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic). The credential checks on source files are part of semantic analysis and are not run')
   .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
   .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
