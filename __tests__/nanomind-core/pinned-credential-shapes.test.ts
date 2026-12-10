@@ -62,6 +62,13 @@ const SHAPES: Array<{ label: string; value: string }> = [
   // credential noun sat within reach of the value; see the block at the end.
   { label: 'Hugging Face token', value: `hf_${fill(34)}` },
   { label: 'GitLab personal access token', value: `glpat-${fill(20)}` },
+  // Reported by a scan (`findJwtMatch`), not by an entry in either list, and
+  // removed at the daemon boundary by a pass of its own. Built here from an
+  // encoded header and payload, never written out.
+  {
+    label: 'JSON Web Token',
+    value: `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString('base64url')}.${Buffer.from('{"sub":"svc"}').toString('base64url')}.${fill(43)}`,
+  },
   // From NAME_GATED_CREDENTIAL_PATTERNS, the detector's SECOND list. It was
   // invisible to the coverage assertion below while that derived its expected
   // set from the canonical list alone — so this shape was detected, never
