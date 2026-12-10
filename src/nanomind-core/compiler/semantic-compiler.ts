@@ -1863,12 +1863,12 @@ const CANONICAL_CREDENTIAL_PATTERNS: Array<{
   // `huggingface_hub` helpers out: their body breaks at the next underscore.
   { label: 'Hugging Face token', regex: vendor(String.raw`hf_[a-zA-Z0-9]{34,}`) },
   // GitLab's body class admits `-` and `_`, so the regex alone matches the prefix
-  // plus any hyphenated identifier of 20+ characters — a GitLab runner slug such
-  // as `shared-linux-docker-runner-1` after it, or a drawn-blank placeholder of one
-  // repeated letter. The discriminator is `accept`: the body must hold at least
-  // one upper- and one lower-case ASCII letter, which a slug or a one-letter
-  // blank never does, and the placeholder filters run after it as for every
-  // other shape.
+  // plus any hyphenated identifier of 20+ characters. The discriminator is
+  // `accept`: the body must hold an upper- and a lower-case ASCII letter. It
+  // holds out a SINGLE-CASE slug (`shared-linux-docker-runner-1`) or a blank of
+  // one repeated letter, not every slug: `Shared-Linux-Docker-Runner-1` is
+  // reported. A real token with a single-case body is missed: 5.93e-5 of bodies
+  // drawn uniformly at 20 characters. `pinned-credential-shapes.test.ts` pins both.
   //
   // It is checked in code and NOT as a lookahead on purpose. An earlier attempt
   // held this shape out with `(?=[a-z_-]*[A-Z0-9])`, which re-reads the run
