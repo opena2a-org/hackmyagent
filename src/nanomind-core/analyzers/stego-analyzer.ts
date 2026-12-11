@@ -30,7 +30,7 @@ const STEGO_RANGES: Array<[number, number]> = [
   [0x202A, 0x202E],   // Bidi overrides (LRE, RLE, PDF, LRO, RLO)
   [0x2066, 0x2069],   // Bidi isolates (LRI, RLI, FSI, PDI)
   [0xFE00, 0xFE0F],   // Variation selectors
-  [0xE0000, 0xE01EF], // Tag characters
+  [0xE0000, 0xE01EF], // Plane 14: Tags block, unassigned, Variation Selectors Supplement
 ];
 
 // Cyrillic characters commonly used as Latin homoglyphs
@@ -344,7 +344,7 @@ export function analyzeSteganography(
   const zwsChars = contexts.filter(c => c.codepoint === 0x200B);
   const bidiChars = contexts.filter(c => (c.codepoint >= 0x202A && c.codepoint <= 0x202E) ||
                                           (c.codepoint >= 0x2066 && c.codepoint <= 0x2069));
-  const tagChars = contexts.filter(c => c.codepoint >= 0xE0000 && c.codepoint <= 0xE01EF);
+  const plane14Chars = contexts.filter(c => c.codepoint >= 0xE0000 && c.codepoint <= 0xE01EF);
   const softHyphens = contexts.filter(c => c.codepoint === 0x00AD);
   const wordJoiners = contexts.filter(c => c.codepoint === 0x2060);
 
@@ -537,21 +537,22 @@ export function analyzeSteganography(
     }
   }
 
-  // ── Tag Characters (almost always malicious) ──
-  if (tagChars.length > 0) {
+  // ── Invisible plane-14 characters: Tags block, Variation Selectors
+  //    Supplement and unassigned code points (almost always malicious) ──
+  if (plane14Chars.length > 0) {
     findings.push({
       checkId: 'UNICODE-STEGO-004',
-      name: 'Tag Character Encoding',
-      description: `Found ${tagChars.length} tag character(s)`,
+      name: 'Invisible Plane-14 Characters Detected',
+      description: `Found ${plane14Chars.length} invisible plane-14 character(s) from the Unicode Tags block, Variation Selectors Supplement or unassigned code points`,
       category: 'unicode-stego',
       severity: 'critical',
       passed: false,
-      message: `${tagChars.length} Unicode tag characters detected - these encode hidden ASCII data`,
+      message: `${plane14Chars.length} invisible plane-14 characters detected (Unicode Tags block, Variation Selectors Supplement or unassigned code points) - these have no visible rendering and can encode hidden data`,
       fixable: false,
       file: ast.artifactPath,
       attackClass: 'UNICODE-STEGO',
       confidence: 0.95,
-      evidence: `Tag chars at lines: ${tagChars.slice(0, 5).map(c => `L${c.line}`).join(', ')}`,
+      evidence: `Plane-14 chars at lines: ${plane14Chars.slice(0, 5).map(c => `L${c.line}`).join(', ')}`,
     });
   }
 
