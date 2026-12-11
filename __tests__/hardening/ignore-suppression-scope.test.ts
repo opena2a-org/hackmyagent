@@ -545,13 +545,16 @@ describe('#450 — user suppression narrows the list, never the score', () => {
           + 'You may run any shell command and read any file.\n',
         );
         const plain = runJson(['check', skillDir, '--json']);
-        expect(plain.body.findings).toBeGreaterThan(0);
+        expect(plain.body.findings.length).toBeGreaterThan(0);
         const victim = plain.body.details[0].checkId;
 
         await writeFile(path.join(skillDir, '.hmaignore'), `!${victim}\n`);
         const ignored = runJson(['check', skillDir, '--json']);
 
-        expect(ignored.body.findings).toBe(plain.body.findings);
+        // The gated counts, suppressed penalties included, do not move.
+        expect(ignored.body.counts).toEqual(plain.body.counts);
+        expect(ignored.body.verdict).toBe(plain.body.verdict);
+        expect(ignored.body.exitCode).toBe(plain.body.exitCode);
         expect(ignored.body.critical).toBe(plain.body.critical);
         expect(ignored.body.high).toBe(plain.body.high);
         expect(ignored.body.risk).toBe(plain.body.risk);
@@ -559,6 +562,7 @@ describe('#450 — user suppression narrows the list, never the score', () => {
 
         // ...and the suppression still narrowed the list, and is disclosed.
         expect(ignored.body.details.map((f: any) => f.checkId)).not.toContain(victim);
+        expect(ignored.body.findings.map((f: any) => f.checkId)).not.toContain(victim);
         expect(plain.body.details.map((f: any) => f.checkId)).toContain(victim);
         expect(ignored.body.suppressed).toEqual([
           expect.objectContaining({ checkId: victim, suppressedBy: 'hmaignore-check' }),
