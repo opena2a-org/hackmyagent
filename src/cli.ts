@@ -15280,6 +15280,32 @@ async function suggestSimilarPackages(name: string): Promise<string[]> {
 const FETCHED_TREE = { readHmaIgnore: false } as const;
 
 /**
+ * #1003 — whether a failed `git clone` of `url` says it timed out, as in
+ * `Timeout was reached`. The word is read from what git wrote to stderr (the
+ * `stderr` field of the error `execFile` rejects with), never from the
+ * message: the message starts with the command line, so the URL as typed and
+ * the directory named after it would read as a timeout for any failure. git
+ * quotes URLs and paths in its lines (`Cloning into '<dir>'...`,
+ * `Authentication failed for '<URL>'`), so the quoted parts and anything else
+ * shaped like a URL are taken out before the word is looked for.
+ *
+ * The stderr is the remote server's to fill (git prints an HTTP error body as
+ * `remote:` lines, up to the 1 MiB buffer), so every pass over it is linear: a
+ * URL is dropped as a whole whitespace-delimited word that holds `://`. A
+ * pattern that backtracks on a long word without `://` took minutes on a
+ * 1 MiB line.
+ */
+function gitCloneStderrSaysTimeout(err: unknown, url: string): boolean {
+  const stderr = (err as { stderr?: unknown } | null | undefined)?.stderr;
+  if (typeof stderr !== 'string') return false;
+  const text = stderr
+    .split(url).join('')
+    .replace(/'[^'\n]*'/g, '')
+    .replace(/\S+/g, (word) => (word.includes('://') ? '' : word));
+  return text.includes('timeout') || text.includes('Timeout');
+}
+
+/**
  * Clone a GitHub repo (shallow), run full HMA secure scan, display results, clean up.
  * Checks the registry first; only clones if data is missing or stale.
  */
@@ -15511,7 +15537,9 @@ async function checkGitHubRepo(
           errorHint,
         });
       }
-    } else if (message.includes('timeout') || message.includes('Timeout')) {
+    } else if (gitCloneStderrSaysTimeout(err, cloneUrl)) {
+      // The word is read from git's stderr, not from the message, which
+      // holds the clone URL and the directory named after the repo.
       console.error(`Error: Cloning "${escapeForDisplay(String(displayName))}" timed out (120s). The repo may be too large.`);
       console.error(`\nTry cloning manually and scanning the local path:`);
       console.error(`  git clone --depth 1 ${cloneUrl}`);
@@ -16159,23 +16187,12 @@ async function checkRawUrl(
     // When git's error holds the word `timeout`, as in `Timeout was reached`,
     // the `timed out` lines are printed instead, as for the same URL without
     // a user name or password: they name only the URL as shown. For a clone
-    // the word is read from what git wrote to stderr, not from the message:
-    // the message starts with the command line, so the URL as typed and the
-    // directory named after it would read as a timeout for any failure. git
-    // quotes URLs and paths in its lines (`Cloning into '<dir>'...`,
-    // `Authentication failed for '<URL>'`), so the quoted parts and anything
-    // else shaped like a URL are taken out before the word is looked for.
-    // The stderr is the remote server's to fill (git prints an HTTP error
-    // body as `remote:` lines, up to the 1 MiB buffer), so every pass over it
-    // is linear: a URL is dropped as a whole whitespace-delimited word that
-    // holds `://`. A pattern that backtracks on a long word without `://`
-    // took minutes on a 1 MiB line.
+    // the word is read from what git wrote to stderr, with the URLs and the
+    // quoted parts taken out (gitCloneStderrSaysTimeout).
     const userinfoCloneFailed = cloneFailed && shownUrl !== url;
-    const gitStderr = typeof cloneErr?.stderr === 'string' ? cloneErr.stderr : '';
-    const timeoutText = cloneFailed
-      ? gitStderr.split(url).join('').replace(/'[^'\n]*'/g, '').replace(/\S+/g, (word) => (word.includes('://') ? '' : word))
-      : message;
-    const timeoutInMessage = timeoutText.includes('timeout') || timeoutText.includes('Timeout');
+    const timeoutInMessage = cloneFailed
+      ? gitCloneStderrSaysTimeout(err, url)
+      : message.includes('timeout') || message.includes('Timeout');
     if (gitNotFound) {
       console.error(`Error: git was not found on PATH, so "${escapeForDisplay(String(shownUrl))}" was not cloned.`);
       console.error(`\nInstall git and run the command again, or download the repository and scan the local path:`);
