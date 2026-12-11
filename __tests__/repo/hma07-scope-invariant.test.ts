@@ -102,6 +102,12 @@ const TRACKED_FS_SHA256 = 'bf6566fa2dfab6877ebed88b67b0d28e518e013d2ca164d5640aa
  * Unlike a `--deep-skills` hatch, the default no longer reports the skipped
  * directory as clean: `coverage.skippedDirectories` names every `dist/` the
  * walk left out, with its file count, and the text report prints it.
+ *
+ * SCOPE DECISION, taken with `secure --harness`, on the same rule: that change
+ * adds one flag, recorded here. It adds a block after the usual output (and a
+ * `harness` field to `--json`) that shows the static checks by the part of an
+ * agent harness they read. It changes no walk and no check: it reads the
+ * findings and the coverage records the scan already made.
  */
 const REGISTERED_LONG_FLAGS = [
   '--a2a-recipient', '--a2a-sender', '--all', '--analm', '--api-format', '--as', '--at',
@@ -109,7 +115,7 @@ const REGISTERED_LONG_FLAGS = [
   '--broker-socket', '--broker-token', '--category', '--check-id', '--ci', '--ci-publish',
   '--contribute', '--deep', '--delay', '--depth', '--directory', '--dry-run', '--explain',
   '--export-csv', '--export-training', '--fail-below', '--fail-on-gate',
-  '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id',
+  '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id', '--harness',
   '--header', '--ignore', '--include-dist', '--intensity', '--iterations', '--json', '--level',
   '--local', '--mcp-tool', '--min-trust', '--model', '--name', '--nanomind',
   '--no-color', '--no-contribute', '--no-machine-posture', '--no-registry',

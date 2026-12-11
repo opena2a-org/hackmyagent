@@ -1057,6 +1057,11 @@ function categoryOf(checkId: string): string {
   return (parts.length > 1 ? parts.slice(0, -1).join('-') : parts[0]).toLowerCase();
 }
 
+/** The static rule checks `getCheckCounts().static` counts, by id. */
+export function getStaticCheckIds(): string[] {
+  return getCountedCheckIds().filter(id => !isSemanticCheckId(id));
+}
+
 export interface CheckCounts {
   /** Total distinct checks (static + semantic). */
   total: number;
