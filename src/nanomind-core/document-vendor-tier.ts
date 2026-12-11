@@ -32,6 +32,10 @@ import { anchoredVendorAlternation, matchVendorPrefix } from '../types/credentia
  * The prefix is removed first because the prefix of a real Stripe test key
  * carries the word TEST: matched with its prefix, every such key would read
  * as a placeholder.
+ *
+ * A word counts only where it stands as a part of the body, never inside a
+ * random run: a random body holds `Test` or `xxx` by chance, and reading it
+ * as a placeholder dropped a real token. `XXX` is any run of three or more X.
  */
 const PLACEHOLDER_WORDS: readonly string[] = [
   'FAKE',
@@ -40,10 +44,27 @@ const PLACEHOLDER_WORDS: readonly string[] = [
   'TEST',
   'DUMMY',
   'SAMPLE',
-  'XXX',
-  'YOUR_',
-  '<YOUR',
+  'X{3,}',
 ];
+
+/** A character that separates the parts of a body: anything but a letter or a digit. */
+const DELIMITER = '[^A-Z0-9]';
+
+/**
+ * Where a fixture word is a part of the (upper-cased) body: the whole body,
+ * its start, its end, or between two delimiters. `YOUR_` and `<YOUR` carry a
+ * delimiter of their own, so the other side alone must be the edge of the
+ * body or a delimiter.
+ */
+const PLACEHOLDER_PART = new RegExp(
+  [
+    `^(?:${PLACEHOLDER_WORDS.join('|')})`,
+    `(?:${PLACEHOLDER_WORDS.join('|')})$`,
+    `${DELIMITER}(?:${PLACEHOLDER_WORDS.join('|')})${DELIMITER}`,
+    `(?:^|${DELIMITER})YOUR_`,
+    `<YOUR(?:$|${DELIMITER})`,
+  ].join('|'),
+);
 
 /** The run a placeholder spells by writing the alphabet and the digits in order. */
 const ORDERED_RUN = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -53,13 +74,14 @@ const ORDERED_RUN_MIN = 16;
 
 /**
  * Is this credential body (the value with its vendor prefix removed) a
- * placeholder? True when it contains a fixture word, is one character
- * repeated, or contains a 16-character run of `ORDERED_RUN`, case-insensitive.
+ * placeholder? True when a fixture word is the whole body, begins or ends it,
+ * or stands between delimiters; when it is one character repeated; or when
+ * it contains a 16-character run of `ORDERED_RUN`. Case-insensitive.
  */
 export function isPlaceholderCredentialBody(body: string): boolean {
   if (body.length === 0) return true;
   const upper = body.toUpperCase();
-  if (PLACEHOLDER_WORDS.some((word) => upper.includes(word))) return true;
+  if (PLACEHOLDER_PART.test(upper)) return true;
   const lower = body.toLowerCase();
   if ([...lower].every((ch) => ch === lower[0])) return true;
   for (let start = 0; start + ORDERED_RUN_MIN <= ORDERED_RUN.length; start++) {
