@@ -174,6 +174,15 @@ const DECODE_SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.ven
  */
 const DIST_DIR = 'dist';
 
+/** The build-output directory the source checks drop from their selection whatever the run says. */
+const BUILD_DIR = 'build';
+
+/** `SkippedDirectoryRecord.reason` of a `build/` the source checks did not read. */
+const SKIPPED_BUILD_REASON = 'build output, not read by the source checks';
+
+/** `SkippedDirectoryRecord.reason` of a hidden directory no source walker entered. */
+const SKIPPED_HIDDEN_REASON = 'hidden directory, not searched for source';
+
 /**
  * Files counted under skipped `dist/` directories before the count stops. The
  * count is a disclosure, not a scan, so it is bounded; a record the bound cut
@@ -184,7 +193,12 @@ const MAX_SKIPPED_DIST_FILES = 10_000;
 
 /**
  * Every `dist/` directory the source walkers did not enter, with the number
- * of files under it (#1010).
+ * of files under it (#1010), unless the run includes `dist/`; and every
+ * `build/` directory the source checks drop from their selection
+ * (`HardeningScanner.sourceCheckFiles`) and every hidden directory the
+ * walkers never enter, each with its `reason`. `.git` is not listed, as
+ * `node_modules` is not: both are skipped by name as the version-control
+ * store and the installed dependencies, never as source.
  *
  * Found with the walkers' own descent rules (no `node_modules`, no
  * `__pycache__`, no hidden directory, no symlink, ten levels), so a directory
@@ -197,9 +211,16 @@ const MAX_SKIPPED_DIST_FILES = 10_000;
  * target-relative with `/` separators, the form a finding's `file` takes, so
  * no temp-directory name reaches the document.
  */
-async function skippedDistDirectories(targetDir: string, ignoredPaths: string[]): Promise<SkippedDirectoryRecord[]> {
+async function skippedDistDirectories(
+  targetDir: string,
+  ignoredPaths: string[],
+  includeDist = false,
+): Promise<SkippedDirectoryRecord[]> {
   const found: SkippedDirectoryRecord[] = [];
-  let budget = MAX_SKIPPED_DIST_FILES;
+  // `dist/` records share one budget, as they always have, so their counts
+  // do not move when a `build/` or hidden directory sits beside them. Each
+  // other record gets a budget of its own.
+  const distBudget = { left: MAX_SKIPPED_DIST_FILES };
   const list = async (dir: string): Promise<fsSync.Dirent[]> => {
     try {
       return await fsSync.promises.readdir(dir, { withFileTypes: true });
@@ -207,39 +228,51 @@ async function skippedDistDirectories(targetDir: string, ignoredPaths: string[])
       return [];
     }
   };
-  const count = async (dir: string, depth: number): Promise<number> => {
+  const count = async (dir: string, depth: number, budget: { left: number }): Promise<number> => {
     if (depth > 10) return 0;
     let n = 0;
     for (const entry of await list(dir)) {
-      if (budget <= 0) break;
+      if (budget.left <= 0) break;
       if (entry.isSymbolicLink()) continue;
       if (entry.isFile()) {
         n++;
-        budget--;
+        budget.left--;
       } else if (entry.isDirectory()) {
-        n += await count(path.join(dir, entry.name), depth + 1);
+        n += await count(path.join(dir, entry.name), depth + 1, budget);
       }
     }
     return n;
+  };
+  const record = async (rel: string, full: string, budget: { left: number }, reason?: string): Promise<void> => {
+    const files = await count(full, 0, budget);
+    const countCapped = budget.left <= 0;
+    if (files > 0 || countCapped) {
+      found.push({ path: rel, files, ...(countCapped ? { countCapped: true as const } : {}), ...(reason ? { reason } : {}) });
+    }
   };
   const discover = async (dir: string, depth: number): Promise<void> => {
     if (depth > 10) return;
     for (const entry of await list(dir)) {
       // A Dirent for a symlink is never `isDirectory()`, so links stay out.
       if (!entry.isDirectory()) continue;
-      if (entry.name === 'node_modules' || entry.name === '__pycache__' || entry.name.startsWith('.')) continue;
+      if (entry.name === 'node_modules' || entry.name === '__pycache__' || entry.name === '.git') continue;
       const full = path.join(dir, entry.name);
       const rel = path.relative(targetDir, full).split(path.sep).join('/');
       if (isPathIgnored(rel, ignoredPaths)) continue;
-      if (entry.name !== DIST_DIR) {
-        await discover(full, depth + 1);
+      if (entry.name.startsWith('.')) {
+        await record(rel, full, { left: MAX_SKIPPED_DIST_FILES }, SKIPPED_HIDDEN_REASON);
         continue;
       }
-      const files = await count(full, 0);
-      const countCapped = budget <= 0;
-      if (files > 0 || countCapped) {
-        found.push({ path: rel, files, ...(countCapped ? { countCapped: true as const } : {}) });
+      if (entry.name === DIST_DIR && !includeDist) {
+        await record(rel, full, distBudget);
+        continue;
       }
+      // The other walkers enter `build/`, so a `dist/` under it is still
+      // looked for, and named, as before.
+      if (entry.name === BUILD_DIR) {
+        await record(rel, full, { left: MAX_SKIPPED_DIST_FILES }, SKIPPED_BUILD_REASON);
+      }
+      await discover(full, depth + 1);
     }
   };
   await discover(targetDir, 0);
@@ -7148,9 +7181,9 @@ export class HardeningScanner {
     // would have no way to see, and preserving identity costs a Map.
     //
     // #1010 — what the walkers' `dist/` skip left out, named so a caller can
-    // tell "nothing examined" from "nothing found". Nothing to name when the
-    // run walked `dist/`.
-    const skippedDirectories = this.includeDist ? [] : await skippedDistDirectories(targetDir, allIgnoredPaths);
+    // tell "nothing examined" from "nothing found". No `dist/` to name when the
+    // run walked it; `build/` and hidden directories are named either way.
+    const skippedDirectories = await skippedDistDirectories(targetDir, allIgnoredPaths, this.includeDist);
     // The top-level FIFOs, sockets and devices the root-reading checks did
     // not open (`isRegularFileEntry`), named for the same reason.
     const skippedEntries = await skippedTopLevelEntries(targetDir, allIgnoredPaths);
@@ -10453,7 +10486,7 @@ dist/
     const sensitiveInLogs = sensitiveLogFile !== undefined;
 
     if (dirReadLog002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'LOG-002', name: 'Sensitive Data in Logs', description: 'Potential sensitive data being logged', category: 'logging' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'LOG-002', name: 'Sensitive Data in Logs', description: 'Potential sensitive data being logged', category: 'logging' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadLog002.state === 'read') {
       findings.push({
         checkId: 'LOG-002',
@@ -10819,7 +10852,7 @@ dist/
     }
 
     if (dirReadAuth003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUTH-003', name: 'Secure Session Configuration', description: 'Session security configuration not detected', category: 'authentication' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUTH-003', name: 'Secure Session Configuration', description: 'Session security configuration not detected', category: 'authentication' }, 'source or config files (.ts, .js, .json)', this.sourceCheckAbsentReason(true)));
     } else if (dirReadAuth003.state === 'read') {
       findings.push({
         checkId: 'AUTH-003',
@@ -10990,7 +11023,7 @@ dist/
     }
 
     if (dirReadProc004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'PROC-004', name: 'Error Handling', description: 'No error handling patterns detected', category: 'process' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'PROC-004', name: 'Error Handling', description: 'No error handling patterns detected', category: 'process' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadProc004.state === 'read') {
       findings.push({
         checkId: 'PROC-004',
@@ -11305,7 +11338,7 @@ dist/
     }
 
     if (dirReadNet003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'NET-003', name: 'HTTPS Configuration', description: 'No HTTPS/TLS configuration detected', category: 'network' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'NET-003', name: 'HTTPS Configuration', description: 'No HTTPS/TLS configuration detected', category: 'network' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadNet003.state === 'read') {
       findings.push({
         checkId: 'NET-003',
@@ -11344,7 +11377,7 @@ dist/
     }
 
     if (dirReadNet004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'NET-004', name: 'Debug Endpoints', description: 'Debug or admin endpoints may be exposed', category: 'network' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'NET-004', name: 'Debug Endpoints', description: 'Debug or admin endpoints may be exposed', category: 'network' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadNet004.state === 'read') {
       findings.push({
         checkId: 'NET-004',
@@ -11456,7 +11489,7 @@ dist/
     }
 
     if (dirReadApi001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'API-001', name: 'API Versioning', description: 'API versioning not detected', category: 'api' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'API-001', name: 'API Versioning', description: 'API versioning not detected', category: 'api' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadApi001.state === 'read') {
       findings.push({
         checkId: 'API-001',
@@ -11519,7 +11552,7 @@ dist/
     }
 
     if (dirReadApi003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'API-003', name: 'API Key in URL', description: 'API keys may be passed in URL query parameters', category: 'api' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'API-003', name: 'API Key in URL', description: 'API keys may be passed in URL query parameters', category: 'api' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadApi003.state === 'read') {
       findings.push({
         checkId: 'API-003',
@@ -11554,7 +11587,7 @@ dist/
     }
 
     if (dirReadApi004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'API-004', name: 'API Security Headers', description: 'Security headers not explicitly set', category: 'api' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'API-004', name: 'API Security Headers', description: 'Security headers not explicitly set', category: 'api' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadApi004.state === 'read') {
       findings.push({
         checkId: 'API-004',
@@ -11694,7 +11727,7 @@ dist/
     }
 
     if (dirReadSec004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SEC-004', name: 'Hardcoded Connection Strings', description: 'Connection strings may be hardcoded', category: 'secrets' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SEC-004', name: 'Hardcoded Connection Strings', description: 'Connection strings may be hardcoded', category: 'secrets' }, 'source or config files (.ts, .js, .json)', this.sourceCheckAbsentReason(true)));
     } else if (dirReadSec004.state === 'read') {
       findings.push({
         checkId: 'SEC-004',
@@ -11849,7 +11882,7 @@ dist/
     }
 
     if (dirReadIo004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'IO-004', name: 'Path Traversal Protection', description: 'Potential path traversal vulnerability', category: 'io' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'IO-004', name: 'Path Traversal Protection', description: 'Potential path traversal vulnerability', category: 'io' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadIo004.state === 'read') {
       findings.push({
         checkId: 'IO-004',
@@ -12048,7 +12081,7 @@ dist/
     }
 
     if (dirReadInj001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-001', name: 'Input Validation Library', description: 'Applications should use schema validation for inputs', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-001', name: 'Input Validation Library', description: 'Applications should use schema validation for inputs', category: 'input-validation' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadInj001.state === 'read') {
       findings.push({
         checkId: 'INJ-001',
@@ -12089,7 +12122,7 @@ dist/
     }
 
     if (dirReadInj002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-002', name: 'XSS Protection', description: 'Output should be properly escaped to prevent XSS', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-002', name: 'XSS Protection', description: 'Output should be properly escaped to prevent XSS', category: 'input-validation' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadInj002.state === 'read') {
       findings.push({
         checkId: 'INJ-002',
@@ -12132,7 +12165,7 @@ dist/
     }
 
     if (dirReadInj003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-003', name: 'SQL Injection Protection', description: 'Database queries should use parameterized statements', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-003', name: 'SQL Injection Protection', description: 'Database queries should use parameterized statements', category: 'input-validation' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadInj003.state === 'read') {
       findings.push({
         checkId: 'INJ-003',
@@ -12176,7 +12209,7 @@ dist/
     }
 
     if (dirReadInj004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-004', name: 'Command Injection Protection', description: 'Shell commands should use safe execution patterns', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-004', name: 'Command Injection Protection', description: 'Shell commands should use safe execution patterns', category: 'input-validation' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadInj004.state === 'read') {
       findings.push({
         checkId: 'INJ-004',
@@ -12262,7 +12295,7 @@ dist/
     }
 
     if (dirReadRate002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'RATE-002', name: 'Retry with Backoff', description: 'External calls should implement exponential backoff', category: 'rate-limiting' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'RATE-002', name: 'Retry with Backoff', description: 'External calls should implement exponential backoff', category: 'rate-limiting' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadRate002.state === 'read') {
       findings.push({
         checkId: 'RATE-002',
@@ -12301,7 +12334,7 @@ dist/
     }
 
     if (dirReadRate003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'RATE-003', name: 'Timeout Configuration', description: 'Operations should have appropriate timeouts', category: 'rate-limiting' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'RATE-003', name: 'Timeout Configuration', description: 'Operations should have appropriate timeouts', category: 'rate-limiting' }, 'source or config files (.ts, .js, .json)', this.sourceCheckAbsentReason(true)));
     } else if (dirReadRate003.state === 'read') {
       findings.push({
         checkId: 'RATE-003',
@@ -12341,7 +12374,7 @@ dist/
     }
 
     if (dirReadRate004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'RATE-004', name: 'Concurrency Limits', description: 'Concurrent operations should be limited', category: 'rate-limiting' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'RATE-004', name: 'Concurrency Limits', description: 'Concurrent operations should be limited', category: 'rate-limiting' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadRate004.state === 'read') {
       findings.push({
         checkId: 'RATE-004',
@@ -12392,7 +12425,7 @@ dist/
     }
 
     if (dirReadSession001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SESSION-001', name: 'Secure Cookie Settings', description: 'Session cookies should have secure flags', category: 'session-security' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SESSION-001', name: 'Secure Cookie Settings', description: 'Session cookies should have secure flags', category: 'session-security' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadSession001.state === 'read') {
       findings.push({
         checkId: 'SESSION-001',
@@ -12432,7 +12465,7 @@ dist/
     }
 
     if (dirReadSession002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SESSION-002', name: 'Session Expiry', description: 'Sessions should have appropriate expiry times', category: 'session-security' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SESSION-002', name: 'Session Expiry', description: 'Sessions should have appropriate expiry times', category: 'session-security' }, 'source or config files (.ts, .js, .json)', this.sourceCheckAbsentReason(true)));
     } else if (dirReadSession002.state === 'read') {
       findings.push({
         checkId: 'SESSION-002',
@@ -12502,7 +12535,7 @@ dist/
     }
 
     if (dirReadSession004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SESSION-004', name: 'Secure Token Storage', description: 'Tokens should be stored securely', category: 'session-security' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SESSION-004', name: 'Secure Token Storage', description: 'Tokens should be stored securely', category: 'session-security' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadSession004.state === 'read') {
       findings.push({
         checkId: 'SESSION-004',
@@ -12554,7 +12587,7 @@ dist/
     }
 
     if (dirReadEncrypt001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-001', name: 'Encryption Implementation', description: 'Sensitive data should be encrypted at rest', category: 'encryption' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-001', name: 'Encryption Implementation', description: 'Sensitive data should be encrypted at rest', category: 'encryption' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadEncrypt001.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-001',
@@ -12594,7 +12627,7 @@ dist/
     }
 
     if (dirReadEncrypt002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-002', name: 'Secure Password Hashing', description: 'Passwords should use secure hashing algorithms', category: 'encryption' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-002', name: 'Secure Password Hashing', description: 'Passwords should use secure hashing algorithms', category: 'encryption' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadEncrypt002.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-002',
@@ -12634,7 +12667,7 @@ dist/
     }
 
     if (dirReadEncrypt003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-003', name: 'Weak Cryptographic Algorithms', description: 'Avoid using weak cryptographic algorithms', category: 'encryption' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-003', name: 'Weak Cryptographic Algorithms', description: 'Avoid using weak cryptographic algorithms', category: 'encryption' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadEncrypt003.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-003',
@@ -12674,7 +12707,7 @@ dist/
     }
 
     if (dirReadEncrypt004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-004', name: 'TLS Configuration', description: 'Communications should use TLS', category: 'encryption' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-004', name: 'TLS Configuration', description: 'Communications should use TLS', category: 'encryption' }, 'source or config files (.ts, .js, .json)', this.sourceCheckAbsentReason(true)));
     } else if (dirReadEncrypt004.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-004',
@@ -12726,7 +12759,7 @@ dist/
     }
 
     if (dirReadAudit001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUDIT-001', name: 'Audit Logging', description: 'Security-relevant events should be logged', category: 'audit' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUDIT-001', name: 'Audit Logging', description: 'Security-relevant events should be logged', category: 'audit' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadAudit001.state === 'read') {
       findings.push({
         checkId: 'AUDIT-001',
@@ -12765,7 +12798,7 @@ dist/
     }
 
     if (dirReadAudit002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUDIT-002', name: 'Log Rotation', description: 'Logs should have rotation configured', category: 'audit' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUDIT-002', name: 'Log Rotation', description: 'Logs should have rotation configured', category: 'audit' }, 'source or config files (.ts, .js, .json)', this.sourceCheckAbsentReason(true)));
     } else if (dirReadAudit002.state === 'read') {
       findings.push({
         checkId: 'AUDIT-002',
@@ -12834,7 +12867,7 @@ dist/
     }
 
     if (dirReadAudit004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUDIT-004', name: 'Log Sanitization', description: 'Sensitive data should be redacted from logs', category: 'audit' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUDIT-004', name: 'Log Sanitization', description: 'Sensitive data should be redacted from logs', category: 'audit' }, 'source files (.ts, .js)', this.sourceCheckAbsentReason(false)));
     } else if (dirReadAudit004.state === 'read') {
       findings.push({
         checkId: 'AUDIT-004',
@@ -16129,12 +16162,17 @@ dist/
    * Walk a directory recursively and return files matching the given extensions.
    * Skips node_modules, .git, hidden directories, and dist unless the run
    * includes it (`ScanOptions.includeDist`, #1010).
+   *
+   * With `matchFullName`, a file whose whole name is one of `extensions`
+   * (`.js`, which `path.extname` reads as having no extension) is matched
+   * too, beside every file the extension test matches.
    */
   private async walkDirectory(
     dir: string,
     extensions: string[],
     depth: number = 0,
-    maxDepth: number = 10
+    maxDepth: number = 10,
+    matchFullName: boolean = false
   ): Promise<string[]> {
     if (depth > maxDepth) return [];
 
@@ -16157,11 +16195,11 @@ dist/
       if (entry.isDirectory()) {
         if (skipDirs.has(entry.name)) continue;
         if (entry.name.startsWith('.')) continue;
-        const subFiles = await this.walkDirectory(fullPath, extensions, depth + 1, maxDepth);
+        const subFiles = await this.walkDirectory(fullPath, extensions, depth + 1, maxDepth, matchFullName);
         files.push(...subFiles);
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
-        if (extSet.has(ext)) {
+        if (extSet.has(ext) || (matchFullName && extSet.has(entry.name.toLowerCase()))) {
           files.push(fullPath);
         }
       }
@@ -16177,9 +16215,12 @@ dist/
    * One walk of the scanned tree per run, shared by every site: `walkDirectory`
    * (no symlink followed; `node_modules`, `.git` and hidden directories never
    * entered; depth bound 10), then every path under a `DECODE_SKIP_DIRS`
-   * directory dropped, which removes `build/`, and `dist/` whatever
-   * `includeDist` says: opting these checks into `dist/` is a change of its
-   * own. The promise is memoized rather than its result, so checks that ask
+   * directory dropped, which removes `build/`, and `dist/` unless the run
+   * includes it (`includeDist`). A file named exactly `.ts` or `.js` is
+   * selected by its full name (`path.extname` gives it no extension). What
+   * the selection leaves out is disclosed in `coverage.skippedDirectories`
+   * (`skippedDistDirectories`) and in the not-applicable reason
+   * (`sourceCheckAbsentReason`). The promise is memoized rather than its result, so checks that ask
    * while the walk is running share it. Outside a scan nothing is memoized: a caller
    * that changes the tree between two direct calls gets a fresh walk.
    *
@@ -16191,14 +16232,33 @@ dist/
     const memo = activeScanRuns.getStore()?.get(this)?.sourceCheckFiles;
     const walked = memo?.get(targetDir);
     if (walked) return walked;
-    const selection = this.walkDirectory(targetDir, SOURCE_CHECK_EXTENSIONS, 0, 10).then((files) => {
+    const includeDist = this.includeDist;
+    const dropped = (dir: string): boolean => DECODE_SKIP_DIRS.has(dir) && !(dir === DIST_DIR && includeDist);
+    const selection = this.walkDirectory(targetDir, SOURCE_CHECK_EXTENSIONS, 0, 10, true).then((files) => {
       const rels = files
         .map((file) => path.relative(targetDir, file))
-        .filter((rel) => !rel.split(path.sep).slice(0, -1).some((dir) => DECODE_SKIP_DIRS.has(dir)));
+        .filter((rel) => !rel.split(path.sep).slice(0, -1).some(dropped));
       return [...rels.filter((rel) => !rel.includes(path.sep)), ...rels.filter((rel) => rel.includes(path.sep))];
     });
     memo?.set(targetDir, selection);
     return selection;
+  }
+
+  /**
+   * The not-applicable reason of a source check that found no `.ts` or `.js`
+   * file in its selection (`sourceCheckFiles`), naming the directories the
+   * selection leaves out, so "no source" is never read as "no source
+   * anywhere". `dist/` is named, with the flag that reads it, only on a run
+   * that left it out. `withRootJson` is the wording of the six sites that
+   * also read `.json` files at the root.
+   */
+  private sourceCheckAbsentReason(withRootJson: boolean): string {
+    const outside = this.includeDist
+      ? 'node_modules/, __pycache__/, build/ and hidden directories'
+      : 'node_modules/, __pycache__/, build/, dist/ and hidden directories (dist/ is read with --include-dist)';
+    return withRootJson
+      ? `No .ts or .js files in the scanned tree outside ${outside}, and no .json files at the scanned root, so there is nothing to inspect.`
+      : `No .ts or .js files in the scanned tree outside ${outside}, so there is no source to inspect.`;
   }
 
   /**

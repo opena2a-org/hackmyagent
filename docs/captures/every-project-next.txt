@@ -8,6 +8,8 @@ Assembly scan complete: 0 findings from 1 components
 NanoMind: 7 artifact(s) compiled, 3 semantic finding(s) added
 
   deploy-runbook-agent  v0.3.1 · library · 7 files analyzed
+  Not walked  .claude/  (1 file, hidden directory, not searched for source)
+  The risk level below does not cover the source code in that directory.
   3 critical issues found
 
   Security  ━━━━━━━━━━━━━━━━━━━━ 54/100

@@ -80,7 +80,7 @@ describe('#1010 dist/ walk: disclosure by default, opt-in walk', () => {
     expect('skippedDirectories' in result.coverage!).toBe(false);
   });
 
-  it('names a nested dist/ by its relative path, and leaves out node_modules, hidden, empty and ignored ones', async () => {
+  it('names a nested dist/ by its relative path, and leaves out node_modules, hidden, empty and ignored ones as dist/ records', async () => {
     const root = tempDir('hma-1010-nested-');
     write(root, 'package.json', '{"name":"mono","version":"0.0.1"}\n');
     write(root, 'packages/a/dist/index.js', 'module.exports = 1;\n');
@@ -91,7 +91,12 @@ describe('#1010 dist/ walk: disclosure by default, opt-in walk', () => {
 
     const result = await new HardeningScanner().scan({ targetDir: root, ignorePaths: ['packages/b'] });
 
-    expect(result.coverage?.skippedDirectories).toEqual([{ path: 'packages/a/dist', files: 1 }]);
+    // The hidden directory is named as a hidden directory, not as a dist/.
+    const named = [...(result.coverage?.skippedDirectories ?? [])].sort((a, b) => a.path.localeCompare(b.path));
+    expect(named).toEqual([
+      { path: '.cache', files: 1, reason: 'hidden directory, not searched for source' },
+      { path: 'packages/a/dist', files: 1 },
+    ]);
   });
 });
 
