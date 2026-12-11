@@ -7,7 +7,8 @@
 // namespace once is what lets all 153 read sites report what they examined
 // without a per-call-site sweep — a sweep would be fail-OPEN, and a site
 // missed in it would claim coverage it never had. See `tracked-fs.ts`.
-import { fs } from './tracked-fs';
+import { fs as trackedNamespace } from './tracked-fs';
+import { withoutWaiting } from './read-without-waiting';
 // `realpath.native` exists only on the callback and sync APIs, and the backup
 // root needs it: the JS implementation does not canonicalize case (#334).
 import * as fsSync from 'fs';
@@ -58,6 +59,9 @@ import { parseAiConfig, proseAllowEntry, forReport, MAX_TEXT } from '../scanner/
 import { lineOfJsonPath, lineOfJsonValue } from '../scanner/json-locate';
 
 /** Redact, escape and cap a value out of a scanned config before quoting it. */
+/** The tracked namespace, with a `readFile` that does not wait on a FIFO (see `read-without-waiting.ts`). */
+const fs = withoutWaiting(trackedNamespace);
+
 const forFinding = (s: string): string => forReport(s, MAX_TEXT);
 import { escapeForDisplay } from '../ui/display-safe';
 import { backupStoreRootVariable } from '../store/archive-store';
