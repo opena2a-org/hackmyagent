@@ -70,6 +70,7 @@ const ALLOWLIST: Record<string, string> = {
   'aap/trust-gate.ts': 'AAP command; not reached by secure',
   'attack-engine/training-pipeline.ts': 'training tooling; not reached by secure',
   'checker/skill-dependency-graph.ts': 'check command; not reached by secure',
+  'check/npm-package-version.ts': 'check command; not reached by secure. Reads only the unpacked npm tarball\'s package.json for the version label, off the coverage ledger and never scanned content; confined by readStaysInsideTree against the unpacked tree, regular files up to a size cap only',
   'eval/oracle.ts': 'evaluation tooling; not reached by secure',
   'oasb/harness/arp-wrapper.ts': 'ARP harness; not reached by secure',
   'plugins/credvault.ts': 'plugin; not reached by secure',
