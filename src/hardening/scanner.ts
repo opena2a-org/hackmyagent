@@ -21,6 +21,7 @@ import { isScopeChannel } from './security-check';
 import { emitFinding, reemitFinding } from './finding-emit';
 import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic';
 import { partitionForEgress, providerSendNotice, announceProviderSend, SECURE_STOP_SENDING } from '../semantic/egress';
+import { describeLayer3Error } from '../semantic/llm/error-text';
 import { enrichWithTaxonomy, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
 import { lineFromOffset } from '../types/text-position';
 import { HeadTailRegExp, WordChainAlternationRegExp, WordChainRegExp, quotedCallMatches } from '../types/lazy-scan';
@@ -6283,6 +6284,9 @@ export class HardeningScanner {
               severity: 'medium',
               passed: false,
               message: `${missed.path} was not analyzed: ${missed.reason}. This is a gap in coverage, not a clean result — the checks that did run are unaffected.`,
+              // The text report prints `guidance`, not `message`: without this
+              // line it showed the file and the fix and never said why.
+              guidance: `Cause: ${missed.reason}. This file has not been analyzed for the credential shapes only Layer 3 detects; this is a gap in coverage, not a clean result, and the other layers' findings for it still stand.`,
               fixable: false,
               file: missed.path,
               fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
@@ -6291,7 +6295,8 @@ export class HardeningScanner {
         }
       } catch (err) {
         // Non-fatal — the other layers' results stand — but no longer silent.
-        notRunCause = `the Layer 3 call failed (${err instanceof Error ? err.message : String(err)})`;
+        // A fixed phrase or a sanitized excerpt, never the raw error text.
+        notRunCause = `the Layer 3 call failed (${describeLayer3Error(err)})`;
       }
       // One record for the run, not one per file: no file was sent. A target
       // with nothing for Layer 3 to analyze lost nothing, so it gets none.
@@ -6308,6 +6313,9 @@ export class HardeningScanner {
           severity: 'medium',
           passed: false,
           message: `Deep analysis did not run: ${notRunCause}. ${count}. This is a gap in coverage, not a clean result — the checks that did run are unaffected.`,
+          // The text report prints `guidance`, not `message`, and the location
+          // line reads `.`: this names both the cause and what `.` stands for.
+          guidance: `Cause: ${notRunCause}. Location: the whole scan target — ${count.charAt(0).toLowerCase()}${count.slice(1)}. This is a gap in coverage, not a clean result; the checks that did run are unaffected.`,
           // The whole target, as CRED-002's incomplete-walk record does: a
           // pathless finding is not reportable, so it would reach no channel.
           file: '.',
