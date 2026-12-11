@@ -555,6 +555,38 @@ describe('#456 semantic analyzer-family coverage', () => {
       expect(rolled.fullyExamined + partialArtifacts).toBe(3);
       expect(rolled.artifactsCompiled).toBe(3);
     });
+
+    it('a class that lists credentials carries a shortfall naming the credential family as the semantic one only', () => {
+      const rolled = rollUpFamilyCoverage([
+        row({ path: 'a.ts', artifactType: 'source_code', route: 'source_code', familiesExamined: ['credentials', 'code'] as never }),
+        row({ path: 'b.ts', artifactType: 'source_code', route: 'source_code', familiesExamined: ['credentials', 'code'] as never }),
+        row({ path: 'package.json' }),
+      ]);
+      const code = rolled.partial.find((g) => g.route === 'source_code')!;
+      expect(code.shortfall).toBe(
+        '2 of 7 analyzer families examined each of these artifacts — capability, governance, scope, ' +
+          'prompt and steganography analysis did not run. The credential family listed here is the ' +
+          "narrowed semantic matrix's credential analysis only, not the scan's credential coverage, " +
+          'which the static credential checks report separately.',
+      );
+      const doc = rolled.partial.find((g) => g.route === 'non_agent')!;
+      expect(doc.shortfall).toMatch(/^2 of 7 analyzer families examined this artifact — capability, governance, scope, prompt and code analysis did not run\. /);
+      expect(doc.shortfall).toContain("not the scan's credential coverage");
+    });
+
+    it('a class without credentials carries the family shortfall alone', () => {
+      const rolled = rollUpFamilyCoverage([
+        row({ familiesExamined: ['stego'] as never }),
+        row({ path: 'package-lock.json', route: 'not_routed', familiesExamined: [] as never }),
+      ]);
+      const stego = rolled.partial.find((g) => g.route === 'non_agent')!;
+      expect(stego.shortfall).toBe(
+        '1 of 7 analyzer families examined this artifact — capability, credential, governance, scope, ' +
+          'prompt and code analysis did not run.',
+      );
+      const skipped = rolled.partial.find((g) => g.route === 'not_routed')!;
+      expect(skipped.shortfall).toBe('no analyzer family examined this artifact.');
+    });
   });
 
   it('exposes exactly seven families as the denominator', () => {

@@ -67,6 +67,7 @@ import { analyzeSteganography } from './analyzers/stego-analyzer.js';
 import {
   ANALYZER_FAMILY_COUNT,
   analyzerFamiliesExamined,
+  familyCoverageShortfall,
   analyzerRouteFor,
   isDocumentBasename,
   lowerBasename,
@@ -218,6 +219,14 @@ export interface SemanticFamilyCoverageGroup {
   artifacts: number;
   /** Up to three paths, so the reader can go and look. */
   examplePaths: string[];
+  /**
+   * The shortfall in words, on the analyzer-family line's terms
+   * (`familyCoverageShortfall`). `familiesExamined` alone listed `credentials`
+   * on a class the narrowed matrix examined as though the credentials had been
+   * checked in full; this names which families did not run and, when
+   * `credentials` is listed, that it is the semantic credential family only.
+   */
+  shortfall: string;
 }
 
 /**
@@ -594,7 +603,12 @@ export function rollUpFamilyCoverage(
       familiesExamined: [...row.familiesExamined],
       artifacts: 1,
       examplePaths: [row.path],
+      shortfall: '',
     });
+  }
+  // Worded once the class is complete: the sentence names one artifact or many.
+  for (const group of groups.values()) {
+    group.shortfall = familyCoverageShortfall(group.familiesExamined, group.artifacts);
   }
 
   return {
