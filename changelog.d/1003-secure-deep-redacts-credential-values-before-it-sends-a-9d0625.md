@@ -13,7 +13,8 @@ issue: 1003
   the value in `api_key: abcd1234efgh` or `password=abc` and the user name
   and password in a URL, and it does not
   recognise every credential: `api_key: abc1234`, `DB_PASS=supersecretvalue`
-  and `password: "it's-a-secret-123"` are sent as written, and
+  and a `password:` key with the quoted value `"it's-a-secret-123"` are sent
+  as written, and
   `password=h;unter2` is sent as `password=[REDACTED];unter2`. This holds for
   every output format.
 - A scanned file over 1 MiB is now sent no probe by `secure --deep`. The

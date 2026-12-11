@@ -58,6 +58,7 @@ export function analyzeCredentials(
   findings.push(...checkCredentialsInNonEnvContext(ast, projectType, artifactContent));
   findings.push(...checkCredentialForwarding(ast, projectType, artifactContent));
   findings.push(...checkHardcodedSecrets(ast, artifactContent));
+  findings.push(...checkKeyNamedPasswords(ast, artifactContent));
 
   return findings;
 }
@@ -683,6 +684,103 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
 
   findings.push(emit(evidenceSummary, fallbackLine));
 
+  return findings;
+}
+
+// ============================================================================
+// AST-CRED-003: password assigned to a password-named key (#543)
+// ============================================================================
+
+/**
+ * A quoted string assigned to a key whose name ends in `password`, `passwd` or
+ * `passphrase`: an assignment to `DB_PASSWORD`, an object or YAML entry under
+ * `dbPassword`, a JSON member `"adminPassword"`, a Python keyword argument
+ * `password`, a PHP array entry with `=>`, a Go `:=`.
+ *
+ * The signal is the key name and the position of the value after it. A
+ * password has no shape of its own, so the value is not asked to look like a
+ * credential: any non-empty literal is reported.
+ *
+ * - Group 1 is the key. It starts where an identifier starts and is read whole,
+ *   so `DB_PASSWORD_FILE`, `passwordHash` and `PASSWORD_MIN_LENGTH` are other
+ *   keys, while `config.db.password` and `$password` are this one.
+ * - The separator is `=`, `:`, `:=` or `=>`, after an optional closing quote of
+ *   the key. A comparison (`==`, `===`, `!=`) is not an assignment.
+ * - Group 2 or 3 is the value, a double- or single-quoted literal on the same
+ *   line, ended by the quote that opened it.
+ *
+ * Linear in the content: a key can start only where an identifier starts, the
+ * key run is scanned once from there, and a value's character class excludes
+ * its own closing quote, so a failed start gives back only its own run.
+ */
+const KEY_NAMED_PASSWORD =
+  /(?<![A-Za-z0-9_.$-])([A-Za-z0-9_.$-]*?(?:password|passwd|passphrase))(?![A-Za-z0-9_.-])["']?[ \t]*(?:=>|:=|[:=])[ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)')/gi;
+
+/**
+ * A value that names where the password comes from instead of holding one:
+ * the whole literal is one environment reference (`${DB_PASSWORD}`,
+ * `$DB_PASSWORD`) or one template field (`{{ .Values.db.password }}`). A
+ * reference with a default (`${DB_PASSWORD:-hunter2}`) carries a password and
+ * is reported.
+ */
+const WHOLE_VALUE_REFERENCE =
+  /^(?:\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\{\{\s*\.?[A-Za-z_][A-Za-z0-9_.]*\s*\}\})$/;
+
+/** Confidence of a password reported on its key name alone: the HIGH rung. */
+const KEY_NAMED_PASSWORD_CONFIDENCE = 0.7;
+
+/**
+ * One AST-CRED-003 finding per password-named assignment, at the value's line.
+ *
+ * Deliberately outside `checkHardcodedSecrets`: none of that function's
+ * gates read this producer. A defensive constraint in the same file ("must
+ * never store credentials"), a fixture or placeholder word, a documentation or
+ * test path, the credential-format gate, and the manifest, corpus and taxonomy
+ * carve-outs are all things the scanned file controls, so none of them decides
+ * whether a password assigned in it is reported. The artifact type does not
+ * either.
+ *
+ * The finding names the key and never the value: the evidence is
+ * `<key> = [REDACTED]`.
+ */
+function checkKeyNamedPasswords(ast: SecurityAST, artifactContent?: string): ASTFinding[] {
+  const findings: ASTFinding[] = [];
+  if (artifactContent === undefined) return findings;
+
+  KEY_NAMED_PASSWORD.lastIndex = 0;
+  for (let m = KEY_NAMED_PASSWORD.exec(artifactContent); m !== null; m = KEY_NAMED_PASSWORD.exec(artifactContent)) {
+    const key = m[1];
+    const value = m[2] ?? m[3] ?? '';
+    if (WHOLE_VALUE_REFERENCE.test(value)) continue;
+
+    // The value is the last segment of the match, less its closing quote.
+    const valueOffset = m.index + m[0].length - 1 - value.length;
+    const summary = `${key} = [REDACTED]`;
+    findings.push({
+      checkId: 'AST-CRED-003',
+      name: 'Hardcoded Secret Detected',
+      description:
+        `A string literal is assigned to the password-named key ${key}. ` +
+        'Hardcoded credentials are exposed in version control, build artifacts, ' +
+        'and prompt injection attacks that extract artifact content.',
+      category: 'Credential Security',
+      severity: 'high',
+      passed: false,
+      message: `Hardcoded password: ${summary.slice(0, 80)}`,
+      fixable: false,
+      file: ast.artifactPath,
+      line: lineFromOffset(artifactContent, valueOffset),
+      fix:
+        'opena2a protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only. ' +
+        'Rotate any credentials that were committed to version control.',
+      guidance:
+        'After removing a hardcoded password, rotate it immediately. ' +
+        'The old value may already be in git history or build caches.',
+      attackClass: 'CRED-HARDCODED',
+      confidence: KEY_NAMED_PASSWORD_CONFIDENCE,
+      evidence: summary,
+    });
+  }
   return findings;
 }
 

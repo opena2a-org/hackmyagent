@@ -21,7 +21,6 @@ breaking: true
   from letters, digits, `-` and `_`, that miss is about 6 in 100,000.
   `hf_hub_download` and other
   `huggingface_hub` names are not reported.
-- The signal added is the vendor prefix. Key-name assignments such as
-  `DB_PASSWORD = "..."` and passwords inside connection strings (#538) are
-  still not detected, so a clean result is not yet evidence that no credential
-  is present.
+- The signal added is the vendor prefix. Passwords inside connection strings
+  (#538) are still not detected, so a clean result is not yet evidence that no
+  credential is present. Key-name password assignments have their own entry.
