@@ -29,7 +29,10 @@ import {
   EXPECTED_GUARDS,
   EXPECTED_VENDOR_ALTERNATIVES,
 } from '../helpers/credential-shape-fixtures';
-import { canonicalCredentialPatternsForTest } from '../../src/nanomind-core/compiler/semantic-compiler';
+import {
+  canonicalCredentialPatternsForTest,
+  scanCanonicalCredentialFormatsForTest,
+} from '../../src/nanomind-core/compiler/semantic-compiler';
 import { redactCredentialShapes } from '../../src/nanomind-core/security/defense-in-depth';
 
 const byId = new Map<string, CredentialShape>(CREDENTIAL_SHAPES.map(s => [s.id, s]));
@@ -197,11 +200,31 @@ describe('credential shape registry — surfaces carry their reason', () => {
 
   it('the ast-canonical surface carries exactly 14 shapes', () => {
     // Pinned so the count cannot move — in either direction — without a
-    // recorded decision. 22 shapes are known to this tree and 14 of them can
-    // produce a finding; that eight-shape gap is the whole of the detection
-    // half of this unit, and it is the number a reader should be able to cite.
+    // recorded decision. 22 shapes are known to this tree and 14 of them are
+    // carried by the canonical scan's two pattern lists, which is what this
+    // surface names. A fifteenth produces a finding from the same scan without
+    // an entry in either list: the JWT, pinned in the next test.
     // 12 -> 14 is #543: `hf_` and `glpat-` joined the canonical list.
     expect(shapesFor('ast-canonical').length).toBe(14);
+  });
+
+  it('the JWT is reported by the canonical scan, as a scan beside its two lists', () => {
+    // #1305. The shape has no regex source, so it cannot be a list entry; the
+    // canonical scan calls the shared `findJwtMatch` for it. The registry
+    // keeps it off the `ast-canonical` surface, which is list membership, and
+    // its rationale says where it is reported. This pins both halves, so
+    // neither the scan arm nor the record of it can go without the other.
+    const jwt = byId.get('jwt')!;
+    expect(jwt.surfaces.has('ast-canonical')).toBe(false);
+    expect(jwt.rationale).toContain('the canonical scan reports it through that same findJwtMatch');
+    expect(canonicalCredentialPatternsForTest().map(p => p.label)).not.toContain(jwt.label);
+
+    // Built here from an encoded header and payload, never written out.
+    const b64 = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'svc' })}.Ab3Cd4Ef5Gh6Ij7Kl8Mn9Op0Qr1St2Uv3Wx4Yz5Ab6Cd7`;
+    expect(scanCanonicalCredentialFormatsForTest(`const value = "${token}";\n`).map(h => h.label)).toEqual([
+      jwt.label,
+    ]);
   });
 
   it('a rationale is a reason, not a restatement of the fact', () => {

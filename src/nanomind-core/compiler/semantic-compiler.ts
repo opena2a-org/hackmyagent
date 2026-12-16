@@ -26,6 +26,7 @@ import { parseArtifact } from '../ingestion/artifact-parser.js';
 import { sanitizeForNanoMind } from '../ingestion/input-sanitizer.js';
 import { redactSecretsForReportReporting, redactSecretsForReportWithOrigins } from '../security/defense-in-depth.js';
 import { urlSpansFromOriginal } from './declared-purpose-urls.js';
+import { findJwtMatch } from '../../types/credential-format.js';
 import { getTMEClassifier } from '../inference/tme-classifier.js';
 import { TMENeuralClassifier } from '../inference/tme-neural.js';
 import { buildAnalysisView } from './source-code-preprocessor.js';
@@ -2067,6 +2068,46 @@ const NAME_GATED_CREDENTIAL_PATTERNS: Array<{ label: string; regex: RegExp }> = 
 ];
 
 /**
+ * The label a JSON Web Token is reported under. The same words the shape
+ * registry in `src/types/credential-format.ts` gives the `jwt` shape.
+ */
+const JWT_LABEL = 'JSON Web Token';
+
+/**
+ * Every JSON Web Token in `content`, by value shape alone: a header segment
+ * opening with the base64url encoding of `{"`, then a payload and a signature
+ * segment, each joined by a dot.
+ *
+ * The match is the shared `findJwtMatch`, the one the other credential
+ * surfaces use, in its anchored form: the same left anchor every pattern in
+ * `CANONICAL_CREDENTIAL_PATTERNS` carries. It is a scan and not an entry in
+ * that list because the shape as a regex is quadratic on a long run with no
+ * dot in it; the scan is linear and carries no segment bound.
+ *
+ * Nothing about the identifier, the comment or the file the value sits in is
+ * read: the value decides. Each call resumes just past the previous match,
+ * where the text holds a character no segment can contain, so the anchor reads
+ * the same there as it does in the whole text.
+ */
+function scanJwtValues(content: string): CanonicalCredentialHit[] {
+  const hits: CanonicalCredentialHit[] = [];
+  let from = 0;
+  while (from < content.length) {
+    const found = findJwtMatch(from === 0 ? content : content.slice(from), true);
+    if (found === undefined) break;
+    const index = from + found.index;
+    hits.push({
+      label: JWT_LABEL,
+      // A classification, as for every other shape: no byte of the token.
+      evidence: `${JWT_LABEL}: [REDACTED]`,
+      index,
+    });
+    from = index + found.value.length;
+  }
+  return hits;
+}
+
+/**
  * Scan raw source content for concrete secret formats that are worth
  * flagging regardless of surrounding context. Returns a list of hits.
  *
@@ -2119,6 +2160,9 @@ export function canonicalCredentialLabelsForTest(): string[] {
   return [
     ...CANONICAL_CREDENTIAL_PATTERNS.map(p => p.label),
     ...NAME_GATED_CREDENTIAL_PATTERNS.map(p => p.label),
+    // The third producer in `scanCanonicalCredentialFormats`: a scan, not a
+    // list entry, so it is named here for the same reason the second list is.
+    JWT_LABEL,
   ];
 }
 
@@ -2212,6 +2256,9 @@ function scanCanonicalCredentialFormats(content: string): CanonicalCredentialSca
       });
     }
   }
+
+  // The JSON Web Token, matched by a scan rather than by a list entry.
+  for (const hit of scanJwtValues(content)) hits.push(hit);
 
   // Name-gated patterns: the value (group 1) is only a credential because the
   // assignment target names it. Apply the SAME placeholder / regex-context

@@ -96,10 +96,12 @@ const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
 /**
  * One row per detector shape whose body can spell a word. The vendor shapes
- * sit under a plain variable name. A JWT and a high-entropy run are reported
- * only beside a credential noun, so they sit under a quoted `"apiKey"` key,
- * which the report redaction's name rule does not read: their value stays on
- * the purpose line, and the purpose test removes it there.
+ * sit under a plain variable name. A JWT and a high-entropy run sit under a
+ * quoted `"apiKey"` key, which the report redaction's name rule does not
+ * read: their value stays on the purpose line, and the purpose test removes
+ * it there. The high-entropy run is reported beside that credential noun, as
+ * AST-CRED-003. The JWT is reported by its value since #1305, so it gets both
+ * findings, as the vendor shapes do.
  */
 const SHAPE_ROWS: Array<{ shape: string; value: () => string; line: (v: string) => string; ids: string[] }> = [
   { shape: 'OpenAI-style sk- key (32-47)', value: () => `sk-${bodyWith('demo', 40)}`, line: CARRIERS[0].line, ids: BOTH },
@@ -119,7 +121,7 @@ const SHAPE_ROWS: Array<{ shape: string; value: () => string; line: (v: string) 
     shape: 'JSON Web Token',
     value: () => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: filler(12), iat: 1_700_000_000 })}.${bodyWith('tEsT', 43)}`,
     line: v => `const config = { "apiKey": "${v}" };\n`,
-    ids: ['AST-CRED-003'],
+    ids: BOTH,
   },
   {
     shape: 'High-entropy secret',

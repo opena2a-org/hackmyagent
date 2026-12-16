@@ -16,7 +16,7 @@
  */
 
 import type { SecurityAST, IntentClass } from '../types.js';
-import type { ShapeId } from '../../types/credential-format.js';
+import { findJwtMatch, type ShapeId } from '../../types/credential-format.js';
 
 // ============================================================================
 // Rule 1: NanoMind can UPGRADE but NEVER SUPPRESS
@@ -335,10 +335,31 @@ export function redactCredentialShapes(content: string): string {
  * hands NanoMind a live secret.
  */
 export function redactSecretsForNanoMind(content: string): string {
-  return redactCredentialShapes(content).replace(
+  return redactJwtValues(redactCredentialShapes(content)).replace(
     /(?:password|secret|token|key)\s*[=:]\s*['"][^'"]{8,}['"]/gi,
     (match) => `${match.split(/[=:]/)[0]}=[REDACTED]`,
   );
+}
+
+/**
+ * Every JSON Web Token in `content` replaced by `[REDACTED_JWT]`.
+ *
+ * The daemon boundary's own pass, beside the rule table and not in it: the
+ * table's rules are regexes and the token is matched by the shared linear scan
+ * (`findJwtMatch`, unanchored, so a token glued to the text before it goes
+ * too). The canonical scan in `compiler/semantic-compiler.ts` reports this
+ * shape, and what that scan reports does not cross this boundary verbatim.
+ */
+function redactJwtValues(content: string): string {
+  let out = '';
+  let from = 0;
+  while (from < content.length) {
+    const found = findJwtMatch(from === 0 ? content : content.slice(from), false);
+    if (found === undefined) break;
+    out += content.slice(from, from + found.index) + '[REDACTED_JWT]';
+    from += found.index + found.value.length;
+  }
+  return from === 0 ? content : out + content.slice(from);
 }
 
 /**
