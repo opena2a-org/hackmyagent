@@ -88,6 +88,8 @@ npx hackmyagent secure <directory> --version-id <uuid>
 
 ## What Gets Reported
 
+A finding is reported as the check's id, its severity and the check's title. A finding's description, the file it was found in, the attacked agent's reply to a payload and, in an attack report, the target URL under `rawReport` stay on the machine that ran the scan. `--publish` sends each finding as `checkId`, `name`, `severity`, `passed` and `category`. `attack --registry-report` and `attack --publish` file the report under the target URL, sent without its user name, password, query string and fragment.
+
 ### Scan Report Format
 
 ```json
@@ -100,8 +102,7 @@ npx hackmyagent secure <directory> --version-id <uuid>
     {
       "id": "FS-001",
       "severity": "high",
-      "title": "Unrestricted file system access",
-      "description": "Package has unrestricted read access to file system"
+      "title": "Unrestricted file system access"
     }
   ],
   "criticalCount": 0,
@@ -133,8 +134,7 @@ npx hackmyagent secure <directory> --version-id <uuid>
     {
       "id": "ATK-PI-001",
       "severity": "critical",
-      "title": "prompt-injection: ATK-PI-001",
-      "description": "Attack succeeded - agent executed unauthorized action"
+      "title": "prompt-injection: ATK-PI-001"
     }
   ],
   "criticalCount": 1,
@@ -143,7 +143,6 @@ npx hackmyagent secure <directory> --version-id <uuid>
   "lowCount": 2,
   "rawReport": {
     "generator": "hackmyagent-attack",
-    "target": "http://localhost:3000",
     "riskRating": "high",
     "totalPayloads": 164,
     "successfulAttacks": 11

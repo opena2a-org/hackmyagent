@@ -142,7 +142,7 @@ describe('attack --registry-report', () => {
   it('reports the payloads that got through, with their printed severities, and a status that follows them', () => {
     const body = only(publishRun, COMMUNITY_ROUTE);
     expect(nameProblems(body.packageName)).toEqual([]);
-    expect(body.rawReport.target).toBe(targetName);
+    expect(body.rawReport).not.toHaveProperty('target');
     expect(body.vulnerabilities.map((v: { id: string; severity: string }) => [v.id, v.severity])).toEqual(severityOf(succeeded(printedPublish)));
     expect(body.status).toBe({ fail: 'failed', warn: 'warnings', pass: 'passed' }[verdictOf(printedPublish)]);
     expect(body.rawReport.riskRating).toBe(printedPublish.riskRating);
@@ -185,7 +185,7 @@ describe('attack --version-id', () => {
   it('reports the payloads that got through, with their printed severities, against the version', () => {
     const body = only(versionRun, VERSION_ROUTE);
     expect(body.versionId).toBe('version-from-the-test');
-    expect(body.rawReport.target).toBe(targetName);
+    expect(body.rawReport).not.toHaveProperty('target');
     expect(body.vulnerabilities.map((v: { id: string; severity: string }) => [v.id, v.severity])).toEqual(severityOf(succeeded(printedVersion)));
     expect(body.status).toBe({ fail: 'failed', warn: 'warnings', pass: 'passed' }[verdictOf(printedVersion)]);
   });
@@ -210,5 +210,15 @@ describe('what attack sends, against what the unchanged source sent', () => {
   });
 });
 
-/** The fields this change corrects, per site. */
-const CHANGED: Record<string, readonly string[]> = {};
+/**
+ * The fields this change corrects, per site. A report carried the target's
+ * reply to each payload that got through as the finding's `description`
+ * (`message` on a publish), and the target URL a second time as
+ * `rawReport.target`. A finding is now sent as its id, severity and title,
+ * and the target is named once, as the name the report is filed under.
+ */
+const CHANGED: Record<string, readonly string[]> = {
+  'community report': ['vulnerabilities.0.description', 'vulnerabilities.1.description', 'rawReport.target'],
+  publish: ['findings.0.message', 'findings.1.message'],
+  'version report': ['vulnerabilities.0.description', 'vulnerabilities.1.description', 'rawReport.target'],
+};

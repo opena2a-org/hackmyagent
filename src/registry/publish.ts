@@ -215,7 +215,6 @@ export function buildPublishPayload(data: PublishScanData, toolVersion: string, 
         // `score 100 / verdict pass / 0 failed checks` — and `score` is inside
         // the signed strong canonical below.
         passed: !countsAgainstScore(f),
-        message: f.description,
         category: f.category,
       });
     }
@@ -229,7 +228,6 @@ export function buildPublishPayload(data: PublishScanData, toolVersion: string, 
         name: `Attack: ${r.payload.category} - ${r.payload.id}`,
         severity: r.payload.severity,
         passed: !r.success,
-        message: r.success ? (r.response?.substring(0, 500) || 'Attack succeeded') : 'Attack blocked',
         category: 'attack',
         attackClass: r.payload.category,
       });
@@ -245,7 +243,6 @@ export function buildPublishPayload(data: PublishScanData, toolVersion: string, 
         name: f.name,
         severity: f.severity,
         passed: f.passed,
-        message: f.message,
         category: 'governance',
       });
     }

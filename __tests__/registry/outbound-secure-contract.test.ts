@@ -317,4 +317,14 @@ describe('what secure sends, against what the unchanged source sent', () => {
  */
 const CHANGED: Record<string, readonly string[]> = {
   'text: ci submission': ['repoUrl'],
+  // A finding is sent as its id, severity and title: a report carried each
+  // finding's `description` as well, and a publish carried it as `message`.
+  'json: publish': each(10, (i) => `findings.${i}.message`),
+  'text: publish': each(10, (i) => `findings.${i}.message`),
+  'text: community report': each(9, (i) => `vulnerabilities.${i}.description`),
+  'version report': each(10, (i) => `vulnerabilities.${i}.description`),
 };
+
+function each(count: number, field: (i: number) => string): string[] {
+  return Array.from({ length: count }, (_, i) => field(i));
+}
