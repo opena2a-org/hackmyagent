@@ -133,8 +133,8 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
     count: 2,
     why: 'fsSync — realpathSync.native for containment, plus readArtifactForCitation, a re-read '
       + 'of an already-attempted path that must not be able to record an unread input. The second '
-      + 'match acquires nothing: `require("fs")` in STEGO_CODEPOINT_LISTER is the text of the '
-      + '`node -e` command UNICODE-STEGO-003 prints for the user to run (#999), and HMA never '
+      + 'match acquires nothing: `require("fs")` in STEGO_READ_ARGV1 is the text of the '
+      + '`node -e` commands UNICODE-STEGO-003 and -005 print for the user to run (#999), and HMA never '
       + 'evaluates it',
   },
   'hardening/backup-store.ts': {
