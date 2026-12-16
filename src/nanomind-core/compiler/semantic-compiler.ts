@@ -2139,8 +2139,13 @@ export function nameGatedCredentialPatternsForTest(): Array<{ label: string; reg
  * quantifier shapes over the LIVE regexes: the size gate must not have been paid
  * for by narrowing a `{20,}` into a `{20}` or a `{20,256}`, and a test that
  * restated the patterns instead of reading them could not tell.
+ *
+ * The return type is the list's own, `accept` included, rather than a second
+ * copy of the entry shape: the copy named `label` and `regex` only, so a test
+ * could not read a shape's predicate through this accessor without a cast
+ * (`canonical-credential-patterns-accessor-type.test.ts`).
  */
-export function canonicalCredentialPatternsForTest(): Array<{ label: string; regex: RegExp }> {
+export function canonicalCredentialPatternsForTest(): typeof CANONICAL_CREDENTIAL_PATTERNS {
   return CANONICAL_CREDENTIAL_PATTERNS;
 }
 
