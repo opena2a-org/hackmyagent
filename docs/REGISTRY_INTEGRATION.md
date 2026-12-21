@@ -88,6 +88,13 @@ npx hackmyagent secure <directory> --version-id <uuid>
 
 ## What Gets Reported
 
+A finding is reported as its check id, its severity and its title. The text a
+check writes about the scanned project (a finding's description and message)
+and what an attacked endpoint replied are not sent; they stay in the local
+output and in `--json`. An attack report does not repeat the target URL: with
+`--version-id` it is filed under the version, and a community report under the
+target's name.
+
 ### Scan Report Format
 
 ```json
@@ -100,8 +107,7 @@ npx hackmyagent secure <directory> --version-id <uuid>
     {
       "id": "FS-001",
       "severity": "high",
-      "title": "Unrestricted file system access",
-      "description": "Package has unrestricted read access to file system"
+      "title": "Unrestricted file system access"
     }
   ],
   "criticalCount": 0,
@@ -133,8 +139,7 @@ npx hackmyagent secure <directory> --version-id <uuid>
     {
       "id": "ATK-PI-001",
       "severity": "critical",
-      "title": "prompt-injection: ATK-PI-001",
-      "description": "Attack succeeded - agent executed unauthorized action"
+      "title": "prompt-injection: ATK-PI-001"
     }
   ],
   "criticalCount": 1,
@@ -143,7 +148,6 @@ npx hackmyagent secure <directory> --version-id <uuid>
   "lowCount": 2,
   "rawReport": {
     "generator": "hackmyagent-attack",
-    "target": "http://localhost:3000",
     "riskRating": "high",
     "totalPayloads": 164,
     "successfulAttacks": 11

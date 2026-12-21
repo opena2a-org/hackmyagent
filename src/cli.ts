@@ -9207,8 +9207,8 @@ Examples:
       }
       // The registry gets the target URL without its userinfo, query string
       // and fragment (a key passed to the endpoint lives in the query), the
-      // same name on every path, in the report's `target` too
-      // (src/registry/submissions.ts, attackTargetName).
+      // same name on every path, and as the name only: a report carries no
+      // `target` (src/registry/submissions.ts, attackTargetName).
       const registryTarget = target.url || targetUrl || 'unknown';
       if (shouldReport) {
         try {
