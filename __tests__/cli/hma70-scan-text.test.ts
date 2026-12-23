@@ -651,6 +651,29 @@ describe('HMA-70.AC10 an unreadable operand is not measured', () => {
     }
   });
 
+  it('HMA-70.AC10 --json writes a not-measured document naming why, with no findings key', () => {
+    if (!existsSync(CLI)) return;
+    for (const [operand, reason] of [
+      [path.join(dir, 'no-such-text.md'), 'target-not-found'],
+      [dir, 'target-unreadable'],
+    ]) {
+      const r = run(['scan-text', operand, '--as', 'pr-body', '--json']);
+      expect(r.status).toBe(2);
+      const doc = json(r);
+      expect(doc).toMatchObject({
+        surface: 'pr-body',
+        input: operand,
+        verdict: null,
+        exitCode: 2,
+        measured: false,
+        coverage: { measured: false, examined: 0, reason },
+      });
+      expect((doc.coverage as { detail: string }).detail).toContain('no text was scanned');
+      // An empty array would read as a clean text.
+      expect(doc).not.toHaveProperty('findings');
+    }
+  });
+
   it('HMA-70.AC10 never exits 0 or 1 on such an operand', () => {
     if (!existsSync(CLI)) return;
     for (const operand of [path.join(dir, 'absent.md'), dir]) {
