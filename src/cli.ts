@@ -8545,6 +8545,10 @@ A file it cannot restore is named, with the reason. The backup is then kept
 rather than deleted, since it holds the only remaining copy, and the command
 exits non-zero.
 
+A file changed after the fix is left as it is and named, so the change is not
+lost. The backup is kept, since it holds the copy from before the fix, and the
+command exits non-zero.
+
 Examples:
   $ ${CLI_PREFIX} rollback              Rollback current directory
   $ ${CLI_PREFIX} rollback ./my-project Rollback specific directory`)
@@ -8671,15 +8675,33 @@ Examples:
           : report.backupRemovalFailed
             ? `(the backup held no copy of ${n === 1 ? 'it' : 'them'}, and could not be removed — see below)`
             : `(the backup held no copy of ${n === 1 ? 'it' : 'them'}, so it was removed)`;
+        // A file changed after the fix is left alone on purpose, so a block
+        // that holds only those does not say it could not restore them.
+        const edited = report.unrestored.filter((u) => u.editedAfterFix).length;
         console.log(
-          `\n   ${colors.red}Could not restore ${n} file${n === 1 ? '' : 's'}${RESET()} ${suffix}:`,
+          `\n   ${colors.red}${edited === n ? 'Did not restore' : 'Could not restore'} ${n} file${n === 1 ? '' : 's'}${RESET()} ${suffix}:`,
         );
         for (const entry of report.unrestored) {
           console.log(`   ${colors.dim}not restored${RESET()}  ${escapePathForDisplay(entry.path)}  ${colors.dim}— ${escapeForDisplay(entry.reason)}${RESET()}`);
         }
         if (report.backupRetainedAt) {
           console.log(`   ${colors.dim}backup kept at${RESET()}  ${escapePathForDisplay(report.backupRetainedAt)}`);
-          console.log(`   Copy those files back by hand, then delete the backup directory.`);
+          // Copying the earlier copy over a file changed after the fix is the
+          // loss this block reports, so that file is not given that step.
+          if (edited === n) {
+            console.log(
+              `   ${n === 1 ? 'It holds' : 'They hold'} changes made after the fix. Compare ${n === 1 ? 'it with its copy' : 'each with its copy'} `
+              + 'in the backup, keep what you want from both, then delete the backup directory.',
+            );
+          } else {
+            console.log(`   Copy those files back by hand, then delete the backup directory.`);
+            if (edited > 0) {
+              console.log(
+                `   ${edited} of them ${edited === 1 ? 'holds' : 'hold'} changes made after the fix: `
+                + `compare ${edited === 1 ? 'it with its copy' : 'each with its copy'} first, since copying it back discards them.`,
+              );
+            }
+          }
         }
       }
 
