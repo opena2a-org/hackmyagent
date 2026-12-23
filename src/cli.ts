@@ -1132,6 +1132,18 @@ Examples:
         const unreadPaths = scanner.lastUnreadInputs;
 
         if (options.json) {
+          // #1111 — the same `verdict` / `exitCode` / `counts` keys `secure
+          // --json` carries, derived by the same function over the same gate
+          // set, with this command's settled exit code passed in.
+          const settled = settledOutcome(result, verdict.exitCode);
+          // #450 / #1024 — the list a check-ID suppression narrows: only what
+          // the caller asked to see (#370), with a `benign` intent this scan
+          // contradicts read as `unknown`. The counts and the band read the
+          // suppressed penalties as well.
+          const reported = reconcileFindingIntents(issues, [
+            ...result.findings.filter((f: any) => countsAgainstScore(f)),
+            ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
+          ]);
           writeJsonStdout({
             path: resolved,
             type: 'local-scan',
@@ -1142,10 +1154,14 @@ Examples:
             maxScore: result.maxScore,
             nanomindUsed: nmResult.nanomindUsed,
             compiledArtifacts: nmResult.compiledArtifacts,
-            // #450 — the GATED count, so it agrees with `critical`, `high` and
-            // `risk` beside it. `details` below is the list, and that is what a
-            // check-ID suppression narrows.
-            findings: gated.length,
+            // The reported findings as an array, on the key `secure --json`
+            // uses for its list.
+            findings: reported,
+            verdict: settled.verdict,
+            exitCode: settled.exitCode,
+            // #450 — the GATED counts, suppressed penalties included, so they
+            // agree with `critical`, `high` and `risk` beside them.
+            counts: settled.counts,
             critical: critical.length,
             high: high.length,
             risk: verdict.measured ? verdict.risk : null,
@@ -1156,16 +1172,9 @@ Examples:
             // `examined` and `unit` sit at the same depth as on every other
             // `check` path; an unmeasured run keeps its `reason` and `detail`.
             coverage: fullScanCoverageJson(result, nmResult, coverageJson(verdict)) ?? coverageJson(verdict),
-            // #450 — `details` lists only what the caller asked to see, so a
-            // suppressed credential finding does not ship a second copy of its
-            // evidence (#370). `findings`, `critical`, `high` and `risk` above
-            // count the suppressed penalties; the two summaries say so.
-            // #1024 — a `benign` intent this scan contradicts reads `unknown`,
-            // as the text `Artifacts` line does, from the same finding set.
-            details: reconcileFindingIntents(issues, [
-              ...result.findings.filter((f: any) => countsAgainstScore(f)),
-              ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
-            ]),
+            // The same list as `findings`, kept on the key earlier releases
+            // used for it.
+            details: reported,
             ...(result.suppressed?.length ? { suppressed: result.suppressed } : {}),
             ...(result.outOfScope?.length ? { outOfScope: result.outOfScope } : {}),
             // Presence keyed on the FILE, not on the rules: an empty or
@@ -9229,8 +9238,8 @@ Examples:
       }
       // The registry gets the target URL without its userinfo, query string
       // and fragment (a key passed to the endpoint lives in the query), the
-      // same name on every path, in the report's `target` too
-      // (src/registry/submissions.ts, attackTargetName).
+      // same name on every path, and as the name only: a report carries no
+      // `target` (src/registry/submissions.ts, attackTargetName).
       const registryTarget = target.url || targetUrl || 'unknown';
       if (shouldReport) {
         try {
@@ -15302,6 +15311,25 @@ async function suggestSimilarPackages(name: string): Promise<string[]> {
 const FETCHED_TREE = { readHmaIgnore: false } as const;
 
 /**
+ * What git wrote to stderr for a clone that failed, with the URL as typed,
+ * the parts git quotes (`Cloning into '<dir>'...`, `Authentication failed for
+ * '<URL>'`) and anything else shaped like a URL taken out. The word `timeout`
+ * is looked for in this text to tell a clone git gave up on (`Timeout was
+ * reached`) from any other failure, so a URL or a directory named after it
+ * that holds the word does not read as a timeout.
+ *
+ * The stderr is the remote server's to fill (git prints an HTTP error body as
+ * `remote:` lines, up to the 1 MiB buffer), so every pass over it is linear:
+ * a URL is dropped as a whole whitespace-delimited word that holds `://`. A
+ * pattern that backtracks on a long word without `://` took minutes on a
+ * 1 MiB line.
+ */
+function gitStderrWithoutUrls(stderr: unknown, typedUrl: string): string {
+  if (typeof stderr !== 'string') return '';
+  return stderr.split(typedUrl).join('').replace(/'[^'\n]*'/g, '').replace(/\S+/g, (word) => (word.includes('://') ? '' : word));
+}
+
+/**
  * Clone a GitHub repo (shallow), run full HMA secure scan, display results, clean up.
  * Checks the registry first; only clones if data is missing or stale.
  */
@@ -15387,6 +15415,9 @@ async function checkGitHubRepo(
   // The verdict this run settled, if any: a throw after it is a late error,
   // not a fetch failure, and must not re-settle the run (#658).
   let settled: CheckVerdict | undefined;
+  // Set once the clone has finished: only an error of the clone itself can
+  // say that the clone timed out.
+  let cloned = false;
 
   try {
     // Shallow clone — fast, minimal disk
@@ -15394,6 +15425,7 @@ async function checkGitHubRepo(
       'git', ['clone', '--depth', '1', '--single-branch', cloneUrl, join(tempDir, repo)],
       { timeout: 120_000 },
     );
+    cloned = true;
 
     const repoDir = join(tempDir, repo);
 
@@ -15514,6 +15546,14 @@ async function checkGitHubRepo(
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
+    // #1003 — whether the clone timed out is read from what git wrote to
+    // stderr (`Timeout was reached`), not from the message: the message
+    // starts with the command line, so a repository whose name holds
+    // `timeout` or `Timeout` would read as a timeout for any failure, such as
+    // an authentication failure. git quotes the URL and the directory in its
+    // own lines, so those are taken out before the word is looked for.
+    const cloneStderr = cloned ? '' : gitStderrWithoutUrls((err as { stderr?: unknown } | null | undefined)?.stderr, cloneUrl);
+    const cloneSaysTimeout = cloneStderr.includes('timeout') || cloneStderr.includes('Timeout');
     if (message.includes('128') || message.includes('not found') || message.includes('Repository not found')) {
       const errorHint = `Verify the URL: https://github.com/${displayName}`;
       if (options.json) {
@@ -15533,7 +15573,7 @@ async function checkGitHubRepo(
           errorHint,
         });
       }
-    } else if (message.includes('timeout') || message.includes('Timeout')) {
+    } else if (cloneSaysTimeout) {
       console.error(`Error: Cloning "${escapeForDisplay(String(displayName))}" timed out (120s). The repo may be too large.`);
       console.error(`\nTry cloning manually and scanning the local path:`);
       console.error(`  git clone --depth 1 ${cloneUrl}`);
@@ -16186,17 +16226,10 @@ async function checkRawUrl(
     // directory named after it would read as a timeout for any failure. git
     // quotes URLs and paths in its lines (`Cloning into '<dir>'...`,
     // `Authentication failed for '<URL>'`), so the quoted parts and anything
-    // else shaped like a URL are taken out before the word is looked for.
-    // The stderr is the remote server's to fill (git prints an HTTP error
-    // body as `remote:` lines, up to the 1 MiB buffer), so every pass over it
-    // is linear: a URL is dropped as a whole whitespace-delimited word that
-    // holds `://`. A pattern that backtracks on a long word without `://`
-    // took minutes on a 1 MiB line.
+    // else shaped like a URL are taken out before the word is looked for
+    // (`gitStderrWithoutUrls`).
     const userinfoCloneFailed = cloneFailed && shownUrl !== url;
-    const gitStderr = typeof cloneErr?.stderr === 'string' ? cloneErr.stderr : '';
-    const timeoutText = cloneFailed
-      ? gitStderr.split(url).join('').replace(/'[^'\n]*'/g, '').replace(/\S+/g, (word) => (word.includes('://') ? '' : word))
-      : message;
+    const timeoutText = cloneFailed ? gitStderrWithoutUrls(cloneErr?.stderr, url) : message;
     const timeoutInMessage = timeoutText.includes('timeout') || timeoutText.includes('Timeout');
     if (gitNotFound) {
       console.error(`Error: git was not found on PATH, so "${escapeForDisplay(String(shownUrl))}" was not cloned.`);

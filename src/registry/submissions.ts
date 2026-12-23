@@ -402,24 +402,27 @@ export function attackTargetName(url: string): string {
   return withoutUrlQueryAndFragment(withoutUrlUserinfo(url, 'fetch'));
 }
 
-/** The report as the registry gets it: its `target` named as `attackTargetName` names it. */
-function registryAttackReport(report: AttackReport): AttackReport {
-  return { ...report, target: attackTargetName(report.target) };
-}
-
-/** `attack --registry-report`: the community report of the attack, dated at its end. */
+/**
+ * `attack --registry-report`: the community report of the attack, dated at
+ * its end. The report is filed under the target's name and repeats the URL
+ * nowhere else.
+ */
 export function attackCommunityReport(report: AttackReport, targetUrl: string): CommunityReportSubmission {
   const packageName = attackTargetName(targetUrl);
   return {
     packageName,
     tokenOptions: {},
-    report: buildCommunityAttackReport(packageName, registryAttackReport(report), undefined, new Date(report.endTime)),
+    report: buildCommunityAttackReport(packageName, report, undefined, new Date(report.endTime)),
   };
 }
 
-/** `attack --version-id`: the attack's report against a registry version, dated at its end. */
+/**
+ * `attack --version-id`: the attack's report against a registry version,
+ * dated at its end. The version id names what was attacked; the report
+ * carries no URL.
+ */
 export function attackVersionReport(versionId: string, report: AttackReport): ScanReportPayload {
-  return buildAttackReport(versionId, registryAttackReport(report), new Date(report.endTime));
+  return buildAttackReport(versionId, report, new Date(report.endTime));
 }
 
 /**

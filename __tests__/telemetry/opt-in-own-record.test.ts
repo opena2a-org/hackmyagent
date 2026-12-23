@@ -18,6 +18,10 @@
  *       without a throw, no tip is due, and the scan count writes an object
  *       in its place. With a file holding null, NanoMind's per-file step,
  *       which reads the setting ahead of the analyzers, still runs them.
+ *   (f) A `contribute` or `telemetry` value that is not an object reads as
+ *       empty too: the scan count advances and a choice is saved without a
+ *       throw, each writing an object in place of the value it assigns into
+ *       and keeping every other key.
  *
  * The other halves of the tip rule (fewer than 3 scans, an explicit yes, a
  * dismissal inside 30 days) are pinned in contribute.test.ts.
@@ -312,5 +316,54 @@ describe('(e) a config file whose JSON value is not an object reads as empty', (
     expect(result.compiledArtifacts).toBe(1);
     const scope = result.astFindings.filter((f) => f.checkId.startsWith('AST-SCOPE') && !f.passed);
     expect(scope.length).toBeGreaterThan(0);
+  });
+});
+
+describe('(f) a contribute or telemetry value that is not an object reads as empty', () => {
+  const NOT_A_SECTION: Array<[string, Record<string, unknown>]> = [
+    ['{"telemetry":"x"}', { telemetry: 'x' }],
+    ['{"contribute":"yes"}', { contribute: 'yes' }],
+    ['{"contribute":5,"telemetry":true}', { contribute: 5, telemetry: true }],
+    ['{"telemetry":[]}', { telemetry: [] }],
+    ['{"contribute":[],"telemetry":7}', { contribute: [], telemetry: 7 }],
+  ];
+
+  it.each(NOT_A_SECTION)('%s: the scan count advances on each scan and is kept in the file', (_label, held) => {
+    const file = useHome(tempDir('hma-optin-f-'));
+    writeConfig(file, { version: 1, ...held });
+
+    expect(isContributeEnabled()).toBeUndefined();
+    expect(incrementScanCount()).toBe(1);
+    expect(incrementScanCount()).toBe(2);
+    // Counting a scan writes its own section and nothing else.
+    expect(readConfig(file)).toEqual({ version: 1, ...held, telemetry: { scanCount: 2 } });
+  });
+
+  it.each(NOT_A_SECTION)('%s: a yes is saved and reads back as enabled', (_label, held) => {
+    const file = useHome(tempDir('hma-optin-f-'));
+    writeConfig(file, { version: 1, ...held });
+
+    saveContributeChoice(true);
+
+    expect(isContributeEnabled()).toBe(true);
+    expect(readConfig(file)).toEqual({
+      version: 1,
+      ...held,
+      contribute: { enabled: true, consentedAt: expect.any(String), consentVersion: '1.0' },
+    });
+  });
+
+  it.each(NOT_A_SECTION)('%s: a no is saved along with the dismissal of the tip', (_label, held) => {
+    const file = useHome(tempDir('hma-optin-f-'));
+    writeConfig(file, { version: 1, ...held });
+
+    saveContributeChoice(false);
+
+    expect(isContributeEnabled()).toBeUndefined();
+    expect(readConfig(file)).toEqual({
+      version: 1,
+      contribute: { enabled: false, consentedAt: null, consentVersion: '1.0' },
+      telemetry: { contributePromptDismissedAt: expect.any(String) },
+    });
   });
 });
