@@ -97,6 +97,20 @@ export interface BackupManifest {
    */
   modeOnlyFiles?: Record<string, number>;
   /**
+   * The sha256 of each `existingFiles` entry as the fixes left it, read from
+   * the tree once the run's fixes were written. `rollback` compares the file
+   * with it before it puts the copy back: a file that no longer matches was
+   * changed after the fix, and copying over it would discard that change with
+   * nothing said. `createdFiles` has carried the same hash for generated
+   * files since #262; a file that existed before the fix had none.
+   *
+   * Honored only for a run in the backup store, like `existingFileModes`: no
+   * release wrote it inside the tree. An entry with no hash (a run written by
+   * an earlier build, or a file that could not be read when the run ended) is
+   * restored as before.
+   */
+  fixedFileHashes?: Record<string, string>;
+  /**
    * Backup candidates observed missing WHEN THE BACKUP WAS TAKEN. Candidates
    * only, not claims: nothing here is known to have been written.
    */
@@ -142,8 +156,13 @@ export interface RollbackReport {
    * the fact the header states; both used to be asserted unconditionally of
    * every entry, and for a manifest naming a file the backup never held, both
    * were false.
+   *
+   * `editedAfterFix` marks an entry that was left alone on purpose: the file
+   * no longer holds what the fix wrote, so it was changed since, and the copy
+   * was not put over it. The backup is kept for it like any other entry whose
+   * copy it still holds.
    */
-  unrestored: Array<{ path: string; reason: string; backupHoldsCopy: boolean }>;
+  unrestored: Array<{ path: string; reason: string; backupHoldsCopy: boolean; editedAfterFix?: boolean }>;
   /**
    * Files the manifest listed as GENERATED that this run could not act on
    * (#342).
@@ -258,6 +277,7 @@ type RestoreRefusal =
   | 'source-resolves-outside-backup'
   | 'source-not-regular-file'
   | 'source-unexaminable'
+  | 'edited-after-fix'
   | 'write-failed';
 
 /**
@@ -280,6 +300,7 @@ const RESTORE_REFUSAL_REASONS: Record<RestoreRefusal, string> = {
   'source-resolves-outside-backup': 'the copy in the backup resolves outside the backup',
   'source-not-regular-file': 'the copy in the backup is not a regular file',
   'source-unexaminable': 'the copy in the backup could not be examined',
+  'edited-after-fix': 'it was changed after the fix, and restoring it would discard that change',
   'write-failed': 'writing it back failed',
 };
 
@@ -1246,13 +1267,20 @@ export class BackupStore {
    * file that existed is copied into the backup when a fix first writes it, and must be restored, never
    * deleted) and exists now. Silent on every failure: this is bookkeeping for
    * a convenience feature and must never break a scan that already succeeded.
+   *
+   * The same pass records `fixedFileHashes`: the hash of each file the run
+   * copied, as the fixes left it. A file with no hash yet gets one, and a file
+   * named in `candidatePaths` gets a new one, because a later call names what
+   * was written since the last (the governance auto-fix rewrites a `SOUL.md`
+   * that `scan()` has already hashed). No other entry is read again, so a
+   * change the user makes between two calls is not taken for the fix's.
    */
   async recordCreatedFiles(
     targetDir: string,
     backupPath: string | undefined,
     candidatePaths: readonly string[],
   ): Promise<void> {
-    if (!backupPath || candidatePaths.length === 0) return;
+    if (!backupPath) return;
 
     const manifestPath = path.join(backupPath, '.manifest.json');
     let manifest: BackupManifest;
@@ -1309,6 +1337,31 @@ export class BackupStore {
         // Not created (or unreadable) — nothing to record.
       }
     }
+
+    const named = new Set<string>();
+    for (const candidate of candidatePaths) {
+      const rel = this.toTargetRelativePath(candidate, targetDir);
+      if (rel) named.add(rel);
+    }
+    const hashes: Record<string, string> = manifest.fixedFileHashes ?? {};
+    for (const rel of manifest.existingFiles) {
+      const known = Object.prototype.hasOwnProperty.call(hashes, rel);
+      if (known && !named.has(rel)) continue;
+      const absolute = path.join(targetDir, rel);
+      if (!this.isPathWithinDirectory(absolute, targetDir)) continue;
+      try {
+        // Read through a link, as the fix wrote through it and as `rollback`
+        // resolves the same entry.
+        const sha256 = crypto.createHash('sha256').update(await fs.readFile(absolute)).digest('hex');
+        if (!known || hashes[rel] !== sha256) {
+          Object.defineProperty(hashes, rel, { value: sha256, enumerable: true, writable: true, configurable: true });
+          changed = true;
+        }
+      } catch {
+        // No hash: `rollback` restores this entry as it did before any was recorded.
+      }
+    }
+    if (Object.keys(hashes).length > 0) manifest.fixedFileHashes = hashes;
 
     if (!changed) return;
     try {
@@ -1385,12 +1438,20 @@ export class BackupStore {
     // #1039 — same rule, for paths with no copy: an entry for a file that also
     // has a copy is dropped, and the copy's own mode is the one that counts.
     const modeOnly = modeEntries(parsed.modeOnlyFiles, (rel) => !listed.has(rel));
+    // Kept through every rewrite for the same reason as the modes. Only an
+    // `existingFiles` entry with a sha256 in lower-case hex survives.
+    const fixedHashes = parsed.fixedFileHashes && typeof parsed.fixedFileHashes === 'object' && !Array.isArray(parsed.fixedFileHashes)
+      ? Object.entries(parsed.fixedFileHashes as Record<string, unknown>).filter(
+        (e): e is [string, string] => listed.has(e[0]) && typeof e[1] === 'string' && /^[0-9a-f]{64}$/.test(e[1]),
+      )
+      : [];
 
     return {
       version: typeof parsed.version === 'number' ? parsed.version : 1,
       existingFiles,
       existingFileModes: fileModes.length > 0 ? Object.fromEntries(fileModes) : undefined,
       modeOnlyFiles: modeOnly.length > 0 ? Object.fromEntries(modeOnly) : undefined,
+      fixedFileHashes: fixedHashes.length > 0 ? Object.fromEntries(fixedHashes) : undefined,
       absentAtBackup: Array.isArray(parsed.absentAtBackup)
         ? (parsed.absentAtBackup as unknown[]).filter((f): f is string => typeof f === 'string')
         : [],
@@ -1428,6 +1489,7 @@ export class BackupStore {
     targetReal: string,
     rel: string,
     restoreMode?: number,
+    postFixSha256?: string,
   ): Promise<{ ok: true } | { ok: false; cause: RestoreRefusal; detail?: string; backupHoldsCopy: boolean }> {
     // ---- Does the backup hold a copy of this entry? ----
     //
@@ -1482,6 +1544,29 @@ export class BackupStore {
     if (!dest.ok) return { ok: false, cause: dest.cause, backupHoldsCopy };
     if (sourceRefusal || !sourceReal) {
       return { ok: false, cause: sourceRefusal ?? 'source-unreadable', backupHoldsCopy };
+    }
+
+    // ---- Is what is there still what the fix wrote? ----
+    //
+    // The copy went over the file whatever it held, so a line added after the
+    // fix was gone after `rollback`, with `Rollback complete` and exit 0. A
+    // generated file in the same state was kept and named: its hash was
+    // recorded, and this one's was not. With the hash recorded, a file that
+    // holds neither what the fix wrote nor what the copy holds was changed
+    // since, and it is left as it is and reported. One that already holds the
+    // copy's bytes (put back by hand, say) goes through the restore, which
+    // changes nothing in it but its mode. A file that is gone, or that cannot
+    // be read, is restored as before: there is nothing here to compare.
+    if (postFixSha256 !== undefined) {
+      let current: Buffer | undefined;
+      try { current = await fs.readFile(dest.path); } catch { /* nothing to compare */ }
+      if (current !== undefined && crypto.createHash('sha256').update(current).digest('hex') !== postFixSha256) {
+        let copy: Buffer | undefined;
+        try { copy = await fs.readFile(sourceReal); } catch { /* the restore below reports it */ }
+        if (copy !== undefined && !copy.equals(current)) {
+          return { ok: false, cause: 'edited-after-fix', backupHoldsCopy };
+        }
+      }
     }
 
     try {
@@ -1887,17 +1972,24 @@ export class BackupStore {
       // Recorded modes are honored for a store run only. See `existingFileModes`.
       const modes = backupSource === 'store' ? manifest?.existingFileModes : undefined;
       const modeOnly = backupSource === 'store' ? Object.entries(manifest?.modeOnlyFiles ?? {}) : [];
+      // So are the hashes of what the fixes wrote. See `fixedFileHashes`.
+      const postFix = backupSource === 'store' ? manifest?.fixedFileHashes : undefined;
+      let editedAfterFix = 0;
       for (const file of manifest?.existingFiles ?? []) {
         const restoreMode = modes && Object.prototype.hasOwnProperty.call(modes, file) ? modes[file] : undefined;
-        const outcome = await this.restoreOneBackupFile(candidateReal, targetReal, file, restoreMode);
+        const postFixSha256 = postFix && Object.prototype.hasOwnProperty.call(postFix, file) ? postFix[file] : undefined;
+        const outcome = await this.restoreOneBackupFile(candidateReal, targetReal, file, restoreMode, postFixSha256);
         if (outcome.ok) {
           put.push(file);
         } else {
           const base = RESTORE_REFUSAL_REASONS[outcome.cause];
+          const edited = outcome.cause === 'edited-after-fix';
+          if (edited) editedAfterFix++;
           attempt.push({
             path: file,
             reason: outcome.detail ? `${base} (${outcome.detail})` : base,
             backupHoldsCopy: outcome.backupHoldsCopy,
+            ...(edited ? { editedAfterFix: true } : {}),
           });
         }
       }
@@ -1940,7 +2032,12 @@ export class BackupStore {
       // entry that could not be set (the file deleted since, say) is reported
       // below, but passing over the run for it would put an older run's
       // content back over the user's later work.
-      if (put.length === 0 && modesPut.length === 0 && contentFailures > 0) {
+      //
+      // Nor does a file left alone because it was changed after the fix. Its
+      // hash is one this run recorded, so the run is the one to undo, and the
+      // run behind it holds an older copy of the file the user has just been
+      // told was kept.
+      if (put.length === 0 && modesPut.length === 0 && contentFailures > 0 && editedAfterFix === 0) {
         barren.push({
           name: candidate, at: candidateReal, dir: candidateDir,
           manifest: manifest as BackupManifest, unrestored: attempt,

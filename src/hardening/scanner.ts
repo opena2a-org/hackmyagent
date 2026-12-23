@@ -987,6 +987,59 @@ function notApplicableRecord(
 }
 
 /**
+ * AIM-001 — the parts of a `package.json` keyword that name an AI agent
+ * project. A keyword is read by its parts (see `keywordNamesAgentProject`),
+ * so `ai-agent`, `agents`, `agentic` and `a2a-protocol` name one as the bare
+ * `agent` and `a2a` do.
+ */
+const AGENT_KEYWORD_PARTS: ReadonlySet<string> = new Set(['agent', 'agents', 'agentic', 'a2a']);
+
+/**
+ * AIM-001 — pairs of neighbouring keyword parts in which `agent` is the HTTP
+ * sense of the word: the client or the connection pool of a network library,
+ * not an AI agent. An `agent` part inside one of these pairs is read as that
+ * sense; every other part of the keyword, and every other keyword of the
+ * package, is still read on its own.
+ */
+const NETWORK_AGENT_PART_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  // The HTTP `User-Agent` request header. Keyword of user-agent string
+  // parsers on the npm registry (`ua-parser-js`, `useragent`).
+  ['user', 'agent'],
+  // Node's `http.Agent` connection pool. Keyword of HTTP client packages on
+  // the npm registry (`http-agent`, `system-proxy-fetch`).
+  ['http', 'agent'],
+  // Node's `https.Agent`. Keyword of HTTP client packages on the npm registry
+  // (`proxy-http-agent`, `axios-with-cookies`).
+  ['https', 'agent'],
+  // An `http.Agent` that connects through a proxy: `proxy-agent`,
+  // `http-proxy-agent`, `https-proxy-agent`. Keyword of proxy packages on the
+  // npm registry (`aws-sdk-v3-proxy`, `fast-proxy-balancer`).
+  ['proxy', 'agent'],
+  // `agent-base`, the npm package those proxy agents are built on.
+  ['agent', 'base'],
+];
+
+/**
+ * AIM-001 — whether one entry of `package.json` `keywords` names an AI agent
+ * project. The keyword, trimmed and lower-cased, is split at hyphens,
+ * underscores, dots, slashes and whitespace; it names an agent project when
+ * one of its parts is in `AGENT_KEYWORD_PARTS` and that part is not the
+ * `agent` of a `NETWORK_AGENT_PART_PAIRS` pair. An entry that is not a string
+ * names nothing.
+ */
+function keywordNamesAgentProject(keyword: unknown): boolean {
+  if (typeof keyword !== 'string') return false;
+  const parts = keyword.trim().toLowerCase().split(/[-_./\s]+/);
+  return parts.some((part, i) => {
+    if (!AGENT_KEYWORD_PARTS.has(part)) return false;
+    return !NETWORK_AGENT_PART_PAIRS.some(
+      ([first, second]) =>
+        (part === second && parts[i - 1] === first) || (part === first && parts[i + 1] === second),
+    );
+  });
+}
+
+/**
  * #623 — checks whose passed record is a claim about one file at the root of
  * the tree, which a directory the scan could not list does not make partial,
  * so the SCAN-UNREAD-001 caveat for tree-wide claims does not apply to them.
@@ -6715,19 +6768,23 @@ export class HardeningScanner {
         // `standard`, so a `--fix --scan-depth quick` run was verified by checks
         // the user's run never ran.
         //
-        // `deep` is deliberately NOT threaded, and `scanDepth` is capped below it.
-        // Layer 3 puts file CONTENT on the wire to the LLM API, and confirming a
-        // static fix needs none of it. A tree can still hold an archive an earlier
-        // version wrote into it, which holds the plaintext copy of a credential a
-        // fix redacted; a threaded `deep` would send it again (#385).
-        const verifyDepth: ScanDepth = scanDepth === 'deep' ? 'standard' : scanDepth;
+        // That includes `deep`. It was capped at `standard` while this run's
+        // archive sat inside the tree: the verify scan has no backup context,
+        // so its Layer 3 walked into the archive and sent the plaintext copies
+        // of the credentials this run had just redacted. The archive is in the
+        // backup store outside the tree now (`prepareArchiveStore` refuses a
+        // store inside it), so a deep verify scan reads exactly the files the
+        // user's next `--deep` scan reads, and nothing of the archive. Capped,
+        // a fix whose Layer-3 finding persisted was confirmed by checks that
+        // never looked (#386).
         const verifyScanner = new HardeningScanner();
         const verifyResult = await verifyScanner.scan({
           targetDir,
           autoFix: false,
           ignore: ignoredChecks.size > 0 ? [...ignoredChecks] : [],
           cliName: this.cliName,
-          scanDepth: verifyDepth,
+          scanDepth,
+          deep: options.deep,
           ignorePaths: options.ignorePaths,
           isNpmPackage: options.isNpmPackage,
           includeDist: options.includeDist,
@@ -16623,12 +16680,9 @@ dist/
         const pkgPath = path.join(targetDir, 'package.json');
         const pkgContent = await fs.readFile(pkgPath, 'utf-8');
         const pkg = JSON.parse(pkgContent);
-        // A keyword marks an agent project only when it is exactly `agent` or
-        // `a2a`. A substring match took `ai-agent`, `user-agent` or
-        // `agentic-tools` for a claim to be an agent.
-        const agentKeyword = Array.isArray(pkg.keywords) && pkg.keywords.some(
-          (k: unknown) => typeof k === 'string' && ['agent', 'a2a'].includes(k.trim().toLowerCase()),
-        );
+        // A keyword marks an agent project by its parts, not by the letters
+        // it contains: see `keywordNamesAgentProject`.
+        const agentKeyword = Array.isArray(pkg.keywords) && pkg.keywords.some(keywordNamesAgentProject);
         if (pkg.agentCard || pkg.a2a || agentKeyword) {
           findings.push({
             checkId: 'AIM-001',
