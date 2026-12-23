@@ -1042,13 +1042,42 @@ export function getCanonicalClass(family: string): CanonicalClass {
 }
 
 /**
- * Check-ID prefixes for the NanoMind semantic (AST) layer. Everything else in
- * the taxonomy is a static rule check.
+ * The three layers a counted check belongs to. Each counted id is in exactly
+ * one, so the three counts add up to the total and no id is counted twice.
+ *
+ * - semantic: the check ids the seven NanoMind AST analyzers
+ *   (`src/nanomind-core/analyzers/*-analyzer.ts`) emit. Every `AST-` id, and
+ *   the three `UNICODE-STEGO` ids the stego analyzer emits. The static scanner
+ *   reports those three as well; they are counted once, here, because the
+ *   analyzer emits them and the published semantic figure includes them.
+ * - structural: the `SEM-` ids of the structural layer
+ *   (`src/semantic/structural/`), which reads credential context, instruction
+ *   files, permission models and MCP configs without compiling a tree.
+ * - static: every other counted id.
+ *
+ * `__tests__/hardening/check-count-consistency.test.ts` reads the `checkId`
+ * literals of the analyzers and fails when this list and the analyzers part.
  */
-const SEMANTIC_CHECK_PREFIXES = ['SEM-', 'AST-'] as const;
+const ANALYZER_CHECK_PREFIX = 'AST-';
+const STRUCTURAL_CHECK_PREFIX = 'SEM-';
+const ANALYZER_CHECK_IDS_OUTSIDE_PREFIX: ReadonlySet<string> = new Set([
+  'UNICODE-STEGO-001',
+  'UNICODE-STEGO-004',
+  'UNICODE-STEGO-005',
+]);
 
-function isSemanticCheckId(checkId: string): boolean {
-  return SEMANTIC_CHECK_PREFIXES.some(p => checkId.startsWith(p));
+export type CheckLayer = 'static' | 'semantic' | 'structural';
+
+/** The layer a check id is counted in. */
+export function checkLayerOf(checkId: string): CheckLayer {
+  if (checkId.startsWith(ANALYZER_CHECK_PREFIX) || ANALYZER_CHECK_IDS_OUTSIDE_PREFIX.has(checkId)) return 'semantic';
+  if (checkId.startsWith(STRUCTURAL_CHECK_PREFIX)) return 'structural';
+  return 'static';
+}
+
+/** The counted check ids of one layer. The three lists share no id and together are getCountedCheckIds(). */
+export function getCheckIdsByLayer(layer: CheckLayer): string[] {
+  return getCountedCheckIds().filter((id) => checkLayerOf(id) === layer);
 }
 
 /** Category slug for a check ID: everything before the trailing "-NNN" index. */
@@ -1058,12 +1087,14 @@ function categoryOf(checkId: string): string {
 }
 
 export interface CheckCounts {
-  /** Total distinct checks (static + semantic). */
+  /** Total distinct checks (static + semantic + structural). */
   total: number;
-  /** Static rule checks (non SEM-/AST-). */
+  /** Static rule checks: every counted id that is neither semantic nor structural. */
   static: number;
-  /** NanoMind semantic (AST) checks present in the taxonomy. */
+  /** NanoMind semantic checks: the distinct check ids the AST analyzers emit. */
   semantic: number;
+  /** Structural-layer checks: the SEM- ids. */
+  structural: number;
   /** Distinct categories across all checks. */
   totalCategories: number;
   /** Distinct categories across static checks only. */
@@ -1084,12 +1115,14 @@ export interface CheckCounts {
  */
 export function getCheckCounts(): CheckCounts {
   const ids = getCountedCheckIds();
-  const staticIds = ids.filter(id => !isSemanticCheckId(id));
-  const semanticIds = ids.filter(isSemanticCheckId);
+  const staticIds = ids.filter(id => checkLayerOf(id) === 'static');
+  const semanticIds = ids.filter(id => checkLayerOf(id) === 'semantic');
+  const structuralIds = ids.filter(id => checkLayerOf(id) === 'structural');
   return {
     total: ids.length,
     static: staticIds.length,
     semantic: semanticIds.length,
+    structural: structuralIds.length,
     totalCategories: new Set(ids.map(categoryOf)).size,
     staticCategories: new Set(staticIds.map(categoryOf)).size,
   };

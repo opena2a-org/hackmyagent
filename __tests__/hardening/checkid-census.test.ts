@@ -296,8 +296,10 @@ describe('the emission shapes a literal-only census misses', () => {
       expect(inventory.has(id), `${id} must be a TAXONOMY_MAP key`).toBe(true);
       expect(getAttackClass(id), `${id} class must mirror its emission site`).toBe(attackClass);
     }
-    // And they are counted, not just present: SEM-MCP ids are semantic.
-    expect(getCheckCounts().semantic).toBeGreaterThanOrEqual(45);
+    // And they are counted, not just present: SEM-MCP ids are structural,
+    // the count the SEM- ids moved to when the semantic count became the
+    // analyzers' emitted ids.
+    expect(getCheckCounts().structural).toBeGreaterThanOrEqual(19);
   });
 
   it('plant (semantic-id shape): SEM-MCP-001 removed from the inventory is reported as exactly that id', () => {
@@ -543,6 +545,30 @@ describe('check-metadata carries the coverage and the exclusions (spawn)', () =>
     expect(byFamily.get('SEM')!.ids).toContain('SEM-LLM-NOT-ANALYZED');
     expect(byFamily.get('SOUL')!.ids).toContain('SOUL-TH-006');
     expect(byFamily.get('INJECT')!.pattern).toBeDefined();
+  });
+
+  it('check-metadata --json: semanticChecks is the distinct check ids the analyzers emit, and the three counts add up', () => {
+    const res = spawnSync(process.execPath, [CLI, 'check-metadata', '--json'], {
+      encoding: 'utf-8',
+      env: { ...process.env, NO_COLOR: '1' },
+    });
+    expect(res.status).toBe(0);
+    const payload = JSON.parse(res.stdout);
+
+    const analyzerDir = join(SRC_ROOT, 'nanomind-core', 'analyzers');
+    const analyzerIds = new Set<string>();
+    for (const file of readdirSync(analyzerDir).filter((f) => f.endsWith('-analyzer.ts'))) {
+      for (const m of readFileSync(join(analyzerDir, file), 'utf8').matchAll(/checkId:\s*['"`]([A-Z][A-Z0-9-]*-\d+)['"`]/g)) {
+        analyzerIds.add(m[1]);
+      }
+    }
+    expect(analyzerIds.size).toBe(29);
+    expect(payload.semanticChecks).toBe(analyzerIds.size);
+    // Each emitted id is listed, so the count is over ids the payload holds.
+    for (const id of analyzerIds) expect(payload.checks[id], `${id} is listed`).toBeDefined();
+    expect(payload.structuralChecks).toBe(Object.keys(payload.checks).filter((id) => id.startsWith('SEM-')).length);
+    expect(payload.staticChecks + payload.semanticChecks + payload.structuralChecks).toBe(payload.totalChecks);
+    expect(payload.totalChecks).toBe(Object.keys(payload.checks).length);
   });
 
   it('check-metadata --json: severityNote documents per-finding AST severity and the pinned sites match', () => {
