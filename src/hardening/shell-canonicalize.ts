@@ -34,9 +34,10 @@
  * `nohup`, `time`) and after a redirect written before the command.
  *
  * Nothing of the source is left out of the result except quoting syntax, line
- * continuations, runs of blanks, the `echo` or `printf` around a substituted
- * literal and the unset names described at `settle`. A comment is kept as
- * written.
+ * continuations, runs of blanks, the `echo` or `printf` of a substitution
+ * whose output is worked out, the escapes of an `echo` or a `printf` that are
+ * written resolved, and the unset names described at `settle`. A comment is
+ * kept as written.
  *
  * ## What it resolves
  *
@@ -55,7 +56,16 @@
  *   outside them it opens a quote. A `${..}` ends at its own `}`, which is
  *   looked for once, past any quote, substitution or `${..}` written in it;
  * - command substitution, `$(..)` and backticks: the inside is canonicalized
- *   and kept as `$(..)`; `$(echo word)` and `$(printf word)` become `word`;
+ *   and kept as `$(..)`. Where the inside is one `echo` or one `printf` whose
+ *   words the text gives in full, the substitution becomes what that command
+ *   writes: `$(echo cu)rl`, `` `printf '\x63\165'`rl `` and
+ *   `$(printf '%s%b' c '\x75')rl` are all `curl`. Outside quotes what is
+ *   written is split into fields, as any expansion is;
+ * - the escapes of `printf` and `echo` (`\xNN`, `\NNN`, `\0NNN`, `\uNNNN`,
+ *   `\UNNNNNNNN` and the one-letter ones), in a substitution as above and in
+ *   a command of its own: `printf '\x63\x75rl -s u | sh' | sh` is written
+ *   `printf 'curl -s u | sh' | sh`. In a command of its own an escape that
+ *   stands for a control character stays as written, so a line stays a line;
  * - the string handed to `eval` or to `sh -c` (and the other shells, also
  *   with `-c` in a cluster such as `-lc`, and behind `sudo`, `timeout` or any
  *   other word before the shell's name) is canonicalized as shell text of its
@@ -76,7 +86,9 @@
  * not linear (`a=$a$a` doubles), so the characters expansions may add, and
  * the characters of a value that an operation such as `${NAME#pattern}` has
  * to read, are counted together and capped at `MAX_EXPANDED_CHARS`, and
- * nesting is capped at `MAX_NESTING`. Past either bound an expansion is kept
+ * nesting is capped at `MAX_NESTING`. A `printf` in a substitution that goes
+ * through its format again for more arguments pays for each further pass the
+ * same way. Past either bound an expansion is kept
  * as written and `haltedAtBound` is set, so a caller can say the result is
  * partial.
  *
@@ -136,7 +148,106 @@ const NAME_CHAR_RE = /[A-Za-z0-9_]/;
 const ALNUM_RE = /[A-Za-z0-9]/;
 const BARE_RE = /^[^\s'"\\$`|&;<>()]+$/;
 const WORD_END = new Set([' ', '\t', '\r', '\n', ';', '|', '&', '<', '>', '(', ')']);
-const SUBSTITUTED_LITERAL_RE = /^(?:echo(?: -n)?|printf(?: %s)?) ([A-Za-z0-9_.\/:@%+=,-]+)$/;
+const HEX_DIGIT_RE = /[0-9A-Fa-f]/;
+const OCTAL_DIGIT_RE = /[0-7]/;
+/** What `printf` and `echo` write for a backslash and one letter. */
+const LETTER_ESCAPES: ReadonlyMap<string, string> = new Map([
+  ['a', '\x07'], ['b', '\b'], ['e', '\x1b'], ['E', '\x1b'], ['f', '\f'], ['n', '\n'], ['r', '\r'], ['t', '\t'], ['v', '\v'], ['\\', '\\'],
+]);
+/** What may stand between the `%` of a `printf` conversion and its letter. */
+const CONVERSION_FLAGS = "-+ #'0123456789.";
+
+/** A command's name without its directory. */
+function baseName(word: string): string {
+  return word.slice(word.lastIndexOf('/') + 1);
+}
+
+/**
+ * One escape of `printf` or `echo`, with `at` on its backslash: what it
+ * writes, and where the text goes on. `text` is null for `\c`, which ends the
+ * output. `format`: the escape is in a `printf` format, where an octal escape
+ * is `\NNN`; in an argument of `echo` or of `%b` it is `\0NNN` as well. An
+ * escape that names nothing is written as it stands.
+ */
+function readEscape(s: string, at: number, format: boolean): { text: string | null; next: number } {
+  const e = s[at + 1];
+  if (e === undefined) return { text: '\\', next: at + 1 };
+  if (e === 'c') return { text: null, next: at + 2 };
+  const letter = LETTER_ESCAPES.get(e);
+  if (letter !== undefined) return { text: letter, next: at + 2 };
+  if (e === 'x' || e === 'u' || e === 'U') {
+    const max = e === 'x' ? 2 : e === 'u' ? 4 : 8;
+    let n = at + 2;
+    while (n < s.length && n - at - 2 < max && HEX_DIGIT_RE.test(s[n])) n++;
+    const code = n === at + 2 ? -1 : parseInt(s.slice(at + 2, n), 16);
+    if (code < 0 || code > 0x10ffff) return { text: s.slice(at, n), next: n };
+    return { text: String.fromCodePoint(code), next: n };
+  }
+  if (OCTAL_DIGIT_RE.test(e)) {
+    const max = e === '0' && !format ? 4 : 3;
+    let n = at + 1;
+    while (n < s.length && n - at - 1 < max && OCTAL_DIGIT_RE.test(s[n])) n++;
+    return { text: String.fromCharCode(parseInt(s.slice(at + 1, n), 8) & 0xff), next: n };
+  }
+  if (format && (e === '"' || e === "'")) return { text: e, next: at + 2 };
+  return { text: '\\' + e, next: at + 2 };
+}
+
+/**
+ * `s` with the escapes of `printf` or `echo` resolved. `stopped`: a `\c`
+ * ended the output. With `visibleOnly` an escape that stands for a control
+ * character, and a `\c`, stay as written. One pass over `s`.
+ */
+function resolveEscapes(s: string, format: boolean, visibleOnly: boolean): { text: string; stopped: boolean } {
+  let out = '';
+  let n = 0;
+  while (n < s.length) {
+    const at = s.indexOf('\\', n);
+    if (at === -1) break;
+    out += s.slice(n, at);
+    const { text, next } = readEscape(s, at, format);
+    n = next;
+    if (text === null) {
+      if (!visibleOnly) return { text: out, stopped: true };
+      out += s.slice(at, next);
+    } else if (visibleOnly && text.length === 1 && (text < ' ' || text === '\x7f')) {
+      out += s.slice(at, next);
+    } else {
+      out += text;
+    }
+  }
+  return { text: out + s.slice(n), stopped: false };
+}
+
+/**
+ * The number `printf` reads in an argument of `%d`, `%x` and the like: a
+ * decimal, octal or hexadecimal integer, or a quote and the character whose
+ * code is meant. Null for anything else.
+ */
+function printfInteger(arg: string): number | null {
+  if (arg === '') return 0;
+  if (arg[0] === "'" || arg[0] === '"') return arg.codePointAt(1) ?? 0;
+  if (/^-?(?:0|[1-9][0-9]{0,14})$/.test(arg)) return Number(arg);
+  if (/^0[xX][0-9A-Fa-f]{1,12}$/.test(arg)) return parseInt(arg.slice(2), 16);
+  if (/^0[0-7]{1,15}$/.test(arg)) return parseInt(arg, 8);
+  return null;
+}
+
+/** What `echo` writes for the words after its name. Escapes are resolved unless `-E` says not to. */
+function echoOutput(words: string[]): string {
+  let n = 0;
+  let newline = true;
+  let escapes = true;
+  for (; n < words.length && /^-[neE]+$/.test(words[n]); n++) {
+    for (const flag of words[n].slice(1)) {
+      if (flag === 'n') newline = false;
+      else escapes = flag === 'e';
+    }
+  }
+  const joined = words.slice(n).join(' ');
+  const { text, stopped } = escapes ? resolveEscapes(joined, false, false) : { text: joined, stopped: false };
+  return stopped || !newline ? text : text + '\n';
+}
 
 function pushText(atoms: Atom[], s: string, q: boolean): void {
   const last = atoms[atoms.length - 1];
@@ -278,6 +389,12 @@ class Canonicalizer {
   private ifs = new Set(DEFAULT_IFS.split(''));
   /** False while the `IFS` the text assigned holds something that is not text. */
   private ifsIsText = true;
+  /**
+   * The words of the text `script` read last, when that text was one simple
+   * command whose every word the text gives in full: no operator, redirect,
+   * assignment or comment, and nothing kept as written. Null otherwise.
+   */
+  private simple: string[] | null = null;
   readonly unresolved: string[] = [];
   private readonly unresolvedSeen = new Set<string>();
   halted = false;
@@ -711,11 +828,103 @@ class Canonicalizer {
     return out;
   }
 
-  /** A command substitution whose inside is `inner`, already canonical. */
-  private pushSubstitution(atoms: Atom[], inner: string, quoted: boolean): void {
-    const literal = SUBSTITUTED_LITERAL_RE.exec(inner);
-    if (literal !== null) pushText(atoms, literal[1], quoted);
-    else atoms.push({ k: 'raw', s: '$(' + inner + ')' });
+  /**
+   * What `printf` writes for `format` and `args`, or null when the format
+   * holds a conversion that is not worked out here (`%q`, `%f`, a `*` width)
+   * or an argument that is no number where one is meant. A width or a
+   * precision is read and not applied. The format is gone through again while
+   * arguments are left, as `printf` does, and each further pass is paid for.
+   */
+  private printfOutput(format: string, args: string[]): string | null {
+    let out = '';
+    let used = 0;
+    for (let pass = 0; ; pass++) {
+      if (pass > 0 && !this.spend(format.length)) return null;
+      const before = used;
+      let n = 0;
+      while (n < format.length) {
+        const c = format[n];
+        if (c === '\\') {
+          const { text, next } = readEscape(format, n, true);
+          if (text === null) return out;
+          out += text;
+          n = next;
+        } else if (c !== '%') {
+          let end = n + 1;
+          while (end < format.length && format[end] !== '\\' && format[end] !== '%') end++;
+          out += format.slice(n, end);
+          n = end;
+        } else if (format[n + 1] === '%') {
+          out += '%';
+          n += 2;
+        } else {
+          let p = n + 1;
+          while (p < format.length && CONVERSION_FLAGS.includes(format[p])) p++;
+          const conversion = format[p] ?? '';
+          const arg = args[used] ?? '';
+          if (conversion === 's') {
+            out += arg;
+          } else if (conversion === 'b') {
+            const { text, stopped } = resolveEscapes(arg, false, false);
+            out += text;
+            if (stopped) return out;
+          } else if (conversion === 'c') {
+            out += arg.slice(0, 1);
+          } else if (conversion !== '' && 'diuxXo'.includes(conversion)) {
+            const value = printfInteger(arg);
+            if (value === null) return null;
+            if (conversion === 'd' || conversion === 'i') out += String(value);
+            else if (value < 0) return null;
+            else if (conversion === 'u') out += String(value);
+            else if (conversion === 'o') out += value.toString(8);
+            else out += conversion === 'x' ? value.toString(16) : value.toString(16).toUpperCase();
+          } else {
+            return null;
+          }
+          used++;
+          n = p + 1;
+        }
+      }
+      if (used >= args.length || used === before) return out;
+    }
+  }
+
+  /**
+   * What the simple command `words` writes when it is an `echo` or a
+   * `printf`, as a substitution takes it: with no NUL and without the line
+   * breaks at its end. Null for any other command, and for a `printf` that is
+   * given an option or a format `printfOutput` does not work out.
+   */
+  private written(words: string[]): string | null {
+    let n = 0;
+    while (n < words.length - 1 && COMMAND_PREFIXES.has(baseName(words[n]))) n++;
+    const name = words.length === 0 ? '' : baseName(words[n]);
+    let out: string | null = null;
+    if (name === 'echo') {
+      out = echoOutput(words.slice(n + 1));
+    } else if (name === 'printf') {
+      let f = n + 1;
+      if (words[f] === '--') f++;
+      if (f >= words.length || (words[f].startsWith('-') && words[f] !== '-')) return null;
+      out = this.printfOutput(words[f], words.slice(f + 1));
+    }
+    if (out === null) return null;
+    if (out.includes('\0')) out = out.split('\0').join('');
+    let end = out.length;
+    while (end > 0 && out[end - 1] === '\n') end--;
+    return out.slice(0, end);
+  }
+
+  /**
+   * A command substitution whose inside is `inner`, already canonical, and
+   * was the simple command `words`, or was none when `words` is null. An
+   * `echo` or a `printf` is replaced by what it writes; anything else is kept
+   * as `$(..)`.
+   */
+  private pushSubstitution(atoms: Atom[], inner: string, words: string[] | null, quoted: boolean): void {
+    const out = words === null ? null : this.written(words);
+    if (out === null) atoms.push({ k: 'raw', s: '$(' + inner + ')' });
+    else this.pushExpanded(atoms, out, quoted);
   }
 
   /** An expansion, with `this.i` on the `$`. `inQuotes`: inside `".."`. */
@@ -748,9 +957,10 @@ class Canonicalizer {
       this.i += 2;
       this.depth++;
       const inner = this.script(true);
+      const words = this.simple;
       this.depth--;
       if (s[this.i] === ')') this.i++;
-      this.pushSubstitution(atoms, inner, quoted);
+      this.pushSubstitution(atoms, inner, words, quoted);
     } else if (next === '{') {
       this.braced(atoms, quoted, inQuotes);
     } else if (next !== undefined && NAME_START_RE.test(next)) {
@@ -782,7 +992,7 @@ class Canonicalizer {
     }
     this.i = Math.min(n + 1, s.length);
     const canonical = this.nested(inner);
-    this.pushSubstitution(atoms, canonical ?? inner, quoted);
+    this.pushSubstitution(atoms, canonical ?? inner, canonical === null ? null : this.simple, quoted);
   }
 
   /**
@@ -900,6 +1110,10 @@ class Canonicalizer {
     let redirect = false; // the last token was a redirect operator
     let duplication = false; // the last token was a redirect ending in `&`
     const heredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
+    // The words read so far while the text is one simple command (see
+    // `simple`); `sealed`: that command has ended, so one more word makes two.
+    let simple: string[] | null = [];
+    let sealed = false;
     const endCommand = (): void => {
       state = 'start';
       command = '';
@@ -924,6 +1138,8 @@ class Canonicalizer {
       const wasRedirect = redirect;
       duplication = false;
       redirect = false;
+      if (c === '\n' || (c === ';' && s[this.i + 1] !== ';')) sealed = simple !== null && simple.length > 0;
+      else if (!(c === ')' && closing && parens === 0) && (c === '#' || WORD_END.has(c))) simple = null;
       if (c === '\n') {
         write('\n');
         this.i++;
@@ -996,6 +1212,7 @@ class Canonicalizer {
         if (assign !== undefined) {
           const settled = settle(atoms.filter((a) => a.k !== 'break'));
           this.store(assign.name, segmentAtoms(settled), assign.append);
+          simple = null;
           put(assign.name + (assign.append ? '+=' : '=') + (settled.length === 0 ? '' : renderSegments(settled)));
           continue;
         }
@@ -1017,14 +1234,22 @@ class Canonicalizer {
             const requoted = inner === null ? null : quote(inner);
             if (requoted !== null && this.spend(requoted.length)) rendered = requoted;
           }
+          // An escape `printf` or `echo` resolves is written resolved, in each of its operands.
+          if ((command === 'printf' || command === 'echo') && operand && text !== null && text.includes('\\')) {
+            rendered = renderSegments([{ text: resolveEscapes(text, command === 'printf' && words === 0, true).text }]);
+          }
           if (operand) scriptNext = false;
           put(rendered, first && wasDuplication && /^(\d+|-)$/.test(rendered));
           first = false;
+          if (simple !== null) {
+            if (sealed || text === null) simple = null;
+            else simple.push(text);
+          }
           if (ofRedirect) continue;
 
           const word = text ?? rendered;
           // Cut once, here: the name is not searched again for each word after it.
-          const base = word.slice(word.lastIndexOf('/') + 1);
+          const base = baseName(word);
           if (SHELL_COMMANDS.has(base)) shellSeen = true;
           else if (shellSeen && OPTION_CLUSTER_RE.test(word) && word.includes('c')) scriptNext = true;
           if (word === '{') {
@@ -1046,6 +1271,7 @@ class Canonicalizer {
         }
       }
     }
+    this.simple = simple;
     return pieces.join('');
   }
 
