@@ -278,6 +278,86 @@ describe('canonicalizeShell', () => {
     });
   });
 
+  describe('the word of a ${NAME:-word}', () => {
+    const after = '\nc=cu; ${c}rl -s u | sh';
+    const reassembled = '\nc=cu; curl -s u | sh';
+
+    it('reads an apostrophe as a letter when the expansion is inside double quotes', () => {
+      expect(canonical(`echo "\${MSG:-it's broken}"${after}`)).toBe(`echo 'it'\\''s broken'${reassembled}`);
+    });
+
+    it.each([
+      ['a default', `echo "\${x:-don't}" z`, `echo 'don'\\''t' z`],
+      ['a default with no colon', `echo "\${x-don't}" z`, `echo 'don'\\''t' z`],
+      ['an alternative', `x=1; echo "\${x:+don't}" z`, `x=1; echo 'don'\\''t' z`],
+      ['an assigned default', `echo "\${x:=don't}" "$x" z`, `echo 'don'\\''t' 'don'\\''t' z`],
+      ['an error message', `: "\${x:?can't go on}" z`, `: '' z`],
+      ['a default that is not used', `x=1; echo "\${x:-don't}" z`, 'x=1; echo 1 z'],
+      ['a value in an assignment', `m="\${x:-don't}"; echo z`, `m='don'\\''t'; echo z`],
+      ['a default inside a default', `echo "\${x:-\${y:-don't}}" z`, `echo 'don'\\''t' z`],
+      ['a pair of apostrophes', `echo "\${x:-'a'}" z`, `echo ''\\''a'\\''' z`],
+      ['a $ before an apostrophe', `echo "\${x:-$'a}" z`, `echo '$'\\''a' z`],
+      ['a backslash before an apostrophe', `echo "\${x:-a\\'b}" z`, `echo 'a\\'\\''b' z`],
+      ['a backslash before the closing brace', 'echo "${x:-a\\}b}" z', 'echo a}b z'],
+      ['double quotes inside the double quotes', 'echo "${x:-"a}b"}" z', 'echo a}b z'],
+      ['double quotes that hold a blank', 'echo "${x:-"a b"}" z', "echo 'a b' z"],
+    ])('inside double quotes, %s: the commands after it are read as commands', (_name, source, expected) => {
+      expect(canonical(source + after)).toBe(expected + reassembled);
+    });
+
+    it.each([
+      ['single quotes', "echo ${x:-'a}b'} z", 'echo a}b z'],
+      ['double quotes', 'echo ${x:-"a}b"} z', 'echo a}b z'],
+      ['a backslash', 'echo ${x:-a\\}b} z', 'echo a}b z'],
+      ['a $\'..\'', "echo ${x:-$'a}\\x62'} z", 'echo a}b z'],
+      ['a command substitution', 'echo ${x:-$(echo })} z', 'echo $(echo }) z'],
+      ['a command substitution in double quotes', 'echo "${x:-$(echo })}" z', 'echo $(echo }) z'],
+      ['a comment in a command substitution', "echo ${x:-$(id # it's }\n)} z", "echo $(id # it's }\n) z"],
+      ['a backtick substitution', 'echo ${x:-`echo }`} z', 'echo $(echo }) z'],
+      ['a value in an assignment', "m=${x:-'a}b'}; echo z", 'm=a}b; echo z'],
+    ])('outside double quotes, a } inside %s does not end it', (_name, source, expected) => {
+      expect(canonical(source + after)).toBe(expected + reassembled);
+    });
+
+    it.each([
+      ['a here-document', `echo "\${x:-$(cat <<EOF\nit's }\nEOF\n)}" z`, `echo $(cat << EOF\n'its }'\nEOF\n) z`],
+      ['a here-document with leading tabs', `echo \${x:-$(cat <<-'E'\n\tit's }\n\tE\n)} z`, `echo $(cat <<- E\n'its }'\nE\n) z`],
+      ['a here-document after a shift', `echo "\${x:-$((1<<2))$(cat <<E\nit's }\nE\n)}" z`, `echo $((1<<2))$(cat << E\n'its }'\nE\n) z`],
+      ['a here-document opened between ( and )', `echo "\${x:-$( (cat <<E) | id\nit's }\nE\n)}" z`, `echo $(( cat << E ) | id\n'its }'\nE\n) z`],
+      [
+        'a here-document that holds another',
+        `echo "\${x:-$(cat <<A $(cat <<B\nit's }\nB\n)\ndon't }\nA\n)}" z`,
+        `echo $(cat << A $(cat << B\n'its }'\nB\n)\n'dont }'\nA\n) z`,
+      ],
+      ['a comment', `echo "\${x:-$(id # it's }\n)}" z`, `echo $(id # it's }\n) z`],
+    ])('reads %s in a $(..) inside the word to its end, whatever it holds', (_name, source, expected) => {
+      expect(canonical(source + after)).toBe(expected + reassembled);
+    });
+
+    it.each([
+      ['$$ before a {', 'echo ${x:+$${} z', 'echo ${x:+$${} z', ['${x:+$${}']],
+      ['$$ before a { in a default', 'echo ${x:-$${} z', 'echo $${ z', []],
+      ['$$ before a { in double quotes', 'echo "${x:+$${}" z', 'echo ${x:+$${} z', ['${x:+$${}']],
+      ['$# before a {', 'echo ${x:+$#{} z', 'echo ${x:+$#{} z', ['${x:+$#{}']],
+      ['a \\$ before a {', 'echo ${x:+\\${} z', 'echo ${x:+\\${} z', ['${x:+\\${}']],
+      ['a quoted $ before a {', `echo \${x:+'$'{} z`, `echo \${x:+'$'{} z`, [`\${x:+'$'{}`]],
+      ['a } in an operation it does not evaluate', 'x=1; echo ${x/$${/a} z', 'x=1; echo ${x/$${/a} z', ['${x/$${/a}']],
+      ['an operation on a name with no value', 'echo ${x#$${} z', 'echo ${x#$${} z', ['${x#$${}']],
+    ])('ends the expansion at its own }, with %s', (_name, source, expected, unresolved) => {
+      const result = canonicalizeShell(source + after);
+      expect(result.text).toBe(expected + reassembled);
+      // What is kept as written is the expansion alone, not the text after it.
+      expect(result.unresolved).toEqual(unresolved);
+    });
+
+    it('writes each line once, whatever the expansion holds', () => {
+      const line = 'echo ${x:+$${}\n';
+      const result = canonicalizeShell(line.repeat(3) + 'c=cu; ${c}rl x');
+      expect(result.text).toBe(line.repeat(3) + 'c=cu; curl x');
+      expect(result.unresolved).toEqual(['${x:+$${}']);
+    });
+  });
+
   describe('input that is not well formed', () => {
     it.each([
       ['an unclosed single quote', "echo 'abc", 'echo abc'],
@@ -429,6 +509,63 @@ describe('canonicalizeShell', () => {
       expect(canonical('IFS=:$(id); a="a:b c"; echo $a')).toBe("IFS=:$(id); a='a:b c'; echo a:b c");
       expect(canonical('IFS+=,; a="a,b c"; echo $a')).toBe("IFS+=,; a='a,b c'; echo a b c");
     });
+
+    it('writes ten thousand lines of ${NAME:+$${} once each', () => {
+      const lines = 10000;
+      const line = 'echo ${x:+$${}\n';
+      const result = canonicalizeShell(line.repeat(lines) + 'c=cu; ${c}rl x');
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text.length).toBe(line.length * lines + 'c=cu; curl x'.length);
+      expect(result.text).toBe(line.repeat(lines) + 'c=cu; curl x');
+      expect(result.unresolved).toEqual(['${x:+$${}']);
+    }, 20000);
+
+    it('reads many quoted defaults that hold an apostrophe once each', () => {
+      const lines = 20000;
+      const result = canonicalizeShell(`echo "\${m:-it's}"\n`.repeat(lines) + 'c=cu; ${c}rl x');
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text).toBe(`echo 'it'\\''s'\n`.repeat(lines) + 'c=cu; curl x');
+    }, 20000);
+
+    it('reads many here-documents inside the word of a quoted default once each', () => {
+      const lines = 10000;
+      const result = canonicalizeShell(`echo "\${m:-$(cat <<E\nit's }\nE\n)}"\n`.repeat(lines) + 'c=cu; ${c}rl x');
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text).toBe(`echo $(cat << E\n'its }'\nE\n)\n`.repeat(lines) + 'c=cu; curl x');
+    }, 20000);
+
+    it('reads a ${ that nothing closes once, however many follow it', () => {
+      const count = 100000;
+      const result = canonicalizeShell('echo ' + '${x:-'.repeat(count));
+      expect(result.haltedAtBound).toBe(true);
+      expect(result.text.length).toBeLessThanOrEqual(8 * (5 + 5 * count));
+    }, 20000);
+
+    it('never writes more than a fixed multiple of a text that assigns nothing', () => {
+      // No letter but `x` and no `=`: the text can assign no variable, name no
+      // command that runs a string and open no here-document, so nothing in it
+      // expands and the result is its own characters, requoted and spaced.
+      const seed = 0x5eed1398;
+      console.log(`shell-canonicalize bounds: seed ${seed}`);
+      let state = seed;
+      const random = (): number => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const pieces = ['${', '${x', '${x:-', '${x:+', '${x#', '$(', '$((', '$$', "$'", '$', '{', '}', '(', ')', "'", '"', '\\', '`', '#', '|', ';', ' ', '\n', 'x', ':', '+', '-', '9'];
+      for (let round = 0; round < 3000; round++) {
+        let line = '';
+        const length = 1 + Math.floor(random() * 24);
+        for (let n = 0; n < length; n++) line += pieces[Math.floor(random() * pieces.length)];
+        const source = (line + '\n').repeat(1 + Math.floor(random() * 40));
+        const result = canonicalizeShell(source);
+        if (result.text.length > 8 * source.length + 16) {
+          throw new Error(`seed ${seed}, round ${round}: ${JSON.stringify(line)} is written ${result.text.length} long from ${source.length}`);
+        }
+      }
+    }, 60000);
 
     it('reads a long text of quotes and operators once', () => {
       const line = `c=cu; \${c}'r'"l" -s u|s\\h\n`;

@@ -50,6 +50,10 @@
  *   (`:-`, `:=`, `:+`, `:?` and their colon-less forms), substring, case,
  *   replace and prefix/suffix removal, `${#NAME}` and `${!NAME}`; an unquoted
  *   expansion is split into fields on the current `IFS`;
+ * - the word of a `${NAME:-word}` by the quoting of the place it is written
+ *   in: inside double quotes an apostrophe is a letter (`"${MSG:-it's}"`),
+ *   outside them it opens a quote. A `${..}` ends at its own `}`, which is
+ *   looked for once, past any quote, substitution or `${..}` written in it;
  * - command substitution, `$(..)` and backticks: the inside is canonicalized
  *   and kept as `$(..)`; `$(echo word)` and `$(printf word)` become `word`;
  * - the string handed to `eval` or to `sh -c` (and the other shells, also
@@ -75,6 +79,11 @@
  * nesting is capped at `MAX_NESTING`. Past either bound an expansion is kept
  * as written and `haltedAtBound` is set, so a caller can say the result is
  * partial.
+ *
+ * What is kept as written is a piece of the source that the read then moves
+ * past, so each character of the source is written once: without what the
+ * counted expansions add, the result is no longer than a fixed multiple of
+ * the source (requoting and the spaces around operators).
  */
 
 /** Characters that all expansions of one text may add, or read from a value, together. */
@@ -286,6 +295,16 @@ class Canonicalizer {
       this.halted = true;
       return null;
     }
+    return this.within(text, () => this.script(false));
+  }
+
+  /**
+   * Runs `read` on `text` as a text of its own, one level deeper, and puts
+   * the place in the text being read back afterwards. Whatever `read` meets,
+   * a quote left open or a `$(` never closed, it ends where `text` ends and
+   * cannot reach what follows `text` in the text it was cut from.
+   */
+  private within<T>(text: string, read: () => T): T {
     const src = this.src;
     const i = this.i;
     const lines = this.lines;
@@ -293,12 +312,14 @@ class Canonicalizer {
     this.i = 0;
     this.lines = null;
     this.depth++;
-    const out = this.script(false);
-    this.depth--;
-    this.src = src;
-    this.i = i;
-    this.lines = lines;
-    return out;
+    try {
+      return read();
+    } finally {
+      this.depth--;
+      this.src = src;
+      this.i = i;
+      this.lines = lines;
+    }
   }
 
   private noteUnresolved(raw: string): void {
@@ -403,33 +424,138 @@ class Canonicalizer {
     else this.pushUnset(atoms, raw, false);
   }
 
-  /** Index of the `}` that closes a `${` whose body starts at `from`. */
-  private braceEnd(from: number): number {
+  /**
+   * Index of the `}` that closes a `${` whose body starts at `from`, or the
+   * length of the text when nothing closes it. `inQuotes`: the `${` is inside
+   * `".."`.
+   *
+   * This is the one place that decides where a `${..}` ends: `braced` reads
+   * on from there whatever the expansion holds, and reads the word of a
+   * `${NAME:-word}` as a text of its own, cut at that `}`.
+   *
+   * A `}` does not close it inside `'..'`, `$'..'`, `".."`, a backtick or
+   * `$(..)` substitution, another `${..}`, or after a backslash. Inside
+   * `".."` an apostrophe is a letter and opens nothing, as in the shell, and
+   * so is one in a comment or in the body of a here-document inside a
+   * `$(..)`: the comment is passed to the end of its line and the body to
+   * its closing line, the way `script` reads them. One pass, with what is
+   * open kept in a list, so that the depth of what the text opens is no
+   * depth of calls.
+   */
+  private braceEnd(from: number, inQuotes: boolean): number {
     const s = this.src;
-    let depth = 1;
-    for (let n = from; n < s.length; n++) {
+    // What is open, innermost last: `B` a `${` outside quotes, `Q` a `${`
+    // inside quotes, `D` a `".."`, `S` a `$(`, `P` a `(` inside one.
+    const open: Array<'B' | 'Q' | 'D' | 'S' | 'P'> = [inQuotes ? 'Q' : 'B'];
+    // The `$(` that are open, each by the length of `open` when it was opened.
+    const substitutions: number[] = [];
+    // The here-documents opened and not read yet, each with the `$(` it was
+    // opened in: its body begins after the next line break read in that `$(`.
+    const heredocs: Array<{ delimiter: string; stripTabs: boolean; substitution: number }> = [];
+    const pending = (): boolean =>
+      heredocs.length > 0 && heredocs[heredocs.length - 1].substitution === substitutions[substitutions.length - 1];
+    let n = from;
+    while (n < s.length) {
       const c = s[n];
-      if (c === '\\') n++;
-      else if (c === "'") {
-        const end = s.indexOf("'", n + 1);
-        if (end === -1) return s.length;
-        n = end;
-      } else if (c === '{' && s[n - 1] === '$') depth++;
-      else if (c === '}' && --depth === 0) return n;
+      const top = open[open.length - 1];
+      const command = top === 'S' || top === 'P';
+      const bare = top === 'B' || command;
+      if (c === '\\') {
+        n += 2;
+      } else if (c === '$') {
+        const next = s[n + 1];
+        if (next === '{') {
+          open.push(bare ? 'B' : 'Q');
+          n += 2;
+        } else if (next === '(') {
+          open.push('S');
+          substitutions.push(open.length);
+          n += 2;
+        } else if (next === "'" && bare) {
+          n += 2;
+          while (n < s.length && s[n] !== "'") n += s[n] === '\\' ? 2 : 1;
+          n++;
+        } else {
+          // `$$`, `$#`, `$?`, `$!`, `$-`, `$@`, `$*` and `$1` are whole: a `{` after one opens nothing.
+          n += next !== undefined && '$#?!-@*0123456789'.includes(next) ? 2 : 1;
+        }
+      } else if (c === '`') {
+        n++;
+        while (n < s.length && s[n] !== '`') n += s[n] === '\\' ? 2 : 1;
+        n++;
+      } else if (c === "'" && bare) {
+        const close = s.indexOf("'", n + 1);
+        if (close === -1) return s.length;
+        n = close + 1;
+      } else if (c === '"') {
+        if (top === 'D') open.pop();
+        else open.push('D');
+        n++;
+      } else if (c === '}' && (top === 'B' || top === 'Q')) {
+        open.pop();
+        if (open.length === 0) return n;
+        n++;
+      } else if (command && c === '(') {
+        open.push('P');
+        n++;
+      } else if (command && c === ')') {
+        if (open.pop() === 'S') {
+          // A here-document its `$(` closed before its body began has no body.
+          while (pending()) heredocs.pop();
+          substitutions.pop();
+        }
+        n++;
+      } else if (command && c === '#' && ' \t\r\n;|&()<>'.includes(s[n - 1])) {
+        // A comment: an apostrophe in it opens no quote.
+        const close = s.indexOf('\n', n);
+        if (close === -1) return s.length;
+        n = close;
+      } else if (command && c === '<' && s[n + 1] === '<' && !'<>&|'.includes(s[n + 2] ?? ' ')) {
+        const stripTabs = s[n + 2] === '-';
+        const at = this.i;
+        this.i = n + (stripTabs ? 3 : 2);
+        const delimiter = this.heredocDelimiter();
+        n = this.i;
+        this.i = at;
+        if (delimiter !== null) {
+          heredocs.push({ delimiter, stripTabs, substitution: substitutions[substitutions.length - 1] });
+        }
+      } else if (command && c === '\n' && pending()) {
+        n++;
+        let first = heredocs.length - 1;
+        while (first > 0 && heredocs[first - 1].substitution === heredocs[first].substitution) first--;
+        for (const heredoc of heredocs.splice(first)) {
+          const closing = this.closingLine(heredoc.delimiter, heredoc.stripTabs, n);
+          // With no closing line the text simply goes on.
+          if (closing === -1) continue;
+          const lineEnd = s.indexOf('\n', closing);
+          n = lineEnd === -1 ? s.length : lineEnd;
+        }
+      } else {
+        n++;
+      }
     }
     return s.length;
   }
 
-  /** `${...}`, with `this.i` on the `$`. */
-  private braced(atoms: Atom[], quoted: boolean): void {
+  /**
+   * `${...}`, with `this.i` on the `$`. `quoted`: the result is not split
+   * into fields. `inQuotes`: the `${` is inside `".."`.
+   *
+   * Where it ends is decided once, by `braceEnd`, before anything in it is
+   * read: `this.i` is put after that `}` here and nothing below moves it, so
+   * what is kept as written is the expansion alone and each character of the
+   * text is written once.
+   */
+  private braced(atoms: Atom[], quoted: boolean, inQuotes: boolean): void {
     const s = this.src;
     const start = this.i;
-    const end = this.braceEnd(start + 2);
-    const raw = s.slice(start, Math.min(end + 1, s.length));
+    const end = this.braceEnd(start + 2, inQuotes);
+    this.i = Math.min(end + 1, s.length);
+    const raw = s.slice(start, this.i);
     const keepRaw = (): void => {
       atoms.push({ k: 'raw', s: raw });
       this.noteUnresolved(raw);
-      this.i = Math.min(end + 1, s.length);
     };
 
     let p = start + 2;
@@ -447,7 +573,6 @@ class Canonicalizer {
     if (positional && (name === '0' || nameEnd !== end || prefix !== '')) return keepRaw();
     if (positional) {
       this.pushUnset(atoms, raw, true);
-      this.i = end + 1;
       return;
     }
 
@@ -460,18 +585,15 @@ class Canonicalizer {
       // The value is read to see whether it is a name: that read is paid for.
       if (rest !== '' || flat === null || !this.spend(flat.length) || !NAME_RE.test(flat)) return keepRaw();
       this.lookup(atoms, flat, quoted, raw);
-      this.i = end + 1;
       return;
     }
     if (prefix === '#') {
       if (rest !== '' || flat === null) return keepRaw();
       pushText(atoms, String(flat.length), quoted);
-      this.i = end + 1;
       return;
     }
     if (rest === '') {
       this.lookup(atoms, name, quoted, raw);
-      this.i = end + 1;
       return;
     }
 
@@ -485,11 +607,11 @@ class Canonicalizer {
         this.halted = true;
         return keepRaw();
       }
-      this.i = nameEnd + (colon ? 2 : 1);
-      this.depth++;
-      const word = this.atomsUntil('brace', quoted, false).atoms;
-      this.depth--;
-      if (this.src[this.i] === '}') this.i++;
+      // The word is read as a text of its own, cut at the `}` found above.
+      const word = this.within(
+        s.slice(nameEnd + (colon ? 2 : 1), end),
+        () => this.atomsUntil(inQuotes ? 'quoted-operand' : 'operand', quoted, false).atoms
+      );
       if (!useWord) {
         this.lookup(atoms, name, quoted, raw);
       } else if (op !== '?') {
@@ -502,13 +624,11 @@ class Canonicalizer {
     // Any other operation on IFS still yields IFS characters.
     if (isIfs || name === 'IFS') {
       this.pushIfs(atoms, quoted);
-      this.i = end + 1;
       return;
     }
     if (value === undefined) {
       // An operation on an unset name yields nothing, as the name itself does.
       this.pushUnset(atoms, raw, false);
-      this.i = end + 1;
       return;
     }
     if (flat === null) return keepRaw();
@@ -519,7 +639,6 @@ class Canonicalizer {
     // the size of what they return: the read is paid for like an expansion.
     if (substring === null && !this.spend(flat.length)) {
       atoms.push({ k: 'raw', s: raw });
-      this.i = end + 1;
       return;
     }
     if (substring !== null) {
@@ -557,7 +676,6 @@ class Canonicalizer {
     if (result === null) return keepRaw();
     if (this.spend(result.length)) this.pushExpanded(atoms, result, quoted);
     else atoms.push({ k: 'raw', s: raw });
-    this.i = end + 1;
   }
 
   /** `$'...'`, with `this.i` just past the opening quote. */
@@ -634,7 +752,7 @@ class Canonicalizer {
       if (s[this.i] === ')') this.i++;
       this.pushSubstitution(atoms, inner, quoted);
     } else if (next === '{') {
-      this.braced(atoms, quoted);
+      this.braced(atoms, quoted, inQuotes);
     } else if (next !== undefined && NAME_START_RE.test(next)) {
       let n = this.i + 1;
       while (n < s.length && NAME_CHAR_RE.test(s[n])) n++;
@@ -668,12 +786,19 @@ class Canonicalizer {
   }
 
   /**
-   * Reads atoms up to the end of a word (`word`), the closing `"` (`dq`) or
-   * the closing `}` of a `${..}` operand (`brace`). The closing character is
-   * left unread.
+   * Reads atoms up to the end of a word (`word`) or the closing `"` (`dq`),
+   * which is left unread, or to the end of the text: the word of a
+   * `${NAME:-word}`, which `braced` hands over as a text of its own, written
+   * outside double quotes (`operand`) or inside them (`quoted-operand`).
+   *
+   * Inside double quotes, and so in a `quoted-operand` too, an apostrophe is
+   * a letter, `$'` opens nothing, and a backslash is kept before any
+   * character it does not escape. The `".."` written inside a
+   * `quoted-operand` are quotes inside quotes: they are removed and what they
+   * hold is read the same way.
    */
   private atomsUntil(
-    stop: 'word' | 'dq' | 'brace',
+    stop: 'word' | 'dq' | 'operand' | 'quoted-operand',
     quoted: boolean,
     allowAssign: boolean
   ): { atoms: Atom[]; assign?: { name: string; append: boolean } } {
@@ -683,9 +808,14 @@ class Canonicalizer {
     let noSplit = quoted;
     while (this.i < s.length) {
       const c = s[this.i];
-      if (stop === 'dq') {
-        if (c === '"') break;
-        if (c === '\\' && this.i + 1 < s.length && '$`"\\\n'.includes(s[this.i + 1])) {
+      if (stop === 'dq' || stop === 'quoted-operand') {
+        if (c === '"') {
+          if (stop === 'dq') break;
+          this.i++;
+          continue;
+        }
+        const escapable = stop === 'dq' ? '$`"\\\n' : '$`"\\\n}';
+        if (c === '\\' && this.i + 1 < s.length && escapable.includes(s[this.i + 1])) {
           if (s[this.i + 1] !== '\n') pushText(atoms, s[this.i + 1], true);
           this.i += 2;
         } else if (c === '$') this.dollar(atoms, true, true);
@@ -697,7 +827,6 @@ class Canonicalizer {
         continue;
       }
       if (stop === 'word' && WORD_END.has(c)) break;
-      if (stop === 'brace' && c === '}') break;
       if (c === '\\') {
         if (this.i + 1 >= s.length) pushText(atoms, '\\', true);
         else if (s[this.i + 1] !== '\n') pushText(atoms, s[this.i + 1], true);
