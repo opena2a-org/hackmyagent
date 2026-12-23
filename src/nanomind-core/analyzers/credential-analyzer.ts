@@ -57,7 +57,9 @@ export function analyzeCredentials(
 
   findings.push(...checkCredentialsInNonEnvContext(ast, projectType, artifactContent));
   findings.push(...checkCredentialForwarding(ast, projectType, artifactContent));
-  findings.push(...checkHardcodedSecrets(ast, artifactContent));
+  const hardcoded = checkHardcodedSecrets(ast, artifactContent);
+  findings.push(...hardcoded);
+  findings.push(...checkHardcodedJwtInSource(ast, artifactContent, hardcoded));
 
   return findings;
 }
@@ -598,30 +600,8 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
         : credentialRisks[0]?.evidence ?? 'Credential pattern detected';
 
   /** Everything but the two per-instance fields, which every emit below shares. */
-  const emit = (summary: string, line: number | undefined): ASTFinding => ({
-    checkId: 'AST-CRED-003',
-    name: 'Hardcoded Secret Detected',
-    description:
-      'The artifact contains patterns consistent with hardcoded secrets. ' +
-      'Hardcoded credentials are exposed in version control, build artifacts, ' +
-      'and prompt injection attacks that extract artifact content.',
-    category: 'Credential Security',
-    severity,
-    passed: false,
-    message: `Hardcoded secret: ${summary.slice(0, 80)}`,
-    fixable: false,
-    file: ast.artifactPath,
-    line,
-    fix:
-      'opena2a protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only. ' +
-      'Rotate any credentials that were committed to version control.',
-    guidance:
-      'After removing hardcoded credentials, rotate them immediately. ' +
-      'The old values may already be in git history or build caches.',
-    attackClass: 'CRED-HARDCODED',
-    confidence: allTestFixtures ? 0.3 : maxConfidence,
-    evidence: summary,
-  });
+  const emit = (summary: string, line: number | undefined): ASTFinding =>
+    hardcodedSecretFinding(ast, severity, allTestFixtures ? 0.3 : maxConfidence, summary, line);
 
   // ── One finding per credential the producer LOCATED (#478, #368) ──────────
   //
@@ -682,6 +662,114 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
   const fallbackLine = lineFromSpan ?? findLineFromString(artifactContent, evidenceSummary);
 
   findings.push(emit(evidenceSummary, fallbackLine));
+
+  return findings;
+}
+
+/**
+ * One AST-CRED-003 record. The wording, the fix and the attack class are the
+ * same for every route that reports a hardcoded secret; a route supplies the
+ * severity and confidence it computed, a summary that carries no part of the
+ * value, and the line.
+ */
+function hardcodedSecretFinding(
+  ast: SecurityAST,
+  severity: ASTFinding['severity'],
+  confidence: number,
+  summary: string,
+  line: number | undefined,
+): ASTFinding {
+  return {
+    checkId: 'AST-CRED-003',
+    name: 'Hardcoded Secret Detected',
+    description:
+      'The artifact contains patterns consistent with hardcoded secrets. ' +
+      'Hardcoded credentials are exposed in version control, build artifacts, ' +
+      'and prompt injection attacks that extract artifact content.',
+    category: 'Credential Security',
+    severity,
+    passed: false,
+    message: `Hardcoded secret: ${summary.slice(0, 80)}`,
+    fixable: false,
+    file: ast.artifactPath,
+    line,
+    fix:
+      'opena2a protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only. ' +
+      'Rotate any credentials that were committed to version control.',
+    guidance:
+      'After removing hardcoded credentials, rotate them immediately. ' +
+      'The old values may already be in git history or build caches.',
+    attackClass: 'CRED-HARDCODED',
+    confidence,
+    evidence: summary,
+  };
+}
+
+/** What a JWT finding shows in place of the token: the shape's name and no byte of the value. */
+const JWT_SUMMARY = 'JSON Web Token: [REDACTED]';
+
+/**
+ * AST-CRED-003 for a JSON Web Token written into a source file, found by the
+ * shape of the value alone (#1305): `eyJ<header>.<payload>.<signature>`, read
+ * by the shared `findJwtMatch`. The identifier the literal is assigned to
+ * plays no part, so `const label = "<jwt>"` is reported like
+ * `const token = "<jwt>"`.
+ *
+ * It only ever ADDS records. It runs after `checkHardcodedSecrets`, reads
+ * nothing but the file's text, and feeds no risk surface, evidence span or
+ * gate back into that check or any other, so every finding the other routes
+ * produce is produced exactly as before, at the same severity and line. Its
+ * one input from them is `alreadyReported`: a line that already carries an
+ * AST-CRED-003 is not given a second one, which is what keeps a token that
+ * follows a credential noun (already reported by the value route) at one
+ * finding instead of two.
+ *
+ * One finding per line that holds a token, at the value route's confidence:
+ * that is what the same token is reported at when a credential noun precedes
+ * it, so the name in front of the literal moves neither the finding nor its
+ * severity.
+ *
+ * The match is the anchored form, as for every vendor shape of the canonical
+ * scan: `eyJ` also ends camel-case identifiers, and `monkeyJar.config.json`
+ * is a file name. No marker word, comment, path or declared purpose is
+ * consulted.
+ *
+ * Linear in the file: each search resumes past the previous token, and the
+ * line count is carried forward instead of being recounted per token.
+ */
+function checkHardcodedJwtInSource(
+  ast: SecurityAST,
+  artifactContent: string | undefined,
+  alreadyReported: readonly ASTFinding[],
+): ASTFinding[] {
+  const findings: ASTFinding[] = [];
+  if (ast.artifactType !== 'source_code' || artifactContent === undefined) {
+    return findings;
+  }
+
+  const reportedLines = new Set<number>();
+  for (const f of alreadyReported) {
+    if (f.checkId === 'AST-CRED-003' && typeof f.line === 'number') reportedLines.add(f.line);
+  }
+
+  const severity: ASTFinding['severity'] =
+    VALUE_ROUTE_CONFIDENCE >= 0.8 ? 'critical' : VALUE_ROUTE_CONFIDENCE >= 0.5 ? 'high' : 'medium';
+
+  let line = 1;
+  let counted = 0;
+  for (let offset = 0; offset < artifactContent.length; ) {
+    const hit = findJwtMatch(offset === 0 ? artifactContent : artifactContent.slice(offset), true);
+    if (hit === undefined) break;
+    const start = offset + hit.index;
+    for (; counted < start; counted++) {
+      if (artifactContent.charCodeAt(counted) === 10 /* \n */) line++;
+    }
+    if (!reportedLines.has(line)) {
+      reportedLines.add(line);
+      findings.push(hardcodedSecretFinding(ast, severity, VALUE_ROUTE_CONFIDENCE, JWT_SUMMARY, line));
+    }
+    offset = start + Math.max(hit.value.length, 1);
+  }
 
   return findings;
 }
