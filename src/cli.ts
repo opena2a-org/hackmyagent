@@ -394,6 +394,7 @@ import {
   type ReadFailureRecord,
 } from './check/verdict';
 import { rewriteRemoteUnreadRemedy, UNREAD_INPUT_CHECK_ID } from './check/remote-unread-remedy';
+import { scannedPackageVersion } from './check/scanned-version';
 import { withoutUrlUserinfo } from './check/url-userinfo';
 import { formatRegistryDeps } from './check/registry-deps';
 import { FIX_LINES } from './hardening/fix-lines';
@@ -16413,6 +16414,9 @@ async function checkNpmPackage(
       }
     }
 
+    // The release that was downloaded, for the report header and `--json`.
+    const version = scannedPackageVersion(packageDir);
+
     // Run full HMA scan + NanoMind (same pipeline as `secure`)
     const scanner = new HardeningScanner();
     const result = await scanner.scan({ targetDir: packageDir, autoFix: false, ...FETCHED_TREE });
@@ -16476,6 +16480,7 @@ async function checkNpmPackage(
             analystFindings,
             analystEscalations,
             coverageSweep,
+            version,
           },
           registry: registryData,
         }),
@@ -16493,6 +16498,7 @@ async function checkNpmPackage(
     displayUnifiedCheck({
       name,
       projectType: result.projectType,
+      version,
       remote: true,
       localScan: { score: result.score, rawScore: result.rawScore, scoreClamped: result.scoreClamped, maxScore: result.maxScore, findings: result.findings },
       registry: registryData,
