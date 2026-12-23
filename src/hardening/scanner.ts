@@ -17192,6 +17192,10 @@ dist/
           );
         }
 
+        // The clause the message and the guidance share, so the two channels
+        // name the same types in the same words.
+        const found = `Found ${detectedTypes.join(' and ')}`;
+
         findings.push({
           checkId: 'UNICODE-STEGO-001',
           name: 'Invisible Unicode Codepoints Detected',
@@ -17199,15 +17203,17 @@ dist/
           category: 'unicode-stego',
           severity: hasCriticalInvisible ? 'critical' : 'high',
           passed: false,
-          message: `Found ${detectedTypes.join(' and ')} in ${relativePath}`,
+          message: `${found} in ${relativePath}`,
           file: relativePath,
           line: firstLine,
           fixable: false,
           fix: invisibleCodepointFix(relativePath, firstHitCodePoint, firstLine, firstHitInsideString),
           // #959 — the text channel renders `guidance`, not `message`, so the
-          // detected types are named here too or the default output never says
-          // which invisible characters were found.
-          guidance: `This file contains ${detectedTypes.join(' and ')}. Invisible Unicode codepoints can hide malicious payloads in source code. This is the GlassWorm attack vector. Replace any that a string literal needs with its escape sequence, and delete the rest.`,
+          // guidance opens with the message's own `Found <types>` clause or
+          // the default output never says which invisible characters were
+          // found. The path stays out of it: the header line above the
+          // guidance already prints it, escaped.
+          guidance: `${found}. Invisible Unicode codepoints can hide malicious payloads in source code. This is the GlassWorm attack vector. Replace any that a string literal needs with its escape sequence, and delete the rest.`,
         });
       }
 
