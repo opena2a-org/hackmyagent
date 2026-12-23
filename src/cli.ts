@@ -8606,10 +8606,19 @@ Examples:
         );
       }
       for (const file of report.removed) console.log(`   ${colors.dim}removed ${RESET()}  ${escapePathForDisplay(file)}`);
-      // #1039 — a run copies only what a fix changed, so the newest backup of a
-      // `--fix` run that changed nothing lists nothing. This rollback consumed
-      // it; the run before it is the next one, and the user is told so rather
-      // than left with a "Restored 0" that reads like a failed revert.
+      // A `--fix` run that changed nothing is not a step to undo: rollback passed
+      // over it to the run before it, and says how many it removed on the way.
+      const emptyCount = report.emptyRunsRemoved.length;
+      if (emptyCount > 0) {
+        console.log(
+          `   Also removed ${emptyCount} backup${emptyCount === 1 ? '' : 's'} of `
+          + `${emptyCount === 1 ? 'a --fix run' : '--fix runs'} that changed nothing.`,
+        );
+      }
+      // The run that was used can still have had nothing left to undo: it lists
+      // only generated files, and the user already deleted them. The run before
+      // it is the next one, and the user is told so rather than left with a
+      // "Restored 0" that reads like a failed revert.
       if (
         !incomplete
         && report.backupSource === 'store'
