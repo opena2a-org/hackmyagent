@@ -1611,19 +1611,19 @@ function hasCanonicalCredentialFormat(content: string): boolean {
   }
   for (const { regex, accept } of CANONICAL_CREDENTIAL_PATTERNS) {
     regex.lastIndex = 0;
-    let match = regex.exec(content);
-    // A match the shape's own predicate rejects is not a credential, so look
-    // past it rather than letting it decide for the whole pattern.
-    while (match && accept && !accept(match[0], content, match.index + match[0].length)) {
-      match = regex.exec(content);
-    }
-    if (match) {
+    let match: RegExpExecArray | null;
+    // Each match is judged on its own: one the shape's predicate rejects, or
+    // one in a test-fixture window, does not answer for the shape's later
+    // matches. A window is the match plus 80 characters, so the pass is linear.
+    while ((match = regex.exec(content)) !== null) {
+      if (accept && !accept(match[0], content, match.index + match[0].length)) {
+        continue;
+      }
       // Skip obvious test fixtures (FAKE, EXAMPLE, PLACEHOLDER, YOUR_)
       const ctxStart = Math.max(0, match.index - 40);
       const ctxEnd = Math.min(content.length, match.index + match[0].length + 40);
       const window = content.slice(ctxStart, ctxEnd).toUpperCase();
       if (/FAKE|EXAMPLE|PLACEHOLDER|YOUR_|<YOUR|DUMMY/.test(window)) {
-        regex.lastIndex = 0;
         continue;
       }
       regex.lastIndex = 0;
