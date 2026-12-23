@@ -198,6 +198,13 @@ export interface RollbackReport {
    */
   barrenBackups: Array<{ name: string; listed: number }>;
   /**
+   * Runs in the backup store that recorded no change, and that this rollback
+   * removed on its way to the run it undid. A `--fix` that changed nothing
+   * leaves such a run, and it is not a step to undo. When every run in the
+   * store is one, nothing was undone and `backupUsed` is the newest of them.
+   */
+  emptyRunsRemoved: string[];
+  /**
    * How many further backup directories sit behind the one this run used
    * (#338). Reported when a rollback does not complete, so a user staring at a
    * retained directory is told that dealing with it uncovers another.
@@ -1868,6 +1875,8 @@ export class BackupStore {
       name: string; at: string; dir: string;
       manifest: BackupManifest; unrestored: RollbackReport['unrestored'];
     }> = [];
+    /** Store runs that recorded no change, newest first. Never this rollback's step. */
+    const emptyRuns: Array<{ name: string; at: string; dir: string; manifest: BackupManifest }> = [];
     let restored: string[] = [];
     let modesRestored: RollbackReport['modesRestored'] = [];
     let unrestored: RollbackReport['unrestored'] = [];
@@ -2011,12 +2020,12 @@ export class BackupStore {
       // a user three runs of reading success before recovery. Advancing past it
       // cannot write anything stale, because it would have written nothing.
       //
-      // #1039 — that forgery is a directory INSIDE the tree. A run in the store
-      // is one HackMyAgent wrote, and since a run copies only what a fix changed,
-      // one that lists nothing is a `--fix` run that changed nothing. It is the
-      // newest run, so it is the one this rollback undoes: passing over it would
-      // undo the run before it in the same step and leave it on disk for ever,
-      // reported as a directory that may not be the user's.
+      // A run in the store is one HackMyAgent wrote, and since a run copies only
+      // what a fix changed (#1039), one that lists nothing is a `--fix` run that
+      // changed nothing. It is not a step to undo either: a user who ran `--fix`
+      // twice, the second time with nothing left to fix, had to run rollback
+      // twice before the first file came back. So it is passed over too, and
+      // removed below, not reported as a directory that may not be the user's.
       const promisesNothing = (manifest?.existingFiles.length ?? 0) === 0
         && (manifest?.createdFiles.length ?? 0) === 0
         && (manifest?.legacyCreatedFiles?.length ?? 0) === 0
@@ -2026,6 +2035,10 @@ export class BackupStore {
           name: candidate, at: candidateReal, dir: candidateDir,
           manifest: manifest as BackupManifest, unrestored: [],
         });
+        continue;
+      }
+      if (promisesNothing && backupSource === 'store') {
+        emptyRuns.push({ name: candidate, at: candidateReal, dir: candidateDir, manifest: manifest as BackupManifest });
         continue;
       }
       // Only a COPY that did not go back makes a candidate barren. A mode-only
@@ -2070,6 +2083,18 @@ export class BackupStore {
       unrestored = first.unrestored;
     }
 
+    // Every run in the store recorded no change, so there is nothing to undo:
+    // the newest one stands for this rollback and the report lists no file. Not
+    // when a run was skipped as unusable, because that one may hold the user's
+    // files, and the refusal below names it.
+    if (!backupReal && skippedBackups.length === 0 && emptyRuns.length > 0) {
+      const newest = emptyRuns.shift()!;
+      backupReal = newest.at;
+      backupDir = newest.dir;
+      latestBackup = newest.name;
+      manifest = newest.manifest;
+    }
+
     if (!backupReal || !backupDir || !latestBackup || !manifest) {
       const tried = skippedBackups.length;
       throw new Error(
@@ -2082,7 +2107,10 @@ export class BackupStore {
     // How many candidates the tree is holding in front of the ones behind this
     // run's choice. Reported when the rollback does not complete, so a user
     // looking at a retained directory is told there is something behind it.
-    const remainingBehind = sortedBackups.length - sortedBackups.indexOf(latestBackup) - 1;
+    // An empty run this rollback removes is not one of them.
+    const remainingBehind = sortedBackups
+      .slice(sortedBackups.indexOf(latestBackup) + 1)
+      .filter((name) => !emptyRuns.some((e) => e.name === name)).length;
 
     const report: RollbackReport = {
       restored,
@@ -2094,6 +2122,7 @@ export class BackupStore {
       unremoved: [],
       skippedBackups,
       barrenBackups: barren.map((b) => ({ name: b.name, listed: b.unrestored.length })),
+      emptyRunsRemoved: [],
       backupsBehind: remainingBehind,
       backupUsed: latestBackup,
       backupSource,
@@ -2208,6 +2237,20 @@ export class BackupStore {
         report.keptUnverifiable.push(file);
       } catch {
         // Never created — nothing to report.
+      }
+    }
+
+    // Remove the empty runs that were passed over. Only one that holds nothing
+    // but its manifest: a copy the manifest does not list keeps the run, and it
+    // is reported with the others left in place, as is one that would not go.
+    for (const empty of emptyRuns) {
+      try {
+        const entries = await fs.readdir(empty.at);
+        if (entries.some((e) => e !== '.manifest.json')) throw new Error('it holds more than its manifest');
+        await fs.rm(empty.at, { recursive: true, force: true });
+        report.emptyRunsRemoved.push(empty.name);
+      } catch {
+        report.barrenBackups.push({ name: empty.name, listed: 0 });
       }
     }
 

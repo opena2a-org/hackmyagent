@@ -14,7 +14,6 @@ issue: 1039
   files apart from the restored ones. A recorded mode never restores a
   set-user-id, set-group-id or sticky bit.
 - A `--fix` run that changed no file still leaves a backup that lists
-  nothing. `rollback` uses that backup, says there was nothing to undo, and
-  names the command that undoes the run before it.
+  nothing. `rollback` removes that backup and undoes the run before it.
 - Library: `HardeningScanner.rollback()` returns `modesRestored`, the files
   whose mode it set back.
