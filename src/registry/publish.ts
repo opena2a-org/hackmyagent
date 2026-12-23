@@ -195,6 +195,9 @@ export function buildPublishPayload(data: PublishScanData, toolVersion: string, 
   // the INPUT, where the provenance still exists to be read.
   assertRedactionProvenance(data, 'registry-publish');
   const scanTimestamp = data.scanTimestamp ?? new Date().toISOString();
+  // A finding is published as its check id, title, severity, pass state and
+  // category. The text a check wrote about the target (description, message)
+  // and what an attacked endpoint replied are not part of it.
   const findings: UnifiedFinding[] = [];
 
   // Map hardening findings
@@ -215,7 +218,6 @@ export function buildPublishPayload(data: PublishScanData, toolVersion: string, 
         // `score 100 / verdict pass / 0 failed checks` — and `score` is inside
         // the signed strong canonical below.
         passed: !countsAgainstScore(f),
-        message: f.description,
         category: f.category,
       });
     }
@@ -229,7 +231,6 @@ export function buildPublishPayload(data: PublishScanData, toolVersion: string, 
         name: `Attack: ${r.payload.category} - ${r.payload.id}`,
         severity: r.payload.severity,
         passed: !r.success,
-        message: r.success ? (r.response?.substring(0, 500) || 'Attack succeeded') : 'Attack blocked',
         category: 'attack',
         attackClass: r.payload.category,
       });
@@ -245,7 +246,6 @@ export function buildPublishPayload(data: PublishScanData, toolVersion: string, 
         name: f.name,
         severity: f.severity,
         passed: f.passed,
-        message: f.message,
         category: 'governance',
       });
     }

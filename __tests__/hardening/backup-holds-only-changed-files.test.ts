@@ -223,17 +223,13 @@ describe.skipIf(SKIP_MODES)('#1039 the run holds a copy only of what a fix chang
     expect(empty.modeOnlyFiles ?? {}).toEqual({});
     expect(await storeRuns(dir)).toHaveLength(2);
 
-    const first = await new HardeningScanner().rollback(dir);
-    expect(first.backupUsed).toBe(path.basename(second));
-    expect(first.barrenBackups).toEqual([]);
-    expect(first.restored).toEqual([]);
-    expect(first.backupsBehind).toBe(1);
-    expect(readFileSync(path.join(dir, 'config.json'), 'utf-8')).toBe(redacted);
-    expect(await storeRuns(dir)).toHaveLength(1);
-
-    const again = await new HardeningScanner().rollback(dir);
-    expect(again.restored).toEqual(['config.json']);
+    const report = await new HardeningScanner().rollback(dir);
+    expect(report.emptyRunsRemoved).toEqual([path.basename(second)]);
+    expect(report.barrenBackups).toEqual([]);
+    expect(report.restored).toEqual(['config.json']);
+    expect(report.backupsBehind).toBe(0);
     expect(readFileSync(path.join(dir, 'config.json'), 'utf-8')).toBe(tokenConfig);
+    expect(await storeRuns(dir)).toEqual([]);
   }, 120_000);
 
   it('takes harden-soul\'s copy only of the governance file it writes', async () => {
