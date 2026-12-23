@@ -20255,6 +20255,13 @@ dist/
     // System prompt files to check
     const promptFileNames = ['SOUL.md', 'CLAUDE.md', 'system-prompt.md', 'system-prompt.txt'];
     const promptFilePatterns = ['system-prompt.ts', 'system-prompt.js', 'systemprompt.ts', 'systemprompt.js'];
+    // #548 — the same two base names under the rest of the JS family. The walk
+    // below already lists `.mjs`, `.cjs`, `.tsx` and `.jsx`; only this name
+    // match was `.ts`/`.js` only, so `system-prompt.mjs` was silent on the
+    // bytes `system-prompt.js` is reported for.
+    const widenedPromptFilePatterns = ['system-prompt', 'systemprompt'].flatMap(
+      base => ['.mjs', '.cjs', '.tsx', '.jsx'].map(ext => base + ext),
+    );
 
     const allFiles: Array<{ path: string; rel: string }> = [];
 
@@ -20277,7 +20284,13 @@ dist/
     // cap below. Root-level hits on the four probed names are left to the
     // probe, which stays their only reader at the scan root; a root-level
     // `system-prompt.ts` or `.js` is still added by this walk, as before.
+    //
+    // #548 — the `.mjs`, `.cjs`, `.tsx` and `.jsx` source names are queued
+    // last of all, sorted, for the same reason: every file the cap admitted
+    // before them is still admitted, at the same position, and the cap's
+    // disclosure counts the ones it leaves unread.
     const nestedPromptFiles: Array<{ path: string; rel: string }> = [];
+    const widenedPromptFiles: Array<{ path: string; rel: string }> = [];
     for (const file of srcFiles) {
       const basename = path.basename(file).toLowerCase();
       const rel = path.relative(targetDir, file);
@@ -20285,10 +20298,15 @@ dist/
         allFiles.push({ path: file, rel });
       } else if (rel.includes(path.sep) && promptFileNames.some(n => basename === n.toLowerCase())) {
         nestedPromptFiles.push({ path: file, rel });
+      } else if (widenedPromptFilePatterns.some(p => basename === p)) {
+        widenedPromptFiles.push({ path: file, rel });
       }
     }
-    nestedPromptFiles.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+    const byRel = (a: { rel: string }, b: { rel: string }): number => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
+    nestedPromptFiles.sort(byRel);
     allFiles.push(...nestedPromptFiles);
+    widenedPromptFiles.sort(byRel);
+    allFiles.push(...widenedPromptFiles);
 
     // A cap that fires is disclosed, never silent: the prompt files past it
     // are never opened, and a clean result over the ones that were read is
