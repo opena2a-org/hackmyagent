@@ -42,6 +42,14 @@
  *     there would pin nothing. What is asserted instead is the boundary's own
  *     contract, against the real exported adapter. Stated plainly rather than
  *     dressed up as coverage it does not have.
+ *
+ * THE CONSTRUCTED FINDING PINS THE ADAPTER ONLY (#496). The reader in the
+ * semantic block below is one this file supplies to `toSecurityFindings`, so
+ * that block stays green whether or not `scanner.ts` hands a reader down at
+ * its own two conversions. Those call sites are pinned by
+ * `__tests__/hardening/semantic-reader-real-scan.test.ts`, which runs the real
+ * scanner over an overprivileged `.mcp.json` on disk, builds no finding and
+ * supplies no reader, and fails when either call site stops passing one.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
