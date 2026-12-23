@@ -15,6 +15,11 @@
  * store takes reports a birth time of 0, and the new directory reports the
  * removed one's device and inode number. Nothing else is simulated. The second
  * cell holds the release notes to that measurement.
+ *
+ * `rollback` there still takes the removed directory's run. It used to put
+ * that run's copy over the new directory's file. A run now records the hash
+ * of each file as its fix left it, and the new directory's file holds neither
+ * that nor the copy, so it is left as it is and named, and the run is kept.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -88,7 +93,7 @@ describe('#1050 a filesystem that reports no birth time tells a re-created direc
     filesystem.reuse = undefined;
   });
 
-  it('gives the new directory the removed directory\'s store, and rollback restores the removed directory\'s file', async () => {
+  it('gives the new directory the removed directory\'s store, and rollback takes its run but leaves the new directory\'s file as it is', async () => {
     filesystem.noBirthTime = true;
 
     const removed = fixableTree('hma-1050-removed-', 1111);
@@ -115,9 +120,15 @@ describe('#1050 a filesystem that reports no birth time tells a re-created direc
     expect((await findArchiveStore(next)).kind).toBe('store');
     expect(await storeRuns(next), 'the removed directory\'s run is not counted as the new one\'s').toHaveLength(1);
 
+    const nextOriginal = liveConfig(next);
     const report = await new HardeningScanner().rollback(next);
     expect(report.backupSource).toBe('store');
-    expect(liveConfig(next), 'rollback did not restore the removed directory\'s file here').toBe(removedOriginal);
+    // The run is the removed directory's, and its copy is still in it. The
+    // file here is not the one that run's fix wrote, so it is not overwritten.
+    expect(report.unrestored.map((u) => [u.path, u.editedAfterFix])).toEqual([['config.json', true]]);
+    expect(report.backupRetainedAt, 'the removed directory\'s run was not kept').toBeDefined();
+    expect(readFileSync(path.join(report.backupRetainedAt as string, 'config.json'), 'utf-8')).toBe(removedOriginal);
+    expect(liveConfig(next), 'rollback put the removed directory\'s file over the new directory\'s').toBe(nextOriginal);
   }, 120_000);
 });
 
