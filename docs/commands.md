@@ -40,7 +40,7 @@ hackmyagent secure --fix                      # auto-fix issues with rollback
 hackmyagent secure --fix --dry-run            # preview fixes
 hackmyagent secure --deep                     # + LLM analysis and 20-probe simulation (sends redacted files to api.anthropic.com when ANTHROPIC_API_KEY is set)
 hackmyagent secure --static-only              # static checks only, faster
-hackmyagent secure --include-dist package     # extracted npm package: also scan dist/
+hackmyagent secure --include-dist package     # extracted npm package: also scan dist/ and build/
 hackmyagent secure --ignore CRED-001,GIT-002  # leave check IDs out of the findings list
 hackmyagent secure --json                     # JSON output for CI
 hackmyagent secure --ci                       # non-interactive, no contribution, exit code unchanged

@@ -61,10 +61,10 @@ export type RedactedFinding = SecurityFinding & {
  * `rationale.plainEnglish`, so redacting `message` alone leaves the identical
  * bytes on a second field of the same object.
  *
- * `notApplicable.subject`/`.reason` are excluded BY RULE, not oversight: the
- * field's contract (`security-check.ts`) makes them emitter literals — never
- * scanned bytes — and extending this walk to nested fields would add a parsing
- * surface for strings that carry no target bytes.
+ * `notApplicable.subject` is excluded BY RULE, not oversight: the field's
+ * contract (`security-check.ts`) makes it an emitter literal, never scanned
+ * bytes. `notApplicable.reason` can name a directory of the scanned tree, so
+ * `emitFinding` redacts it separately below.
  */
 const BYTE_CARRYING_FIELDS = [
   'name',
@@ -422,6 +422,9 @@ export function emitFinding(draft: SecurityFindingDraft): RedactedFinding {
   }
   if (draft.rationale !== undefined) {
     emitted.rationale = { plainEnglish: pass.run(draft.rationale.plainEnglish) };
+  }
+  if (draft.notApplicable !== undefined) {
+    emitted.notApplicable = { ...draft.notApplicable, reason: pass.run(draft.notApplicable.reason) };
   }
   if (draft.details !== undefined) {
     emitted.details = redactDetails(draft.details, pass) as Record<string, unknown>;

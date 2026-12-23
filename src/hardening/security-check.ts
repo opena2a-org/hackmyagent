@@ -185,11 +185,11 @@ export interface SecurityFinding {
    * other than not-there is an unread input (`buildUnreadInputFinding`), never
    * this either.
    *
-   * `subject` and `reason` are EMITTER LITERALS: fixed strings in the check's
-   * source, never scanned bytes and never derived from file content. That rule
-   * is what keeps them outside the redaction boundary's byte-carrying set
-   * (`finding-emit.ts` `BYTE_CARRYING_FIELDS`) without teaching the redactor
-   * to walk nested fields.
+   * `subject` is an EMITTER LITERAL: a fixed string in the check's source,
+   * never scanned bytes. That rule keeps it outside the redaction boundary.
+   * `reason` is one too, except that a source check names the directories it
+   * did not read; those names are escaped by the producer and the whole reason
+   * is redacted by `emitFinding`. Neither is ever derived from file content.
    */
   notApplicable?: { subject: string; reason: string };
   message: string;
@@ -637,16 +637,24 @@ export interface ScanResult {
      */
     unevidencedFailures?: number;
     /**
-     * #1010 — each `dist/` directory the source walkers did not enter, by
-     * target-relative path, with the number of files under it. The walkers
-     * skip `dist/` as build output unless the run includes it
-     * (`ScanOptions.includeDist`, `secure --include-dist`); on an extracted
-     * package it is the code that runs, and `filesExamined` alone could not
-     * tell a caller that it was never read.
+     * #1010 — each directory the run left out by policy, by target-relative
+     * path, with the number of files under it.
      *
-     * Absent when nothing was skipped, including every run that walked
-     * `dist/`. Not part of `unreadableInputs`: these were left out by
-     * policy, not lost to an error, so they do not move the exit code.
+     * A `dist/` is skipped by every source walker as build output unless the
+     * run includes it (`ScanOptions.includeDist`, `secure --include-dist`); on
+     * an extracted package it is the code that runs, and `filesExamined` alone
+     * could not tell a caller that it was never read. Its record has no
+     * `reason`.
+     *
+     * A record with a `reason` is a directory the source checks (LOG-002 and
+     * the 26 from AUTH-003 to AUDIT-004) did not read, listed when it holds a
+     * `.ts` or `.js` file: a `build/`, unless the run includes it with
+     * `dist/`, or a hidden directory, which no flag includes. Other checks may
+     * have read files there.
+     *
+     * `node_modules` is never listed. Absent when nothing was skipped. Not
+     * part of `unreadableInputs`: these were left out by policy, not lost to
+     * an error, so they do not move the exit code.
      */
     skippedDirectories?: SkippedDirectoryRecord[];
     /**
@@ -673,7 +681,7 @@ export interface ScanResult {
   };
 }
 
-/** A directory the source walkers skipped by policy. See `coverage.skippedDirectories`. */
+/** A directory the source walkers or the source checks skipped by policy. See `coverage.skippedDirectories`. */
 export interface SkippedDirectoryRecord {
   /** Target-relative, `/`-separated. Never absolute. */
   path: string;
@@ -681,6 +689,11 @@ export interface SkippedDirectoryRecord {
   files: number;
   /** Set when the count stopped at its bound, so `files` is a lower bound. */
   countCapped?: true;
+  /**
+   * Why the source checks did not read it. Absent on a `dist/`, which every
+   * source walker skipped.
+   */
+  reason?: 'build output' | 'hidden directory';
 }
 
 /** A top-level entry no check opened because it is not a regular file. See `coverage.skippedEntries`. */

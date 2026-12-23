@@ -30,7 +30,9 @@
  *
  * `notApplicable.subject`/`.reason` are emitter literals — fixed strings in
  * the check's source, never scanned bytes — which is what keeps them outside
- * `BYTE_CARRYING_FIELDS` (finding-emit.ts). The exact-subject assertions here
+ * `BYTE_CARRYING_FIELDS` (finding-emit.ts). A source check's `reason` can also
+ * name directories it did not read, so `emitFinding` redacts every `reason`
+ * (`source-checks-include-dist.test.ts`). The exact-subject assertions here
  * pin that the values are the ruled constants, not derived content.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

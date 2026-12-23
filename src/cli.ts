@@ -2296,20 +2296,46 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
   // over what was walked, and on an extracted package dist/ is the code that
   // runs, so without this line a package scored on its README alone looked
   // the same as one examined and found clean.
-  const skippedDirs = localScan?.coverage?.skippedDirectories ?? [];
+  //
+  // A record with a `reason` is a build/ or hidden directory only the source
+  // checks are known to have left out, so it is not called unwalked.
+  const allSkippedDirs = localScan?.coverage?.skippedDirectories ?? [];
+  const skippedDirs = allSkippedDirs.filter((d) => d.reason === undefined);
+  const sourceSkippedDirs = allSkippedDirs.filter((d) => d.reason !== undefined);
+  // The JSON carries every one; the report names the first few.
+  const SHOWN = 5;
+  const skippedCount = (d: { files: number; countCapped?: true }) =>
+    `${d.files}${d.countCapped ? '+' : ''} file${d.files === 1 && !d.countCapped ? '' : 's'}`;
+  const includeDistTarget = (): string => {
+    const rerunAt = opts.nextStepsTarget ?? scanRoot;
+    return rerunAt ? citationTarget(rerunAt) : '<dir>';
+  };
   if (skippedDirs.length > 0) {
-    // The JSON carries every one; the report names the first few.
-    const SHOWN = 5;
     for (const d of skippedDirs.slice(0, SHOWN)) {
-      const count = `${d.files}${d.countCapped ? '+' : ''} file${d.files === 1 && !d.countCapped ? '' : 's'}`;
+      const count = skippedCount(d);
       console.log(`  ${colors.yellow}Not walked${RESET()}  ${escapePathForDisplay(`${d.path}/`)}  ${colors.dim}(${count}, build output)${RESET()}`);
     }
     if (skippedDirs.length > SHOWN) {
       console.log(`  ${colors.dim}and ${skippedDirs.length - SHOWN} more dist/ director${skippedDirs.length - SHOWN === 1 ? 'y' : 'ies'}, listed under coverage.skippedDirectories in --json${RESET()}`);
     }
-    const rerunAt = opts.nextStepsTarget ?? scanRoot;
-    const cited = rerunAt ? citationTarget(rerunAt) : '<dir>';
+    const cited = includeDistTarget();
     console.log(`  ${colors.dim}The risk level below does not cover ${skippedDirs.length === 1 ? 'that directory' : 'those directories'}. Where dist/ is the code that runs (an extracted package): ${CLI_PREFIX} secure --include-dist ${cited}${RESET()}`);
+  }
+
+  if (sourceSkippedDirs.length > 0) {
+    for (const d of sourceSkippedDirs.slice(0, SHOWN)) {
+      console.log(`  ${colors.yellow}Not read by the source checks${RESET()}  ${escapePathForDisplay(`${d.path}/`)}  ${colors.dim}(${skippedCount(d)}, ${d.reason})${RESET()}`);
+    }
+    const more = sourceSkippedDirs.length - SHOWN;
+    if (more > 0) {
+      console.log(`  ${colors.dim}and ${more} more, listed under coverage.skippedDirectories in --json${RESET()}`);
+    }
+    if (sourceSkippedDirs.some((d) => d.reason === 'build output')) {
+      console.log(`  ${colors.dim}To read build/ with them: ${CLI_PREFIX} secure --include-dist ${includeDistTarget()}${RESET()}`);
+    }
+    if (sourceSkippedDirs.some((d) => d.reason === 'hidden directory')) {
+      console.log(`  ${colors.dim}To read a hidden directory with them, give it to secure as the directory to scan.${RESET()}`);
+    }
   }
 
   // Each top-level FIFO, socket or device the root-reading checks did not
@@ -5615,7 +5641,7 @@ Backups (--fix):
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
   .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
-  .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
+  .option('--include-dist', 'Also walk dist/ with the static checks, and dist/ and build/ with the source checks (LOG-002 and the 26 from AUTH-003 to AUDIT-004). Skipped by default as build output; use it on an extracted package, where they are the code that runs. With or without it the source checks do not read node_modules, __pycache__, hidden directories or anything more than 10 directories down. coverage.skippedDirectories names each dist/ left out, and each build/ or hidden directory left out that holds .ts or .js files')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
   .option('--since <ref>', 'With --scan-history: read only commits not reachable from <ref>')
   .option('--ci-publish', 'Submit scan results to registry CI endpoint (requires CI_SCAN_HMAC_SECRET env; not with -b)')

@@ -12,7 +12,8 @@
  * The selection is now the top-level listing, as before, plus one walk of the
  * tree per scan below it (`sourceCheckFiles`): no symlink followed by the
  * walk, `node_modules`, `.git` and hidden directories never entered, every
- * path under `dist/` or `build/` dropped, depth bound 10. A site's `.json`
+ * path under `dist/` or `build/` dropped unless the run includes them
+ * (`source-checks-include-dist.test.ts`), depth bound 10. A site's `.json`
  * files stay top-level only. The cells below are:
  *
  *   (a) `src/index.ts` logging `password`: LOG-002 fails at high on
@@ -21,7 +22,8 @@
  *   (c) the file at the top level: the record is byte-equal to the record
  *       the top-level listing produced;
  *   (d) the file only under `node_modules/x/`, `dist/`, `build/` and
- *       `.cache/`: not applicable, `includeDist` or not;
+ *       `.cache/`: not applicable by default, with a reason that names each
+ *       of those directories;
  *   (e) each of the 26 other checks fails on its failing file under `src/`
  *       exactly as it fails with that file at the top level;
  *   (f) a mode-000 directory under `src/`: the scan finishes, the readable
@@ -189,9 +191,20 @@ describe('(d) the selection leaves out dependencies, build output and hidden dir
     'src/build/index.ts': LOGS_PASSWORD,
   };
 
-  it.each([false, true])('(d) LOG-002 is not applicable with the tree-wide reason, includeDist %s', async (includeDist) => {
-    const log = record(await scan(project(OUTSIDE_THE_SELECTION), { includeDist }), 'LOG-002');
-    expect(log?.notApplicable).toEqual({ subject: SOURCE_SUBJECT, reason: NO_SOURCE_IN_TREE });
+  it('(d) LOG-002 is not applicable, and the reason names every directory that was left out', async () => {
+    const log = record(await scan(project(OUTSIDE_THE_SELECTION)), 'LOG-002');
+    expect(log?.notApplicable?.subject).toBe(SOURCE_SUBJECT);
+    const reason = log?.notApplicable?.reason ?? '';
+    expect(reason).toMatch(/^No \.ts or \.js files in the directories the source checks read\. Not read, and holding such files: /);
+    expect(reason).not.toContain('in the scanned tree');
+    // Six directories, five of them by name.
+    const named = [
+      'node_modules/ (installed dependencies)', 'dist/ (build output)', 'build/ (build output)',
+      '.cache/ (hidden directory)', 'packages/a/dist/ (build output)', 'src/build/ (build output)',
+    ].filter((d) => reason.includes(d));
+    expect(named).toHaveLength(5);
+    expect(reason).toContain('and 1 more');
+    expect(reason).toContain('secure --include-dist reads dist/ and build/.');
     expect(log?.passed).toBeUndefined();
     expect(log?.file).toBeUndefined();
   });
@@ -425,7 +438,11 @@ describe('the selection: one walk per scan, per run', () => {
     const scanner = new HardeningScanner();
     const [a, b] = await Promise.all([scanner.scan({ targetDir: withSource }), scanner.scan({ targetDir: withoutSource })]);
     expect(record(a, 'LOG-002')).toMatchObject({ passed: false, file: path.join('src', 'index.ts') });
-    expect(record(b, 'LOG-002')?.notApplicable).toEqual({ subject: SOURCE_SUBJECT, reason: NO_SOURCE_IN_TREE });
+    expect(record(b, 'LOG-002')?.notApplicable).toEqual({
+      subject: SOURCE_SUBJECT,
+      reason:
+        'No .ts or .js files in the directories the source checks read. Not read, and holding such files: node_modules/ (installed dependencies).',
+    });
   });
 
   it('reads a file ten directories below the root, and not one eleven below (the walk depth bound)', async () => {
@@ -434,7 +451,12 @@ describe('the selection: one walk per scan, per run', () => {
     expect(atTen).toMatchObject({ passed: false, file: path.join(ten, 'index.ts') });
     const eleven = path.join(ten, 'd11');
     const atEleven = record(await scan(project({ 'package.json': PROBE_PACKAGE, [path.join(eleven, 'index.ts')]: LOGS_PASSWORD })), 'LOG-002');
-    expect(atEleven?.notApplicable).toEqual({ subject: SOURCE_SUBJECT, reason: NO_SOURCE_IN_TREE });
+    expect(atEleven?.notApplicable).toEqual({
+      subject: SOURCE_SUBJECT,
+      reason:
+        'No .ts or .js files in the directories the source checks read. Not read, and holding such files: '
+        + `${eleven.split(path.sep).join('/')}/ (more than 10 directories below the scanned root).`,
+    });
   });
 
   it('a second scan on the same scanner reads the tree as it is then', async () => {
@@ -446,6 +468,13 @@ describe('the selection: one walk per scan, per run', () => {
       passed: false,
       file: path.join('src', 'index.ts'),
     });
+  });
+});
+
+describe('a tree with no source anywhere', () => {
+  it('keeps the tree-wide reason, an excluded directory without source included', async () => {
+    const dir = project({ 'package.json': PROBE_PACKAGE, 'dist/style.css': 'a{}\n', '.cache/data.json': '{}\n' });
+    expect(record(await scan(dir), 'LOG-002')?.notApplicable).toEqual({ subject: SOURCE_SUBJECT, reason: NO_SOURCE_IN_TREE });
   });
 });
 

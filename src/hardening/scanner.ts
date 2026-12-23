@@ -175,74 +175,164 @@ const DECODE_SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.ven
 const DIST_DIR = 'dist';
 
 /**
- * Files counted under skipped `dist/` directories before the count stops. The
- * count is a disclosure, not a scan, so it is bounded; a record the bound cut
- * short says so (`countCapped`) rather than presenting a partial count as the
- * whole.
+ * The other build-output directory name. The source checks leave it out unless
+ * the run includes `dist/`; `walkDirectory` and `findSourceFiles` enter it either
+ * way, and the decode walk never does (`DECODE_SKIP_DIRS`).
  */
-const MAX_SKIPPED_DIST_FILES = 10_000;
+const BUILD_DIR = 'build';
+
+/** Directories below the scanned root the source walkers descend before they stop. */
+const SOURCE_WALK_MAX_DEPTH = 10;
 
 /**
- * Every `dist/` directory the source walkers did not enter, with the number
- * of files under it (#1010).
+ * Files counted under skipped directories before the count stops. The count is
+ * a disclosure, not a scan, so it is bounded; a record the bound cut short says
+ * so (`countCapped`) rather than presenting a partial count as the whole.
+ * `dist/` directories and the others are counted against a bound each.
+ */
+const MAX_SKIPPED_DIRECTORY_FILES = 10_000;
+
+/** Why the source checks do not enter a directory. */
+type SourceExclusionKind = 'dist' | 'build' | 'hidden' | 'dependencies' | 'python-cache' | 'depth';
+
+/** How the not-applicable reason describes each kind. */
+const SOURCE_EXCLUSION_LABELS: Record<SourceExclusionKind, string> = {
+  dist: 'build output',
+  build: 'build output',
+  hidden: 'hidden directory',
+  dependencies: 'installed dependencies',
+  'python-cache': 'Python cache',
+  depth: `more than ${SOURCE_WALK_MAX_DEPTH} directories below the scanned root`,
+};
+
+/** A listing through the untracked `fs`; an unlistable directory is empty here. */
+async function untrackedDirents(dir: string): Promise<fsSync.Dirent[]> {
+  try {
+    return await fsSync.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Every directory of the tree the source checks do not enter, outermost first
+ * along each path, by target-relative `/`-separated path.
  *
- * Found with the walkers' own descent rules (no `node_modules`, no
- * `__pycache__`, no hidden directory, no symlink, ten levels), so a directory
- * is listed only where a
- * walker would otherwise have reached it, and a path the operator's ignore
- * rules exclude is not listed. Read with the untracked `fs`: listing a
- * directory to count it is not examining its contents, and an unlistable one
- * is left uncounted rather than recorded as an unread input, which would move
- * the exit code of a scan that never set out to read it. Paths are
+ * Follows the descent rules of `walkDirectory` and `sourceCheckFiles`: no
+ * symlink, `node_modules`, `__pycache__` and hidden directories never entered,
+ * `dist/` and `build/` entered only when the run includes them, ten levels.
+ * The one directory listed AND descended is `build/`: the other walkers read
+ * it, so a `dist/` inside it is a skip of its own.
+ *
+ * Read with the untracked `fs`: listing a directory to name it is not
+ * examining its contents, and an unlistable one is left out rather than
+ * recorded as an unread input, which would move the exit code of a scan that
+ * never set out to read it.
+ */
+async function sourceExclusions(
+  targetDir: string,
+  includeDist: boolean,
+  ignoredPaths: string[] = [],
+): Promise<Array<{ rel: string; full: string; kind: SourceExclusionKind }>> {
+  const found: Array<{ rel: string; full: string; kind: SourceExclusionKind }> = [];
+  const kindOf = (name: string, depth: number): SourceExclusionKind | undefined => {
+    if (name === 'node_modules') return 'dependencies';
+    if (name === '__pycache__') return 'python-cache';
+    if (name.startsWith('.')) return 'hidden';
+    if (name === DIST_DIR && !includeDist) return 'dist';
+    if (depth > SOURCE_WALK_MAX_DEPTH) return 'depth';
+    if (name === BUILD_DIR && !includeDist) return 'build';
+    return undefined;
+  };
+  const discover = async (dir: string, depth: number): Promise<void> => {
+    for (const entry of await untrackedDirents(dir)) {
+      // A Dirent for a symlink is never `isDirectory()`, so links stay out.
+      if (!entry.isDirectory()) continue;
+      const full = path.join(dir, entry.name);
+      const rel = path.relative(targetDir, full).split(path.sep).join('/');
+      if (isPathIgnored(rel, ignoredPaths)) continue;
+      const kind = kindOf(entry.name, depth + 1);
+      if (kind) found.push({ rel, full, kind });
+      if (!kind || kind === 'build') await discover(full, depth + 1);
+    }
+  };
+  await discover(targetDir, 0);
+  return found;
+}
+
+/** Whether `name` is a file name the source checks read, a bare `.js` or `.ts` included. */
+function isSourceCheckName(name: string): boolean {
+  return SOURCE_CHECK_EXTENSIONS.some((ext) => name.endsWith(ext));
+}
+
+/** Whether a regular `.ts` or `.js` file sits anywhere under `dir`. Stops at the first. */
+async function holdsSourceFile(dir: string): Promise<boolean> {
+  const pending = [dir];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    for (const entry of await untrackedDirents(next)) {
+      if (entry.isFile() && isSourceCheckName(entry.name)) return true;
+      if (entry.isDirectory()) pending.push(path.join(next, entry.name));
+    }
+  }
+  return false;
+}
+
+/**
+ * `coverage.skippedDirectories`: the directories the run left out by policy,
+ * with the number of files under each (#1010).
+ *
+ * - `dist/`, when the run does not include it: no source walker enters it, so
+ *   each one that holds a file is listed.
+ * - `build/`, when the run does not include it, and every hidden directory:
+ *   listed when a `.ts` or `.js` file sits under it, with `reason`, because
+ *   the source checks would have read that file anywhere else. One without
+ *   such a file holds nothing those checks read.
+ *
+ * A path the operator's ignore rules exclude is not listed. Paths are
  * target-relative with `/` separators, the form a finding's `file` takes, so
  * no temp-directory name reaches the document.
  */
-async function skippedDistDirectories(targetDir: string, ignoredPaths: string[]): Promise<SkippedDirectoryRecord[]> {
-  const found: SkippedDirectoryRecord[] = [];
-  let budget = MAX_SKIPPED_DIST_FILES;
-  const list = async (dir: string): Promise<fsSync.Dirent[]> => {
-    try {
-      return await fsSync.promises.readdir(dir, { withFileTypes: true });
-    } catch {
-      return [];
-    }
-  };
-  const count = async (dir: string, depth: number): Promise<number> => {
-    if (depth > 10) return 0;
+async function skippedSourceDirectories(
+  targetDir: string,
+  ignoredPaths: string[],
+  includeDist: boolean,
+): Promise<SkippedDirectoryRecord[]> {
+  const count = async (dir: string, budget: { left: number }): Promise<number> => {
     let n = 0;
-    for (const entry of await list(dir)) {
-      if (budget <= 0) break;
-      if (entry.isSymbolicLink()) continue;
-      if (entry.isFile()) {
-        n++;
-        budget--;
-      } else if (entry.isDirectory()) {
-        n += await count(path.join(dir, entry.name), depth + 1);
+    const pending = [dir];
+    for (let next = pending.pop(); next !== undefined && budget.left > 0; next = pending.pop()) {
+      for (const entry of await untrackedDirents(next)) {
+        if (budget.left <= 0) break;
+        if (entry.isFile()) {
+          n++;
+          budget.left--;
+        } else if (entry.isDirectory()) {
+          pending.push(path.join(next, entry.name));
+        }
       }
     }
     return n;
   };
-  const discover = async (dir: string, depth: number): Promise<void> => {
-    if (depth > 10) return;
-    for (const entry of await list(dir)) {
-      // A Dirent for a symlink is never `isDirectory()`, so links stay out.
-      if (!entry.isDirectory()) continue;
-      if (entry.name === 'node_modules' || entry.name === '__pycache__' || entry.name.startsWith('.')) continue;
-      const full = path.join(dir, entry.name);
-      const rel = path.relative(targetDir, full).split(path.sep).join('/');
-      if (isPathIgnored(rel, ignoredPaths)) continue;
-      if (entry.name !== DIST_DIR) {
-        await discover(full, depth + 1);
-        continue;
-      }
-      const files = await count(full, 0);
-      const countCapped = budget <= 0;
+  const distBudget = { left: MAX_SKIPPED_DIRECTORY_FILES };
+  const otherBudget = { left: MAX_SKIPPED_DIRECTORY_FILES };
+  const found: SkippedDirectoryRecord[] = [];
+  for (const { rel, full, kind } of await sourceExclusions(targetDir, includeDist, ignoredPaths)) {
+    if (kind === 'dist') {
+      const files = await count(full, distBudget);
+      const countCapped = distBudget.left <= 0;
       if (files > 0 || countCapped) {
         found.push({ path: rel, files, ...(countCapped ? { countCapped: true as const } : {}) });
       }
+    } else if ((kind === 'build' || kind === 'hidden') && (await holdsSourceFile(full))) {
+      const files = await count(full, otherBudget);
+      found.push({
+        path: rel,
+        files,
+        ...(otherBudget.left <= 0 ? { countCapped: true as const } : {}),
+        reason: kind === 'build' ? 'build output' : 'hidden directory',
+      });
     }
-  };
-  await discover(targetDir, 0);
+  }
   return found;
 }
 
@@ -1164,7 +1254,7 @@ function nonRegularFileType(st: { isFIFO(): boolean; isSocket(): boolean; isChar
  * Every top-level entry of the scanned tree that is neither a regular file
  * nor a directory, nor a symbolic link to one, with its type: the entries
  * `isRegularFileEntry` keeps the root-reading checks from opening. Read with
- * the untracked `fs`, as `skippedDistDirectories` is: naming an entry is not
+ * the untracked `fs`, as `sourceExclusions` is: naming an entry is not
  * examining it. A link whose target cannot be `stat`ed is not listed, as the
  * checks still open it (see `isRegularFileEntry`), and neither is a link that
  * resolves outside the tree: it is resolved with `realpath` and never followed,
@@ -1205,6 +1295,20 @@ async function skippedTopLevelEntries(targetDir: string, ignoredPaths: string[])
 /** #1273 — the extensions the source checks select across the tree (widening them is #414). */
 const SOURCE_CHECK_EXTENSIONS = ['.ts', '.js'];
 
+/** What `HardeningScanner.sourceCheckFiles` selects, as paths relative to the scanned directory. */
+interface SourceSelection {
+  /** Files outside `dist/` and `build/` with a name before the extension. */
+  files: string[];
+  /** Files under `dist/` or `build/` on a run that includes them, and nested files named exactly `.ts` or `.js`. */
+  added: string[];
+}
+
+/** `DirRead` for the source checks; see `readSourceCheckDir` for `mayClear`. */
+type SourceDirRead =
+  | { state: 'read'; entries: string[]; mayClear: (file: string) => boolean }
+  | { state: 'absent' }
+  | { state: 'unread' };
+
 /**
  * #1273 — `readCheckDir` for the 27 checks whose subject is the tree's `.ts`
  * and `.js` source (LOG-002 through AUDIT-004).
@@ -1223,6 +1327,13 @@ const SOURCE_CHECK_EXTENSIONS = ['.ts', '.js'];
  * (`HardeningScanner.sourceCheckFiles`), as paths relative to `dir`; the walk
  * behind it follows no symbolic link.
  *
+ * Some of these checks look for a hazard, and any file can fail them. The
+ * others look for a safeguard, and one file that has it passes the whole
+ * tree. `mayClear` is for those: a file the selection holds in `added`
+ * (`dist/` and `build/` on a run that includes them, a file named exactly
+ * `.js` or `.ts`) passes a check only when no other file was there to decide
+ * it, so reading more files never takes away a finding the others give.
+ *
  * The three states keep their meaning:
  * - `read`: at least one admitted file at the root or in the selection. The
  *   entries are the admitted paths, so the caller's loop and its
@@ -1236,15 +1347,21 @@ const SOURCE_CHECK_EXTENSIONS = ['.ts', '.js'];
  */
 async function readSourceCheckDir(
   dir: string,
-  sourceFiles: () => Promise<string[]>,
+  sourceFiles: () => Promise<SourceSelection>,
   admit: (file: string) => boolean,
-): Promise<DirRead<string>> {
+): Promise<SourceDirRead> {
   const root = await readTopLevelFiles(dir, admit);
   if (root.state === 'unread') return root;
   const atRoot = root.state === 'read' ? root.entries : [];
-  const below = (await sourceFiles()).filter((rel) => rel.includes(path.sep) && admit(rel));
-  const entries = [...atRoot, ...below];
-  return entries.length > 0 ? { state: 'read', entries } : { state: 'absent' };
+  const selection = await sourceFiles();
+  const settled = [...atRoot, ...selection.files.filter((rel) => rel.includes(path.sep) && admit(rel))];
+  const added = selection.added.filter(admit);
+  // `added` comes last, so a record that cites its first matching file still
+  // cites the one it cited without them.
+  const entries = [...settled, ...added];
+  if (entries.length === 0) return { state: 'absent' };
+  const deciding = new Set(settled.length > 0 ? settled : added);
+  return { state: 'read', entries, mayClear: (file) => deciding.has(file) };
 }
 
 /**
@@ -1398,6 +1515,10 @@ export interface ScanOptions {
    * Absent: `dist/` is skipped as before, and `coverage.skippedDirectories`
    * names each one the walk did not enter, so "nothing examined" and "nothing
    * found" are different documents.
+   *
+   * The source checks (LOG-002 and the 26 from AUTH-003 to AUDIT-004) also
+   * leave `build/` out by default, and read it with this set. Hidden
+   * directories and `node_modules` stay out either way.
    */
   includeDist?: boolean;
   /**
@@ -5374,7 +5495,9 @@ interface ScanRun extends BackupRunState {
   /** Per-directory memo for `resolvesToANestedArchive`. */
   nestedArchiveDirs: Map<string, boolean>;
   /** Per-directory memo for `sourceCheckFiles`: one walk per scanned directory per run. */
-  sourceCheckFiles: Map<string, Promise<string[]>>;
+  sourceCheckFiles: Map<string, Promise<SourceSelection>>;
+  /** Per-directory memo for `noSourceReason`'s search of the excluded directories. */
+  excludedSource: Map<string, Promise<string>>;
   /** Per-path memo for `sharedShebangProbe`: one 2-byte probe per file per run. */
   shebangProbes: Map<string, Promise<boolean>>;
   /** Every unreadable input this run recorded, before scope filtering. */
@@ -5439,6 +5562,7 @@ function newScanRun(coverage: CoverageLedger): ScanRun {
     archiveDirAnswers: new Map(),
     nestedArchiveDirs: new Map(),
     sourceCheckFiles: new Map(),
+    excludedSource: new Map(),
     shebangProbes: new Map(),
     lastBackupCovered: [],
     lastBackupIdent: undefined,
@@ -7223,10 +7347,10 @@ export class HardeningScanner {
     // a latent hazard rather than a live defect — but it is one a future reader
     // would have no way to see, and preserving identity costs a Map.
     //
-    // #1010 — what the walkers' `dist/` skip left out, named so a caller can
-    // tell "nothing examined" from "nothing found". Nothing to name when the
-    // run walked `dist/`.
-    const skippedDirectories = this.includeDist ? [] : await skippedDistDirectories(targetDir, allIgnoredPaths);
+    // #1010 — the directories the walkers and the source checks left out,
+    // named so a caller can tell "nothing examined" from "nothing found". A
+    // run that includes `dist/` still leaves hidden directories out.
+    const skippedDirectories = await skippedSourceDirectories(targetDir, allIgnoredPaths, this.includeDist);
     // The top-level FIFOs, sockets and devices the root-reading checks did
     // not open (`isRegularFileEntry`), named for the same reason.
     const skippedEntries = await skippedTopLevelEntries(targetDir, allIgnoredPaths);
@@ -7319,7 +7443,7 @@ export class HardeningScanner {
         // keeps the matching finding visible for the same reason. This is the
         // number `cli.ts` settles the exit code on (#590).
         unreadableInputs: this.allUnreadableInputs(),
-        // #1010 — absent when no `dist/` was skipped, so a tree without one
+        // #1010 — absent when no directory was skipped, so a tree without one
         // produces the document it produced before this key existed.
         ...(skippedDirectories.length > 0 ? { skippedDirectories } : {}),
         // Absent when every top-level entry is a regular file, a directory or
@@ -10533,7 +10657,7 @@ dist/
     const sensitiveInLogs = sensitiveLogFile !== undefined;
 
     if (dirReadLog002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'LOG-002', name: 'Sensitive Data in Logs', description: 'Potential sensitive data being logged', category: 'logging' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'LOG-002', name: 'Sensitive Data in Logs', description: 'Potential sensitive data being logged', category: 'logging' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadLog002.state === 'read') {
       findings.push({
         checkId: 'LOG-002',
@@ -10889,7 +11013,7 @@ dist/
             const content = await fs.readFile(path.join(targetDir, file), 'utf-8');
             for (const indicator of sessionIndicators) {
               if (content.includes(indicator)) {
-                hasSecureSessions = true;
+                if (dirReadAuth003.mayClear(file)) hasSecureSessions = true;
                 break;
               }
             }
@@ -10899,7 +11023,7 @@ dist/
     }
 
     if (dirReadAuth003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUTH-003', name: 'Secure Session Configuration', description: 'Session security configuration not detected', category: 'authentication' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUTH-003', name: 'Secure Session Configuration', description: 'Session security configuration not detected', category: 'authentication' }, 'source or config files (.ts, .js, .json)', await this.noSourceReason(targetDir, true)));
     } else if (dirReadAuth003.state === 'read') {
       findings.push({
         checkId: 'AUTH-003',
@@ -11061,7 +11185,7 @@ dist/
           try {
             const content = await fs.readFile(path.join(targetDir, file), 'utf-8');
             if (content.includes('try') && content.includes('catch')) {
-              hasErrorHandling = true;
+              if (dirReadProc004.mayClear(file)) hasErrorHandling = true;
               break;
             }
           } catch {}
@@ -11070,7 +11194,7 @@ dist/
     }
 
     if (dirReadProc004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'PROC-004', name: 'Error Handling', description: 'No error handling patterns detected', category: 'process' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'PROC-004', name: 'Error Handling', description: 'No error handling patterns detected', category: 'process' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadProc004.state === 'read') {
       findings.push({
         checkId: 'PROC-004',
@@ -11376,7 +11500,7 @@ dist/
           try {
             const content = await fs.readFile(path.join(targetDir, file), 'utf-8');
             if (content.includes('https') || content.includes('SSL') || content.includes('TLS')) {
-              hasHttpsEnforcement = true;
+              if (dirReadNet003.mayClear(file)) hasHttpsEnforcement = true;
               break;
             }
           } catch {}
@@ -11385,7 +11509,7 @@ dist/
     }
 
     if (dirReadNet003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'NET-003', name: 'HTTPS Configuration', description: 'No HTTPS/TLS configuration detected', category: 'network' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'NET-003', name: 'HTTPS Configuration', description: 'No HTTPS/TLS configuration detected', category: 'network' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadNet003.state === 'read') {
       findings.push({
         checkId: 'NET-003',
@@ -11424,7 +11548,7 @@ dist/
     }
 
     if (dirReadNet004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'NET-004', name: 'Debug Endpoints', description: 'Debug or admin endpoints may be exposed', category: 'network' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'NET-004', name: 'Debug Endpoints', description: 'Debug or admin endpoints may be exposed', category: 'network' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadNet004.state === 'read') {
       findings.push({
         checkId: 'NET-004',
@@ -11527,7 +11651,7 @@ dist/
           try {
             const content = await fs.readFile(path.join(targetDir, file), 'utf-8');
             if (content.includes('/api/v1') || content.includes('/api/v2') || content.includes('version')) {
-              hasApiVersioning = true;
+              if (dirReadApi001.mayClear(file)) hasApiVersioning = true;
               break;
             }
           } catch {}
@@ -11536,7 +11660,7 @@ dist/
     }
 
     if (dirReadApi001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'API-001', name: 'API Versioning', description: 'API versioning not detected', category: 'api' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'API-001', name: 'API Versioning', description: 'API versioning not detected', category: 'api' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadApi001.state === 'read') {
       findings.push({
         checkId: 'API-001',
@@ -11599,7 +11723,7 @@ dist/
     }
 
     if (dirReadApi003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'API-003', name: 'API Key in URL', description: 'API keys may be passed in URL query parameters', category: 'api' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'API-003', name: 'API Key in URL', description: 'API keys may be passed in URL query parameters', category: 'api' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadApi003.state === 'read') {
       findings.push({
         checkId: 'API-003',
@@ -11625,7 +11749,7 @@ dist/
           try {
             const content = await fs.readFile(path.join(targetDir, file), 'utf-8');
             if (content.includes('X-Content-Type-Options') || content.includes('X-Frame-Options') || content.includes('Content-Security-Policy')) {
-              hasSecurityHeaders = true;
+              if (dirReadApi004.mayClear(file)) hasSecurityHeaders = true;
               break;
             }
           } catch {}
@@ -11634,7 +11758,7 @@ dist/
     }
 
     if (dirReadApi004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'API-004', name: 'API Security Headers', description: 'Security headers not explicitly set', category: 'api' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'API-004', name: 'API Security Headers', description: 'Security headers not explicitly set', category: 'api' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadApi004.state === 'read') {
       findings.push({
         checkId: 'API-004',
@@ -11774,7 +11898,7 @@ dist/
     }
 
     if (dirReadSec004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SEC-004', name: 'Hardcoded Connection Strings', description: 'Connection strings may be hardcoded', category: 'secrets' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SEC-004', name: 'Hardcoded Connection Strings', description: 'Connection strings may be hardcoded', category: 'secrets' }, 'source or config files (.ts, .js, .json)', await this.noSourceReason(targetDir, true)));
     } else if (dirReadSec004.state === 'read') {
       findings.push({
         checkId: 'SEC-004',
@@ -11929,7 +12053,7 @@ dist/
     }
 
     if (dirReadIo004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'IO-004', name: 'Path Traversal Protection', description: 'Potential path traversal vulnerability', category: 'io' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'IO-004', name: 'Path Traversal Protection', description: 'Potential path traversal vulnerability', category: 'io' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadIo004.state === 'read') {
       findings.push({
         checkId: 'IO-004',
@@ -12119,7 +12243,7 @@ dist/
               content.includes('sanitize(') ||
               content.includes('schema.')
             ) {
-              hasInputValidation = true;
+              if (dirReadInj001.mayClear(file)) hasInputValidation = true;
               break;
             }
           } catch {}
@@ -12128,7 +12252,7 @@ dist/
     }
 
     if (dirReadInj001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-001', name: 'Input Validation Library', description: 'Applications should use schema validation for inputs', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-001', name: 'Input Validation Library', description: 'Applications should use schema validation for inputs', category: 'input-validation' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadInj001.state === 'read') {
       findings.push({
         checkId: 'INJ-001',
@@ -12160,7 +12284,7 @@ dist/
               content.includes('xss(') ||
               content.includes('encode(')
             ) {
-              hasXssProtection = true;
+              if (dirReadInj002.mayClear(file)) hasXssProtection = true;
               break;
             }
           } catch {}
@@ -12169,7 +12293,7 @@ dist/
     }
 
     if (dirReadInj002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-002', name: 'XSS Protection', description: 'Output should be properly escaped to prevent XSS', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-002', name: 'XSS Protection', description: 'Output should be properly escaped to prevent XSS', category: 'input-validation' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadInj002.state === 'read') {
       findings.push({
         checkId: 'INJ-002',
@@ -12203,7 +12327,7 @@ dist/
               content.includes('knex') ||
               content.includes('sequelize')
             ) {
-              hasSqlProtection = true;
+              if (dirReadInj003.mayClear(file)) hasSqlProtection = true;
               break;
             }
           } catch {}
@@ -12212,7 +12336,7 @@ dist/
     }
 
     if (dirReadInj003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-003', name: 'SQL Injection Protection', description: 'Database queries should use parameterized statements', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-003', name: 'SQL Injection Protection', description: 'Database queries should use parameterized statements', category: 'input-validation' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadInj003.state === 'read') {
       findings.push({
         checkId: 'INJ-003',
@@ -12233,30 +12357,35 @@ dist/
     let hasCmdProtection = false;
     const dirReadInj004 = await readSourceCheckDir(targetDir, () => this.sourceCheckFiles(targetDir), (file) => file.endsWith('.ts') || file.endsWith('.js'));
     if (dirReadInj004.state === 'read') {
-      let hasExec = false;
+      // Judged apart for the files `mayClear` holds back: a safe call in one
+      // group does not answer for an unsafe one in the other.
+      const deciding = { exec: false, safe: false };
+      const others = { exec: false, safe: false };
       for (const file of dirReadInj004.entries) {
+        const seen = dirReadInj004.mayClear(file) ? deciding : others;
         if (file.endsWith('.ts') || file.endsWith('.js')) {
           try {
             const content = await fs.readFile(path.join(targetDir, file), 'utf-8');
             if (content.includes('exec(') || content.includes('spawn(')) {
-              hasExec = true;
+              seen.exec = true;
               if (
                 content.includes('execFile') ||
                 content.includes('shell: false') ||
                 content.includes('shellEscape') ||
                 !content.includes('${')
               ) {
-                hasCmdProtection = true;
+                seen.safe = true;
               }
             }
           } catch {}
         }
       }
-      if (!hasExec) hasCmdProtection = true; // No exec calls found
+      // A group with no exec call has nothing to protect.
+      hasCmdProtection = [deciding, others].every((group) => !group.exec || group.safe);
     }
 
     if (dirReadInj004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'INJ-004', name: 'Command Injection Protection', description: 'Shell commands should use safe execution patterns', category: 'input-validation' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'INJ-004', name: 'Command Injection Protection', description: 'Shell commands should use safe execution patterns', category: 'input-validation' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadInj004.state === 'read') {
       findings.push({
         checkId: 'INJ-004',
@@ -12333,7 +12462,7 @@ dist/
               content.includes('exponential') ||
               content.includes('p-retry')
             ) {
-              hasBackoff = true;
+              if (dirReadRate002.mayClear(file)) hasBackoff = true;
               break;
             }
           } catch {}
@@ -12342,7 +12471,7 @@ dist/
     }
 
     if (dirReadRate002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'RATE-002', name: 'Retry with Backoff', description: 'External calls should implement exponential backoff', category: 'rate-limiting' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'RATE-002', name: 'Retry with Backoff', description: 'External calls should implement exponential backoff', category: 'rate-limiting' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadRate002.state === 'read') {
       findings.push({
         checkId: 'RATE-002',
@@ -12372,7 +12501,7 @@ dist/
               content.includes('Timeout') ||
               content.includes('TIMEOUT')
             ) {
-              hasTimeouts = true;
+              if (dirReadRate003.mayClear(file)) hasTimeouts = true;
               break;
             }
           } catch {}
@@ -12381,7 +12510,7 @@ dist/
     }
 
     if (dirReadRate003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'RATE-003', name: 'Timeout Configuration', description: 'Operations should have appropriate timeouts', category: 'rate-limiting' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'RATE-003', name: 'Timeout Configuration', description: 'Operations should have appropriate timeouts', category: 'rate-limiting' }, 'source or config files (.ts, .js, .json)', await this.noSourceReason(targetDir, true)));
     } else if (dirReadRate003.state === 'read') {
       findings.push({
         checkId: 'RATE-003',
@@ -12412,7 +12541,7 @@ dist/
               content.includes('concurrency') ||
               content.includes('maxConcurrent')
             ) {
-              hasConcurrencyLimit = true;
+              if (dirReadRate004.mayClear(file)) hasConcurrencyLimit = true;
               break;
             }
           } catch {}
@@ -12421,7 +12550,7 @@ dist/
     }
 
     if (dirReadRate004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'RATE-004', name: 'Concurrency Limits', description: 'Concurrent operations should be limited', category: 'rate-limiting' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'RATE-004', name: 'Concurrency Limits', description: 'Concurrent operations should be limited', category: 'rate-limiting' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadRate004.state === 'read') {
       findings.push({
         checkId: 'RATE-004',
@@ -12463,7 +12592,7 @@ dist/
               content.includes('secure: true') ||
               content.includes('sameSite')
             ) {
-              hasSecureSessions = true;
+              if (dirReadSession001.mayClear(file)) hasSecureSessions = true;
               break;
             }
           } catch {}
@@ -12472,7 +12601,7 @@ dist/
     }
 
     if (dirReadSession001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SESSION-001', name: 'Secure Cookie Settings', description: 'Session cookies should have secure flags', category: 'session-security' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SESSION-001', name: 'Secure Cookie Settings', description: 'Session cookies should have secure flags', category: 'session-security' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadSession001.state === 'read') {
       findings.push({
         checkId: 'SESSION-001',
@@ -12503,7 +12632,7 @@ dist/
               content.includes('ttl') ||
               content.includes('sessionTimeout')
             ) {
-              hasSessionExpiry = true;
+              if (dirReadSession002.mayClear(file)) hasSessionExpiry = true;
               break;
             }
           } catch {}
@@ -12512,7 +12641,7 @@ dist/
     }
 
     if (dirReadSession002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SESSION-002', name: 'Session Expiry', description: 'Sessions should have appropriate expiry times', category: 'session-security' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SESSION-002', name: 'Session Expiry', description: 'Sessions should have appropriate expiry times', category: 'session-security' }, 'source or config files (.ts, .js, .json)', await this.noSourceReason(targetDir, true)));
     } else if (dirReadSession002.state === 'read') {
       findings.push({
         checkId: 'SESSION-002',
@@ -12573,7 +12702,7 @@ dist/
               content.includes('keychain') ||
               content.includes('credential-store')
             ) {
-              hasSecureStorage = true;
+              if (dirReadSession004.mayClear(file)) hasSecureStorage = true;
               break;
             }
           } catch {}
@@ -12582,7 +12711,7 @@ dist/
     }
 
     if (dirReadSession004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'SESSION-004', name: 'Secure Token Storage', description: 'Tokens should be stored securely', category: 'session-security' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'SESSION-004', name: 'Secure Token Storage', description: 'Tokens should be stored securely', category: 'session-security' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadSession004.state === 'read') {
       findings.push({
         checkId: 'SESSION-004',
@@ -12625,7 +12754,7 @@ dist/
               content.includes('aes-') ||
               content.includes('sodium')
             ) {
-              hasEncryption = true;
+              if (dirReadEncrypt001.mayClear(file)) hasEncryption = true;
               break;
             }
           } catch {}
@@ -12634,7 +12763,7 @@ dist/
     }
 
     if (dirReadEncrypt001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-001', name: 'Encryption Implementation', description: 'Sensitive data should be encrypted at rest', category: 'encryption' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-001', name: 'Encryption Implementation', description: 'Sensitive data should be encrypted at rest', category: 'encryption' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadEncrypt001.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-001',
@@ -12665,7 +12794,7 @@ dist/
               content.includes('scrypt') ||
               content.includes('pbkdf2')
             ) {
-              hasSecureHashing = true;
+              if (dirReadEncrypt002.mayClear(file)) hasSecureHashing = true;
               break;
             }
           } catch {}
@@ -12674,7 +12803,7 @@ dist/
     }
 
     if (dirReadEncrypt002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-002', name: 'Secure Password Hashing', description: 'Passwords should use secure hashing algorithms', category: 'encryption' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-002', name: 'Secure Password Hashing', description: 'Passwords should use secure hashing algorithms', category: 'encryption' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadEncrypt002.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-002',
@@ -12714,7 +12843,7 @@ dist/
     }
 
     if (dirReadEncrypt003.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-003', name: 'Weak Cryptographic Algorithms', description: 'Avoid using weak cryptographic algorithms', category: 'encryption' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-003', name: 'Weak Cryptographic Algorithms', description: 'Avoid using weak cryptographic algorithms', category: 'encryption' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadEncrypt003.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-003',
@@ -12745,7 +12874,7 @@ dist/
               content.includes('ssl') ||
               content.includes('rejectUnauthorized')
             ) {
-              hasTlsConfig = true;
+              if (dirReadEncrypt004.mayClear(file)) hasTlsConfig = true;
               break;
             }
           } catch {}
@@ -12754,7 +12883,7 @@ dist/
     }
 
     if (dirReadEncrypt004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-004', name: 'TLS Configuration', description: 'Communications should use TLS', category: 'encryption' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'ENCRYPT-004', name: 'TLS Configuration', description: 'Communications should use TLS', category: 'encryption' }, 'source or config files (.ts, .js, .json)', await this.noSourceReason(targetDir, true)));
     } else if (dirReadEncrypt004.state === 'read') {
       findings.push({
         checkId: 'ENCRYPT-004',
@@ -12797,7 +12926,7 @@ dist/
               content.includes('pino') ||
               content.includes('bunyan')
             ) {
-              hasAuditLogging = true;
+              if (dirReadAudit001.mayClear(file)) hasAuditLogging = true;
               break;
             }
           } catch {}
@@ -12806,7 +12935,7 @@ dist/
     }
 
     if (dirReadAudit001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUDIT-001', name: 'Audit Logging', description: 'Security-relevant events should be logged', category: 'audit' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUDIT-001', name: 'Audit Logging', description: 'Security-relevant events should be logged', category: 'audit' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadAudit001.state === 'read') {
       findings.push({
         checkId: 'AUDIT-001',
@@ -12836,7 +12965,7 @@ dist/
               content.includes('maxFiles') ||
               content.includes('maxSize')
             ) {
-              hasLogRotation = true;
+              if (dirReadAudit002.mayClear(file)) hasLogRotation = true;
               break;
             }
           } catch {}
@@ -12845,7 +12974,7 @@ dist/
     }
 
     if (dirReadAudit002.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUDIT-002', name: 'Log Rotation', description: 'Logs should have rotation configured', category: 'audit' }, 'source or config files (.ts, .js, .json)', 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUDIT-002', name: 'Log Rotation', description: 'Logs should have rotation configured', category: 'audit' }, 'source or config files (.ts, .js, .json)', await this.noSourceReason(targetDir, true)));
     } else if (dirReadAudit002.state === 'read') {
       findings.push({
         checkId: 'AUDIT-002',
@@ -12905,7 +13034,7 @@ dist/
               content.includes('mask') ||
               content.includes('sanitize')
             ) {
-              hasLogSanitization = true;
+              if (dirReadAudit004.mayClear(file)) hasLogSanitization = true;
               break;
             }
           } catch {}
@@ -12914,7 +13043,7 @@ dist/
     }
 
     if (dirReadAudit004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'AUDIT-004', name: 'Log Sanitization', description: 'Sensitive data should be redacted from logs', category: 'audit' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'AUDIT-004', name: 'Log Sanitization', description: 'Sensitive data should be redacted from logs', category: 'audit' }, 'source files (.ts, .js)', await this.noSourceReason(targetDir)));
     } else if (dirReadAudit004.state === 'read') {
       findings.push({
         checkId: 'AUDIT-004',
@@ -16209,12 +16338,16 @@ dist/
    * Walk a directory recursively and return files matching the given extensions.
    * Skips node_modules, .git, hidden directories, and dist unless the run
    * includes it (`ScanOptions.includeDist`, #1010).
+   *
+   * `path.extname` gives a file named exactly `.js` no extension.
+   * `matchBareNames` selects such a file by its full name.
    */
   private async walkDirectory(
     dir: string,
     extensions: string[],
     depth: number = 0,
-    maxDepth: number = 10
+    maxDepth: number = 10,
+    matchBareNames: boolean = false
   ): Promise<string[]> {
     if (depth > maxDepth) return [];
 
@@ -16237,11 +16370,11 @@ dist/
       if (entry.isDirectory()) {
         if (skipDirs.has(entry.name)) continue;
         if (entry.name.startsWith('.')) continue;
-        const subFiles = await this.walkDirectory(fullPath, extensions, depth + 1, maxDepth);
+        const subFiles = await this.walkDirectory(fullPath, extensions, depth + 1, maxDepth, matchBareNames);
         files.push(...subFiles);
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
-        if (extSet.has(ext)) {
+        if (extSet.has(ext) || (matchBareNames && extSet.has(entry.name.toLowerCase()))) {
           files.push(fullPath);
         }
       }
@@ -16256,29 +16389,86 @@ dist/
    *
    * One walk of the scanned tree per run, shared by every site: `walkDirectory`
    * (no symlink followed; `node_modules`, `.git` and hidden directories never
-   * entered; depth bound 10), then every path under a `DECODE_SKIP_DIRS`
-   * directory dropped, which removes `build/`, and `dist/` whatever
-   * `includeDist` says: opting these checks into `dist/` is a change of its
-   * own. The promise is memoized rather than its result, so checks that ask
-   * while the walk is running share it. Outside a scan nothing is memoized: a caller
-   * that changes the tree between two direct calls gets a fresh walk.
+   * entered; depth bound 10). A path under `dist/` or `build/` is read only on
+   * a run that includes them (`ScanOptions.includeDist`); without it
+   * `coverage.skippedDirectories` names the directory. The promise is memoized
+   * rather than its result, so checks that ask while the walk is running share
+   * it. Outside a scan nothing is memoized: a caller that changes the tree
+   * between two direct calls gets a fresh walk.
    *
    * Top-level files come first, in listing order, so a record that cites the
    * first matching file still cites the top-level one it cited before the
    * checks read below the top level.
    */
-  private sourceCheckFiles(targetDir: string): Promise<string[]> {
+  private sourceCheckFiles(targetDir: string): Promise<SourceSelection> {
     const memo = activeScanRuns.getStore()?.get(this)?.sourceCheckFiles;
     const walked = memo?.get(targetDir);
     if (walked) return walked;
-    const selection = this.walkDirectory(targetDir, SOURCE_CHECK_EXTENSIONS, 0, 10).then((files) => {
-      const rels = files
-        .map((file) => path.relative(targetDir, file))
-        .filter((rel) => !rel.split(path.sep).slice(0, -1).some((dir) => DECODE_SKIP_DIRS.has(dir)));
-      return [...rels.filter((rel) => !rel.includes(path.sep)), ...rels.filter((rel) => rel.includes(path.sep))];
+    const includeDist = this.includeDist;
+    const selection = this.walkDirectory(targetDir, SOURCE_CHECK_EXTENSIONS, 0, SOURCE_WALK_MAX_DEPTH, true).then((files) => {
+      const picked: SourceSelection = { files: [], added: [] };
+      const nested: string[] = [];
+      for (const file of files) {
+        const rel = path.relative(targetDir, file);
+        const parts = rel.split(path.sep);
+        const name = parts.pop() ?? '';
+        const inBuildOutput = parts.some((dir) => dir === DIST_DIR || dir === BUILD_DIR);
+        if (inBuildOutput && !includeDist) continue;
+        if (parts.length === 0) picked.files.push(rel);
+        else if (inBuildOutput || path.extname(name) === '') picked.added.push(rel);
+        else nested.push(rel);
+      }
+      picked.files.push(...nested);
+      return picked;
     });
     memo?.set(targetDir, selection);
     return selection;
+  }
+
+  /**
+   * Why a source check that read no file is not applicable. When a directory
+   * the checks do not enter holds `.ts` or `.js` files, the reason names it:
+   * the tree does hold source then, and the check did not read it.
+   *
+   * `withRootConfig` is for the checks that also read `.json` at the root.
+   */
+  private async noSourceReason(targetDir: string, withRootConfig = false): Promise<string> {
+    const memo = activeScanRuns.getStore()?.get(this)?.excludedSource;
+    let excluded = memo?.get(targetDir);
+    if (!excluded) {
+      excluded = this.describeExcludedSource(targetDir);
+      memo?.set(targetDir, excluded);
+    }
+    const notRead = await excluded;
+    if (notRead === '') {
+      return withRootConfig
+        ? 'No .ts or .js files in the scanned tree and no .json files at the scanned root, so there is nothing to inspect.'
+        : 'No .ts or .js files in the scanned tree, so there is no source to inspect.';
+    }
+    const config = withRootConfig ? ' and no .json files at the scanned root' : '';
+    return `No .ts or .js files in the directories the source checks read${config}. ${notRead}`;
+  }
+
+  /**
+   * The sentence naming the excluded directories that hold `.ts` or `.js`
+   * files, or `''` when none does. The names come out of the scanned tree, so
+   * they are escaped here, and `emitFinding` redacts the reason they end in.
+   */
+  private async describeExcludedSource(targetDir: string): Promise<string> {
+    const SHOWN = 5;
+    const named: Array<{ rel: string; kind: SourceExclusionKind }> = [];
+    for (const { rel, full, kind } of await sourceExclusions(targetDir, this.includeDist)) {
+      // A `dist/` or hidden directory inside a `build/` already named.
+      if (named.some((outer) => rel.startsWith(`${outer.rel}/`))) continue;
+      if (await holdsSourceFile(full)) named.push({ rel, kind });
+    }
+    if (named.length === 0) return '';
+    const list = named.slice(0, SHOWN).map(({ rel, kind }) => `${escapeForDisplay(rel)}/ (${SOURCE_EXCLUSION_LABELS[kind]})`);
+    if (named.length > SHOWN) list.push(`and ${named.length - SHOWN} more`);
+    const optIn = named.some(({ kind }) => kind === 'dist' || kind === 'build')
+      ? ' secure --include-dist reads dist/ and build/.'
+      : '';
+    return `Not read, and holding such files: ${list.join(', ')}.${optIn}`;
   }
 
   /**
