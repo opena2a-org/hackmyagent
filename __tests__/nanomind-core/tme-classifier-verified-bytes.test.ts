@@ -212,7 +212,7 @@ describe('the classifier parses the model bytes it checked', () => {
 
     expect(classifier.load()).toBe(false);
     expect(await classifier.classifyAsync('override and bypass')).toEqual({
-      intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [],
+      intentClass: 'unknown', attackClass: 'none', topClasses: [], unavailable: true,
     });
     expect(create).not.toHaveBeenCalled();
   });

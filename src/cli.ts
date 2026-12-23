@@ -1140,6 +1140,8 @@ Examples:
             rawScore: result.rawScore,
             scoreClamped: result.scoreClamped,
             maxScore: result.maxScore,
+            // False when no classifier, vocabulary or daemon answered;
+            // `coverage.intentInference` says which case it is.
             nanomindUsed: nmResult.nanomindUsed,
             compiledArtifacts: nmResult.compiledArtifacts,
             // #450 — the GATED count, so it agrees with `critical`, `high` and
@@ -14984,7 +14986,7 @@ async function isolateSingleFileTarget(originalTarget: string): Promise<{
  */
 function fullScanCoverageJson(
   result: ScanResult,
-  nmResult: Pick<NanoMindRun, 'compileSetTruncated' | 'compiledArtifacts' | 'semanticFamilyCoverage'>,
+  nmResult: Pick<NanoMindRun, 'compileSetTruncated' | 'compiledArtifacts' | 'semanticFamilyCoverage' | 'nanomindUsed' | 'inferenceUnavailableArtifacts'>,
   settled: { measured: boolean; examined: number; total: number; unit: string },
 ) {
   if (!result.coverage) return undefined;
@@ -15031,7 +15033,31 @@ function fullScanCoverageJson(
     // the same payload an empty tree produces — in both cases no
     // artifact was examined by anything.
     semanticFamilyCoverage: nmResult.semanticFamilyCoverage,
+    // Whether anything classified the intent of the compiled artifacts.
+    // Always emitted, for the reason above.
+    intentInference: intentInferenceJson(nmResult),
   };
+}
+
+/**
+ * `unavailable` when at least one compiled artifact got no intent from any
+ * classifier, `used` when NanoMind inference answered and none was left out,
+ * and `not-used` when no intent in the run came from inference, for example
+ * under `--static-only` or on a tree with nothing to compile.
+ */
+function intentInferenceJson(nmResult: Pick<NanoMindRun, 'nanomindUsed' | 'inferenceUnavailableArtifacts'>) {
+  const unclassifiedArtifacts = nmResult.inferenceUnavailableArtifacts;
+  if (unclassifiedArtifacts > 0) {
+    return {
+      status: 'unavailable',
+      unclassifiedArtifacts,
+      detail:
+        'No classifier model, no vocabulary tokenizer and no NanoMind daemon was available, so the intent of ' +
+        'these artifacts is unknown. The static checks and the analyzer rules still ran. To classify without ' +
+        'a network, set NANOMIND_MODEL_DIR to a folder that holds the model files.',
+    };
+  }
+  return { status: nmResult.nanomindUsed ? 'used' : 'not-used', unclassifiedArtifacts };
 }
 
 function filterLocalOnlyFindings(

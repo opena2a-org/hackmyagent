@@ -694,7 +694,7 @@ function hasHighBenignContext(ast: SecurityAST): boolean {
   // Achievable when at least one negative capability declaration exists
   // (execute_shell: false, network_access: false, or "no network" in scope).
   // Malicious artifacts have contextScore=0 and confidence ≤ 0.75.
-  return ast.intentClassification === 'benign' && ast.intentConfidence >= 0.85;
+  return ast.intentClassification === 'benign' && (ast.intentConfidence ?? 0) >= 0.85;
 }
 
 /**

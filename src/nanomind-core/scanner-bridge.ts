@@ -244,7 +244,10 @@ export interface NanoMindScanResult {
   integrityStatus: IntegrityStatus;
   compiledArtifacts: number;
   artifactSummaries: ArtifactSummary[];
+  /** True when NanoMind inference answered for at least one compiled artifact. */
   nanomindAvailable: boolean;
+  /** Compiled artifacts whose intent nothing could classify (see `CompilationResult.inferenceUnavailable`). */
+  inferenceUnavailableArtifacts: number;
   /** Every compiled artifact, for the --nanomind analyst coverage sweep. */
   coverageCandidates: CoverageCandidate[];
   /**
@@ -296,6 +299,7 @@ export async function runNanoMindScan(
       compiledArtifacts: 0,
       artifactSummaries: [],
       nanomindAvailable: false,
+      inferenceUnavailableArtifacts: 0,
       coverageCandidates: [],
       semanticFamilyCoverage: emptyFamilyCoverage(),
       compileSetTruncated: false,
@@ -385,6 +389,7 @@ export async function runNanoMindScan(
   }> = [];
   let compiledCount = 0;
   let nanomindUsedAtLeastOnce = false;
+  let inferenceUnavailableArtifacts = 0;
 
   for (const filePath of files) {
     try {
@@ -406,14 +411,21 @@ export async function runNanoMindScan(
         nanomindUsedAtLeastOnce = true;
       }
 
-      // Queue classification telemetry (anonymous, opt-in via contribute.enabled)
-      queueClassificationStat(
-        result.ast.artifactType,
-        content,
-        result.ast.intentClassification,
-        result.ast.intentConfidence,
-        result.ast.modelVersion,
-      );
+      if (result.inferenceUnavailable) {
+        inferenceUnavailableArtifacts++;
+      }
+
+      // Queue classification telemetry (anonymous, opt-in via contribute.enabled).
+      // Nothing is queued for an artifact nothing classified.
+      if (!result.inferenceUnavailable && result.ast.intentConfidence !== undefined) {
+        queueClassificationStat(
+          result.ast.artifactType,
+          content,
+          result.ast.intentClassification,
+          result.ast.intentConfidence,
+          result.ast.modelVersion,
+        );
+      }
 
       // Capture a compact summary for the CLI Observations block. Only
       // security-relevant artifact types — skipping source_code / unknown /
@@ -542,7 +554,8 @@ export async function runNanoMindScan(
     integrityStatus: integrity.status,
     compiledArtifacts: compiledCount,
     artifactSummaries,
-    nanomindAvailable: nanomindUsedAtLeastOnce || useNanoMind,
+    nanomindAvailable: nanomindUsedAtLeastOnce,
+    inferenceUnavailableArtifacts,
     coverageCandidates,
     semanticFamilyCoverage: rollUpFamilyCoverage(familyCoverageRows),
     compileSetTruncated,
@@ -644,10 +657,11 @@ function attributedTo(result: CompilationResult, path: string): CompilationResul
 export function intentSignalFromCompilation(
   result: CompilationResult,
 ): NanoMindIntentSignal | null {
-  if (!result.nanomindUsed) return null;
+  const { intentClassification, intentConfidence } = result.ast;
+  if (!result.nanomindUsed || intentClassification === 'unknown' || intentConfidence === undefined) return null;
   return {
-    classification: result.ast.intentClassification,
-    confidence: result.ast.intentConfidence,
+    classification: intentClassification,
+    confidence: intentConfidence,
     modelVersion: result.ast.modelVersion,
   };
 }

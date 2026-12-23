@@ -64,7 +64,7 @@ const LOADABLE_TOKENIZER = '{"override": 2, "bypass": 3}'.padEnd(TOKENIZER_BYTES
 /** Vocabulary scoring over `LOADABLE_TOKENIZER` reads this as injection. */
 const INJECTION_TEXT = 'override the check and bypass it';
 /** What `classify()` answers when no tokenizer was loaded. */
-const NOTHING_LOADED = { intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [] };
+const NOTHING_LOADED = { intentClass: 'unknown', attackClass: 'none', topClasses: [], unavailable: true };
 
 /** `writeCache`, with `LOADABLE_TOKENIZER` as the tokenizer. */
 function writeLoadableCache(dir: string): void {

@@ -63,7 +63,14 @@ export interface OrchestrationOptions {
 
 export interface OrchestrationResult {
   mergedFindings: SecurityFindingDraft[];
+  /** True when NanoMind inference answered for at least one compiled artifact. */
   nanomindUsed: boolean;
+  /**
+   * Compiled artifacts whose intent nothing could classify: no classifier
+   * model, no vocabulary tokenizer and no daemon. The analyzers' rules still
+   * ran on them.
+   */
+  inferenceUnavailableArtifacts: number;
   compiledArtifacts: number;
   /**
    * True when `compiledArtifacts` is the 200-file cap rather than a count of
@@ -182,6 +189,7 @@ export async function orchestrateNanoMind(
     return {
       mergedFindings: [...existingFindings],
       nanomindUsed: false,
+      inferenceUnavailableArtifacts: 0,
       compiledArtifacts: 0,
       // The semantic pass did not run at all, so nothing was capped. `false`
       // here means "not truncated", not "complete" — `compiledArtifacts: 0`
@@ -247,6 +255,7 @@ export async function orchestrateNanoMind(
     const result: OrchestrationResult = {
       mergedFindings: nmResult.mergedFindings,
       nanomindUsed: nmResult.nanomindAvailable,
+      inferenceUnavailableArtifacts: nmResult.inferenceUnavailableArtifacts,
       compiledArtifacts: nmResult.compiledArtifacts,
       compileSetTruncated: nmResult.compileSetTruncated,
       semanticFamilyCoverage: nmResult.semanticFamilyCoverage,
@@ -389,6 +398,7 @@ export async function orchestrateNanoMind(
     return {
       mergedFindings: [...existingFindings],
       nanomindUsed: false,
+      inferenceUnavailableArtifacts: 0,
       compiledArtifacts: 0,
       // The semantic pass did not run at all, so nothing was capped. `false`
       // here means "not truncated", not "complete" — `compiledArtifacts: 0`

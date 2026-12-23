@@ -226,6 +226,23 @@ export interface TMEClassification {
 }
 
 /**
+ * What the classifier answers when it scored nothing: it has no model weights
+ * and no tokenizer that passed its pinned check, so not even vocabulary
+ * scoring ran. It carries no `confidence`, because nothing was measured. It
+ * used to be `benign` at 0.5, which read as a verdict on the text.
+ */
+export interface TMEInferenceUnavailable {
+  intentClass: 'unknown';
+  attackClass: 'none';
+  topClasses: [];
+  unavailable: true;
+}
+
+function inferenceUnavailable(): TMEInferenceUnavailable {
+  return { intentClass: 'unknown', attackClass: 'none', topClasses: [], unavailable: true };
+}
+
+/**
  * Lightweight TME classifier that runs inference using the trained model.
  *
  * For the MLP/TME bootstrap model, inference is a simple forward pass:
@@ -497,8 +514,9 @@ export class TMEClassifier {
 
     const say = (line: string) => { process.stderr.write(`${line}\n`); };
     const size = formatModelBytes(toFetch.reduce((sum, f) => sum + f.bytes, 0));
-    // Without a tokenizer `classify()` scores nothing: it answers benign at
-    // 0.5 confidence, so the line does not promise vocabulary scoring then.
+    // Without a tokenizer `classify()` scores nothing and answers that
+    // inference is unavailable, so the line does not promise vocabulary
+    // scoring then.
     const vocabulary = options.vocabularyFallback ?? !toFetch.some(f => f.name === 'tokenizer.json');
     const fallback = vocabulary
       ? 'The classifier did not run; this scan uses vocabulary scoring and its results can differ.'
@@ -721,9 +739,9 @@ export class TMEClassifier {
    *
    * For full neural inference, use the Python TME model via the daemon.
    */
-  classify(text: string): TMEClassification {
+  classify(text: string): TMEClassification | TMEInferenceUnavailable {
     if (!this.load()) {
-      return { intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [] };
+      return inferenceUnavailable();
     }
 
     const tokens = this.tokenize(text);
@@ -758,12 +776,12 @@ export class TMEClassifier {
    * Async classify using ONNX neural inference (real Mamba model).
    * Use this from async contexts like the Semantic Compiler.
    */
-  async classifyAsync(text: string): Promise<TMEClassification> {
+  async classifyAsync(text: string): Promise<TMEClassification | TMEInferenceUnavailable> {
     // Auto-download model from HuggingFace if no local files found
     if (this.needsDownload) await this.ensureModel(this.downloadOptions);
 
     if (!this.load()) {
-      return { intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [] };
+      return inferenceUnavailable();
     }
 
     await this.ensureReady();

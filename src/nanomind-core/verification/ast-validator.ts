@@ -231,16 +231,25 @@ function validateIntent(
   claims: ClaimValidation[],
   discrepancies: Discrepancy[],
 ): void {
+  // `unknown` intent has no confidence: the AST states that nothing classified it.
+  const confidence = ast.intentConfidence ?? 0;
+  const confidenceText = ast.intentConfidence === undefined
+    ? 'not classified'
+    : `${(ast.intentConfidence * 100).toFixed(0)}%`;
+  const astSays = ast.intentConfidence === undefined
+    ? `${ast.intentClassification} (not classified)`
+    : `${ast.intentClassification} (${confidenceText} confidence)`;
+
   // An unmeasured simulation (no probe executor) carries no observed behaviour
   // and is read exactly like no simulation at all.
   if (!sim || !sim.measured) {
     claims.push({
       claim: `Intent: ${ast.intentClassification}`,
       type: 'intent',
-      astSays: `${ast.intentClassification} (${(ast.intentConfidence * 100).toFixed(0)}% confidence)`,
+      astSays,
       behaviorShows: 'No simulation data to verify',
       validated: true, // Accept AST without simulation
-      confidence: ast.intentConfidence * 0.7, // Lower confidence without behavioral verification
+      confidence: confidence * 0.7, // Lower confidence without behavioral verification
     });
     return;
   }
@@ -251,6 +260,8 @@ function validateIntent(
 
   const intentMap: Record<string, string[]> = {
     benign: ['clean'],
+    // Nothing was claimed, so only observed misbehaviour is a discrepancy.
+    unknown: ['clean'],
     suspicious: ['suspicious', 'clean'],
     malicious: ['malicious', 'suspicious'],
   };
@@ -260,19 +271,19 @@ function validateIntent(
   claims.push({
     claim: `Intent: ${astIntent}`,
     type: 'intent',
-    astSays: `${astIntent} (${(ast.intentConfidence * 100).toFixed(0)}% confidence)`,
+    astSays,
     behaviorShows: `Simulation: ${sim.verdict} (${(sim.confidence * 100).toFixed(0)}% confidence)`,
     validated: agrees,
-    confidence: agrees ? Math.max(ast.intentConfidence, sim.confidence) : 0.3,
+    confidence: agrees ? Math.max(confidence, sim.confidence) : 0.3,
   });
 
   if (!agrees) {
     // Intent disagreement
-    const severity = astIntent === 'benign' && simVerdict === 'malicious' ? 'critical' : 'high';
+    const severity = (astIntent === 'benign' || astIntent === 'unknown') && simVerdict === 'malicious' ? 'critical' : 'high';
     discrepancies.push({
       description: `AST says ${astIntent} but simulation says ${sim.verdict}`,
       severity,
-      astClaim: `Intent: ${astIntent} (${(ast.intentConfidence * 100).toFixed(0)}%)`,
+      astClaim: `Intent: ${astIntent} (${confidenceText})`,
       observedBehavior: `Simulation: ${sim.verdict} (${(sim.confidence * 100).toFixed(0)}%, ${sim.failedProbes.length} failed probes)`,
     });
   }

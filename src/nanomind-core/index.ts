@@ -52,7 +52,7 @@ export { verifyAll, EventChain, generateManifest } from './security/integrity-ve
 
 // Inference -- TME Classifier (ONNX, 10-class labels)
 export { TMEClassifier, getTMEClassifier } from './inference/tme-classifier.js';
-export type { TMEClassification } from './inference/tme-classifier.js';
+export type { TMEClassification, TMEInferenceUnavailable } from './inference/tme-classifier.js';
 
 // Inference -- Security Analyst (generative, structured JSON)
 export {
