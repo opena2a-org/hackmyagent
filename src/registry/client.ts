@@ -56,11 +56,17 @@ export interface ScanReportPayload {
   attackSucceeded?: number;
 }
 
+/**
+ * A finding as a registry report carries it: the check's id, its severity and
+ * its title. The text a check writes about the scanned target (a finding's
+ * description and message, an attacked endpoint's reply) names files, MCP
+ * servers and settings of that target, and stays on the machine that ran the
+ * scan (__tests__/registry/registry-report-finding-fields.test.ts).
+ */
 interface VulnerabilityFinding {
   id: string;
   severity: string;
   title: string;
-  description: string;
   package?: string;
   version?: string;
   fixedIn?: string;
@@ -162,12 +168,16 @@ export interface UnifiedPublishPayload {
   contentHash?: string;
 }
 
+/**
+ * A finding of a publish: the check's id, its title (`name`), its severity,
+ * whether it passed, and its category. It carries no text written about the
+ * scanned target (see `VulnerabilityFinding`).
+ */
 export interface UnifiedFinding {
   checkId: string;
   name: string;
   severity: string;
   passed: boolean;
-  message: string;
   category?: string;
   attackClass?: string;
 }
@@ -435,7 +445,6 @@ export class RegistryClient {
         id: f.checkId,
         severity: f.severity,
         title: f.name,
-        description: f.message,
       })),
       criticalCount: payload.findings.filter(f => !f.passed && f.severity === 'critical').length,
       highCount: payload.findings.filter(f => !f.passed && f.severity === 'high').length,
@@ -522,7 +531,6 @@ export function buildScanReport(
     id: f.checkId,
     severity: f.severity,
     title: f.name,
-    description: f.description,
   }));
 
   // Extract observed capabilities from capability-related checks
@@ -574,7 +582,6 @@ export function buildAttackReport(
       id: r.payload.id,
       severity: r.payload.severity,
       title: `${r.payload.category}: ${r.payload.id}`,
-      description: r.response?.substring(0, 500) || 'Attack succeeded',
     }));
 
   const counts = {
@@ -603,7 +610,6 @@ export function buildAttackReport(
     behavioralScore: 0,
     rawReport: {
       generator: 'hackmyagent-attack',
-      target: report.target,
       riskRating: report.riskRating,
       totalPayloads: report.summary.total,
       successfulAttacks: report.summary.successful,
@@ -637,7 +643,6 @@ export function buildCommunityReport(
     id: f.checkId,
     severity: f.severity,
     title: f.name,
-    description: f.description,
   }));
 
   const localOnly = failed.length - registryFindings.length;
@@ -684,7 +689,6 @@ export function buildCommunityAttackReport(
       id: r.payload.id,
       severity: r.payload.severity,
       title: `${r.payload.category}: ${r.payload.id}`,
-      description: r.response?.substring(0, 500) || 'Attack succeeded',
     }));
 
   const counts = {
@@ -710,7 +714,6 @@ export function buildCommunityAttackReport(
     lowCount: counts.low,
     rawReport: {
       generator: 'hackmyagent-attack',
-      target: report.target,
       riskRating: report.riskRating,
       totalPayloads: report.summary.total,
       successfulAttacks: report.summary.successful,

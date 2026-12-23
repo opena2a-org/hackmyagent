@@ -49,7 +49,10 @@ describe('#388 check --json discloses the scan it ran', { timeout: 300_000 }, ()
       encoding: 'utf8', timeout: 180_000, env: { ...process.env, NO_COLOR: '1' },
     });
     // Raw: the payload is the whole of stdout, nothing precedes it.
-    return JSON.parse(r.stdout);
+    const payload = JSON.parse(r.stdout);
+    // #1111 — the payload's `exitCode` is the one the process exits with.
+    expect(payload.exitCode).toBe(r.status);
+    return payload;
   }
 
   it('a clean verdict says what it evaluated', () => {
@@ -58,6 +61,11 @@ describe('#388 check --json discloses the scan it ran', { timeout: 300_000 }, ()
 
     // The dangerous case is precisely this one: a clean verdict.
     expect(payload.risk).toBe('low');
+    // #1111 — the `secure --json` keys: the list, the settled verdict, the
+    // exit code.
+    expect(Array.isArray(payload.findings)).toBe(true);
+    expect(payload.verdict === 'pass' || payload.verdict === 'warn').toBe(true);
+    expect(payload.exitCode).toBe(0);
     expect(payload.coverage, '`check --json` carries no coverage disclosure').toBeDefined();
     // The static suite ran: executed checks are recorded, and nothing is
     // reported as not run.
@@ -94,7 +102,11 @@ describe('#388 check --json discloses the scan it ran', { timeout: 300_000 }, ()
     ].join('\n'));
 
     const payload = payloadFor(dir);
-    expect(payload.findings).toBeGreaterThan(0);
+    // #1111 — `findings` is the reported list, as on `secure --json`.
+    expect(Array.isArray(payload.findings)).toBe(true);
+    expect(payload.findings.length).toBeGreaterThan(0);
+    expect(payload.verdict).toBe('fail');
+    expect(payload.exitCode).toBe(1);
     expect(payload.coverage.mode).toBeUndefined();
     expect(payload.coverage.executions.length).toBeGreaterThan(0);
     // `git hygiene` is `checkGitSecurity`, which the quick scan never ran

@@ -84,7 +84,7 @@ Rows without "governance" are findings outside the governance categories; rows w
 - **Severity:** High
 - **Fixable:** Yes
 - **Description:** MCP server configured with root "/" or home "~" directory access
-- **Remediation:** Scope filesystem access to project directory only
+- **Remediation:** Scope filesystem access to project directory only. `--fix` changes `/` to `./data` and `~` to `./`. It does not create `./data` or start the server: when the project has no such directory, the fix summary says so, and you create it or set the path to the directory the server needs
 
 ### MCP-002: Unrestricted Shell Server
 - **Severity:** Critical

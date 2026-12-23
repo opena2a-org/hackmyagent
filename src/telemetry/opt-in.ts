@@ -92,6 +92,23 @@ function writeConfig(config: Opena2aConfig): void {
   writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
 }
 
+/**
+ * The `key` section of `config`, for a writer to assign into. Only a JSON
+ * object is a section: a string, a number, true or an array is replaced with
+ * an empty one, since a scalar throws on assignment and JSON.stringify drops
+ * a named property set on an array.
+ */
+function writableSection<K extends 'contribute' | 'telemetry'>(
+  config: Opena2aConfig,
+  key: K,
+): NonNullable<Opena2aConfig[K]> {
+  const held: unknown = config[key];
+  if (held === null || typeof held !== 'object' || Array.isArray(held)) {
+    config[key] = {};
+  }
+  return config[key] as NonNullable<Opena2aConfig[K]>;
+}
+
 /** Cooldown for the consent tip: 30 days after dismissal. */
 const TIP_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -104,22 +121,23 @@ function createLocalBackend(): ConfigBackend {
 
     setContributeEnabled(enabled: boolean): void {
       const config = readConfig();
-      if (!config.contribute) config.contribute = {};
-      config.contribute.enabled = enabled;
-      config.contribute.consentedAt = enabled ? new Date().toISOString() : null;
+      const contribute = writableSection(config, 'contribute');
+      contribute.enabled = enabled;
+      contribute.consentedAt = enabled ? new Date().toISOString() : null;
       // A version the file already records is kept.
-      if (config.contribute.consentVersion === undefined) {
-        config.contribute.consentVersion = CONSENT_VERSION;
+      if (contribute.consentVersion === undefined) {
+        contribute.consentVersion = CONSENT_VERSION;
       }
       writeConfig(config);
     },
 
     incrementScanCount(): number {
       const config = readConfig();
-      if (!config.telemetry) config.telemetry = {};
-      config.telemetry.scanCount = (config.telemetry.scanCount ?? 0) + 1;
+      const telemetry = writableSection(config, 'telemetry');
+      const scanCount = (telemetry.scanCount ?? 0) + 1;
+      telemetry.scanCount = scanCount;
       writeConfig(config);
-      return config.telemetry.scanCount;
+      return scanCount;
     },
 
     getScanCount(): number {
@@ -148,8 +166,7 @@ function createLocalBackend(): ConfigBackend {
 
     dismissContributePrompt(): void {
       const config = readConfig();
-      if (!config.telemetry) config.telemetry = {};
-      config.telemetry.contributePromptDismissedAt = new Date().toISOString();
+      writableSection(config, 'telemetry').contributePromptDismissedAt = new Date().toISOString();
       writeConfig(config);
     },
   };
