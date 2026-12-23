@@ -19,6 +19,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { assertDistFresh } from '../helpers/dist-freshness';
@@ -142,7 +143,7 @@ describe('attack --registry-report', () => {
   it('reports the payloads that got through, with their printed severities, and a status that follows them', () => {
     const body = only(publishRun, COMMUNITY_ROUTE);
     expect(nameProblems(body.packageName)).toEqual([]);
-    expect(body.rawReport.target).toBe(targetName);
+    expect(body.rawReport).not.toHaveProperty('target');
     expect(body.vulnerabilities.map((v: { id: string; severity: string }) => [v.id, v.severity])).toEqual(severityOf(succeeded(printedPublish)));
     expect(body.status).toBe({ fail: 'failed', warn: 'warnings', pass: 'passed' }[verdictOf(printedPublish)]);
     expect(body.rawReport.riskRating).toBe(printedPublish.riskRating);
@@ -185,7 +186,7 @@ describe('attack --version-id', () => {
   it('reports the payloads that got through, with their printed severities, against the version', () => {
     const body = only(versionRun, VERSION_ROUTE);
     expect(body.versionId).toBe('version-from-the-test');
-    expect(body.rawReport.target).toBe(targetName);
+    expect(body.rawReport).not.toHaveProperty('target');
     expect(body.vulnerabilities.map((v: { id: string; severity: string }) => [v.id, v.severity])).toEqual(severityOf(succeeded(printedVersion)));
     expect(body.status).toBe({ fail: 'failed', warn: 'warnings', pass: 'passed' }[verdictOf(printedVersion)]);
   });
@@ -210,5 +211,32 @@ describe('what attack sends, against what the unchanged source sent', () => {
   });
 });
 
-/** The fields this change corrects, per site. */
-const CHANGED: Record<string, readonly string[]> = {};
+/**
+ * The fields this change corrects, per site. A report's vulnerability held
+ * the endpoint's reply as its `description` and a published finding held it
+ * as its `message`, and a report's `rawReport` repeated the target URL as
+ * `target`. A finding is now sent as its id, severity and title (with its
+ * pass state and category on a publish), and `rawReport` has no `target`.
+ */
+const CHANGED: Record<string, readonly string[]> = {
+  'community report': ['vulnerabilities', 'rawReport.target'],
+  publish: ['findings'],
+  'version report': ['vulnerabilities', 'rawReport.target'],
+};
+
+/** A recorded list of findings without the text field the unchanged source sent in each. */
+function recordedWithout(site: string, list: string, field: string): unknown[] {
+  const recorded = JSON.parse(fs.readFileSync(RECORDING, 'utf8')) as Record<string, string>;
+  return (JSON.parse(recorded[site])[list] as Array<Record<string, unknown>>).map((f) => {
+    const { [field]: _text, ...rest } = f;
+    return rest;
+  });
+}
+
+describe('the findings attack sends, against the findings the unchanged source sent', () => {
+  it('each is the recorded finding without its text field, and nothing else about it changed', () => {
+    expect(only(publishRun, COMMUNITY_ROUTE).vulnerabilities).toEqual(recordedWithout('community report', 'vulnerabilities', 'description'));
+    expect(only(versionRun, VERSION_ROUTE).vulnerabilities).toEqual(recordedWithout('version report', 'vulnerabilities', 'description'));
+    expect(only(publishRun, PUBLISH_ROUTE).findings).toEqual(recordedWithout('publish', 'findings', 'message'));
+  });
+});

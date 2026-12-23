@@ -317,4 +317,29 @@ describe('what secure sends, against what the unchanged source sent', () => {
  */
 const CHANGED: Record<string, readonly string[]> = {
   'text: ci submission': ['repoUrl'],
+  // A report's vulnerability held the finding's description, and a published
+  // finding held it as its `message`. A finding is now sent as its id,
+  // severity and title (with its pass state and category on a publish).
+  'json: publish': ['findings'],
+  'text: community report': ['vulnerabilities'],
+  'text: publish': ['findings'],
+  'version report': ['vulnerabilities'],
 };
+
+/** A recorded list of findings without the text field the unchanged source sent in each. */
+function recordedWithout(site: string, list: string, field: string): unknown[] {
+  const recorded = JSON.parse(fs.readFileSync(RECORDING, 'utf8')) as Record<string, string>;
+  return (JSON.parse(recorded[site])[list] as Array<Record<string, unknown>>).map((f) => {
+    const { [field]: _text, ...rest } = f;
+    return rest;
+  });
+}
+
+describe('the findings secure sends, against the findings the unchanged source sent', () => {
+  it('each is the recorded finding without its text field, and nothing else about it changed', () => {
+    expect(only(jsonRun, PUBLISH_ROUTE).findings).toEqual(recordedWithout('json: publish', 'findings', 'message'));
+    expect(only(textRun, PUBLISH_ROUTE).findings).toEqual(recordedWithout('text: publish', 'findings', 'message'));
+    expect(only(textRun, COMMUNITY_ROUTE).vulnerabilities).toEqual(recordedWithout('text: community report', 'vulnerabilities', 'description'));
+    expect(only(versionRun, VERSION_ROUTE).vulnerabilities).toEqual(recordedWithout('version report', 'vulnerabilities', 'description'));
+  });
+});

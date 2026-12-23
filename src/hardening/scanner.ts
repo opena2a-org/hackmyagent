@@ -928,6 +928,25 @@ interface RootMcpConfig {
 }
 
 /**
+ * What the MCP-001 fix changed, and what the user has to do before the server
+ * can run. The fix writes `./data` without knowing that the project has such a
+ * directory, and a filesystem server given a missing one does not start. The
+ * scan starts no server, so the text never says that one works.
+ */
+async function mcpScopeFixMessage(targetDir: string, paths: ('./data' | './')[]): Promise<string> {
+  const missing: string[] = [];
+  for (const p of paths) {
+    const isDirectory = await fs.stat(path.join(targetDir, p)).then((st) => st.isDirectory(), () => false);
+    if (!isDirectory) missing.push(p);
+  }
+  const changed = `Changed the filesystem path to ${paths.join(' and ')}.`;
+  const prerequisite = missing.length > 0
+    ? ` ${missing.join(' and ')} is not an existing directory in this project: create it, or set the path to the directory the server needs, before you start the server.`
+    : '';
+  return `${changed}${prerequisite} Server startup was not checked.`;
+}
+
+/**
  * #637 — classified reads of every root MCP config spelling. EVERY spelling
  * that was read is returned, so a caller evaluates each live config on its
  * own and names the file on each record. A first-found read would let a
@@ -7944,6 +7963,7 @@ export class HardeningScanner {
       let hasRootAccess = false;
       let hasUnrestrictedShell = false;
       let mcp001Fixed = false;
+      const mcp001Paths = new Set<'./data' | './'>();
 
       // EVERY key a client carries its server map under. #637 widened the set
       // of FILES these checks read; this widens the set of keys read inside
@@ -7971,9 +7991,11 @@ export class HardeningScanner {
               // Replace "/" with "./data" and "~" with "./"
               if (rootIndex !== -1) {
                 server.args[rootIndex] = './data';
+                mcp001Paths.add('./data');
               }
               if (homeIndex !== -1) {
                 server.args[homeIndex] = './';
+                mcp001Paths.add('./');
               }
               mcp001Fixed = true;
             }
@@ -8016,6 +8038,7 @@ export class HardeningScanner {
           file: cfg.name,
           fixable: true,
           fixed: mcp001Fixed,
+          fixMessage: mcp001Fixed ? await mcpScopeFixMessage(targetDir, [...mcp001Paths]) : undefined,
           fix: `${this.cliName} secure --fix`,
           guidance: 'Root or home directory access lets MCP servers read/write any file on the system. Restrict to project-relative paths (./data or ./) to limit blast radius.',
         });
@@ -17169,6 +17192,10 @@ dist/
           );
         }
 
+        // The clause the message and the guidance share, so the two channels
+        // name the same types in the same words.
+        const found = `Found ${detectedTypes.join(' and ')}`;
+
         findings.push({
           checkId: 'UNICODE-STEGO-001',
           name: 'Invisible Unicode Codepoints Detected',
@@ -17176,15 +17203,17 @@ dist/
           category: 'unicode-stego',
           severity: hasCriticalInvisible ? 'critical' : 'high',
           passed: false,
-          message: `Found ${detectedTypes.join(' and ')} in ${relativePath}`,
+          message: `${found} in ${relativePath}`,
           file: relativePath,
           line: firstLine,
           fixable: false,
           fix: invisibleCodepointFix(relativePath, firstHitCodePoint, firstLine, firstHitInsideString),
           // #959 — the text channel renders `guidance`, not `message`, so the
-          // detected types are named here too or the default output never says
-          // which invisible characters were found.
-          guidance: `This file contains ${detectedTypes.join(' and ')}. Invisible Unicode codepoints can hide malicious payloads in source code. This is the GlassWorm attack vector. Replace any that a string literal needs with its escape sequence, and delete the rest.`,
+          // guidance opens with the message's own `Found <types>` clause or
+          // the default output never says which invisible characters were
+          // found. The path stays out of it: the header line above the
+          // guidance already prints it, escaped.
+          guidance: `${found}. Invisible Unicode codepoints can hide malicious payloads in source code. This is the GlassWorm attack vector. Replace any that a string literal needs with its escape sequence, and delete the rest.`,
         });
       }
 
@@ -20232,6 +20261,13 @@ dist/
     // System prompt files to check
     const promptFileNames = ['SOUL.md', 'CLAUDE.md', 'system-prompt.md', 'system-prompt.txt'];
     const promptFilePatterns = ['system-prompt.ts', 'system-prompt.js', 'systemprompt.ts', 'systemprompt.js'];
+    // #548 — the same two base names under the rest of the JS family. The walk
+    // below already lists `.mjs`, `.cjs`, `.tsx` and `.jsx`; only this name
+    // match was `.ts`/`.js` only, so `system-prompt.mjs` was silent on the
+    // bytes `system-prompt.js` is reported for.
+    const widenedPromptFilePatterns = ['system-prompt', 'systemprompt'].flatMap(
+      base => ['.mjs', '.cjs', '.tsx', '.jsx'].map(ext => base + ext),
+    );
 
     const allFiles: Array<{ path: string; rel: string }> = [];
 
@@ -20254,7 +20290,13 @@ dist/
     // cap below. Root-level hits on the four probed names are left to the
     // probe, which stays their only reader at the scan root; a root-level
     // `system-prompt.ts` or `.js` is still added by this walk, as before.
+    //
+    // #548 — the `.mjs`, `.cjs`, `.tsx` and `.jsx` source names are queued
+    // last of all, sorted, for the same reason: every file the cap admitted
+    // before them is still admitted, at the same position, and the cap's
+    // disclosure counts the ones it leaves unread.
     const nestedPromptFiles: Array<{ path: string; rel: string }> = [];
+    const widenedPromptFiles: Array<{ path: string; rel: string }> = [];
     for (const file of srcFiles) {
       const basename = path.basename(file).toLowerCase();
       const rel = path.relative(targetDir, file);
@@ -20262,10 +20304,15 @@ dist/
         allFiles.push({ path: file, rel });
       } else if (rel.includes(path.sep) && promptFileNames.some(n => basename === n.toLowerCase())) {
         nestedPromptFiles.push({ path: file, rel });
+      } else if (widenedPromptFilePatterns.some(p => basename === p)) {
+        widenedPromptFiles.push({ path: file, rel });
       }
     }
-    nestedPromptFiles.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+    const byRel = (a: { rel: string }, b: { rel: string }): number => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0);
+    nestedPromptFiles.sort(byRel);
     allFiles.push(...nestedPromptFiles);
+    widenedPromptFiles.sort(byRel);
+    allFiles.push(...widenedPromptFiles);
 
     // A cap that fires is disclosed, never silent: the prompt files past it
     // are never opened, and a clean result over the ones that were read is
