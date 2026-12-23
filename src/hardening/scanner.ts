@@ -928,6 +928,25 @@ interface RootMcpConfig {
 }
 
 /**
+ * What the MCP-001 fix changed, and what the user has to do before the server
+ * can run. The fix writes `./data` without knowing that the project has such a
+ * directory, and a filesystem server given a missing one does not start. The
+ * scan starts no server, so the text never says that one works.
+ */
+async function mcpScopeFixMessage(targetDir: string, paths: ('./data' | './')[]): Promise<string> {
+  const missing: string[] = [];
+  for (const p of paths) {
+    const isDirectory = await fs.stat(path.join(targetDir, p)).then((st) => st.isDirectory(), () => false);
+    if (!isDirectory) missing.push(p);
+  }
+  const changed = `Changed the filesystem path to ${paths.join(' and ')}.`;
+  const prerequisite = missing.length > 0
+    ? ` ${missing.join(' and ')} is not an existing directory in this project: create it, or set the path to the directory the server needs, before you start the server.`
+    : '';
+  return `${changed}${prerequisite} Server startup was not checked.`;
+}
+
+/**
  * #637 — classified reads of every root MCP config spelling. EVERY spelling
  * that was read is returned, so a caller evaluates each live config on its
  * own and names the file on each record. A first-found read would let a
@@ -7891,6 +7910,7 @@ export class HardeningScanner {
       let hasRootAccess = false;
       let hasUnrestrictedShell = false;
       let mcp001Fixed = false;
+      const mcp001Paths = new Set<'./data' | './'>();
 
       // EVERY key a client carries its server map under. #637 widened the set
       // of FILES these checks read; this widens the set of keys read inside
@@ -7918,9 +7938,11 @@ export class HardeningScanner {
               // Replace "/" with "./data" and "~" with "./"
               if (rootIndex !== -1) {
                 server.args[rootIndex] = './data';
+                mcp001Paths.add('./data');
               }
               if (homeIndex !== -1) {
                 server.args[homeIndex] = './';
+                mcp001Paths.add('./');
               }
               mcp001Fixed = true;
             }
@@ -7963,6 +7985,7 @@ export class HardeningScanner {
           file: cfg.name,
           fixable: true,
           fixed: mcp001Fixed,
+          fixMessage: mcp001Fixed ? await mcpScopeFixMessage(targetDir, [...mcp001Paths]) : undefined,
           fix: `${this.cliName} secure --fix`,
           guidance: 'Root or home directory access lets MCP servers read/write any file on the system. Restrict to project-relative paths (./data or ./) to limit blast radius.',
         });
