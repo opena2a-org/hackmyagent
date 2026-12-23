@@ -1132,6 +1132,18 @@ Examples:
         const unreadPaths = scanner.lastUnreadInputs;
 
         if (options.json) {
+          // #1111 — the same `verdict` / `exitCode` / `counts` keys `secure
+          // --json` carries, derived by the same function over the same gate
+          // set, with this command's settled exit code passed in.
+          const settled = settledOutcome(result, verdict.exitCode);
+          // #450 / #1024 — the list a check-ID suppression narrows: only what
+          // the caller asked to see (#370), with a `benign` intent this scan
+          // contradicts read as `unknown`. The counts and the band read the
+          // suppressed penalties as well.
+          const reported = reconcileFindingIntents(issues, [
+            ...result.findings.filter((f: any) => countsAgainstScore(f)),
+            ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
+          ]);
           writeJsonStdout({
             path: resolved,
             type: 'local-scan',
@@ -1142,10 +1154,14 @@ Examples:
             maxScore: result.maxScore,
             nanomindUsed: nmResult.nanomindUsed,
             compiledArtifacts: nmResult.compiledArtifacts,
-            // #450 — the GATED count, so it agrees with `critical`, `high` and
-            // `risk` beside it. `details` below is the list, and that is what a
-            // check-ID suppression narrows.
-            findings: gated.length,
+            // The reported findings as an array, on the key `secure --json`
+            // uses for its list.
+            findings: reported,
+            verdict: settled.verdict,
+            exitCode: settled.exitCode,
+            // #450 — the GATED counts, suppressed penalties included, so they
+            // agree with `critical`, `high` and `risk` beside them.
+            counts: settled.counts,
             critical: critical.length,
             high: high.length,
             risk: verdict.measured ? verdict.risk : null,
@@ -1156,16 +1172,9 @@ Examples:
             // `examined` and `unit` sit at the same depth as on every other
             // `check` path; an unmeasured run keeps its `reason` and `detail`.
             coverage: fullScanCoverageJson(result, nmResult, coverageJson(verdict)) ?? coverageJson(verdict),
-            // #450 — `details` lists only what the caller asked to see, so a
-            // suppressed credential finding does not ship a second copy of its
-            // evidence (#370). `findings`, `critical`, `high` and `risk` above
-            // count the suppressed penalties; the two summaries say so.
-            // #1024 — a `benign` intent this scan contradicts reads `unknown`,
-            // as the text `Artifacts` line does, from the same finding set.
-            details: reconcileFindingIntents(issues, [
-              ...result.findings.filter((f: any) => countsAgainstScore(f)),
-              ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
-            ]),
+            // The same list as `findings`, kept on the key earlier releases
+            // used for it.
+            details: reported,
             ...(result.suppressed?.length ? { suppressed: result.suppressed } : {}),
             ...(result.outOfScope?.length ? { outOfScope: result.outOfScope } : {}),
             // Presence keyed on the FILE, not on the rules: an empty or
@@ -8597,10 +8606,19 @@ Examples:
         );
       }
       for (const file of report.removed) console.log(`   ${colors.dim}removed ${RESET()}  ${escapePathForDisplay(file)}`);
-      // #1039 — a run copies only what a fix changed, so the newest backup of a
-      // `--fix` run that changed nothing lists nothing. This rollback consumed
-      // it; the run before it is the next one, and the user is told so rather
-      // than left with a "Restored 0" that reads like a failed revert.
+      // A `--fix` run that changed nothing is not a step to undo: rollback passed
+      // over it to the run before it, and says how many it removed on the way.
+      const emptyCount = report.emptyRunsRemoved.length;
+      if (emptyCount > 0) {
+        console.log(
+          `   Also removed ${emptyCount} backup${emptyCount === 1 ? '' : 's'} of `
+          + `${emptyCount === 1 ? 'a --fix run' : '--fix runs'} that changed nothing.`,
+        );
+      }
+      // The run that was used can still have had nothing left to undo: it lists
+      // only generated files, and the user already deleted them. The run before
+      // it is the next one, and the user is told so rather than left with a
+      // "Restored 0" that reads like a failed revert.
       if (
         !incomplete
         && report.backupSource === 'store'
@@ -9229,8 +9247,8 @@ Examples:
       }
       // The registry gets the target URL without its userinfo, query string
       // and fragment (a key passed to the endpoint lives in the query), the
-      // same name on every path, in the report's `target` too
-      // (src/registry/submissions.ts, attackTargetName).
+      // same name on every path, and as the name only: a report carries no
+      // `target` (src/registry/submissions.ts, attackTargetName).
       const registryTarget = target.url || targetUrl || 'unknown';
       if (shouldReport) {
         try {
