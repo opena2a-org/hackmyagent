@@ -255,6 +255,10 @@ describe('new: the default name', () => {
     expect(nameOn('fix/a-topic', [], '- a fix\n')).toMatch(/^a-topic-[0-9a-f]{6}\.md$/);
   });
 
+  it('stays the branch slug when only a line below the first names an issue', () => {
+    expect(nameOn('fix/a-topic', [], '- a fix\n\nsee #77\n')).toMatch(/^a-topic-[0-9a-f]{6}\.md$/);
+  });
+
   it('is capped at 60 characters, and is the issue alone when the first line has no words', () => {
     const long = nameOn(WORK, ['--issue', '875'], `- ${'a very long first line '.repeat(6)}\n`);
     expect(long).toMatch(/^875-a-very-long-first-line-[a-z]+(-[a-z]+)*-[0-9a-f]{6}\.md$/);
