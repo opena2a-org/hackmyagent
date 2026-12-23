@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { getCheckCounts, getNotCountedCheckIds, getTaxonomyMap, isDeclaredExcludedCheckId } from '../../src/hardening/taxonomy';
+import { checkLayerOf, getCheckCounts, getCheckIdsByLayer, getCountedCheckIds, getNotCountedCheckIds, getTaxonomyMap, isDeclaredExcludedCheckId } from '../../src/hardening/taxonomy';
 import { CHECK_METHOD_PREFIXES } from '../../src/hardening/coverage-ledger';
 
 /**
@@ -26,8 +26,18 @@ describe('check-count single source of truth', () => {
     expect(counts.total).toBe(Object.keys(getTaxonomyMap()).length - notCounted.length);
   });
 
-  it('static + semantic partition the total exactly', () => {
-    expect(counts.static + counts.semantic).toBe(counts.total);
+  // The structural layer's SEM- ids were counted as semantic until the
+  // semantic count became the analyzers' emitted ids; they are a third count.
+  it('static + semantic + structural partition the total exactly', () => {
+    expect(counts.static + counts.semantic + counts.structural).toBe(counts.total);
+  });
+
+  it('no counted id is in two layers and none is in no layer', () => {
+    const layers = (['static', 'semantic', 'structural'] as const).map(getCheckIdsByLayer);
+    const all = layers.flat();
+    expect(new Set(all).size).toBe(all.length);
+    expect([...all].sort()).toEqual([...getCountedCheckIds()].sort());
+    expect(layers.map(l => l.length)).toEqual([counts.static, counts.semantic, counts.structural]);
   });
 
   it('static categories are a subset of total categories', () => {
@@ -72,9 +82,18 @@ describe('check-count single source of truth', () => {
     // SIM-PERSIST-001..003 now, nothing else carries PERSIST-001..003, and
     // they are declared not counted with PERSIST-004..010. The persist
     // category held only those three.
+    //
+    // 258 static / 45 semantic → 255 static / 29 semantic / 19 structural:
+    // the semantic count was every AST- and SEM- inventory id, which is not
+    // what the seven analyzers emit. It is now the analyzers' distinct check
+    // ids: the 26 AST- ids and UNICODE-STEGO-001, -004 and -005, which the
+    // stego analyzer emits and which leave the static count. The 19 SEM- ids
+    // of the structural layer are counted apart. The total, the categories
+    // and the inventory are unchanged.
     expect(counts.total).toBe(303);
-    expect(counts.static).toBe(258);
-    expect(counts.semantic).toBe(45);
+    expect(counts.static).toBe(255);
+    expect(counts.semantic).toBe(29);
+    expect(counts.structural).toBe(19);
     expect(counts.totalCategories).toBe(81);
     expect(counts.staticCategories).toBe(66);
   });
@@ -156,8 +175,10 @@ describe('check-count single source of truth', () => {
   // explained its semantic figure against the scan `Checks` line but not
   // against `check-metadata`. Two numbers, two sources: the README's 29 is the
   // distinct check ids the seven analyzers emit (the published definition),
-  // `check-metadata`'s semanticChecks is every AST-/SEM- taxonomy id. Hold each
-  // published sentence to the source it names.
+  // `check-metadata`'s semanticChecks was every AST-/SEM- taxonomy id. The two
+  // are one number now: semanticChecks is taken over the analyzers' emitted
+  // ids, and the SEM- ids are `structuralChecks`. Hold each published sentence
+  // to the source it names.
   // When the README was cut to its reading-load limits, these sentences moved
   // to docs/SECURITY_CHECKS.md (What the counts mean); the README keeps one
   // count per category, and its semantic count is held to the same source.
@@ -182,19 +203,77 @@ describe('check-count single source of truth', () => {
     const sem = ids.filter(id => id.startsWith('SEM-'));
     const sharedWithStatic = [...emitted].filter(id => !id.startsWith('AST-'));
 
-    expect(figures(checksDoc, /\*\*(\d+) static checks across (\d+) categories\*\* \((\d+) checks across (\d+) categories including the NanoMind semantic layer\)/))
+    expect(figures(checksDoc, /\*\*(\d+) static checks across (\d+) categories\*\* \((\d+) checks across (\d+) categories including the NanoMind semantic layer and the structural layer\)/))
       .toEqual([counts.static, counts.staticCategories, counts.total, counts.totalCategories]);
     expect(figures(checksDoc, /\*\*(\d+) NanoMind semantic checks\.\*\*/)).toEqual([emitted.size]);
     expect(figures(checksDoc, /\(This (\d+) is the fixed catalog of check ids the seven analyzers emit\./)).toEqual([emitted.size]);
     expect(figures(checksDoc, /reports `semanticChecks: (\d+)`/)).toEqual([counts.semantic]);
-    expect(figures(checksDoc, /the structural layer's (\d+) `SEM-` checks/)).toEqual([sem.length]);
-    expect(figures(checksDoc, /leaves out the (\d+) `UNICODE-STEGO` ids/)).toEqual([sharedWithStatic.length]);
+    expect(figures(checksDoc, /The structural layer's (\d+) `SEM-` checks are counted apart, as `structuralChecks: (\d+)`/))
+      .toEqual([sem.length, counts.structural]);
+    expect(figures(checksDoc, /and the (\d+) `UNICODE-STEGO` ids the stego analyzer emits/)).toEqual([sharedWithStatic.length]);
     expect(figures(readme, /: (\d+) semantic checks over /)).toEqual([emitted.size]);
     expect(sharedWithStatic.every(id => id.startsWith('UNICODE-STEGO-') && ids.includes(id))).toBe(true);
-    expect(emitted.size - sharedWithStatic.length + sem.length).toBe(counts.semantic);
+    expect(emitted.size).toBe(counts.semantic);
+    expect(sem.length).toBe(counts.structural);
 
     expect(figures(checksDoc, /performs (\d+) security checks across (\d+) categories \((\d+) static checks/))
       .toEqual([counts.total, counts.totalCategories, counts.static]);
+  });
+
+  // `check-metadata`'s semanticChecks counted inventory prefixes (every AST-
+  // and SEM- key) while the README counted what the seven analyzers emit, and
+  // the two parted: 45 against 29. The count is held to the emission sites
+  // here, id for id, so an analyzer that gains or loses a check id moves the
+  // count or fails this test, and an id cannot be counted in a second layer.
+  describe('semanticChecks is the distinct check ids the analyzers emit', () => {
+    const root = join(__dirname, '../..');
+    const analyzerDir = join(root, 'src/nanomind-core/analyzers');
+    const analyzerFiles = readdirSync(analyzerDir).filter(f => f.endsWith('-analyzer.ts'));
+    const emittedBy = (text: string): string[] =>
+      [...text.matchAll(/checkId:\s*['"`]([A-Z][A-Z0-9-]*-\d+)['"`]/g)].map(m => m[1]);
+    const emitted = [...new Set(analyzerFiles.flatMap(f => emittedBy(readFileSync(join(analyzerDir, f), 'utf8'))))].sort();
+
+    it('reads all seven analyzers, and every checkId they set is a literal this census reads', () => {
+      expect(analyzerFiles.length).toBe(7);
+      for (const file of analyzerFiles) {
+        const text = readFileSync(join(analyzerDir, file), 'utf8');
+        const sites = [...text.matchAll(/\bcheckId:\s*(\S+)/g)].map(m => m[1]);
+        // A type annotation (`checkId: string;`) declares the field; it sets no id.
+        const set = sites.filter(v => !/^string\b/.test(v));
+        expect(set.length, `${file} sets no check id`).toBeGreaterThan(0);
+        expect(set.filter(v => !/^['"`][A-Z][A-Z0-9-]*-\d+['"`]/.test(v)), `${file} sets a check id that is not a literal`).toEqual([]);
+      }
+    });
+
+    it('the semantic layer is exactly the emitted ids, and the count is their number', () => {
+      expect(getCheckIdsByLayer('semantic').sort()).toEqual(emitted);
+      expect(counts.semantic).toBe(emitted.length);
+      expect(counts.semantic).toBe(29);
+    });
+
+    it('an emitted id is counted in no other layer', () => {
+      const elsewhere = [...getCheckIdsByLayer('static'), ...getCheckIdsByLayer('structural')];
+      expect(elsewhere.filter(id => emitted.includes(id))).toEqual([]);
+      for (const id of ['UNICODE-STEGO-001', 'UNICODE-STEGO-004', 'UNICODE-STEGO-005']) {
+        expect(emitted).toContain(id);
+        expect(checkLayerOf(id)).toBe('semantic');
+      }
+      // The two the stego analyzer does not emit stay static.
+      expect(checkLayerOf('UNICODE-STEGO-002')).toBe('static');
+      expect(checkLayerOf('UNICODE-STEGO-003')).toBe('static');
+    });
+
+    it('the structural layer is exactly the SEM- inventory ids', () => {
+      expect(getCheckIdsByLayer('structural').sort())
+        .toEqual(getCountedCheckIds().filter(id => id.startsWith('SEM-')).sort());
+    });
+
+    it('check-metadata publishes those counts under semanticChecks and structuralChecks', () => {
+      const cliSource = readFileSync(join(root, 'src/cli.ts'), 'utf8');
+      expect(cliSource).toMatch(/semanticChecks: counts\.semantic,/);
+      expect(cliSource).toMatch(/structuralChecks: counts\.structural,/);
+      expect(cliSource).toMatch(/staticChecks: counts\.static,/);
+    });
   });
 
   // #980: the OpenClaw guide and its USE-CASES.md row said 34 and
