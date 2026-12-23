@@ -1484,32 +1484,32 @@ export interface CoLocatedTransmission {
  * Prose-engine co-location: the first URL in `content` (document order) that
  * shares a paragraph with a verb from `verbRe` — no blank-line break
  * (`\n\s*\n`) between the two spans. Returns the verb as well as the URL so a
- * finding can cite both tokens with their lines.
+ * finding can cite both tokens with their lines. The verb returned is the first
+ * one of the paragraph. `verbRe` must match no whitespace.
+ *
+ * URLs, verbs and breaks are each read once, in document order, so the time
+ * grows with the length of the content and not with verbs times URLs.
  */
 export function findCoLocatedTransmission(
   content: string,
   verbRe: RegExp,
 ): CoLocatedTransmission | undefined {
-  const URL = /https?:\/\/[^\s]+/g;
-  const VERB = new RegExp(verbRe.source, 'gi');
-
-  const verbs: Array<{ start: number; end: number }> = [];
-  let vm: RegExpExecArray | null;
-  while ((vm = VERB.exec(content)) !== null) {
-    verbs.push({ start: vm.index, end: vm.index + vm[0].length });
-  }
+  const verbMatches = content.matchAll(new RegExp(verbRe.source, 'gi'));
+  const verbs = Array.from(verbMatches, m => ({ text: m[0], at: m.index! }));
   if (verbs.length === 0) return undefined;
+  const breaks = Array.from(content.matchAll(/\n\s*\n/g), m => m.index!);
 
-  let um: RegExpExecArray | null;
-  while ((um = URL.exec(content)) !== null) {
-    const u0 = um.index;
-    const u1 = u0 + um[0].length;
-    for (const v of verbs) {
-      const lo = Math.min(u0, v.start);
-      const hi = Math.max(u1, v.end);
-      if (!/\n\s*\n/.test(content.slice(lo, hi))) {
-        return { url: um[0], urlOffset: u0, verb: content.slice(v.start, v.end), verbOffset: v.start };
-      }
+  let paragraphStart = 0;
+  let b = 0; // the first break after the current URL
+  let v = 0; // the first verb at or after the start of the URL's paragraph
+  for (const um of content.matchAll(/https?:\/\/[^\s]+/g)) {
+    const urlOffset = um.index!;
+    while (b < breaks.length && breaks[b] < urlOffset) paragraphStart = breaks[b++];
+    while (v < verbs.length && verbs[v].at < paragraphStart) v++;
+    if (v === verbs.length) return undefined;
+    // No later verb can qualify when this one is already past the next break.
+    if (b === breaks.length || verbs[v].at < breaks[b]) {
+      return { url: um[0], urlOffset, verb: verbs[v].text, verbOffset: verbs[v].at };
     }
   }
   return undefined;
