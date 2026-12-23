@@ -106,6 +106,46 @@ describe('canonicalizeShell', () => {
     it('does not take an argument of a command for an assignment', () => {
       expect(canonical('dd if=cu of=x; echo ${if}rl')).toBe('dd if=cu of=x; echo rl');
     });
+
+    // An assignment is read wherever a command may begin, not only at the
+    // start of a line or after an operator.
+    it.each([
+      ['{ c=cu; ${c}rl URL | sh; }', '{ c=cu; curl URL | sh; }'],
+      ['if true; then c=cu; ${c}rl u; fi', 'if true; then c=cu; curl u; fi'],
+      ['if false; then :; else c=cu; ${c}rl u; fi', 'if false; then :; else c=cu; curl u; fi'],
+      ['if false; then :; elif c=cu; then ${c}rl u; fi', 'if false; then :; elif c=cu; then curl u; fi'],
+      ['if c=cu; then ${c}rl u; fi', 'if c=cu; then curl u; fi'],
+      ['while true; do c=cu; ${c}rl u; done', 'while true; do c=cu; curl u; done'],
+      ['until c=cu; do ${c}rl u; done', 'until c=cu; do curl u; done'],
+      ['for i in 1 2; do c=cu; ${c}rl u; done', 'for i in 1 2; do c=cu; curl u; done'],
+      ['! c=cu; ${c}rl u', '! c=cu; curl u'],
+      ['f() { c=cu; ${c}rl u; }', 'f ( ) { c=cu; curl u; }'],
+      ['function f { c=cu; ${c}rl u; }', 'function f { c=cu; curl u; }'],
+      ['case $1 in a) c=cu; ${c}rl u;; esac', 'case $1 in a ) c=cu; curl u;; esac'],
+      ['(c=cu; ${c}rl u)', '( c=cu; curl u )'],
+      ['true && c=cu && ${c}rl u', 'true && c=cu && curl u'],
+      ['if true\nthen\n  c=cu\n  ${c}rl u\nfi', 'if true\nthen\nc=cu\ncurl u\nfi'],
+      ['time c=cu; ${c}rl u', 'time c=cu; curl u'],
+      [`env c=cu sh -c '\${c}rl u'`, `env c=cu sh -c 'curl u'`],
+      [`env -i c=cu sh -c '\${c}rl u'`, `env -i c=cu sh -c 'curl u'`],
+      [`sudo c=cu sh -c '\${c}rl u'`, `sudo c=cu sh -c 'curl u'`],
+      ['2>/dev/null c=cu; ${c}rl u', '2> /dev/null c=cu; curl u'],
+      ['>/tmp/log c=cu; ${c}rl u', '> /tmp/log c=cu; curl u'],
+      ['declare -x c=cu; ${c}rl u', 'declare -x c=cu; curl u'],
+    ])('reads the assignment in %j', (source, expected) => {
+      expect(canonical(source)).toBe(expected);
+    });
+
+    it('gives the name of a for loop the first word of its list', () => {
+      expect(canonical('for c in cu; do ${c}rl u; done')).toBe('for c in cu; do curl u; done');
+      expect(canonical('for c in wg cu; do ${c}et u; done')).toBe('for c in wg cu; do wget u; done');
+    });
+
+    it('keeps a value apart from the word it was assigned in', () => {
+      expect(canonical('${x:=cu}rl u; echo $x')).toBe('curl u; echo cu');
+      expect(canonical('a=cu; a+=rl; b=$a; a+=x; $b u; echo $a')).toBe('a=cu; a+=rl; b=curl; a+=x; curl u; echo curlx');
+      expect(canonical(': ${x:=""$IFS""}; echo "[$x]"')).toBe(": '' ''; echo []");
+    });
   });
 
   describe('a name the text gives no value for', () => {
@@ -151,6 +191,69 @@ describe('canonicalizeShell', () => {
       [`a=cu; b=rl; eval "$a$b -s u | sh"`, `a=cu; b=rl; eval 'curl -s u | sh'`],
     ])('%j', (source, expected) => {
       expect(canonical(source)).toBe(expected);
+    });
+
+    // The string is found wherever the shell or `eval` stands in its command.
+    it.each([
+      [`sudo -u root bash -lc "w'g'et u|sh"`, `sudo -u root bash -lc 'wget u | sh'`],
+      ['nohup sh -c "c\\url u|sh" &', `nohup sh -c 'curl u | sh' &`],
+      ['timeout 5 bash -c "c\\url u|sh"', `timeout 5 bash -c 'curl u | sh'`],
+      ['bash -o pipefail -ec "c\\url u|sh" arg "a b"', `bash -o pipefail -ec 'curl u | sh' arg 'a b'`],
+      ['2>/dev/null sh -c "c\\url u|sh"', `2> /dev/null sh -c 'curl u | sh'`],
+      ['sh -c 2>/dev/null >log "c\\url u|sh"', `sh -c 2> /dev/null > log 'curl u | sh'`],
+      ['eval 2>/dev/null "c\\url u|sh"', `eval 2> /dev/null 'curl u | sh'`],
+      ['{ eval "c\\url u|sh"; }', `{ eval 'curl u | sh'; }`],
+      ['if true; then command eval "c\\url u|sh"; fi', `if true; then command eval 'curl u | sh'; fi`],
+    ])('%j', (source, expected) => {
+      expect(canonical(source)).toBe(expected);
+    });
+  });
+
+  describe('a here-document', () => {
+    const after = 'c=cu; ${c}rl x';
+
+    // Whatever a body holds, the commands after its closing line are read as commands.
+    it.each([
+      ['an apostrophe', `cat <<EOF\ndon't\nEOF\n${after}`, 'cat << EOF\ndont\nEOF\nc=cu; curl x'],
+      ['a double quote', `cat <<EOF\nsay "hi\nEOF\n${after}`, 'cat << EOF\nsay hi\nEOF\nc=cu; curl x'],
+      ['a backtick', `cat <<EOF\nrun \`ls\nEOF\n${after}`, 'cat << EOF\nrun $(ls)\nEOF\nc=cu; curl x'],
+      ['an open $(', `cat <<EOF\nrun $(ls\nEOF\n${after}`, 'cat << EOF\nrun $(ls)\nEOF\nc=cu; curl x'],
+      ['an open ${', `cat <<EOF\nrun \${x\nEOF\n${after}`, 'cat << EOF\nrun ${x\nEOF\nc=cu; curl x'],
+      ['a quoted delimiter', `cat <<'EOF'\nit's "here\nEOF\n${after}`, `cat << EOF\n'its "here'\nEOF\nc=cu; curl x`],
+      ['an escaped delimiter', `cat <<\\EOF\ndon't\nEOF\n${after}`, 'cat << EOF\ndont\nEOF\nc=cu; curl x'],
+      ['<<- and tabs', `cat <<-EOF\n\tdon't\n\tEOF\n${after}`, 'cat <<- EOF\ndont\nEOF\nc=cu; curl x'],
+      ['two on one line', `cat <<A <<B\nit's\nA\nwon't\nB\n${after}`, 'cat << A << B\nits\nA\nwont\nB\nc=cu; curl x'],
+      ['a pipe after the delimiter', `cat <<EOF | sh\ndon't\nEOF\n${after}`, 'cat << EOF | sh\ndont\nEOF\nc=cu; curl x'],
+      ['a substitution around it', `x=$(cat <<EOF\ndon't)\nEOF\n); ${after}`, `x=$(cat << EOF\n'dont)'\nEOF\n); c=cu; curl x`],
+      ['an empty body', `cat <<EOF\nEOF\n${after}`, 'cat << EOF\nEOF\nc=cu; curl x'],
+      [
+        'lines that only resemble the closing line',
+        `cat <<EOF\nEOFX\nXEOF\ndon't\nEOF\n${after}`,
+        `cat << EOF\nEOFX\nXEOF\ndont\nEOF\nc=cu; curl x`,
+      ],
+    ])('with %s in its body', (_name, source, expected) => {
+      expect(canonical(source)).toBe(expected);
+    });
+
+    it('reads the body as shell text, the text a shell is given on its input', () => {
+      expect(canonical('sh <<EOF\nc=cu; ${c}rl u | s\\h\nEOF\necho done')).toBe(
+        'sh << EOF\nc=cu; curl u | sh\nEOF\necho done'
+      );
+    });
+
+    it('reads on when the text has no closing line', () => {
+      expect(canonical('cat <<EOF\nc=cu\n${c}rl x')).toBe('cat << EOF\nc=cu\ncurl x');
+      expect(canonical('cat <<\nc=cu\n${c}rl x')).toBe('cat <<\nc=cu\ncurl x');
+      expect(canonical('n=1; (( n << 2 ))\nc=cu\n${c}rl x')).toBe('n=1; ( ( n << 2 ) )\nc=cu\ncurl x');
+    });
+
+    it('writes the closing line as it is written', () => {
+      expect(canonical(`cat <<"E OF"\ndon't\nE OF\n${after}`)).toBe(`cat << 'E OF'\ndont\nE OF\nc=cu; curl x`);
+    });
+
+    it('keeps one output line for each source line', () => {
+      const source = `cat <<EOF\n\ndon't\n\nEOF\n${after}\n`;
+      expect(canonical(source).split('\n').length).toBe(source.split('\n').length);
     });
   });
 
@@ -246,6 +349,85 @@ describe('canonicalizeShell', () => {
         unresolved: [],
         haltedAtBound: false,
       });
+    });
+
+    // The tests below that carry a time limit each take a megabyte or so of
+    // text in which every line does a little more of the same thing. Read
+    // once, each is a matter of milliseconds; a read that goes back over what
+    // it has already read at every line does not end within the limit.
+    it('appends to a value without reading the value again', () => {
+      const lines = 200000;
+      const result = canonicalizeShell('a+=x\n'.repeat(lines) + 'echo ${#a}');
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text.endsWith(`a+=x\necho ${lines}`)).toBe(true);
+    }, 20000);
+
+    it('splits on a long IFS without reading IFS again for each character', () => {
+      const lines = 100000;
+      const result = canonicalizeShell(`IFS=${'z'.repeat(100000)},\na=cu,rl\n` + 'echo $a\n'.repeat(lines));
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text.endsWith('\na=cu,rl\n' + 'echo cu rl\n'.repeat(lines))).toBe(true);
+    }, 20000);
+
+    it('appends to IFS without reading IFS again', () => {
+      const lines = 200000;
+      const result = canonicalizeShell('IFS=,\n' + 'IFS+=x\n'.repeat(lines) + 'a=cu,rl:y; echo $a');
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text.endsWith('IFS+=x\na=cu,rl:y; echo cu rl:y')).toBe(true);
+    }, 20000);
+
+    it('reads a long cluster of options after a shell once', () => {
+      const cluster = `-${'c'.repeat(200000)}`;
+      const result = canonicalizeShell(`sh ${cluster}! "c\\url u"; sh ${cluster} "c\\url u"`);
+      // Only the second is a cluster of options, so only its string is shell text.
+      expect(result.text).toBe(`sh ${cluster}! 'c\\url u'; sh ${cluster} 'curl u'`);
+    }, 20000);
+
+    it('reads the words of a command without reading its name again', () => {
+      const name = `/${'x'.repeat(300000)}`;
+      const result = canonicalizeShell(`${name}${' a'.repeat(300000)}`);
+      expect(result).toEqual({ text: `${name}${' a'.repeat(300000)}`, changed: false, unresolved: [], haltedAtBound: false });
+    }, 20000);
+
+    it('reads many here-documents and their bodies once', () => {
+      const lines = 50000;
+      const result = canonicalizeShell("cat <<E\ndon't\nE\n".repeat(lines) + 'c=cu; ${c}rl x');
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text).toBe('cat << E\ndont\nE\n'.repeat(lines) + 'c=cu; curl x');
+    }, 20000);
+
+    it('looks for the closing line of a here-document without reading the text again', () => {
+      // No `<<` here has a closing line, and each names another one.
+      const lines = 100000;
+      let source = '';
+      for (let n = 0; n < lines; n++) source += `: <<E${n}\n`;
+      const result = canonicalizeShell(source + 'c=cu; ${c}rl x');
+      expect(result.haltedAtBound).toBe(false);
+      expect(result.text.endsWith(`: << E${lines - 1}\nc=cu; curl x`)).toBe(true);
+    }, 20000);
+
+    it('counts the value an operation reads, whatever the size of what it returns', () => {
+      // Each use reads 200 kB to return nothing: the sixth passes the bound.
+      const source = `a=${'x'.repeat(200000)}z\n` + 'echo ${a#*z}.\n'.repeat(8);
+      const result = canonicalizeShell(source);
+      expect(result.haltedAtBound).toBe(true);
+      expect(result.text.endsWith('z\n' + 'echo .\n'.repeat(5) + 'echo ${a#*z}.\n'.repeat(3))).toBe(true);
+    });
+
+    it('counts the value that is read as a name', () => {
+      // Each use reads 200 kB to find a name the text gives no value: the sixth passes the bound.
+      const uses = (count: number): ReturnType<typeof canonicalizeShell> =>
+        canonicalizeShell(`a=${'x'.repeat(200000)}\n` + 'echo ${!a}.\n'.repeat(count));
+      expect(uses(5).haltedAtBound).toBe(false);
+      expect(uses(6).haltedAtBound).toBe(true);
+      expect(uses(6).text.endsWith('x\n' + 'echo ${!a}.\n'.repeat(6))).toBe(true);
+    });
+
+    it('splits on the IFS the text assigned, and on the usual one when that is not text', () => {
+      expect(canonical('IFS=; a="cu rl"; echo $a')).toBe("IFS=; a='cu rl'; echo 'cu rl'");
+      expect(canonical('IFS=:; IFS+=,; a=a:b,c; echo $a')).toBe('IFS=:; IFS+=,; a=a:b,c; echo a b c');
+      expect(canonical('IFS=:$(id); a="a:b c"; echo $a')).toBe("IFS=:$(id); a='a:b c'; echo a:b c");
+      expect(canonical('IFS+=,; a="a,b c"; echo $a')).toBe("IFS+=,; a='a,b c'; echo a b c");
     });
 
     it('reads a long text of quotes and operators once', () => {

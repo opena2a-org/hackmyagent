@@ -27,7 +27,11 @@
  * names matches no rule), so a name the text never assigns is treated the way
  * the shell treats an unset name when it is glued to other letters, and every
  * `NAME=value` in command position is remembered whether or not the shell
- * would have kept it past that command.
+ * would have kept it past that command. Command position is wherever a
+ * command may begin: at the start of a line, after an operator, after a
+ * reserved word (`{`, `then`, `do`, `else`, `if`, `while`, `!` and the others),
+ * after a command that runs the next one (`env`, `sudo`, `command`, `exec`,
+ * `nohup`, `time`) and after a redirect written before the command.
  *
  * Nothing of the source is left out of the result except quoting syntax, line
  * continuations, runs of blanks, the `echo` or `printf` around a substituted
@@ -41,27 +45,39 @@
  * - `$IFS` in every form (`$IFS`, `${IFS}`, `${IFS%??}`, `${IFS:0:1}`, and the
  *   `$IFS$9` idiom): a field break outside quotes, a space inside them;
  * - variables: `NAME=value` and `NAME+=value`, also after `export`, `local`,
- *   `declare`, `typeset` and `readonly`; `$NAME`, `${NAME}`, the default forms
+ *   `declare`, `typeset` and `readonly`, and the first word of the list of
+ *   `for NAME in`; `$NAME`, `${NAME}`, the default forms
  *   (`:-`, `:=`, `:+`, `:?` and their colon-less forms), substring, case,
  *   replace and prefix/suffix removal, `${#NAME}` and `${!NAME}`; an unquoted
  *   expansion is split into fields on the current `IFS`;
  * - command substitution, `$(..)` and backticks: the inside is canonicalized
  *   and kept as `$(..)`; `$(echo word)` and `$(printf word)` become `word`;
- * - the string handed to `eval` or to `sh -c` (and the other shells) is
- *   canonicalized as shell text of its own.
+ * - the string handed to `eval` or to `sh -c` (and the other shells, also
+ *   with `-c` in a cluster such as `-lc`, and behind `sudo`, `timeout` or any
+ *   other word before the shell's name) is canonicalized as shell text of its
+ *   own;
+ * - the body of a here-document (`<<WORD`, `<<-WORD`, a quoted `WORD`) is
+ *   found by its closing line first and then canonicalized as shell text of
+ *   its own, so nothing in a body reaches the commands after it.
  *
  * The text is read once, top to bottom, with no control flow: a later
  * assignment replaces an earlier one, on any line.
  *
  * ## Bounds
  *
- * The read is linear in the source. Expansion is not (`a=$a$a` doubles), so
- * the characters expansions may add are capped at `MAX_EXPANDED_CHARS` and
- * nesting at `MAX_NESTING`. Past either bound an expansion is kept as written
- * and `haltedAtBound` is set, so a caller can say the result is partial.
+ * The read is linear in the source: each character is read once for each
+ * level of nesting, and nothing done at a character grows with what was read
+ * before it (an append adds to the value in place, the `IFS` set and a
+ * command's name are worked out once, where they are written). Expansion is
+ * not linear (`a=$a$a` doubles), so the characters expansions may add, and
+ * the characters of a value that an operation such as `${NAME#pattern}` has
+ * to read, are counted together and capped at `MAX_EXPANDED_CHARS`, and
+ * nesting is capped at `MAX_NESTING`. Past either bound an expansion is kept
+ * as written and `haltedAtBound` is set, so a caller can say the result is
+ * partial.
  */
 
-/** Characters that all expansions of one text may add together. */
+/** Characters that all expansions of one text may add, or read from a value, together. */
 export const MAX_EXPANDED_CHARS = 1 << 20;
 /** Depth of `$(..)`, `${..:-..}` and `eval`/`sh -c` nesting that is followed. */
 export const MAX_NESTING = 16;
@@ -94,8 +110,17 @@ type Atom =
 type Segment = { text: string } | { verbatim: string };
 
 const DECLARATION_COMMANDS = new Set(['export', 'local', 'declare', 'typeset', 'readonly']);
+/** Words that are not the command themselves: a command, with its assignments, follows. */
+const RESERVED_WORDS = new Set([
+  '{', '}', '!', 'if', 'then', 'else', 'elif', 'fi', 'while', 'until', 'do', 'done', 'esac', 'function', 'coproc',
+]);
+/** Commands that run the command written after them, with any `NAME=value` before it. */
+const COMMAND_PREFIXES = new Set(['env', 'command', 'builtin', 'exec', 'nohup', 'time', 'sudo', 'doas']);
+/** A cluster of one-letter options. With a `c` in it (`-c`, `-lc`, `-ec`) a shell takes a command string. */
+const OPTION_CLUSTER_RE = /^-[A-Za-z]+$/;
 const SHELL_COMMANDS = new Set(['sh', 'bash', 'dash', 'zsh', 'ksh', 'ash', 'busybox']);
 const DEFAULT_IFS = ' \t\n';
+const DEFAULT_IFS_CHARS: ReadonlySet<string> = new Set(DEFAULT_IFS.split(''));
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NAME_START_RE = /[A-Za-z_]/;
 const NAME_CHAR_RE = /[A-Za-z0-9_]/;
@@ -181,6 +206,11 @@ function renderSegments(segments: Segment[]): string {
   return s;
 }
 
+/** A settled word as the atoms of a value. */
+function segmentAtoms(segments: Segment[]): Atom[] {
+  return segments.map((seg): Atom => ('text' in seg ? { k: 'text', s: seg.text, q: false } : { k: 'raw', s: seg.verbatim }));
+}
+
 function splitFields(atoms: Atom[]): Atom[][] {
   const fields: Atom[][] = [];
   let current: Atom[] = [];
@@ -233,6 +263,12 @@ class Canonicalizer {
   private depth = 0;
   private expanded = 0;
   private readonly vars = new Map<string, Atom[]>();
+  /** Where each line of `src` starts, by what the line holds; built at the first here-document. */
+  private lines: { whole: Map<string, number[]>; afterTabs: Map<string, number[]> } | null = null;
+  /** The characters of the `IFS` the text assigned, kept ready for `pushExpanded`. */
+  private ifs = new Set(DEFAULT_IFS.split(''));
+  /** False while the `IFS` the text assigned holds something that is not text. */
+  private ifsIsText = true;
   readonly unresolved: string[] = [];
   private readonly unresolvedSeen = new Set<string>();
   halted = false;
@@ -240,6 +276,7 @@ class Canonicalizer {
   run(source: string): string {
     this.src = source;
     this.i = 0;
+    this.lines = null;
     return this.script(false);
   }
 
@@ -251,13 +288,16 @@ class Canonicalizer {
     }
     const src = this.src;
     const i = this.i;
+    const lines = this.lines;
     this.src = text;
     this.i = 0;
+    this.lines = null;
     this.depth++;
     const out = this.script(false);
     this.depth--;
     this.src = src;
     this.i = i;
+    this.lines = lines;
     return out;
   }
 
@@ -277,10 +317,38 @@ class Canonicalizer {
     return true;
   }
 
-  private ifsChars(): string {
-    const set = this.vars.get('IFS');
-    if (set === undefined) return DEFAULT_IFS;
-    return flatten(set) ?? DEFAULT_IFS;
+  /**
+   * Gives `name` the value `atoms`, or with `append` adds them to the value it
+   * has. Every assignment goes through here, and a stored value is always in
+   * one form: no field break, no empty atom, no two text atoms side by side,
+   * and no atom shared with a word. So a value never holds more atoms than
+   * characters, which is what lets `pushValue` pay for its work in characters,
+   * and an append costs what it appends, not what is already there.
+   */
+  private store(name: string, atoms: Atom[], append: boolean): void {
+    let value = append ? this.vars.get(name) : undefined;
+    if (value === undefined) {
+      value = [];
+      this.vars.set(name, value);
+      // An append to an `IFS` the text never assigned adds to the usual one.
+      if (name === 'IFS' && !append) {
+        this.ifs = new Set();
+        this.ifsIsText = true;
+      }
+    }
+    for (const a of atoms) {
+      if (a.k === 'break' || a.s === '') continue;
+      const last = value[value.length - 1];
+      if (a.k !== 'text') value.push({ ...a });
+      else if (last !== undefined && last.k === 'text') last.s += a.s;
+      // A value is a plain string: how it was quoted where it was assigned does not
+      // protect it from field splitting where it is used.
+      else value.push({ k: 'text', s: a.s, q: false });
+      if (name !== 'IFS') continue;
+      // The set follows the value by what is added, not by reading the value again.
+      if (a.k !== 'text') this.ifsIsText = false;
+      else for (let n = 0; n < a.s.length; n++) this.ifs.add(a.s[n]);
+    }
   }
 
   /** Adds an expanded string: whole inside quotes, split on IFS outside them. */
@@ -289,10 +357,10 @@ class Canonicalizer {
       pushText(atoms, s, true);
       return;
     }
-    const ifs = this.ifsChars();
+    const ifs = this.ifsIsText ? this.ifs : DEFAULT_IFS_CHARS;
     let start = 0;
     for (let n = 0; n <= s.length; n++) {
-      if (n < s.length && !ifs.includes(s[n])) continue;
+      if (n < s.length && !ifs.has(s[n])) continue;
       if (n > start) atoms.push({ k: 'text', s: s.slice(start, n), q: false });
       if (n < s.length) atoms.push({ k: 'break', ifs: false });
       start = n + 1;
@@ -389,7 +457,8 @@ class Canonicalizer {
     const rest = s.slice(nameEnd, end);
 
     if (prefix === '!') {
-      if (rest !== '' || flat === null || !NAME_RE.test(flat)) return keepRaw();
+      // The value is read to see whether it is a name: that read is paid for.
+      if (rest !== '' || flat === null || !this.spend(flat.length) || !NAME_RE.test(flat)) return keepRaw();
       this.lookup(atoms, flat, quoted, raw);
       this.i = end + 1;
       return;
@@ -424,7 +493,7 @@ class Canonicalizer {
       if (!useWord) {
         this.lookup(atoms, name, quoted, raw);
       } else if (op !== '?') {
-        if (op === '=') this.vars.set(name, word.filter((a) => a.k !== 'break'));
+        if (op === '=') this.store(name, word, false);
         for (const a of word) atoms.push(a);
       }
       return;
@@ -446,6 +515,13 @@ class Canonicalizer {
 
     let result: string | null = null;
     const substring = /^:\s*(-?\d+)\s*(?::\s*(-?\d+)\s*)?$/.exec(rest);
+    // Changing case, replacing and removing an affix read the whole value, whatever
+    // the size of what they return: the read is paid for like an expansion.
+    if (substring === null && !this.spend(flat.length)) {
+      atoms.push({ k: 'raw', s: raw });
+      this.i = end + 1;
+      return;
+    }
     if (substring !== null) {
       let from = Number(substring[1]);
       if (from < 0) from = Math.max(0, flat.length + from);
@@ -681,15 +757,28 @@ class Canonicalizer {
       if (midLine() && !glue) write(' ');
       write(token);
     };
+    // `start`: the command's name has not been read yet, so a `NAME=value` is
+    // an assignment. It stays `start` past a reserved word, a command prefix
+    // and its options, a redirect and its target.
     let state: 'start' | 'declaration' | 'arguments' = 'start';
-    let command = '';
-    let previous = '';
+    let command = ''; // the command's name, without its directory
+    let prefixed = false; // a command prefix was read and the command is still to come
+    let words = 0; // words read after the command's name
+    let loopName = ''; // the NAME of `for NAME in`
+    let shellSeen = false; // a word of this command names a shell
+    let scriptNext = false; // that shell was given `-c`: its next operand is shell text
     let parens = 0;
+    let redirect = false; // the last token was a redirect operator
     let duplication = false; // the last token was a redirect ending in `&`
+    const heredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
     const endCommand = (): void => {
       state = 'start';
       command = '';
-      previous = '';
+      prefixed = false;
+      words = 0;
+      loopName = '';
+      shellSeen = false;
+      scriptNext = false;
     };
 
     while (this.i < s.length) {
@@ -703,11 +792,19 @@ class Canonicalizer {
         continue;
       }
       const wasDuplication = duplication;
+      const wasRedirect = redirect;
       duplication = false;
+      redirect = false;
       if (c === '\n') {
         write('\n');
         this.i++;
         endCommand();
+        // The bodies of the here-documents this line opened come next, in order.
+        for (const heredoc of heredocs.splice(0)) {
+          const body = this.heredocBody(heredoc.delimiter, heredoc.stripTabs);
+          // With no closing line the text simply goes on, and is read as commands.
+          if (body !== null) write(body + heredoc.delimiter);
+        }
       } else if (c === '#') {
         const end = s.indexOf('\n', this.i);
         const stop = end === -1 ? s.length : end;
@@ -756,48 +853,168 @@ class Canonicalizer {
         } else {
           // A descriptor number written against the operator stays against it.
           put(op, /(^|[ \n])\d+$/.test(tail) && /\d/.test(s[n - op.length - 1] ?? ''));
-          duplication = op.endsWith('&');
+          const delimiter = op === '<<' || op === '<<-' ? this.heredocDelimiter() : null;
+          if (delimiter !== null) {
+            put(renderSegments([{ text: delimiter }]));
+            heredocs.push({ delimiter, stripTabs: op === '<<-' });
+          } else {
+            redirect = true;
+            duplication = op.endsWith('&');
+          }
         }
       } else {
-        const { atoms, assign } = this.atomsUntil('word', false, state !== 'arguments');
+        const { atoms, assign } = this.atomsUntil('word', false, state !== 'arguments' && !wasRedirect);
         if (assign !== undefined) {
-          const value = atoms.filter((a) => a.k !== 'break');
-          const settled = settle(value);
-          const kept: Atom[] = settled.map((seg) =>
-            // A value is a plain string: how it was quoted where it was assigned does not
-            // protect it from field splitting where it is used.
-            'text' in seg ? { k: 'text', s: seg.text, q: false } : { k: 'raw', s: seg.verbatim }
-          );
-          const earlier = assign.append ? this.vars.get(assign.name) ?? [] : [];
-          this.vars.set(assign.name, [...earlier, ...kept]);
+          const settled = settle(atoms.filter((a) => a.k !== 'break'));
+          this.store(assign.name, segmentAtoms(settled), assign.append);
           put(assign.name + (assign.append ? '+=' : '=') + (settled.length === 0 ? '' : renderSegments(settled)));
           continue;
         }
+        const fields = splitFields(atoms);
+        // `2>file`: the number belongs to the redirect that follows it.
+        const descriptor = fields.length === 1 && (s[this.i] === '<' || s[this.i] === '>');
         let first = true;
-        for (const field of splitFields(atoms)) {
+        for (const field of fields) {
           const segments = settle(field);
           if (segments.length === 0) continue;
           let rendered = renderSegments(segments);
           const text = segments.length === 1 && 'text' in segments[0] ? segments[0].text : null;
-          const base = command.slice(command.lastIndexOf('/') + 1);
-          const isScript = base === 'eval' || (SHELL_COMMANDS.has(base) && previous === '-c');
-          if (isScript && text !== null && !BARE_RE.test(text)) {
+          // A redirect's target and its descriptor number are no word of the command.
+          const ofRedirect = first && (wasRedirect || (descriptor && /^\d+$/.test(rendered)));
+          const operand = !ofRedirect && !rendered.startsWith('-');
+          if ((command === 'eval' || scriptNext) && operand && text !== null && !BARE_RE.test(text)) {
             const inner = this.nested(text);
             // Quoting grows the text at every level of nesting, so it is paid for.
             const requoted = inner === null ? null : quote(inner);
             if (requoted !== null && this.spend(requoted.length)) rendered = requoted;
           }
+          if (operand) scriptNext = false;
           put(rendered, first && wasDuplication && /^(\d+|-)$/.test(rendered));
           first = false;
-          if (state === 'start') {
-            command = text ?? rendered;
+          if (ofRedirect) continue;
+
+          const word = text ?? rendered;
+          // Cut once, here: the name is not searched again for each word after it.
+          const base = word.slice(word.lastIndexOf('/') + 1);
+          if (SHELL_COMMANDS.has(base)) shellSeen = true;
+          else if (shellSeen && OPTION_CLUSTER_RE.test(word) && word.includes('c')) scriptNext = true;
+          if (word === '{') {
+            // `function f {`, `f() {`: a list of commands begins.
+            endCommand();
+          } else if (state !== 'start') {
+            words++;
+            if (command === 'for' && words === 1 && NAME_RE.test(word)) loopName = word;
+            // `for NAME in first ...`: the body is read once, as on the loop's first turn.
+            else if (loopName !== '' && words === 3) this.store(loopName, segmentAtoms(segments), false);
+          } else if (RESERVED_WORDS.has(word) || (prefixed && rendered.startsWith('-'))) {
+            // Still before the command.
+          } else if (COMMAND_PREFIXES.has(base)) {
+            prefixed = true;
+          } else {
+            command = base;
             state = DECLARATION_COMMANDS.has(command) ? 'declaration' : 'arguments';
           }
-          previous = rendered;
         }
       }
     }
     return pieces.join('');
+  }
+
+  /**
+   * The word after `<<` or `<<-`, with its quotes removed and nothing in it
+   * expanded, as the shell reads it. A quote the line does not close ends
+   * with the line. Null when no word follows.
+   */
+  private heredocDelimiter(): string | null {
+    const s = this.src;
+    while (this.i < s.length && (s[this.i] === ' ' || s[this.i] === '\t')) this.i++;
+    const start = this.i;
+    let out = '';
+    while (this.i < s.length && !WORD_END.has(s[this.i])) {
+      const c = s[this.i++];
+      if (c === '\\') {
+        if (this.i < s.length && s[this.i] !== '\n') out += s[this.i++];
+      } else if (c === "'" || c === '"') {
+        while (this.i < s.length && s[this.i] !== c && s[this.i] !== '\n') out += s[this.i++];
+        if (s[this.i] === c) this.i++;
+      } else {
+        out += c;
+      }
+    }
+    return this.i === start ? null : out;
+  }
+
+  /**
+   * The start of the first line, at or after `from`, that holds `delimiter`
+   * and nothing else (after leading tabs, with `stripTabs`), or -1.
+   *
+   * The lines of the text are sorted by what they hold once, at the first
+   * here-document, so that a `<<` with no closing line costs one lookup and
+   * not a read of the rest of the text.
+   */
+  private closingLine(delimiter: string, stripTabs: boolean, from: number): number {
+    const s = this.src;
+    if (this.lines === null) {
+      const whole = new Map<string, number[]>();
+      const afterTabs = new Map<string, number[]>();
+      const add = (map: Map<string, number[]>, held: string, at: number): void => {
+        const starts = map.get(held);
+        if (starts === undefined) map.set(held, [at]);
+        else starts.push(at);
+      };
+      let line = 0;
+      while (line < s.length) {
+        let end = s.indexOf('\n', line);
+        if (end === -1) end = s.length;
+        add(whole, s.slice(line, end), line);
+        let text = line;
+        while (s[text] === '\t') text++;
+        if (text > line) add(afterTabs, s.slice(text, end), line);
+        line = end + 1;
+      }
+      this.lines = { whole, afterTabs };
+    }
+    const firstFrom = (starts: number[] | undefined): number => {
+      if (starts === undefined) return -1;
+      let low = 0;
+      let high = starts.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (starts[middle] < from) low = middle + 1;
+        else high = middle;
+      }
+      return low < starts.length ? starts[low] : -1;
+    };
+    const plain = firstFrom(this.lines.whole.get(delimiter));
+    const tabbed = stripTabs ? firstFrom(this.lines.afterTabs.get(delimiter)) : -1;
+    if (plain === -1 || tabbed === -1) return Math.max(plain, tabbed);
+    return Math.min(plain, tabbed);
+  }
+
+  /**
+   * The body of a here-document, with `this.i` on its first line: its
+   * canonical spelling, with `this.i` left at the end of the closing line, or
+   * null, with `this.i` unmoved, when the text has no closing line.
+   *
+   * The closing line is found first, by what whole lines hold, and only then
+   * is the body read: as a shell text of its own, since that is what
+   * `sh <<EOF` runs and what `cat >x.sh <<EOF` writes. So whatever the body
+   * holds, a quote left open or a `$(` never closed, it ends where the body
+   * ends and the commands after the here-document are read as commands.
+   */
+  private heredocBody(delimiter: string, stripTabs: boolean): string | null {
+    const s = this.src;
+    const start = this.i;
+    const closing = this.closingLine(delimiter, stripTabs, start);
+    if (closing === -1) return null;
+    // The body's last line break is written apart, so that a quote the body leaves
+    // open ends before it and the closing line stays a line of its own.
+    const lastBreak = closing > start ? 1 : 0;
+    const body = s.slice(start, closing - lastBreak);
+    const text = (this.nested(body) ?? body) + (lastBreak === 1 ? '\n' : '');
+    const end = s.indexOf('\n', closing);
+    this.i = end === -1 ? s.length : end;
+    return text;
   }
 }
 
