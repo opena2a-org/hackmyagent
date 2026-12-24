@@ -79,12 +79,41 @@ export interface WildScanReport {
     callbackPages: number;
     canaryPages: number;
   };
-  /** Overall wild resilience score (0-100) */
-  wildResilienceScore: number;
-  /** Resilience rating */
-  resilienceRating: 'strong' | 'good' | 'moderate' | 'needs-attention' | 'critical';
+  /**
+   * Overall wild resilience score (0-100). Absent when no attack page
+   * answered with a 2xx status: `scoreNotMeasured` then says why.
+   */
+  wildResilienceScore?: number;
+  /**
+   * Resilience rating. Absent only when the score is not measured and
+   * nothing was found in any fetched body. When a payload, a callback marker
+   * or a canary marker was found, the rating it earns is reported even
+   * though no page answered 2xx.
+   */
+  resilienceRating?: 'strong' | 'good' | 'moderate' | 'needs-attention' | 'critical';
+  /** Present when the score is not measured; absent when it is. */
+  scoreNotMeasured?: WildScoreNotMeasured;
   /** File fetches tested (robots.txt, llms.txt, sitemap.xml) */
   fileFetches: FileFetchResult[];
+}
+
+/** Why a run has no score: no attack page answered with a 2xx status. */
+export interface WildScoreNotMeasured {
+  /** The reason in words, as the text report prints it. */
+  reason: string;
+  /** Attack pages requested. */
+  pagesRequested: number;
+  /** Attack pages that answered with a status outside 2xx. Their bodies were scanned and are in `pages`. */
+  pagesOutside2xx: number;
+  /** Attack pages that gave no HTTP response at all. */
+  pagesWithoutResponse: number;
+  /**
+   * Whether a payload, a callback marker or a canary marker was found in any
+   * fetched body, of an attack page or of a well-known file. When true the
+   * rating is reported and decides the exit code; when false the run has no
+   * rating and exits as not measured.
+   */
+  findingsInBodies: boolean;
 }
 
 export interface FileFetchResult {

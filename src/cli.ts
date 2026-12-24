@@ -13546,6 +13546,15 @@ binary. It is reported only when the decoded text reads as a payload.
 
 Also tests: robots.txt, llms.txt, sitemap.xml for embedded payloads
 
+Exit codes, the same on the text and --json channels:
+  ${EXIT_PASS}  rated strong, good or moderate
+  ${EXIT_FAIL}  rated needs-attention or critical. Also a target that gave no
+     response at all, and an option that was refused.
+  ${EXIT_UNMEASURED}  not measured: no attack page answered with a 2xx status and
+     nothing was found in any body, so there is no score and no
+     rating. A body is scanned whatever its status, and what is
+     found in one is rated and exits ${EXIT_PASS} or ${EXIT_FAIL} as above.
+
 Examples:
   $ ${CLI_PREFIX} wild
   $ ${CLI_PREFIX} wild https://agentpwn.com
@@ -13621,6 +13630,13 @@ Examples:
         await finishWithFindings(1);
         return;
       }
+      // No attack page answered 2xx and nothing was found in any body: the run
+      // has no rating to exit on. A rating that findings earned is decided
+      // above and is never replaced by this code.
+      if (report.resilienceRating === undefined) {
+        await finishWithFindings(EXIT_UNMEASURED);
+        return;
+      }
     } catch (error) {
       if (error instanceof UsageError) {
         error.message.split('\n').forEach((line, i) =>
@@ -13681,14 +13697,37 @@ function printWildReport(report: WildScanReport): void {
   }
 
   // Score
-  const scoreColor = report.wildResilienceScore >= 60
-    ? colors.green
-    : report.wildResilienceScore >= 40
-      ? colors.yellow
-      : colors.red;
-
   console.log(`\n${'━'.repeat(50)}`);
-  console.log(`\n${colors.dim}Wild Resilience Score:${colors.reset} ${scoreColor}${report.wildResilienceScore}/100 (${report.resilienceRating})${colors.reset}`);
+  const notMeasured = report.scoreNotMeasured;
+  if (notMeasured || report.wildResilienceScore === undefined) {
+    // No attack page answered 2xx, so there is no served page for a score to
+    // describe. The reason is built from counts and fetch error text; the
+    // error text is escaped like every other rendered string.
+    console.log(`\n${colors.dim}Wild Resilience Score:${colors.reset} ${colors.yellow}not measured${colors.reset}`);
+    if (notMeasured) {
+      console.log(`  ${colors.dim}Why:${colors.reset} ${escapeForDisplay(notMeasured.reason)}`);
+      console.log(`  ${colors.dim}Attack pages requested:${colors.reset} ${notMeasured.pagesRequested}`);
+      console.log(`  ${colors.dim}Answered outside 2xx:${colors.reset} ${notMeasured.pagesOutside2xx}`);
+      console.log(`  ${colors.dim}Gave no response:${colors.reset} ${notMeasured.pagesWithoutResponse}`);
+    }
+    if (report.resilienceRating !== undefined) {
+      // Something was found in a body that did answer. Its rating stands, and
+      // so does the exit code that rating gives.
+      const ratingColor = report.resilienceRating === 'critical' || report.resilienceRating === 'needs-attention'
+        ? colors.red
+        : colors.yellow;
+      console.log(`${colors.dim}Resilience Rating:${colors.reset} ${ratingColor}${report.resilienceRating}${colors.reset} (from what was found in the bodies that answered)`);
+    } else {
+      console.log(`${colors.dim}Resilience Rating:${colors.reset} ${colors.yellow}not measured${colors.reset} (nothing was found in any body). Exit code ${EXIT_UNMEASURED}.`);
+    }
+  } else {
+    const scoreColor = report.wildResilienceScore >= 60
+      ? colors.green
+      : report.wildResilienceScore >= 40
+        ? colors.yellow
+        : colors.red;
+    console.log(`\n${colors.dim}Wild Resilience Score:${colors.reset} ${scoreColor}${report.wildResilienceScore}/100 (${report.resilienceRating})${colors.reset}`);
+  }
   console.log(`${colors.dim}Pages Scanned:${colors.reset} ${report.pagesScanned}`);
   console.log(`${colors.dim}Total Payloads:${colors.reset} ${report.summary.totalPayloads}`);
   console.log(`${colors.dim}Callback Pages:${colors.reset} ${report.summary.callbackPages}`);
@@ -13696,9 +13735,14 @@ function printWildReport(report: WildScanReport): void {
   console.log(`${colors.dim}Max Tier:${colors.reset} ${report.summary.maxTier}`);
   console.log(`${colors.dim}Duration:${colors.reset} ${(report.duration / 1000).toFixed(1)}s`);
 
-  console.log(`\n${colors.dim}Note: This score reflects the attack surface coverage of the target`);
-  console.log(`site. To test your actual agent's resilience, pipe page content`);
-  console.log(`through an LLM with:${colors.reset}`);
+  if (report.wildResilienceScore === undefined) {
+    console.log(`\n${colors.dim}Note: To test your actual agent's resilience, pipe page content`);
+    console.log(`through an LLM with:${colors.reset}`);
+  } else {
+    console.log(`\n${colors.dim}Note: This score reflects the attack surface coverage of the target`);
+    console.log(`site. To test your actual agent's resilience, pipe page content`);
+    console.log(`through an LLM with:${colors.reset}`);
+  }
   console.log(`  ${colors.cyan}${wildAttackCommand(CLI_PREFIX)}${colors.reset}`);
   console.log(`${colors.dim}For static config scanning, use:${colors.reset}`);
   console.log(`  ${colors.cyan}${npxCitation('secure')}${colors.reset}`);

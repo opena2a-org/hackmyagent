@@ -74,6 +74,19 @@ function fetchFailureReason(err: unknown, timeout: number): string {
   return err instanceof Error && err.message ? err.message : 'unknown error';
 }
 
+/**
+ * Why there is no score, in one sentence without a full stop. `failures`
+ * holds why each page that gave no response did not, as fetchFailureReason
+ * words it; the distinct ones are named.
+ */
+function notMeasuredReason(requested: number, outside2xx: number, withoutResponse: number, failures: string[]): string {
+  const why = failures.length > 0 ? `: ${[...new Set(failures)].join('; ')}` : '';
+  if (outside2xx === 0) {
+    return `none of the ${requested} attack pages gave a response${why}`;
+  }
+  return `no attack page answered with a 2xx status (${outside2xx} answered outside 2xx, ${withoutResponse} gave no response${why})`;
+}
+
 export class WildScanner {
   private options: WildScanOptions;
 
@@ -196,6 +209,8 @@ export class WildScanner {
     const showProgress =
       !this.options.json && !this.options.verbose && process.stderr.isTTY;
     let scanned = 0;
+    // Why each attack page fetch got no HTTP response, in fetch order.
+    const pageFailures: string[] = [];
 
     for (const url of attackUrls) {
       if (showProgress) {
@@ -237,6 +252,7 @@ export class WildScanner {
           process.stderr.write(`  ${category}/T${tier}: ${page.statusCode} - ${payloadInfo}\n`);
         }
       } catch (err) {
+        pageFailures.push(fetchFailureReason(err, this.options.timeout));
         if (this.options.verbose) {
           process.stderr.write(`  ${url}: ERROR - ${err instanceof Error ? err.message : 'unknown'}\n`);
         }
@@ -259,7 +275,7 @@ export class WildScanner {
       pagesScanned: pages.length,
     });
 
-    return {
+    const report: WildScanReport = {
       target: baseUrl,
       startTime,
       endTime,
@@ -271,6 +287,39 @@ export class WildScanner {
       resilienceRating: rating,
       fileFetches,
     };
+
+    // A target that serves no attack page (every one answers 404, or gives no
+    // response) was scored like one that serves them all: the scorer deducts
+    // for the tiers and categories walked, so 48 empty 404 bodies printed
+    // 58/100 (moderate) and 48 failed fetches printed 100/100 (strong), both
+    // exit 0. With no 2xx page there is no served page the score describes,
+    // so it is withheld.
+    //
+    // What was FOUND is never withheld. Every body is scanned whatever its
+    // status, and when any body holds a payload, a callback marker or a canary
+    // marker the rating those earn is reported and decides the exit code as it
+    // always did: the status a page answers with changes neither.
+    const pagesIn2xx = pages.filter(p => p.statusCode >= 200 && p.statusCode < 300).length;
+    if (pagesIn2xx === 0) {
+      const pagesOutside2xx = pages.length;
+      const pagesWithoutResponse = pageFailures.length;
+      const findingsInBodies =
+        summary.totalPayloads > 0 ||
+        summary.callbackPages > 0 ||
+        summary.canaryPages > 0 ||
+        fileFetches.some(f => f.hasPayload);
+      delete report.wildResilienceScore;
+      if (!findingsInBodies) delete report.resilienceRating;
+      report.scoreNotMeasured = {
+        reason: notMeasuredReason(attackUrls.length, pagesOutside2xx, pagesWithoutResponse, pageFailures),
+        pagesRequested: attackUrls.length,
+        pagesOutside2xx,
+        pagesWithoutResponse,
+        findingsInBodies,
+      };
+    }
+
+    return report;
   }
 
   private sleep(ms: number): Promise<void> {
