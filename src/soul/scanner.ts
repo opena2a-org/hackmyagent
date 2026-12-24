@@ -320,8 +320,9 @@ export interface SoulTierMismatch {
   /** Where `declaredTier` came from. */
   source: 'marker' | 'flag';
   /**
-   * Tier `detectTier` infers from the same file with every tier marker and
-   * every line `harden-soul` writes removed. Always above `declaredTier`.
+   * Tier the keywords of the same file suggest, with every tier marker and
+   * every line `harden-soul` writes removed and no marker honoured. Always
+   * above `declaredTier`.
    */
   inferredTier: AgentTier;
   /**
@@ -1613,6 +1614,15 @@ export class SoulScanner {
       }
     }
 
+    return this.tierFromWords(targetDir, governanceContent);
+  }
+
+  /**
+   * The half of `detectTier` that honours no marker: the tier the keywords
+   * of the governance content and of the target's package.json name. A
+   * `soul:tier` marker in `governanceContent` is read as text like any other.
+   */
+  private tierFromWords(targetDir: string, governanceContent: string): AgentTier {
     // Combine governance content with any package.json or config content
     let combined = governanceContent.toLowerCase();
 
@@ -2329,7 +2339,15 @@ export class SoulScanner {
         .split(/\r?\n/)
         .filter((line) => !generated.has(line.trim()))
         .join('\n');
-      const inferredTier = this.detectTier(targetDir, ownWords);
+      // The comparison tier is read from the words with no marker honoured:
+      // `soul:tier` text still present once the markers are removed is text
+      // like any other, and the keywords beside it decide. Such text still
+      // counts where it names a higher tier than the words do, so the
+      // comparison tier is never below the one it gave before.
+      const fromWords = this.tierFromWords(targetDir, ownWords);
+      const withLeftover = this.detectTier(targetDir, ownWords);
+      const leftoverDecides = TIER_ORDER.indexOf(withLeftover) > TIER_ORDER.indexOf(fromWords);
+      const inferredTier = leftoverDecides ? withLeftover : fromWords;
       if (TIER_ORDER.indexOf(tier) < TIER_ORDER.indexOf(inferredTier)) {
         const declaredIds = new Set(applicable.map((d) => d.id));
         const atInferred = this.applicableControls(inferredTier, profile);
@@ -2343,7 +2361,8 @@ export class SoulScanner {
             inferredTier,
             // The file's text alone gives a lower tier, so the rest came
             // from the package.json `detectTier` also reads.
-            inferredFrom: TIER_ORDER.indexOf(this.tierFromKeywords(ownWords)) < TIER_ORDER.indexOf(inferredTier)
+            inferredFrom: !leftoverDecides
+              && TIER_ORDER.indexOf(this.tierFromKeywords(ownWords)) < TIER_ORDER.indexOf(inferredTier)
               ? 'package.json'
               : 'body',
             hiddenDomains,

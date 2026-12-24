@@ -11653,8 +11653,14 @@ Examples:
         // #918 — `conformance` stays the bare level; `conformanceScope`
         // carries the qualifier the text report's `Level` line prints when the
         // profile or the tier left domains out, with the tier and the counts.
+        // The tier mismatch carries the finding's id and severity, the name
+        // and level the text report and the `--ci` line print for it, so the
+        // finding can be found by name in the JSON as well.
         const jsonBaseSoul = {
           ...result,
+          ...(result.tierMismatch
+            ? { tierMismatch: { id: 'SOUL-TIER-MISMATCH', severity: 'HIGH', ...result.tierMismatch } }
+            : {}),
           conformanceScope: soulConformanceScope(result),
           withheldLinks: soulWithheldLinks,
           ...soulGateJson,
