@@ -711,11 +711,35 @@ class Canonicalizer {
     return out;
   }
 
-  /** A command substitution whose inside is `inner`, already canonical. */
+  /**
+   * A command substitution whose inside is `inner`, already canonical.
+   *
+   * `printf` with one quoted argument and no `%` in it prints that argument
+   * with its escapes resolved: `\xNN` and octal `\NNN` are read here. The
+   * result is used only when it is a literal `SUBSTITUTED_LITERAL_RE` allows,
+   * so an argument with any other escape, a blank or an operator in it is kept
+   * as written. `echo` is not read this way: a plain `echo` has no escapes.
+   */
   private pushSubstitution(atoms: Atom[], inner: string, quoted: boolean): void {
     const literal = SUBSTITUTED_LITERAL_RE.exec(inner);
-    if (literal !== null) pushText(atoms, literal[1], quoted);
-    else atoms.push({ k: 'raw', s: '$(' + inner + ')' });
+    if (literal !== null) {
+      pushText(atoms, literal[1], quoted);
+      return;
+    }
+    // An argument that begins with `-` is an option of `printf`, not its text.
+    const escaped = /^printf '([^'%-][^'%]*)'$/.exec(inner);
+    if (escaped !== null) {
+      const decoded = escaped[1].replace(/\\(?:x([0-9A-Fa-f]{2})|([0-7]{1,3}))/g, (_, hex?: string, octal?: string) =>
+        String.fromCharCode(hex !== undefined ? parseInt(hex, 16) : parseInt(octal ?? '', 8))
+      );
+      // A backslash left over is an escape not read here, and no literal holds one.
+      if (SUBSTITUTED_LITERAL_RE.exec('printf ' + decoded)?.[1] === decoded) {
+        // As quoted text: `$(..)=value` is no assignment, whatever the name decodes to.
+        pushText(atoms, decoded, true);
+        return;
+      }
+    }
+    atoms.push({ k: 'raw', s: '$(' + inner + ')' });
   }
 
   /** An expansion, with `this.i` on the `$`. `inQuotes`: inside `".."`. */
