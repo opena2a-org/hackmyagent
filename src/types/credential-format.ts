@@ -479,8 +479,8 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['[A-Za-z0-9+=_]{40,}'],
     surfaces: new Set<Surface>(['format-scan']),
     rationale:
-      'The anonymous fallback (credential-format.ts:978 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
-      'isCredibleEntropyBlob at credential-format.ts:1100. Deliberately confined to this module: ' +
+      'The anonymous fallback (credential-format.ts:985 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
+      'isCredibleEntropyBlob at credential-format.ts:1107. Deliberately confined to this module: ' +
       'it has no vendor name to report, so promoting it to the redactor or to ' +
       'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1793-1903) is an FP question nobody ' +
       'has measured.',
@@ -518,12 +518,19 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     label: 'Connection string with embedded credentials',
     source: '(?:postgres|mysql|mongodb|redis)://[^\\s\'"]+',
     guards: ['postgres://', 'mongodb://'],
+    // `source` is the REDACTOR's shape and stays wide: it removes the whole URL
+    // whether or not it carries a password. Detection (#538) is narrower and
+    // lives in `CONNECTION_STRING_PASSWORD_SOURCE`, over the same four schemes,
+    // so every URL the detector reports is one the redactor removes.
     surfaces: new Set<Surface>(['nanomind-redaction']),
     rationale:
-      'Redacted by defense-in-depth but detected by neither this module nor the canonical list. ' +
-      'Note the scheme sets already disagree: the redactor covers 4 schemes while ' +
-      'credential-context.ts:59 URL_CREDENTIAL_PATTERN covers 10 (adding postgresql, amqp, ' +
-      'rabbitmq, ftp, sftp, http, https), so six schemes are located and never redacted here.',
+      'Not in the vendor alternation and not in CANONICAL_CREDENTIAL_PATTERNS because it has no ' +
+      'vendor prefix: a URL is a credential only when its userinfo carries a password. ' +
+      '`findConnectionStringPassword` checks that in code, and credential-analyzer.ts reports each ' +
+      'hit as its own AST-CRED-003 finding beside whatever the format scan and the canonical list ' +
+      'report for the same file. Detection and redaction cover the same 4 schemes; ' +
+      'credential-context.ts:64 URL_CREDENTIAL_PATTERN locates 10 (adding postgresql, amqp, ' +
+      'rabbitmq, ftp, sftp, http, https) for its own finding.',
   },
 ];
 
@@ -1175,6 +1182,107 @@ function findCredibleWindowOffset(run: string): number | undefined {
     WINDOW_COUNT_BUCKETS[has + 1]++;
     if (has + 1 > max) max = has + 1;
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * Passwords in connection-string URLs (#538)
+ * ------------------------------------------------------------------ */
+
+/**
+ * A connection-string URL whose userinfo carries a password: the scheme, then
+ * a user name, a colon, the password, an at sign and the host. The user name
+ * may be empty (a Redis URL is often written with a password and no user).
+ *
+ * The schemes are the redactor's (`connection-string` above), on purpose: the
+ * redactor removes `<scheme>://` and every non-space byte after it, so a URL
+ * this pattern reports is always a URL the redactor removes whole. Adding a
+ * scheme here without adding it to the redactor makes the scanner confirm a
+ * password and then forward it.
+ *
+ * The match ends at the `@` and requires a host character after it, so the
+ * host itself is not part of the match.
+ *
+ * Linear. The user class excludes `:` and the password class excludes `@`, `/`
+ * and whitespace, so from each scheme the engine reads one run and backtracks
+ * at most that run; the next scheme occurrence carries `//`, which ends the
+ * run before it. A global scan therefore reads each byte a bounded number of
+ * times (`connection-string-password.test.ts` times 64 KiB of hostile input
+ * against 1 MiB).
+ */
+const CONNECTION_STRING_PASSWORD_SOURCE =
+  '(?:postgres|mysql|mongodb|redis)://[^\\s\'"/?#@:]*:[^\\s\'"/?#@]+@(?=[A-Za-z0-9[])';
+
+/**
+ * How much of a URL password must survive the drawn runs. The same small floor
+ * the URL-password check in `credential-context.ts` applies, so `hunter2` is a
+ * password and `****` (a mask in a document) is not.
+ */
+const MIN_URL_PASSWORD_CORE_CHARS = 2;
+
+/**
+ * A password that is a whole template reference rather than a value:
+ * `${DB_PASSWORD}`, `$DB_PASSWORD`, `$(cat secret)`, `{{password}}`,
+ * `<password>` or a Python `%(password)s` format field. Each of these is
+ * substituted before the URL is used, so the bytes in the file are a name,
+ * not a credential. Tested against the whole password, so a password that
+ * merely contains a `$` or a `<` is still reported.
+ */
+const URL_PASSWORD_REFERENCE =
+  /^(?:\$\{[^}]*\}|\$\([^)]*\)|\$[A-Za-z_][A-Za-z0-9_]*|\{\{[^}]*\}\}|<[^>]*>|%\([^)]*\)s)$/;
+
+/**
+ * The password of a `connectionStringPasswordPattern` match: the bytes between
+ * the first `:` of the userinfo and the closing `@`.
+ */
+export function connectionStringPasswordOf(matched: string): string | undefined {
+  const userStart = matched.indexOf('://') + 3;
+  const colon = matched.indexOf(':', userStart);
+  return colon < 0 ? undefined : matched.slice(colon + 1, -1);
+}
+
+/** A fresh global, case-insensitive matcher, so no caller shares `lastIndex`. */
+export function connectionStringPasswordPattern(): RegExp {
+  return new RegExp(CONNECTION_STRING_PASSWORD_SOURCE, 'gi');
+}
+
+/**
+ * True when a `connectionStringPasswordPattern` match carries a literal
+ * password: not a template reference and not a drawn mask.
+ */
+export function isLiteralConnectionStringPassword(matched: string): boolean {
+  const password = connectionStringPasswordOf(matched);
+  if (password === undefined) return false;
+  if (URL_PASSWORD_REFERENCE.test(password)) return false;
+  return !isVisualFiller(password, MIN_URL_PASSWORD_CORE_CHARS);
+}
+
+/**
+ * Every connection-string URL in `text` that carries a literal password, in
+ * order, each from its scheme through the `@`.
+ */
+export function findConnectionStringPasswords(
+  text: string,
+): Array<{ value: string; index: number }> {
+  const hits: Array<{ value: string; index: number }> = [];
+  const re = connectionStringPasswordPattern();
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    if (isLiteralConnectionStringPassword(m[0])) hits.push({ value: m[0], index: m.index });
+  }
+  return hits;
+}
+
+/**
+ * The leftmost connection-string URL in `text` that carries a literal
+ * password, from its scheme through the `@`, or undefined.
+ */
+export function findConnectionStringPassword(
+  text: string,
+): { value: string; index: number } | undefined {
+  const re = connectionStringPasswordPattern();
+  for (let m = re.exec(text); m !== null; m = re.exec(text)) {
+    if (isLiteralConnectionStringPassword(m[0])) return { value: m[0], index: m.index };
+  }
+  return undefined;
 }
 
 /* ------------------------------------------------------------------ *

@@ -12,7 +12,10 @@
  * The tier: a document keeps its `AST-CRED-*` findings only when its raw bytes
  * carry at least one anchored vendor credential (`anchoredVendorAlternation`)
  * whose body is not a placeholder. Otherwise every `AST-CRED-*` finding on the
- * file is dropped. Findings from the other families are untouched.
+ * file is dropped, but for one: the finding for a password in a
+ * connection-string URL (#538, `CONNECTION_STRING_PASSWORD_FINDING`), which is
+ * identified by the URL's structure and not by entropy, is kept in every
+ * document. Findings from the other families are untouched.
  *
  * KNOWN GAP, disclosed: a prefix-free secret (a bare 40-character hex value
  * after `API_SECRET=`) in one of these six documents is not reported, while the
@@ -24,6 +27,7 @@
  */
 
 import type { ASTFinding } from './analyzers/capability-analyzer.js';
+import { CONNECTION_STRING_PASSWORD_FINDING } from './analyzers/capability-analyzer.js';
 import { anchoredVendorAlternation, matchVendorPrefix } from '../types/credential-format.js';
 
 /**
@@ -86,10 +90,13 @@ export function hasNonPlaceholderVendorCredential(content: string): boolean {
 /**
  * Apply the vendor tier to one document's findings: keep them all when the
  * document carries a non-placeholder vendor credential, otherwise drop its
- * `AST-CRED-*` findings and keep the rest.
+ * `AST-CRED-*` findings, but for those of a connection-string password, and
+ * keep the rest.
  */
 export function applyDocumentVendorTier(findings: ASTFinding[], content: string): ASTFinding[] {
   if (!findings.some((f) => f.checkId.startsWith('AST-CRED-'))) return findings;
   if (hasNonPlaceholderVendorCredential(content)) return findings;
-  return findings.filter((f) => !f.checkId.startsWith('AST-CRED-'));
+  return findings.filter(
+    (f) => !f.checkId.startsWith('AST-CRED-') || f[CONNECTION_STRING_PASSWORD_FINDING] === true,
+  );
 }

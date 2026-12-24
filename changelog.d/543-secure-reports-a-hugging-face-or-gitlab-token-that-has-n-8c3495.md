@@ -22,6 +22,5 @@ breaking: true
   `hf_hub_download` and other
   `huggingface_hub` names are not reported.
 - The signal added is the vendor prefix. Key-name assignments such as
-  `DB_PASSWORD = "..."` and passwords inside connection strings (#538) are
-  still not detected, so a clean result is not yet evidence that no credential
-  is present.
+  `DB_PASSWORD = "..."` are still not detected, so a clean result is not yet
+  evidence that no credential is present.

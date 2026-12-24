@@ -2,12 +2,13 @@
 Scanning .../insecure-library...
 
 Discovering assembly components...
+NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
 Verifying applied fixes...
 
   insecure-library-example  v1.0.0 · library · 3 files analyzed
-  2 high-severity issues found
+  1 critical issue found
 
-  Security  ━━━━━━━━━━━━━━━━━━━━ 69/100  (score capped from 78 to 69 — verdict is fail-direction)
+  Security  ━━━━━━━━━━━━━━━━━━━━ 66/100
 
   ── Observations ────────────────────────────────────────────
   Surfaces    library · 3 semantic artifacts · all 3 artifacts reached 2 of 7 analyzer families
@@ -15,18 +16,21 @@ Verifying applied fixes...
   Coverage    17 of 25 categories examined · 8 unexamined (read no file) · 36 checks reported an absent mitigation (not shown)
   Unexamined  A2A, capabilities, governance, heartbeat, lifecycle, MCP, prompt, skill
   Unresolved  sandbox
-  Categories  credentials (2 high) · supply-chain (1 medium) · 14 others clear
-  Verdict     Not safe as-is. Password embedded in URL in .env:4 + 2 more. Fix, then rescan.
+  Categories  credentials (1 critical, 2 high) · supply-chain (1 medium) · 14 others clear
+  Verdict     Not safe to ship. Hardcoded Secret Detected in .env:4 + 3 more. Fix before using in production.
 
 
   ── Findings ────────────────────────────────────────────────
-  2 high  1 medium
+  1 critical  2 high  1 medium
 
-  │ HIGH  Password embedded in URL
+  │ CRITICAL  Hardcoded Secret Detected
   │ .env:4
-  │ URL-embedded credentials are logged by proxies, shell history, and process listings. They bypass .env file protections and are easily leaked in stack traces.
+  │ Critical in this context because this env_file may influence agent behavior or data handling. Hardcoded credentials are exposed through version control, build artifacts, prompt injection that extracts artifact content, and log aggregation. This artifact has no inline governance constraints, amplifying the risk of this finding.
   │ Verify: sed -n '4p' .../insecure-library/.env
   │ Fix: npx opena2a-cli protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.
+  │      After encrypting: rotate the credential immediately (the old value may be in git history).
+  │
+  │      Verify: hackmyagent secure .
   │
   │ ━━ Why the Secretless vault ━━ (shown once per scan)
   │
@@ -40,6 +44,13 @@ Verifying applied fixes...
   │ replaces credential lines with vault references. Existing app code keeps
   │ working — credentials still resolve at runtime via the vault adapter.
 
+  │ HIGH  Password embedded in URL
+  │ .env:4
+  │ URL-embedded credentials are logged by proxies, shell history, and process listings. They bypass .env file protections and are easily leaked in stack traces.
+  │ Verify: sed -n '4p' .../insecure-library/.env
+  │ Fix: npx opena2a-cli protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.
+  │ (Why Secretless: see above)
+
   │ HIGH  Hardcoded secret in config
   │ .env:5
   │ .env files with hardcoded secrets should be gitignored. If this file is committed, the secret is exposed in version control history.
@@ -50,7 +61,7 @@ Verifying applied fixes...
   │ package-lock.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
 
-  Path forward: 69 -> 94 by fixing 2 high
+  Path forward: 66 -> 97 by fixing 1 critical + 2 high
 
   ── Next Steps ─────────────────────────────────────────────────
   Protect credentials:  npx opena2a-cli protect .
@@ -64,7 +75,7 @@ Fixed 2 issues (2 verified):
     → Changed permissions to 600
   ✓✓ [GIT-002] .gitignore - Incomplete .gitignore
 
-2 remaining issues have fix guidance. Run `hackmyagent fix-all` to apply all available fixes.
+3 remaining issues have fix guidance. Run `hackmyagent fix-all` to apply all available fixes.
 
 Backup created: ~/.opena2a/backups/<directory>/<run>
   It holds a copy of each file a fix changed, taken just before the change, so it can hold a credential a fix removed. A file whose only change was its mode, such as a `.env` the permissions fix narrowed, is not copied: the backup records the mode it had. It is outside the scanned directory, so later scans do not report it, and deleting the scanned directory does not delete it. It stays until you delete it or `hackmyagent rollback` restores from it.

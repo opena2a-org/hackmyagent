@@ -57,7 +57,7 @@ import type { IntegrityStatus } from './security/integrity-verifier.js';
 
 import { SemanticCompiler, extractDeclaredConstraints } from './compiler/semantic-compiler.js';
 import type { Constraint } from './types.js';
-import { analyzeCapabilities } from './analyzers/capability-analyzer.js';
+import { analyzeCapabilities, CONNECTION_STRING_PASSWORD_FINDING } from './analyzers/capability-analyzer.js';
 import { analyzeCredentials } from './analyzers/credential-analyzer.js';
 import { analyzeGovernance } from './analyzers/governance-analyzer.js';
 import { analyzeScope } from './analyzers/scope-analyzer.js';
@@ -1064,6 +1064,11 @@ function runCodeAnalyzers(
  */
 function rollupSuffix(f: ASTFinding): string {
   if (f.attackClass !== 'CRED-HARDCODED') return '';
+  // #538: a connection-string password is keyed apart from the other secrets of
+  // its line, so its finding is added to the report and never becomes the
+  // representative that another secret on that line is folded into. The key of
+  // every other finding is what it was.
+  if (f[CONNECTION_STRING_PASSWORD_FINDING]) return `\x00${f.line ?? ''}\x00connection-string`;
   return `\x00${f.line ?? ''}`;
 }
 
