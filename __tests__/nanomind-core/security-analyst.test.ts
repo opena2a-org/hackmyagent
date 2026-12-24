@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, Server, Socket } from 'node:net';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tempDir } from '../helpers/temp-dir';
@@ -294,13 +294,14 @@ describe('security-analyst — installed, stopped', () => {
   async function setupWritingTo(
     lines: string[],
     install: Parameters<typeof setupAnalystModel>[1],
+    setup: typeof setupAnalystModel = setupAnalystModel,
   ): Promise<boolean> {
     const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: string | Uint8Array) => {
       lines.push(String(chunk));
       return true;
     });
     try {
-      return await setupAnalystModel(/* quiet */ false, install);
+      return await setup(/* quiet */ false, install);
     } finally {
       spy.mockRestore();
     }
@@ -325,6 +326,43 @@ describe('security-analyst — installed, stopped', () => {
     expect(out).toContain('Start it: nanomind-analyst start\n');
     expect(out).toContain('Verify:   hackmyagent nanomind status\n');
     expect(out).not.toContain('Running: nanomind-analyst install');
+  });
+
+  it('the installed-and-stopped message cites HMA_CLI_PREFIX', async () => {
+    const agentSocketPath = stoppedSocket();
+    const originalPrefix = process.env.HMA_CLI_PREFIX;
+    const lines: string[] = [];
+    // The prefix is resolved when its module loads, so load a fresh copy.
+    process.env.HMA_CLI_PREFIX = 'opena2a';
+    vi.resetModules();
+    try {
+      const fresh = await import('../../src/nanomind-core/inference/security-analyst');
+      const result = await setupWritingTo(
+        lines,
+        { platform: 'darwin', homeDir: installedHome(), agentSocketPath },
+        fresh.setupAnalystModel,
+      );
+      expect(result).toBe(false);
+    } finally {
+      if (originalPrefix === undefined) delete process.env.HMA_CLI_PREFIX;
+      else process.env.HMA_CLI_PREFIX = originalPrefix;
+      vi.resetModules();
+    }
+    const out = lines.join('');
+
+    expect(out).toContain('Verify:   opena2a nanomind status\n');
+    expect(out).not.toContain('hackmyagent nanomind status');
+  });
+
+  // Two of the three messages print only on macOS, so the source is read here.
+  it('security-analyst.ts holds no hardcoded hackmyagent nanomind status', () => {
+    const source = readFileSync(
+      join(__dirname, '../../src/nanomind-core/inference/security-analyst.ts'),
+      'utf8',
+    );
+
+    expect(source).not.toContain('hackmyagent nanomind status');
+    expect(source.match(/\$\{CLI_PREFIX\} nanomind status/g)).toHaveLength(3);
   });
 
   it('setup does not give install instructions when the installer is not on PATH', async () => {
