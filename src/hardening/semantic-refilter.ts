@@ -4,6 +4,7 @@
  * contract it depends on can be tested in-process (#427).
  */
 
+import { isWithheldFailure } from './scanner';
 import type { HardeningScanner } from './scanner';
 import type { ScanResult, SecurityFindingDraft } from './security-check';
 import { summarizeSuppressed } from '../ui/verdict-band';
@@ -38,7 +39,20 @@ export async function refilterAfterSemanticMerge(
   targetDir: string,
 ): Promise<void> {
   const postMerge = result.allFindings || result.findings || [];
-  const refiltered = await scanner.reapplyIgnoreFilters(postMerge, targetDir, result.projectType || 'library');
+  // #426 — the entries are applied to what could be reported. A failed finding
+  // the scan withheld on its own (no file, or a check outside the project
+  // type) is already accounted for in `coverage`, which is built inside the
+  // scan; no entry set it aside, so none removes it from `allFindings` or
+  // marks it. Without this a path rule for `app.log` on a library took the
+  // failing LOG-003 record off `allFindings` while `outOfScope` stayed empty
+  // and the rule read `matched: 0`.
+  const scanProjectType = result.projectType || 'library';
+  const withheldByScan = new Set(postMerge.filter((f) => isWithheldFailure(f, scanProjectType)));
+  const kept = new Set(await scanner.reapplyIgnoreFilters(
+    postMerge.filter((f) => !withheldByScan.has(f)), targetDir, scanProjectType,
+  ));
+  // In the order of `postMerge`, as before.
+  const refiltered = postMerge.filter((f) => withheldByScan.has(f) || kept.has(f));
   // #450 — the semantic layer produces findings the scan pass never saw,
   // so this call can narrow scope where `scanInner` did not. Take the
   // wider of the two records rather than the later one, or a narrowing
