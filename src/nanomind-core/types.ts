@@ -238,6 +238,13 @@ export interface RiskSurface {
    * is recorded at the point of the match instead, where it is exact.
    */
   offset?: number;
+  /**
+   * Length, in characters, of the matched value at `offset`, where the
+   * producer recorded one. Like `offset` it carries no part of the value: it
+   * says where the value ends, so a consumer holding the artifact can name the
+   * exact bytes the scan reported and keep them out of every finding.
+   */
+  length?: number;
   /** How to mitigate */
   mitigation?: string;
 }

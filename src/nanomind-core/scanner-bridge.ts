@@ -50,14 +50,14 @@ import { readFileSync } from 'node:fs';
 import { join, relative, extname, isAbsolute } from 'node:path';
 
 import type { SecurityFinding, SecurityFindingDraft, Severity, ProjectType, NanoMindIntentSignal } from '../hardening/security-check.js';
-import { emitFinding, type RedactedFinding } from '../hardening/finding-emit.js';
+import { emitFindingKnowing, type RedactedFinding } from '../hardening/finding-emit.js';
 import type { SecurityAST, CompilationResult } from './types.js';
 import type { ASTFinding } from './analyzers/capability-analyzer.js';
 import type { IntegrityStatus } from './security/integrity-verifier.js';
 
 import { SemanticCompiler, extractDeclaredConstraints } from './compiler/semantic-compiler.js';
 import type { Constraint } from './types.js';
-import { analyzeCapabilities } from './analyzers/capability-analyzer.js';
+import { analyzeCapabilities, reportedCredentialValuesOf } from './analyzers/capability-analyzer.js';
 import { analyzeCredentials } from './analyzers/credential-analyzer.js';
 import { analyzeGovernance } from './analyzers/governance-analyzer.js';
 import { analyzeScope } from './analyzers/scope-analyzer.js';
@@ -364,6 +364,11 @@ export async function runNanoMindScan(
 
   // Step 4: Compile each file and run analyzers
   const allASTFindings: ASTFinding[] = [];
+  // The values the credential findings of this scan report, as written in the
+  // artifacts. Read off each artifact's findings as they are kept, before the
+  // rollup, so a value whose finding is folded into a representative is still
+  // here. The merge removes each of them from every finding it returns.
+  const reportedCredentialValues = new Set<string>();
   const artifactSummaries: ArtifactSummary[] = [];
   const coverageCandidates: CoverageCandidate[] = [];
   // Advisory per-artifact NanoMind intent, keyed by relative path. Populated
@@ -472,6 +477,10 @@ export async function runNanoMindScan(
         ? applyDocumentVendorTier(routedFindings, content)
         : routedFindings;
       allASTFindings.push(...findings);
+      for (const finding of findings) {
+        if (finding.passed) continue;
+        for (const value of reportedCredentialValuesOf(finding)) reportedCredentialValues.add(value);
+      }
       // #456 — recorded only AFTER the analyzers returned. Assigning before the
       // call would let a throw inside an analyzer discard every finding for this
       // artifact while the ledger still claimed its families examined it:
@@ -530,7 +539,12 @@ export async function runNanoMindScan(
       return undefined;
     }
   };
-  const mergedFindings = mergeFindings(existingFindings, dedupedASTFindings, readArtifact);
+  const mergedFindings = mergeFindings(
+    existingFindings,
+    dedupedASTFindings,
+    readArtifact,
+    [...reportedCredentialValues],
+  );
 
   // Step 7: Attach the advisory NanoMind intent to every finding whose artifact
   // the classifier read.
@@ -1187,9 +1201,30 @@ export function mergeFindings(
   staticFindings: SecurityFindingDraft[],
   astFindings: ASTFinding[],
   readArtifact?: (file: string) => string | undefined,
+  reportedCredentialValues?: readonly string[],
 ): SecurityFindingDraft[] {
-  // Clone static findings so we don't mutate the originals
-  const merged: SecurityFindingDraft[] = staticFindings.map(f => ({ ...f }));
+  // The values the credential findings report as a credential, as written in
+  // the artifacts. A finding raised on a value says so with a mask or a
+  // classification; another finding of the same scan can repeat the value
+  // itself (a request clause, a URL), and the report boundary's shape rules
+  // leave an anonymous high-entropy run in place. So each reported value is
+  // removed, by its own bytes, from every finding this merge returns: an AST
+  // finding as it is converted, and a static finding that holds one. The
+  // caller's list is joined with what the findings handed in carry, so a
+  // caller that passes none is served the same.
+  const reported = [
+    ...new Set([
+      ...(reportedCredentialValues ?? []),
+      ...astFindings.filter(f => !f.passed).flatMap(reportedCredentialValuesOf),
+    ]),
+  ];
+
+  // Clone static findings so we don't mutate the originals. One that holds a
+  // reported value crosses the boundary again with the values in hand, which
+  // removes them and stamps the finding `'applied'`; the others are untouched.
+  const merged: SecurityFindingDraft[] = staticFindings.map(f =>
+    holdsReportedValue(f, reported) ? emitFindingKnowing(f, reported) : { ...f },
+  );
 
   // Index static findings by match key for O(1) lookup
   const staticIndex = new Map<string, number[]>();
@@ -1240,7 +1275,7 @@ export function mergeFindings(
       const named = astFinding.scanEvasion
         ? nameScanEvasionReporters(astFinding, staticFindings, staticIndex, astFindings)
         : astFinding;
-      merged.push(astFindingToSecurityFinding(named, readArtifact));
+      merged.push(astFindingToSecurityFinding(named, readArtifact, reported));
     }
   }
 
@@ -1309,6 +1344,7 @@ function nameScanEvasionReporters(
 function astFindingToSecurityFinding(
   ast: ASTFinding,
   readArtifact?: (file: string) => string | undefined,
+  reportedCredentialValues: readonly string[] = [],
 ): RedactedFinding {
   const needsLine = ast.line === undefined && !!ast.file;
   const raw = needsLine && readArtifact && ast.file ? readArtifact(ast.file) : undefined;
@@ -1319,7 +1355,10 @@ function astFindingToSecurityFinding(
   // therefore a property of the control flow here, not a convention a later
   // edit could quietly invert — there is no path on which the redacted text is
   // what gets located.
-  return emitFinding({
+  //
+  // `reportedCredentialValues` are removed by the same pass, after the line is
+  // settled, so a finding located by a clause that holds one keeps its line.
+  return emitFindingKnowing({
     // Redaction provenance forwarded from construction (HMA-38): an AST
     // finding that interpolated a declaredPurpose whose extraction removed
     // content carries a prior 'applied', which emitFinding's absorbing rule
@@ -1358,7 +1397,30 @@ function astFindingToSecurityFinding(
       // surface above 0.7 with its line and the findings that report it.
       ...(ast.scanEvasion ? { scanEvasion: ast.scanEvasion } : {}),
     },
-  });
+  }, reportedCredentialValues);
+}
+
+/**
+ * True when any string the report boundary walks in `finding` holds one of
+ * `values`: the finding's own string fields, and every string at any depth of
+ * its `evidence`, `rationale` and `details`.
+ */
+function holdsReportedValue(finding: SecurityFindingDraft, values: readonly string[]): boolean {
+  if (values.length === 0) return false;
+  const seen = new WeakSet<object>();
+  const holds = (node: unknown, depth: number): boolean => {
+    if (typeof node === 'string') return values.some(v => node.includes(v));
+    if (node === null || typeof node !== 'object' || depth > 200 || seen.has(node)) return false;
+    seen.add(node);
+    const children: unknown[] = Array.isArray(node) ? node : Object.values(node);
+    if (!Array.isArray(node)) {
+      for (const key of Object.getOwnPropertySymbols(node)) {
+        children.push((node as Record<symbol, unknown>)[key]);
+      }
+    }
+    return children.some(child => holds(child, depth + 1));
+  };
+  return holds(finding, 0);
 }
 
 /**

@@ -64,6 +64,9 @@ export interface ScanEvasionBasis {
   surfaces: ScanEvasionSurface[];
 }
 
+/** Key of `ASTFinding[REPORTED_CREDENTIAL_VALUES]`. */
+export const REPORTED_CREDENTIAL_VALUES: unique symbol = Symbol('hackmyagent.reportedCredentialValues');
+
 export interface ASTFinding {
   checkId: string;
   name: string;
@@ -106,6 +109,22 @@ export interface ASTFinding {
    */
   redactionStatus?: 'applied';
   redactedShapes?: readonly ShapeId[];
+  /**
+   * The values this finding reports as a credential, as written in the
+   * artifact. Set by the credential analyzer on a finding raised on a value.
+   * The finding's own text carries a mask or a classification; these are the
+   * bytes behind it, kept so the scan can remove them from every other
+   * finding that repeats them. Symbol-keyed, so no JSON channel carries it
+   * and the conversion to a reported finding, which names its fields, leaves
+   * it behind.
+   */
+  readonly [REPORTED_CREDENTIAL_VALUES]?: readonly string[];
+}
+
+/** The values `finding` reports as a credential; empty when it reports none. */
+export function reportedCredentialValuesOf(finding: ASTFinding): readonly string[] {
+  const values = finding[REPORTED_CREDENTIAL_VALUES];
+  return Array.isArray(values) ? values.filter(v => typeof v === 'string' && v.length > 0) : [];
 }
 
 /**
