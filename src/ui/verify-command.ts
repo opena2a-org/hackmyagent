@@ -40,7 +40,25 @@ export interface VerifyCommandInput {
   evidence?: Evidence;
   /** #536 — the commit `file` is read at, for a finding from git history. */
   commit?: string;
+  /** Selects the `test -e` form for the two checks in `ABSENT_FILE_CHECKS`. */
+  checkId?: string;
 }
+
+/**
+ * The checks whose failing record names, as `file`, the path their fix would
+ * create, and carries no line because that path is absent by construction.
+ * The value is the name the scanner itself writes for that path
+ * (`checkDependencySecurity`, `checkSandboxing`); it is the only text put
+ * inside the double quotes of the command, so nothing from the record reaches
+ * a place where the shell would expand it.
+ *
+ * Keyed on the exact check id. Every other record with no line, GIT-001
+ * included, still gets no Verify.
+ */
+const ABSENT_FILE_CHECKS: ReadonlyMap<string, string> = new Map([
+  ['DEP-001', 'package-lock.json'],
+  ['SANDBOX-001', 'Dockerfile'],
+]);
 
 /**
  * POSIX shell-escape a path for interpolation into a single-quoted command.
@@ -59,9 +77,26 @@ function isUsableLine(line: number | undefined): line is number {
 }
 
 /**
+ * The path operand of a Verify, quoted. With a scan root the path is joined
+ * onto it and rendered through `citationPath`; a root that cannot be named
+ * falls back to the target-relative form (see `generateVerifyCommand`).
+ * `undefined` when the finding's own path cannot be written as an operand.
+ */
+function verifyOperand(file: string, scanRoot: string | undefined): string | undefined {
+  if (scanRoot === undefined) return shellEscapePath(file);
+
+  const shown = isAbsolute(file) ? file : join(scanRoot, file);
+  // Rootful first; on a root that cannot be named, the target-relative form.
+  // Both go through `citationPath`, so the finding's own path is held to the
+  // same test either way — only the root is allowed to drop out.
+  return citationPath(shown) ?? citationPath(file) ?? undefined;
+}
+
+/**
  * Generate a "Verify:" shell command for a finding. Returns `undefined`
  * when no data-driven Verify is possible (no file, or no line from either
- * evidence or the legacy `line` field).
+ * evidence or the legacy `line` field, unless the record is one of
+ * `ABSENT_FILE_CHECKS`).
  *
  * Order of precedence for the line number:
  *   1. `evidence.lines[0].n` (or the equivalent for absence/mixed shapes)
@@ -98,7 +133,9 @@ function isUsableLine(line: number | undefined): line is number {
  * fallback cannot be worse than the previous behaviour. The finding's own path
  * keeps the stronger `citationPath` test on both branches.
  *
- * NO LINE, NO VERIFY — ON EVERY PATH, WITH OR WITHOUT A ROOT. An earlier
+ * NO LINE, NO `sed` — ON EVERY PATH, WITH OR WITHOUT A ROOT. The one command
+ * a record with no line can get is `absentFileVerifyCommand`'s, for the two
+ * checks whose trigger is that a path does not exist. An earlier
  * revision of the #286 fix degraded the rootful path to `cat <path>` on the
  * theory that a weaker citation beats a silent omission. It does not. Measured
  * on `test/hma`, that branch rendered
@@ -125,24 +162,36 @@ export function generateVerifyCommand(
   if (!f.file) return undefined;
 
   const line = firstLineFromEvidence(f.evidence) ?? f.line;
-  if (!isUsableLine(line)) return undefined;
+  if (!isUsableLine(line)) return absentFileVerifyCommand(f, scanRoot);
 
   if (f.commit !== undefined) return historyVerifyCommand(f.commit, f.file, line, scanRoot);
 
-  if (scanRoot === undefined) {
-    const quoted = shellEscapePath(f.file);
-    if (!quoted) return undefined;
-    return `sed -n '${line}p' ${quoted}`;
-  }
-
-  const shown = isAbsolute(f.file) ? f.file : join(scanRoot, f.file);
-  // Rootful first; on a root that cannot be named, the target-relative form.
-  // Both go through `citationPath`, so the finding's own path is held to the
-  // same test either way — only the root is allowed to drop out.
-  const quoted = citationPath(shown) ?? citationPath(f.file);
+  const quoted = verifyOperand(f.file, scanRoot);
   if (!quoted) return undefined;
 
   return `sed -n '${line}p' ${quoted}`;
+}
+
+/**
+ * The Verify for a record of `ABSENT_FILE_CHECKS` with no line: the trigger
+ * is that the named path does not exist, so the command tests exactly that
+ * and prints `<name> absent` when it holds. It reads no file content.
+ *
+ * A record read from a commit gets none: the path would be tested in the
+ * working tree, which is not where the record was read.
+ */
+function absentFileVerifyCommand(
+  f: VerifyCommandInput,
+  scanRoot: string | undefined,
+): string | undefined {
+  if (!f.file || f.commit !== undefined || f.checkId === undefined) return undefined;
+  const name = ABSENT_FILE_CHECKS.get(f.checkId);
+  if (name === undefined) return undefined;
+
+  const quoted = verifyOperand(f.file, scanRoot);
+  if (!quoted) return undefined;
+
+  return `test -e ${quoted} || echo "${name} absent"`;
 }
 
 /**
