@@ -5,6 +5,10 @@
 // repository — a planning or review-round tag, a named or dated audit, a brief,
 // a ledger kept elsewhere, a role's ruling or seat — and no walked file may
 // carry one (#937).
+//
+// The test tree alone is held to two more shapes: a priority tag and an audit
+// follow-up that names no audit. Released CHANGELOG.md entries still carry the
+// tag, so that second walk reads `__tests__` only.
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -51,10 +55,20 @@ const SHAPES: ReadonlyArray<{ what: string; expression: RegExp; example: string 
   { what: 'a numbered plan item', expression: /\(PR \d+, \d+/, example: 'without the fixes (PR 1, 2, A)' },
 ];
 
-function hits(text: string): string[] {
+// Shapes only the test tree is held to.
+const TEST_TREE_SHAPES: ReadonlyArray<{ what: string; expression: RegExp; example: string }> = [
+  { what: 'a priority tag', expression: /\bP\d-\d+\b/, example: "describe('the gate (oracle P0-1)', () => {});" },
+  {
+    what: 'an unnamed audit follow-up',
+    expression: /\baudit follow-up\b/i,
+    example: '// the fix (audit follow-up to #220)',
+  },
+];
+
+function hits(text: string, shapes: typeof SHAPES = SHAPES): string[] {
   const found: string[] = [];
   text.split('\n').forEach((line, index) => {
-    for (const shape of SHAPES) {
+    for (const shape of shapes) {
       if (shape.expression.test(line)) found.push(`${index + 1}: ${shape.what}: ${line.trim()}`);
     }
   });
@@ -62,7 +76,7 @@ function hits(text: string): string[] {
 }
 
 // Every regular file under the roots, as repository-relative paths, sorted.
-function walk(): string[] {
+function walk(roots: readonly string[] = ROOTS): string[] {
   const files: string[] = [];
   const visit = (abs: string): void => {
     const stat = fs.statSync(abs);
@@ -72,7 +86,7 @@ function walk(): string[] {
     }
     if (stat.isFile()) files.push(path.relative(REPO_ROOT, abs).split(path.sep).join('/'));
   };
-  for (const root of ROOTS) visit(path.join(REPO_ROOT, root));
+  for (const root of roots) visit(path.join(REPO_ROOT, root));
   return files;
 }
 
@@ -114,6 +128,34 @@ describe('CHANGELOG.md and the tests cite public issues, not planning documents 
       const buf = fs.readFileSync(path.join(REPO_ROOT, rel));
       if (buf.subarray(0, 8000).includes(0)) continue;
       for (const hit of hits(buf.toString('utf8'))) problems.push(`${rel}:${hit}`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('no test file carries a priority tag or an unnamed audit follow-up', () => {
+    for (const shape of TEST_TREE_SHAPES) {
+      expect(hits(shape.example, TEST_TREE_SHAPES).map((h) => h.split(': ')[1])).toContain(shape.what);
+    }
+    expect(
+      hits(
+        [
+          "describe('the single-file target (follow-up to #220)', () => {});",
+          'the dependency audit advisories in the lockfile (#888)',
+          '__tests__/fixtures/ast-cred-003-prose/P5-control.gitleaks.toml',
+          'a P1 finding carried into the release record',
+        ].join('\n'),
+        TEST_TREE_SHAPES,
+      ),
+    ).toEqual([]);
+
+    const files = walk(['__tests__']);
+    expect(files).toContain(SELF_PATH);
+    expect(files.length).toBeGreaterThan(1);
+    const problems: string[] = [];
+    for (const rel of files) {
+      if (rel === SELF_PATH) continue;
+      const text = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+      for (const hit of hits(text, TEST_TREE_SHAPES)) problems.push(`${rel}:${hit}`);
     }
     expect(problems).toEqual([]);
   });
