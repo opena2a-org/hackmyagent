@@ -37,6 +37,7 @@ export interface HiddenRun {
 const TAG_FIRST = 0xe0020;
 const TAG_LAST = 0xe007e;
 const TAG_OFFSET = 0xe0000;
+const CANCEL_TAG = 0xe007f;
 
 /** Zero width space, non-joiner, joiner, word joiner, and U+FEFF. All BMP. */
 const ZERO_WIDTH = new Set([0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]);
@@ -65,18 +66,22 @@ function decodeBits(text: string, start: number, end: number, one: number): stri
  * Every run of hidden code points in `text` that one of the two encodings can
  * read, with its candidate decodings. One linear pass over the code points.
  *
- * A tag run is a maximal sequence of U+E0020-U+E007E; U+E0001 and U+E007F
- * (language tag, cancel tag) and every other character end it. A zero-width
- * run is a maximal sequence of the five characters in ZERO_WIDTH, decoded only
- * when it is at least 8 long and uses exactly two of them.
+ * A tag run is a maximal sequence of U+E0020-U+E007E, read across any
+ * ZERO_WIDTH characters and U+E007F (cancel tag) between them; U+E0001
+ * (language tag) and every other character end it. A zero-width run is a
+ * maximal sequence of the five characters in ZERO_WIDTH, decoded only when it
+ * is at least 8 long and uses exactly two of them. It is decoded inside a tag
+ * run as anywhere else. Runs are returned in the order they start.
  */
 export function hiddenRuns(text: string): HiddenRun[] {
   const runs: HiddenRun[] = [];
   let tag = '';
+  let tagRun: HiddenRun | undefined;
   let zwStart = -1;
 
   const endTagRun = () => {
-    if (tag.length > 0) runs.push({ encoding: 'tag-characters', decodings: [tag] });
+    if (tagRun) tagRun.decodings.push(tag);
+    tagRun = undefined;
     tag = '';
   };
   const endZeroWidthRun = (end: number) => {
@@ -100,10 +105,16 @@ export function hiddenRuns(text: string): HiddenRun[] {
     const width = cp > 0xffff ? 2 : 1;
     if (cp >= TAG_FIRST && cp <= TAG_LAST) {
       endZeroWidthRun(i);
+      if (!tagRun) {
+        // Listed where it starts, ahead of any zero-width run inside it.
+        tagRun = { encoding: 'tag-characters', decodings: [] };
+        runs.push(tagRun);
+      }
       tag += String.fromCharCode(cp - TAG_OFFSET);
     } else if (ZERO_WIDTH.has(cp)) {
-      endTagRun();
       if (zwStart < 0) zwStart = i;
+    } else if (cp === CANCEL_TAG) {
+      endZeroWidthRun(i);
     } else {
       endTagRun();
       endZeroWidthRun(i);
