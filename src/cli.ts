@@ -9,7 +9,7 @@
 // QUARANTINE (exit 3), not as a module-resolution crash (#1110).
 import { startupIntegrity } from './startup-integrity';
 import { Command } from 'commander';
-import { UsageExitCommand } from './cli-usage-exit';
+import { UsageExitCommand, unknownCommandLineWithoutHelp } from './cli-usage-exit';
 import { scanScoreCapNote } from './scanner/external-scanner';
 import {
   VERSION,
@@ -16842,8 +16842,14 @@ async function checkNpmPackage(
     process.exit(0); // exit-no-event(pre-action/L003): runs before any command action arms telemetry
   }
 
+  // #1111 — a name that is no command, typed with --help or -h, is refused as
+  // it is without the flag: Commander would otherwise answer the flag first,
+  // print the top-level help and exit 0.
+  const refusedLine = unknownCommandLineWithoutHelp(program, argvForParse.slice(2));
+  const argvToParse = refusedLine ? [...argvForParse.slice(0, 2), ...refusedLine] : argvForParse;
+
   try {
-    await program.parseAsync(argvForParse);
+    await program.parseAsync(argvToParse);
   } catch (err) {
     // Fire an error event for the in-flight subcommand, then re-throw so
     // commander's existing exit-code propagation runs.

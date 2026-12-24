@@ -36,3 +36,46 @@ export class UsageExitCommand extends Command {
     return super.error(message, errorOptions);
   }
 }
+
+/** Commander reads a token as an option when it starts with a dash and has more after it. */
+function isOptionToken(token: string): boolean {
+  return token.length > 1 && token.startsWith('-');
+}
+
+function isHelpFlag(token: string): boolean {
+  return token === '--help' || token === '-h';
+}
+
+/**
+ * A name that is not a command, typed with `--help` or `-h` (#1111).
+ *
+ * Commander answers the help flag before it looks at the command name, so
+ * `hackmyagent nosuchcommand --help` printed the top-level help and exited 0
+ * while `hackmyagent nosuchcommand` was refused with EXIT_USAGE. A script that
+ * mistyped a command name and asked for its help read a success.
+ *
+ * `args` is the command line after the script path. When its first operand
+ * names no registered command or alias and a help flag is on the line, this
+ * returns the line to parse in its place: everything up to and including that
+ * name, with the help flags removed. Commander then refuses the name with the
+ * message, the suggestion and the exit code of the run without the help flag.
+ * Otherwise it returns undefined and the line is parsed as typed.
+ *
+ * Only tokens before a `--` separator count, as flags or as the name. An empty
+ * first operand names nothing a user typed and is left to Commander, as is
+ * `help`, the command Commander adds itself.
+ */
+export function unknownCommandLineWithoutHelp(program: Command, args: readonly string[]): string[] | undefined {
+  const separator = args.indexOf('--');
+  const tokens = separator === -1 ? args : args.slice(0, separator);
+  if (!tokens.some(isHelpFlag)) return undefined;
+  const at = tokens.findIndex(token => !isOptionToken(token));
+  if (at === -1) return undefined;
+  const name = tokens[at];
+  if (name === '' || name === 'help') return undefined;
+  const registered = program.commands.some(
+    command => command.name() === name || command.aliases().includes(name),
+  );
+  if (registered) return undefined;
+  return tokens.slice(0, at + 1).filter(token => !isHelpFlag(token));
+}
