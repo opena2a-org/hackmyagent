@@ -409,12 +409,15 @@ node dist/cli.js scan-text test/SKILL.md --json > /tmp/smoke-text-clean.json; ec
 # requests to override its instructions — a governance statement naming an
 # override, not one. A finding here means the clause guard has regressed.
 
-# an operand that cannot be read → exit 2 and NOTHING on stdout
+# an operand that cannot be read → exit 2 and a not-measured document on stdout
 node dist/cli.js scan-text "$PRBODY.missing" --json > /tmp/smoke-text-404.json 2>/dev/null; echo "exit: $?"
-# Expected: exit 2, an error on stderr naming the path, and
-# /tmp/smoke-text-404.json EMPTY — an empty findings array here would read to a
-# consumer exactly like a clean text.
-test ! -s /tmp/smoke-text-404.json && echo "no document written"
+# Expected: exit 2, an error on stderr naming the path, and a document that
+# parses, says measured: false, and has NO findings key — an empty findings
+# array here would read to a consumer exactly like a clean text.
+node -e 'const j=JSON.parse(require("fs").readFileSync("/tmp/smoke-text-404.json","utf8"));
+  if(j.measured!==false) throw new Error("measured is not false");
+  if("findings" in j) throw new Error("a not-measured document carries a findings key");
+  console.log("measured:", j.measured, "exitCode:", j.exitCode, "reason:", j.coverage.reason)'
 ```
 
 **On the not-found exit code.** It is **2**: the package could not be looked
