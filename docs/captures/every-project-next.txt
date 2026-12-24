@@ -94,6 +94,7 @@ NanoMind: 7 artifact(s) compiled, 3 semantic finding(s) added
   │ MEDIUM  Dependency Lock File
   │ package-lock.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
+  │ Verify: test -e .../demo-agents/deploy-runbook-agent/package-lock.json || echo "package-lock.json absent"
   │ Check: DEP-001
 
   Path forward: 54 -> 99 by fixing 3 critical
