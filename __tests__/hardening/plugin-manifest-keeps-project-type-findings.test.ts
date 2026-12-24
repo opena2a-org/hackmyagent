@@ -73,6 +73,7 @@ type Row = readonly [checkId: string, severity: Sev, file: string | null, on: re
 
 const ROWS: readonly Row[] = [
   // Records that name a file. They are reported findings on the listed types.
+  ['LOG-003', 'medium', 'app.log', EVERY],
   ['MCP-001', 'high', 'mcp.json', MCP_ONLY],
   ['MCP-002', 'critical', 'mcp.json', MCP_ONLY],
   ['MCP-003', 'critical', 'mcp.json', MCP_ONLY],
@@ -99,7 +100,6 @@ const ROWS: readonly Row[] = [
   ['ENV-003', 'medium', null, EVERY],
   ['ENV-004', 'low', null, EVERY],
   ['LOG-001', 'low', null, EVERY],
-  ['LOG-003', 'medium', null, EVERY],
   ['LOG-004', 'medium', null, EVERY],
   ['SEC-001', 'medium', null, EVERY],
   ['SEC-002', 'medium', null, EVERY],

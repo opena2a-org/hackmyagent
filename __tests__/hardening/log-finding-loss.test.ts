@@ -67,10 +67,9 @@ describe('#421 layer 1 — LOG-002 scoping contract', () => {
 
   // Scope of the siblings is UNCHANGED by this work. LOG-001 and LOG-004 are
   // advice (no winston; no audit logging). LOG-003 is NOT advice — it stats
-  // log files and fails on a world-readable one — but it emits no `file`, so
-  // it is dropped exactly like LOG-002 was. That is the same defect in a
-  // sibling and it is tracked separately; this test pins today's scope, it
-  // does not endorse LOG-003's classification.
+  // log files and fails on a world-readable one, and since #426 it records
+  // that file. Its scope was left where it was; this test pins today's scope,
+  // it does not endorse LOG-003's classification.
   it.each(['LOG-001', 'LOG-003', 'LOG-004'])(
     'leaves the sibling %s at the scope it already had',
     (checkId) => {
