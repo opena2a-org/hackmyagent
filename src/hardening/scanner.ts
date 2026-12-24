@@ -2326,6 +2326,40 @@ export function isMatchInsideStringLiteral(line: string, matchIndex: number): bo
   return insideMaskCache![matchIndex] === 1;
 }
 
+/**
+ * NEMO-009 call-site patterns for TS/JS. Each carries the `g` flag so
+ * `hasMatchOutsideLiteral` can walk every match on a line.
+ */
+const NEMO009_BARE_EVAL = /(?<!\.)\beval\s*\(/g;
+const NEMO009_INDIRECT_EVAL_GLOBAL = /\b(?:globalThis|window|self|frames|top|parent)\s*\.\s*eval\s*\(/g;
+const NEMO009_INDIRECT_EVAL_COMMA = /\(\s*0\s*,\s*eval\s*\)\s*\(/g;
+const NEMO009_NEW_FUNCTION = /new\s+Function\s*\(/g;
+const NEMO009_JSON5_PARSE = /JSON5\.parse/g;
+
+/**
+ * True when at least one match of `pattern` on `line` starts in real code,
+ * as `isMatchInsideStringLiteral` reads the line. Every match is tested, in
+ * order, and the search resumes one character after each match's start, so a
+ * match that begins inside an earlier one is tested as well. `pattern` must
+ * be global; the mask behind the predicate is computed once per line, so
+ * each further match costs a lookup.
+ */
+function hasMatchOutsideLiteral(line: string, pattern: RegExp): boolean {
+  if (!pattern.global) {
+    throw new Error('hasMatchOutsideLiteral needs a global pattern');
+  }
+  pattern.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(line)) !== null) {
+    if (!isMatchInsideStringLiteral(line, match.index)) {
+      pattern.lastIndex = 0;
+      return true;
+    }
+    pattern.lastIndex = match.index + 1;
+  }
+  return false;
+}
+
 /** End (exclusive) of the word token starting at `i`. */
 function scanWordEnd(line: string, i: number): number {
   let j = i + 1;
@@ -11754,7 +11788,7 @@ dist/
 
     // SEC-004: Check for hardcoded connection strings
     let hasHardcodedConnStr = false;
-    const connPatterns = ['mongodb://', 'postgres://', 'mysql://', 'redis://', 'amqp://'];
+    const connPatterns = ['mongodb://', 'postgres://', 'mysql://', 'redis://', 'amqp://', 'postgresql://', 'mongodb+srv://', 'mssql://'];
 
     const dirReadSec004 = await readSourceCheckDir(targetDir, () => this.sourceCheckFiles(targetDir), (file) => file.endsWith('.ts') || file.endsWith('.js') || file.endsWith('.json'));
     if (dirReadSec004.state === 'read') {
@@ -18336,12 +18370,12 @@ dist/
         const templateState = { inTemplateLiteral: false, inBlockComment: false };
         for (let i = 0; i < lines.length; i++) {
           const codeLine = blankTemplateLiteralSpans(lines[i], templateState);
-          // For each pattern, locate the match index and require that the
-          // match site is real code — not a string literal or comment.
-          // `screenInput('eval(atob("malicious"))', 'piped')` puts the
-          // eval( token inside a string passed to a screener; suppress.
-          const bareEval = /(?<!\.)\beval\s*\(/.exec(codeLine);
-          if (bareEval && !isMatchInsideStringLiteral(codeLine, bareEval.index)) {
+          // For each pattern, test every match on the line and report when
+          // any one match site is real code — not a string literal or
+          // comment. In `screenInput('eval(x)', 'piped'); eval(payload);`
+          // the first eval( token is text handed to a screener and the
+          // second is a call: the line is reported, once per pattern.
+          if (hasMatchOutsideLiteral(codeLine, NEMO009_BARE_EVAL)) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
@@ -18362,10 +18396,10 @@ dist/
           // These all invoke the global eval (not a user-defined `eval` method)
           // and bypass the negative-lookbehind guard above. Detected separately
           // so the bare-eval finding above can stay narrow against method-call FPs.
-          const indirectEval =
-            /\b(?:globalThis|window|self|frames|top|parent)\s*\.\s*eval\s*\(/.exec(codeLine) ??
-            /\(\s*0\s*,\s*eval\s*\)\s*\(/.exec(codeLine);
-          if (indirectEval && !isMatchInsideStringLiteral(codeLine, indirectEval.index)) {
+          if (
+            hasMatchOutsideLiteral(codeLine, NEMO009_INDIRECT_EVAL_GLOBAL) ||
+            hasMatchOutsideLiteral(codeLine, NEMO009_INDIRECT_EVAL_COMMA)
+          ) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
@@ -18382,8 +18416,7 @@ dist/
               guidance: 'Indirect eval forms (globalThis.eval, (0,eval)) are commonly used to access the global scope; they execute arbitrary code with the same risks as bare eval().',
             });
           }
-          const newFunction = /new\s+Function\s*\(/.exec(codeLine);
-          if (newFunction && !isMatchInsideStringLiteral(codeLine, newFunction.index)) {
+          if (hasMatchOutsideLiteral(codeLine, NEMO009_NEW_FUNCTION)) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
@@ -18400,8 +18433,7 @@ dist/
               guidance: 'new Function() is equivalent to eval() -- it creates executable code from strings. If the string source is untrusted, this enables arbitrary code execution.',
             });
           }
-          const json5Parse = /JSON5\.parse/.exec(codeLine);
-          if (json5Parse && !isMatchInsideStringLiteral(codeLine, json5Parse.index)) {
+          if (hasMatchOutsideLiteral(codeLine, NEMO009_JSON5_PARSE)) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
