@@ -52,6 +52,16 @@ export interface FixOptions {
    */
   onWriteFailed?: (filePath: string, reason: string) => void;
   /**
+   * Asked before each file a fix writes, with the path the write lands on.
+   * Resolves to null when the write may go ahead: the caller's backup holds a
+   * copy of the file, or records that the file did not exist. Resolves to the
+   * reason when it may not; the file is then not written, and is passed to
+   * `onWriteFailed` with that reason, so its finding stays outstanding.
+   * `fix-all` passes it to Credential Protection, so `rollback` can undo that
+   * step. Absent: every write goes ahead. Not asked in a dry run.
+   */
+  beforeWrite?: (filePath: string) => Promise<string | null>;
+  /**
    * False when the caller lets a fix write only files the plugin itself names
    * and writes, one at a time. A step whose files another package writes and
    * names only afterwards (secretless-ai's `init`) then does not run, and its

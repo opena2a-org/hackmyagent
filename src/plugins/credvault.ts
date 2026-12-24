@@ -356,12 +356,32 @@ function writeFailureReason(err: unknown): string {
 }
 
 /**
- * Replace every credential shape in `filePath` with a variable reference.
- * Returns the relative path when the file was written. A write that fails is
- * passed to `options.onWriteFailed` with its reason, and the file is left as
- * it was, so its findings stay outstanding.
+ * Whether the caller lets this run write `filePath`. A caller that keeps a
+ * backup (`options.beforeWrite`) answers with a reason when it holds no copy
+ * to roll back to; the file is then passed to `options.onWriteFailed` and must
+ * not be written. A guard that throws has proven nothing, so it refuses too.
  */
-function fixCredentialsInFile(filePath: string, agentDir: string, options?: FixOptions): string[] {
+async function writeAllowed(filePath: string, options?: FixOptions): Promise<boolean> {
+  if (!options?.beforeWrite) return true;
+  let refusal: string | null;
+  try {
+    refusal = await options.beforeWrite(filePath);
+  } catch (err) {
+    refusal = `no backup copy could be made (${writeFailureReason(err)})`;
+  }
+  if (refusal === null) return true;
+  options.onWriteFailed?.(filePath, refusal);
+  return false;
+}
+
+/**
+ * Replace every credential shape in `filePath` with a variable reference.
+ * Returns the relative path when the file was written. A write that fails, or
+ * that `options.beforeWrite` refuses, is passed to `options.onWriteFailed`
+ * with its reason, and the file is left as it was, so its findings stay
+ * outstanding.
+ */
+async function fixCredentialsInFile(filePath: string, agentDir: string, options?: FixOptions): Promise<string[]> {
   const modified: string[] = [];
 
   let content: string;
@@ -372,29 +392,33 @@ function fixCredentialsInFile(filePath: string, agentDir: string, options?: FixO
     return modified;
   }
 
+  let changed = false;
+
+  for (const pattern of CREDENTIAL_PATTERNS) {
+    if (pattern.regex.test(content)) {
+      // Generate env var name from the credential type
+      const envName = pattern.name
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '_')
+        .replace(/_+/g, '_');
+
+      content = content.replace(pattern.regex, `\${${envName}}`);
+      changed = true;
+    }
+  }
+
+  if (!changed) return modified;
+
+  // Asked only for a file this run is about to change, so a backup holds no
+  // copy of a file that stays as it is.
+  if (!(await writeAllowed(filePath, options))) return modified;
+
   // Atomic write: write to temp file then rename to prevent corruption on crash
   const tmpPath = filePath + '.tmp.' + process.pid;
   try {
-    let changed = false;
-
-    for (const pattern of CREDENTIAL_PATTERNS) {
-      if (pattern.regex.test(content)) {
-        // Generate env var name from the credential type
-        const envName = pattern.name
-          .toUpperCase()
-          .replace(/[^A-Z0-9]/g, '_')
-          .replace(/_+/g, '_');
-
-        content = content.replace(pattern.regex, `\${${envName}}`);
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      fs.writeFileSync(tmpPath, content, 'utf-8');
-      fs.renameSync(tmpPath, filePath);
-      modified.push(path.relative(agentDir, filePath));
-    }
+    fs.writeFileSync(tmpPath, content, 'utf-8');
+    fs.renameSync(tmpPath, filePath);
+    modified.push(path.relative(agentDir, filePath));
   } catch (err) {
     // Not written. Said so, rather than leaving the user an ordinary
     // outstanding finding with no sign the fix was tried and refused.
@@ -417,7 +441,7 @@ function resolvedInFile(agentDir: string, relPath: string, before: Finding[]): F
   return before.filter((f) => f.filePath === relPath && !still.has(f.line));
 }
 
-function createEnvExample(agentDir: string, findings: Finding[], options?: FixOptions): string | null {
+async function createEnvExample(agentDir: string, findings: Finding[], options?: FixOptions): Promise<string | null> {
   const envVars = new Set<string>();
 
   for (const finding of findings) {
@@ -442,6 +466,10 @@ function createEnvExample(agentDir: string, findings: Finding[], options?: FixOp
     lines.push(`${v}=`);
   }
   lines.push('');
+
+  // An `.env.example` already there is copied before it is replaced; one this
+  // run creates is recorded as absent, so `rollback` can remove it.
+  if (!(await writeAllowed(envExamplePath, options))) return null;
 
   try {
     fs.writeFileSync(envExamplePath, lines.join('\n'), 'utf-8');
@@ -533,7 +561,7 @@ export class CredVaultPlugin implements OpenA2APlugin {
       for (const file of CONFIG_FILES) {
         const filePath = path.join(agentDir, file);
         if (fs.existsSync(filePath)) {
-          const written = fixCredentialsInFile(filePath, agentDir, options);
+          const written = await fixCredentialsInFile(filePath, agentDir, options);
           allModified.push(...written);
           // A finding is fixed only in a file this run wrote, and only where
           // the written file no longer holds it. A file whose write failed, or
@@ -545,7 +573,7 @@ export class CredVaultPlugin implements OpenA2APlugin {
 
       if (resolved.length > 0) {
         // Names only the variables of credentials that were replaced.
-        const envExample = createEnvExample(agentDir, resolved, options);
+        const envExample = await createEnvExample(agentDir, resolved, options);
         if (envExample) allModified.push(envExample);
 
         remediations.push({
@@ -573,7 +601,7 @@ export class CredVaultPlugin implements OpenA2APlugin {
     if (jwtFindings.length > 0) {
       for (const finding of jwtFindings) {
         if (finding.filePath) {
-          const modified = fixCredentialsInFile(
+          const modified = await fixCredentialsInFile(
             path.join(agentDir, finding.filePath),
             agentDir,
             options,

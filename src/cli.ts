@@ -10353,8 +10353,12 @@ The private key never enters the project tree: it lives in your user
 store, $OPENA2A_HOME/projects/<key>/aim/ (default root ~/.opena2a); each
 run prints the exact path.
 
-fix-all keeps no backup: commit before running it, or preview with
---dry-run. rollback does not cover fix-all.
+Step 1 copies each file it rewrites into a backup before the write, and
+records a file it creates, so ${CLI_PREFIX} rollback restores them. A file
+the backup cannot cover is not written: it is printed as FIX-WRITE-FAILED
+and its findings stay listed. --dry-run and --scan-only take no backup.
+Steps 3 and 4 keep no backup, and rollback does not undo them: commit
+before running fix-all, or preview with --dry-run.
 
 Exit codes:
   ${EXIT_PASS}  no critical or high issue remains after fixing
@@ -10538,7 +10542,40 @@ Examples:
         // Each write a plugin computed and could not make, by file, with the
         // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
         // a refused write. The finding it would have fixed stays outstanding.
-        const writeFailures: Array<{ plugin: string; file: string; reason: string }> = [];
+        const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean }> = [];
+
+        // A real write gets a real backup, as harden-soul's does. Credential
+        // Protection rewrites config files, and with no backup `rollback` had
+        // nothing of this run to restore. The backup is started by the first
+        // file the plugin is about to write, so a dry run, --scan-only and a
+        // run with nothing to rewrite take none.
+        //
+        // `undefined`: not started. `null`: it could not be started, and then
+        // no file is written.
+        let fixBackup: { scanner: HardeningScanner; dir: string } | null | undefined;
+        // The files the backup refused, so their FIX-WRITE-FAILED line names
+        // the backup and not the file's own permissions.
+        const refusedByBackup = new Set<string>();
+        const backupBeforeWrite = async (filePath: string): Promise<string | null> => {
+          if (fixBackup === undefined) {
+            const backupScanner = new HardeningScanner();
+            const dir = await backupScanner.beginExternalBackup(targetDir);
+            fixBackup = dir === null ? null : { scanner: backupScanner, dir };
+          }
+          if (fixBackup === null) {
+            refusedByBackup.add(filePath);
+            return 'no backup could be started, so the file was left as it is';
+          }
+          if (!(await fixBackup.scanner.ensureExternalBackupCovers(filePath))) {
+            refusedByBackup.add(filePath);
+            return 'the backup could not take a copy of it, so the file was left as it is';
+          }
+          coveredByBackup.push(filePath);
+          return null;
+        };
+        // The files the backup covers: each was copied, or recorded as absent,
+        // before Credential Protection wrote it.
+        const coveredByBackup: string[] = [];
 
         for (const { name, plugin } of plugins) {
           if (!options.json) {
@@ -10550,19 +10587,38 @@ Examples:
             const findings = await plugin.scan(targetDir);
 
             let remediations: Remediation[] = [];
-            const failedHere: Array<{ plugin: string; file: string; reason: string }> = [];
+            const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean }> = [];
             if (!options.scanOnly && findings.length > 0) {
-              remediations = await plugin.fix(targetDir, {
-                dryRun: options.dryRun ?? false,
-                onWriteFailed: (filePath, reason) => {
-                  const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
-                  failedHere.push({ plugin: name, file: rel || path.basename(filePath), reason });
-                },
-                // Every write is one the plugin names and makes itself, so a
-                // refused one is reported above; a step another package
-                // writes for (secretless-ai's init) does not run.
-                externalWrites: false,
-              });
+              try {
+                remediations = await plugin.fix(targetDir, {
+                  dryRun: options.dryRun ?? false,
+                  onWriteFailed: (filePath, reason) => {
+                    const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
+                    failedHere.push({
+                      plugin: name,
+                      file: rel || path.basename(filePath),
+                      reason,
+                      ...(refusedByBackup.has(filePath) ? { noBackup: true } : {}),
+                    });
+                  },
+                  // Every write is one the plugin names and makes itself, so a
+                  // refused one is reported above; a step another package
+                  // writes for (secretless-ai's init) does not run.
+                  externalWrites: false,
+                  // Only this plugin's writes go through the backup so far.
+                  ...(name === 'Credential Protection' ? { beforeWrite: backupBeforeWrite } : {}),
+                });
+              } finally {
+                // What the step wrote is recorded whether or not it finished:
+                // a file it created with its hash, so `rollback` removes it,
+                // and each rewritten file as the fix left it, so `rollback`
+                // can tell a later edit from the fix. A run that changed
+                // nothing leaves no backup: `rollback` undoes the newest run.
+                if (name === 'Credential Protection' && fixBackup) {
+                  await fixBackup.scanner.recordCreatedFiles(targetDir, fixBackup.dir, coveredByBackup);
+                  if (await fixBackup.scanner.discardExternalBackupIfEmpty()) fixBackup = undefined;
+                }
+              }
             }
             writeFailures.push(...failedHere);
 
@@ -10579,7 +10635,11 @@ Examples:
                   console.log(
                     `  ${colors.brightRed}[!!] FIX-WRITE-FAILED ${escapePathForDisplay(failure.file)} — ${escapeForDisplay(failure.reason)}${RESET()}`
                   );
-                  console.log(`       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`);
+                  console.log(
+                    failure.noBackup
+                      ? `       Not written; its finding stays below. fix-all writes a file only once a backup can put it back. Make the file readable and the backup store ($HMA_BACKUP_HOME, else $OPENA2A_HOME/backups, else ~/.opena2a/backups) writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                      : `       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                  );
                 }
                 if (
                   name === 'AI Visibility Protection'
@@ -10800,7 +10860,12 @@ Examples:
               console.log(`  ${rel.padEnd(36)} ${what}`);
             }
           }
-          console.log(`fix-all keeps no backup: commit before running it, or preview with --dry-run. rollback does not cover fix-all.\n`);
+          if (fixBackup) {
+            console.log(`Backup: the files Credential Protection rewrote or created. Undo: ${CLI_PREFIX} rollback ${citationTarget(targetDir)}`);
+            console.log(`File Signing and Skill Safety Scanner keep no backup, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          } else {
+            console.log(`This run kept no backup. Credential Protection copies a file into a backup before it rewrites it; File Signing and Skill Safety Scanner keep none, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          }
         }
 
         // All clear message
