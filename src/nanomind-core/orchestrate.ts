@@ -277,8 +277,11 @@ export async function orchestrateNanoMind(
         // HIGH narratives because file-less passed=false findings like AUTH-002
         // were being passed in). See memory
         // project_nanomind_v05_intelreport_task_mismatch.
+        // (3) A check of `FILE_NAMING_TEXT_CHECKS` names a file without
+        //     becoming a subject here: see that set.
         const significant = failed.filter(f =>
-          (f.severity === 'critical' || f.severity === 'high') && !!f.file,
+          (f.severity === 'critical' || f.severity === 'high') && !!f.file &&
+          !FILE_NAMING_TEXT_CHECKS.has(f.checkId),
         );
         if (significant.length > 0) {
           if (!silent) process.stderr.write('Running NanoMind generative analysis (typically adds 15-30s per artifact)...\n');
@@ -519,6 +522,28 @@ export const POSTURE_HARDENING_CHECKS: ReadonlySet<string> = new Set([
   'AST-SCOPE-001',
 ]);
 
+/**
+ * Static checks whose failed record names a file and line, and which the
+ * analyst stages treat as they did while the record named none.
+ *
+ * Both stages key on the `file` of a failed high or critical finding: the
+ * per-finding stage takes the first ten such findings as its subjects, and
+ * the coverage sweep leaves out every file that carries one. A check listed
+ * here matches on the plain text of a source file, and what a scanned file
+ * holds does not decide what the analyst reads. So the record is reported
+ * with its file like any other finding, and in these two stages it is not
+ * counted: the sweep reads the file, and the ten places go to the findings
+ * that had them. The sweep hands the analyst the file's content, where the
+ * per-finding stage would hand it the record's own wording.
+ *
+ * IO-004 named no file until it recorded the path it matched. A check that
+ * starts naming its file is listed here in the same change, with the cells
+ * of `io-004-file-stays-with-the-analyst.test.ts` repeated for it.
+ */
+export const FILE_NAMING_TEXT_CHECKS: ReadonlySet<string> = new Set([
+  'IO-004',
+]);
+
 /** Per-scan cap on analyst coverage calls — mirrors the per-finding stage's
  *  top-10 cap so a --nanomind scan stays bounded at ~20 inference calls. */
 const MAX_SWEEP_FILES = 10;
@@ -567,6 +592,9 @@ export async function runCoverageSweep(
     if (f.passed || f.fixed || !f.file) continue;
     if (f.severity !== 'critical' && f.severity !== 'high') continue;
     if (POSTURE_HARDENING_CHECKS.has(f.checkId)) continue;
+    // Not a subject of the per-finding stage either, so nothing else reads
+    // the file on its account: it stays in the sweep.
+    if (FILE_NAMING_TEXT_CHECKS.has(f.checkId)) continue;
     if (findingVisible && !findingVisible(f)) continue;
     structurallyFlagged.add(f.file);
   }

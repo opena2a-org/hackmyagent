@@ -21,5 +21,9 @@ breaking: true
   scope. When the rules name every matching file, the result lists the
   finding under `outOfScope` with the channel that set it aside, as it does
   for any other finding.
+- Under `--nanomind` the analyst reads what it read before. The file IO-004
+  names stays in the coverage sweep, on every project type and whether or
+  not IO-004 is set aside with `--ignore` or `.hmaignore`, and IO-004 takes
+  none of the ten places of the per-finding stage.
 - What makes IO-004 fail is unchanged, and a passing IO-004 carries no file,
   line or details, as before.
