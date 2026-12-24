@@ -10,10 +10,11 @@
  * deleted after the build, and a manifest whose version or hashes do not
  * match the installed files. It does not catch a change made together with a
  * regenerated manifest, and when no manifest is accepted (see loadManifest)
- * it reports CLEAN as dev mode. A listed file whose first line
- * `#!/usr/bin/env node` was replaced by another `#!` line that runs node with
- * no arguments passes when the rest of the file is unchanged, because a
- * package manager can rewrite that line on install (see
+ * it reports CLEAN as dev mode, except that a symlink in place of the
+ * manifest is QUARANTINE outside a source checkout (see verifyAll). A listed
+ * file whose first line `#!/usr/bin/env node` was replaced by another `#!`
+ * line that runs node with no arguments passes when the rest of the file is
+ * unchanged, because a package manager can rewrite that line on install (see
  * differsOnlyInNodeShebang).
  *
  * Three outcomes:
@@ -169,12 +170,12 @@ export function hmacVerify(data: string, key: string, expectedSig: string): bool
  *     could redirect manifest resolution to an attacker-controlled file).
  *
  * Symlink rejection writes a stderr warning at every probed location so
- * the rejection is visible to operators, even though the verifier falls
- * through to dev-mode CLEAN. (Hard QUARANTINE on symlink would brick
- * legitimate dev workflows that symlink the manifest.)
+ * the rejection is visible to operators. When no other manifest is accepted,
+ * verifyAll reports QUARANTINE, or dev-mode CLEAN in a source checkout, where
+ * a developer may have linked the manifest.
  *
- * Internal exports (`__symlinkRejectedAtPath`) propagate the rejection
- * reason to verifyAll so the manifest_load check can record it.
+ * `manifestSymlinkRejection` carries the rejected path to verifyAll so the
+ * manifest_load check can record it.
  */
 export function loadManifest(packageRoot: string): IntegrityManifest | null {
   const candidates = [
@@ -1033,7 +1034,9 @@ export interface VerifyOptions {
  * Returns:
  *   CLEAN      -- All checks passed
  *   DEGRADE    -- Model integrity failed (heuristic fallback)
- *   QUARANTINE -- Package integrity failed (refuse to output, exit code 3)
+ *   QUARANTINE -- Package integrity failed, or the manifest is a symlink and
+ *                 the package root is not a source checkout (refuse to output,
+ *                 exit code 3)
  */
 export function verifyAll(options: VerifyOptions = {}): IntegrityResult {
   const start = performance.now();
@@ -1046,14 +1049,28 @@ export function verifyAll(options: VerifyOptions = {}): IntegrityResult {
   const manifest = options.manifest ?? loadManifest(packageRoot);
 
   if (!manifest) {
-    // No manifest = development mode or first install. Pass all checks.
-    // If loadManifest rejected a symlink, surface the explicit reason so
-    // ops/forensics can distinguish "no manifest" from "manifest tampered".
+    // No manifest = development mode or first install. Pass all checks,
+    // unless loadManifest rejected a symlink and the package root has no
+    // `.git` (the sign of a source checkout resolveBuildStamp uses): the build
+    // writes the manifest as a regular file, so in an installed package a
+    // symlink there was put in its place after the build.
     // The synchronous call ordering (loadManifest → flag read → flag clear)
     // ensures no race even if another caller is running in the same worker.
     const duration = performance.now() - start;
     const rejectedSymlink = manifestSymlinkRejection;
     manifestSymlinkRejection = null; // capture-and-clear: no stale state
+    if (rejectedSymlink && !existsSync(join(packageRoot, '.git'))) {
+      checks.push({
+        name: 'manifest_load',
+        passed: false,
+        reason: `Manifest rejected: symlink at ${escapePathForDisplay(rejectedSymlink)}`,
+      });
+      eventChain.append(
+        'quarantine',
+        `Status=QUARANTINE, failed=[manifest_load], symlink at ${rejectedSymlink} (${duration.toFixed(2)}ms)`,
+      );
+      return { status: 'QUARANTINE', checks, durationMs: duration };
+    }
     const reason = rejectedSymlink
       ? 'Manifest rejected (symlink) — dev mode'
       : 'No manifest found (dev mode)';

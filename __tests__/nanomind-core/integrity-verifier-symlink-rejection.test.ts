@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   mkdirSync,
   writeFileSync,
+  readFileSync,
   symlinkSync,
   rmSync,
   existsSync,
@@ -17,6 +18,7 @@ import {
   type IntegrityManifest,
 } from '../../src/nanomind-core/security/integrity-verifier';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
+import { tempDir } from '../helpers/temp-dir';
 
 // #285 — this suite spawns the built CLI. Without this it would happily
 // measure a binary older than `src/` and report a pass.
@@ -27,18 +29,18 @@ beforeAll(assertDistFreshIfPresent);
  * with write access to the install directory swaps the integrity manifest
  * for a symlink pointing at an attacker-controlled file (e.g. a manifest
  * the attacker generated for tampered dist files). loadManifest now rejects
- * symlinks at either probed manifest location and falls back to dev-mode
- * CLEAN with reason "manifest rejected (symlink)".
+ * symlinks at either probed manifest location, and verifyAll reports
+ * QUARANTINE when no other manifest is accepted.
  *
- * Note: dev-mode CLEAN here is the conservative behavior. We could escalate
- * symlink-as-manifest to QUARANTINE, but that would brick legitimate dev
- * workflows that symlink the manifest into a checkout. The stderr warning
- * makes the rejection visible; a determined attacker still cannot pass off
- * a tampered manifest as authentic.
+ * In a source checkout (a package root with a `.git` entry) verifyAll reports
+ * dev-mode CLEAN with reason "manifest rejected (symlink)" instead, so a
+ * developer can link the manifest into a checkout. The stderr warning is
+ * written in both cases.
  */
 
-function setupFakePackage(): string {
-  const root = mkdtempSync(join(tmpdir(), 'hma-integrity-symlink-'));
+function setupFakePackage(
+  root: string = mkdtempSync(join(tmpdir(), 'hma-integrity-symlink-')),
+): string {
   mkdirSync(join(root, 'dist'), { recursive: true });
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fake', version: '0.0.0' }));
   writeFileSync(join(root, 'dist', 'cli.js'), 'console.log("hi");\n');
@@ -108,6 +110,7 @@ describe('integrity-verifier: symlink rejection in loadManifest', () => {
   });
 
   it('verifyAll falls back to dev-mode CLEAN with explicit reason when manifest is rejected', () => {
+    mkdirSync(join(root, '.git')); // a source checkout
     const realManifest = generateManifest(root);
     const attackerPath = join(root, 'attacker-manifest.json');
     writeFileSync(attackerPath, JSON.stringify(realManifest));
@@ -180,5 +183,30 @@ describe('integrity-verifier: symlink rejection in loadManifest', () => {
 
     expect(loaded).toBeNull();
     expect(captured).toContain('INTEGRITY MANIFEST REJECTED: symlink');
+  });
+});
+
+describe('integrity-verifier: a symlinked manifest outside a source checkout', () => {
+  it('verifyAll is QUARANTINE when the manifest is a symlink and the root has no .git', () => {
+    const root = setupFakePackage(tempDir('hma-integrity-symlink-'));
+    const attackerPath = join(root, 'attacker-manifest.json');
+    writeFileSync(attackerPath, JSON.stringify(generateManifest(root)));
+    const manifestPath = join(root, 'dist', 'integrity-manifest.json');
+    symlinkSync(attackerPath, manifestPath);
+    const eventChainPath = join(root, '.events.jsonl');
+
+    const stderr = captureStderr();
+    const result = verifyAll({ packageRoot: root, eventChainPath });
+    stderr.restore();
+
+    expect(result.status).toBe('QUARANTINE');
+    const manifestLoadCheck = result.checks.find((c) => c.name === 'manifest_load');
+    expect(manifestLoadCheck?.passed).toBe(false);
+    expect(manifestLoadCheck?.reason).toContain(manifestPath);
+
+    const events = readFileSync(eventChainPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line));
+    expect(events).toHaveLength(1);
+    expect(events[0].eventType).toBe('quarantine');
+    expect(events[0].detail).toContain(manifestPath);
   });
 });
