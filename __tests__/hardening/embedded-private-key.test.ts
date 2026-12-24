@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { HardeningScanner } from '../../src/hardening/scanner';
 import { isPrivateKeyValue, privateKeyFieldsInJson } from '../../src/hardening/embedded-private-key';
@@ -120,3 +120,91 @@ describe('#577 private key embedded as a JSON value', () => {
     });
   });
 });
+
+/**
+ * A PEM private key as text, generated at run time. `generateKeyPairSync` has
+ * no seed to print; no assertion depends on which key it returns.
+ */
+function pemPrivateKey(): string {
+  return generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+}
+
+/** Writes `contents` under a new temp folder, plus a folder chain deeper than the key walk goes. */
+async function boundedTree(contents: Record<string, string>): Promise<string> {
+  const dir = tempDir('hma-cred002-bound-');
+  for (const [rel, body] of Object.entries(contents)) {
+    const full = path.join(dir, rel);
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, body);
+  }
+  let deep = dir;
+  for (let i = 0; i < 30; i++) deep = path.join(deep, `d${i}`);
+  await mkdir(deep, { recursive: true });
+  return dir;
+}
+
+type Scan = Awaited<ReturnType<HardeningScanner['scan']>>;
+
+/** The failed CRED-002 findings a scan kept that say the private-key scan was incomplete. */
+function incompleteScanFindings(result: Scan): Finding[] {
+  return (result.findings as Finding[]).filter(
+    (f) => f.checkId === 'CRED-002' && !f.passed && f.message.startsWith('Private-key scan incomplete'),
+  );
+}
+
+describe('CRED-002 on a walk that hit its bound, with a PEM key in a JSON field of an ignored file', () => {
+  const IDENTITY_POSIX = '.opena2a/aim/identity.json';
+  const cells: Array<[string, { hmaignore?: string; ignorePaths?: string[] }]> = [
+    ['an .hmaignore entry for the file', { hmaignore: `${IDENTITY_POSIX}\n` }],
+    ['an .hmaignore entry for its folder', { hmaignore: '.opena2a/\n' }],
+    ['the ignore-path setting for the file', { ignorePaths: [IDENTITY_POSIX] }],
+  ];
+
+  for (const [name, { hmaignore, ignorePaths }] of cells) {
+    it(`keeps the incomplete-scan HIGH on '.' in the findings and the score: ${name}`, async () => {
+      const pem = pemPrivateKey();
+      const withKey = await boundedTree({
+        [IDENTITY_REL]: aimIdentity(pem),
+        ...(hmaignore ? { '.hmaignore': hmaignore } : {}),
+      });
+      const result = await new HardeningScanner().scan({ targetDir: withKey, autoFix: false, ignorePaths });
+
+      const incomplete = incompleteScanFindings(result);
+      expect(incomplete).toHaveLength(1);
+      expect(incomplete[0].severity).toBe('high');
+      expect(incomplete[0].file).toBe('.');
+      // Not set aside: neither out of scope nor suppressed carries a HIGH CRED-002.
+      for (const row of [...(result.outOfScope ?? []), ...(result.suppressed ?? [])]) {
+        expect(row.checkId === 'CRED-002' && row.severity === 'high', JSON.stringify(row)).toBe(false);
+      }
+
+      // The score carries it: the same tree with no key anywhere, under the
+      // same ignore rule, reports the same finding and scores the same; the
+      // same tree without the deep folders scores higher.
+      const noKey = await boundedTree({
+        [IDENTITY_REL]: aimIdentity('FAKE-PLACEHOLDER'),
+        ...(hmaignore ? { '.hmaignore': hmaignore } : {}),
+      });
+      const noKeyResult = await new HardeningScanner().scan({ targetDir: noKey, autoFix: false, ignorePaths });
+      expect(incompleteScanFindings(noKeyResult)).toHaveLength(1);
+      expect(result.score).toBe(noKeyResult.score);
+
+      const shallow = await scanShallow({
+        [IDENTITY_REL]: aimIdentity('FAKE-PLACEHOLDER'),
+        ...(hmaignore ? { '.hmaignore': hmaignore } : {}),
+      }, ignorePaths);
+      expect(incompleteScanFindings(shallow)).toHaveLength(0);
+      expect(result.score).toBeLessThan(shallow.score);
+    });
+  }
+});
+
+async function scanShallow(contents: Record<string, string>, ignorePaths?: string[]): Promise<Scan> {
+  const dir = tempDir('hma-cred002-shallow-');
+  for (const [rel, body] of Object.entries(contents)) {
+    const full = path.join(dir, rel);
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, body);
+  }
+  return new HardeningScanner().scan({ targetDir: dir, autoFix: false, ignorePaths });
+}
