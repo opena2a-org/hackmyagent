@@ -38,6 +38,12 @@ export interface DetectOptions {
   verbose?: boolean;
   exportCsv?: string;
   /**
+   * The version of the tool that runs the scan. When given, `--json` carries
+   * it as `hackmyagentVersion` and every `--export-csv` row carries it in the
+   * last column, `Tool Version`, so an inventory names what produced it.
+   */
+  toolVersion?: string;
+  /**
    * How many directory levels below `targetDir` are searched for agent
    * projects. `0` scans the target alone, which is the 0.32.0 behaviour.
    * Default `DEFAULT_PROJECT_DEPTH`.
@@ -1670,6 +1676,18 @@ function csvEscape(value: string): string {
 
 const CSV_HEADER = 'Hostname,Username,Scan Directory,Scan Timestamp,Asset Type,Name,Source,Transport,Capabilities,Risk';
 
+/**
+ * The inventory with the producing version as its last column (#505). A new
+ * column goes last so the position of every earlier one is unchanged for an
+ * import that reads by index. Without a version the rows are returned as
+ * they were.
+ */
+function withToolVersionColumn(rows: readonly string[], toolVersion: string | undefined): string[] {
+  if (!toolVersion) return [...rows];
+  const cell = csvEscape(toolVersion);
+  return rows.map((row, i) => `${row},${i === 0 ? 'Tool Version' : cell}`);
+}
+
 function csvDeviceCols(scanDir: string, scanTime: string): string {
   return [csvEscape(os.hostname()), csvEscape(os.userInfo().username), csvEscape(scanDir), scanTime].join(',');
 }
@@ -1731,7 +1749,7 @@ function csvGovernanceRows(deviceCols: string, result: Omit<DetectResult, 'findi
   ].join(',')];
 }
 
-function generateAssetCsv(result: DetectResult): string {
+function generateAssetCsv(result: DetectResult, toolVersion?: string): string {
   const deviceCols = csvDeviceCols(result.scanDirectory, result.scanTimestamp);
   const rows = [
     CSV_HEADER,
@@ -1740,7 +1758,7 @@ function generateAssetCsv(result: DetectResult): string {
     ...csvConfigRows(deviceCols, result.aiConfigs),
     ...csvGovernanceRows(deviceCols, result),
   ];
-  return rows.join('\n') + '\n';
+  return withToolVersionColumn(rows, toolVersion).join('\n') + '\n';
 }
 
 /**
@@ -1749,7 +1767,7 @@ function generateAssetCsv(result: DetectResult): string {
  * once; each project's own MCP servers and AI configs carry that project's
  * directory, so a CMDB import can attribute every row to the repo it came from.
  */
-function generateWorkspaceCsv(ws: WorkspaceDetectResult): string {
+function generateWorkspaceCsv(ws: WorkspaceDetectResult, toolVersion?: string): string {
   const machineCols = csvDeviceCols(ws.scanDirectory, ws.scanTimestamp);
   const rows = [
     CSV_HEADER,
@@ -1767,7 +1785,7 @@ function generateWorkspaceCsv(ws: WorkspaceDetectResult): string {
       ...csvGovernanceRows(cols, project),
     );
   }
-  return rows.join('\n') + '\n';
+  return withToolVersionColumn(rows, toolVersion).join('\n') + '\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -2556,6 +2574,7 @@ async function detectWorkspace(
 
   if (options.format === 'json') {
     process.stdout.write(escapeJsonDisplayHazards(JSON.stringify({
+      ...(options.toolVersion ? { hackmyagentVersion: options.toolVersion } : {}),
       ...ws,
       projects: scans.map((s) => ({
         ...s.result,
@@ -2572,7 +2591,7 @@ async function detectWorkspace(
   }
 
   if (options.exportCsv) {
-    fs.writeFileSync(options.exportCsv, generateWorkspaceCsv(ws), 'utf-8');
+    fs.writeFileSync(options.exportCsv, generateWorkspaceCsv(ws, options.toolVersion), 'utf-8');
     exportNotice(options);
   }
 
@@ -2703,6 +2722,7 @@ export async function detect(options: DetectOptions): Promise<number> {
     // `withheldLinks` only when a link was withheld: the key is additive and
     // a linkless tree's document is byte-identical to before.
     process.stdout.write(escapeJsonDisplayHazards(JSON.stringify({
+      ...(options.toolVersion ? { hackmyagentVersion: options.toolVersion } : {}),
       ...result,
       coverage: coverageJson(verdict),
       ...(withheldLinks.length > 0 ? { withheldLinks } : {}),
@@ -2719,7 +2739,7 @@ export async function detect(options: DetectOptions): Promise<number> {
   }
 
   if (options.exportCsv) {
-    const csv = generateAssetCsv(result);
+    const csv = generateAssetCsv(result, options.toolVersion);
     fs.writeFileSync(options.exportCsv, csv, 'utf-8');
     exportNotice(options);
   }

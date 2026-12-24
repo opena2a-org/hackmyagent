@@ -200,9 +200,12 @@ describe('detect --json', () => {
    * read from a build of the commit before this change. The wording change
    * adds no key; a later change that does has to update this list on purpose.
    */
+  // `hackmyagentVersion` joined the document with #505, as the one key every
+  // other `--json` document already carried; the fields this suite is about
+  // are the same ones.
   const DOCUMENT_KEYS = [
-    'agents', 'aiConfigs', 'coverage', 'findings', 'identity', 'mcpServers',
-    'scanDirectory', 'scanTimestamp', 'summary',
+    'agents', 'aiConfigs', 'coverage', 'findings', 'hackmyagentVersion', 'identity',
+    'mcpServers', 'scanDirectory', 'scanTimestamp', 'summary',
   ];
   const SUMMARY_KEYS = [
     'aiConfigs', 'governanceClamped', 'governanceRaw', 'governanceScore', 'localLlms',

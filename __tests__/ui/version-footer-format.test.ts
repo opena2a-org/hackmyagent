@@ -20,9 +20,12 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  SCAN_FOOTER_COMMANDS,
+  TOOL_FOOTER_COMMANDS,
   VERSION_FOOTER_COMMANDS,
   resolveOutputFormat,
   shouldPrintVersionFooter,
+  versionFooterText,
 } from '../../src/ui/version-footer';
 import { assertDistFresh, assertDistFreshIfPresent } from '../helpers/dist-freshness';
 
@@ -70,7 +73,32 @@ describe('version-footer gate (deterministic)', () => {
   });
 
   it('covers exactly the scan-producing commands', () => {
-    expect([...VERSION_FOOTER_COMMANDS].sort()).toEqual(['detect', 'scan-soul', 'secure']);
+    // #505 added the four after scan-soul: each scans a target and closed
+    // its text report without the version.
+    expect([...SCAN_FOOTER_COMMANDS].sort()).toEqual([
+      'attack', 'check', 'detect', 'fix-all', 'red-team', 'scan-soul', 'secure',
+    ]);
+  });
+
+  it('and the four that report on a lookup or a change, which scan nothing', () => {
+    expect([...TOOL_FOOTER_COMMANDS].sort()).toEqual(['explain', 'harden-soul', 'rollback', 'trust']);
+    expect([...VERSION_FOOTER_COMMANDS].sort()).toEqual(
+      [...SCAN_FOOTER_COMMANDS, ...TOOL_FOOTER_COMMANDS].sort(),
+    );
+    for (const command of VERSION_FOOTER_COMMANDS) {
+      expect(shouldPrintVersionFooter({ command, ciMode: false }), command).toBe(true);
+      expect(shouldPrintVersionFooter({ command, ciMode: false, json: true }), command).toBe(false);
+      expect(shouldPrintVersionFooter({ command, ciMode: true }), command).toBe(false);
+    }
+  });
+
+  it('says "Scanned with" only for a command that scans', () => {
+    for (const command of SCAN_FOOTER_COMMANDS) {
+      expect(versionFooterText(command, '1.2.3')).toBe('Scanned with hackmyagent v1.2.3');
+    }
+    for (const command of TOOL_FOOTER_COMMANDS) {
+      expect(versionFooterText(command, '1.2.3')).toBe('hackmyagent v1.2.3');
+    }
   });
 });
 

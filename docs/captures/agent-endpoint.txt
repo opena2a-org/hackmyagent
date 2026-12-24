@@ -54,3 +54,4 @@ Successful Attacks:
 Use --verbose for detailed attack results.
 Use --intensity aggressive for advanced attacks.
 
+  Scanned with hackmyagent v<version>
