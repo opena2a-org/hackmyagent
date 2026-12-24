@@ -7,7 +7,9 @@
 
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
@@ -172,5 +174,149 @@ describe('fix-all backs up what Credential Protection writes', { timeout: 240_00
     cli(home, ['fix-all', dir]);
 
     expect(backupRuns(home)).toEqual([]);
+  });
+});
+
+// A file reached through a link is one `rollback` restores only where the link
+// stays inside the directory. fix-all asks the same question before it writes:
+// a destination outside the directory is not covered by the backup, so it is
+// not written.
+describe('fix-all and a config file reached through a symbolic link', { timeout: 240_000 }, () => {
+  /** A directory outside the scanned one, holding `name` with KEY_B in it. */
+  function outside(name: string): { file: string; original: string } {
+    const elsewhere = tempDir('hma-fixall-rollback-outside-');
+    const file = join(elsewhere, name);
+    const original = JSON.stringify({ env: { KEY: KEY_B } }) + '\n';
+    writeFileSync(file, original);
+    return { file, original };
+  }
+
+  it('a directory linked out of the scanned directory: the file in it is not written, is named as FIX-WRITE-FAILED and stays in Remaining Issues', () => {
+    const { dir, home, config, original } = fixture();
+    const out = outside('mcp.json');
+    symlinkSync(join(out.file, '..'), join(dir, '.vscode'));
+
+    const fixed = cli(home, ['fix-all', dir]);
+
+    // Precondition: the run rewrote the file that is inside the directory.
+    expect(readFileSync(config, 'utf8')).not.toContain(KEY_A);
+    expect(readFileSync(out.file, 'utf8')).toBe(out.original);
+    expect(fixed.stdout).toMatch(/FIX-WRITE-FAILED \.vscode\/mcp\.json — \S/);
+    const remaining = fixed.stdout.split('Remaining Issues')[1] ?? '';
+    expect(remaining).toMatch(/\[CRED-001\] CRITICAL[\s\S]*File: \.vscode\/mcp\.json/);
+    expect(fixed.status).toBe(1);
+
+    const rolled = cli(home, ['rollback', dir]);
+    expect(readFileSync(config, 'utf8')).toBe(original);
+    expect(readFileSync(out.file, 'utf8')).toBe(out.original);
+    expect(rolled.status).toBe(0);
+  });
+
+  it('a config file that is a link out of the scanned directory: the link and the file it names are left as they are', () => {
+    const dir = tempDir('hma-fixall-rollback-');
+    const home = tempDir('hma-fixall-rollback-home-');
+    const out = outside('settings.json');
+    const link = join(dir, 'config.json');
+    symlinkSync(out.file, link);
+
+    const fixed = cli(home, ['fix-all', dir]);
+
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readFileSync(out.file, 'utf8')).toBe(out.original);
+    expect(fixed.stdout).toMatch(/FIX-WRITE-FAILED config\.json — \S/);
+    const remaining = fixed.stdout.split('Remaining Issues')[1] ?? '';
+    expect(remaining).toMatch(/\[CRED-001\] CRITICAL[\s\S]*File: config\.json/);
+    expect(fixed.status).toBe(1);
+    // Nothing was written, so no copy of the outside file is kept either.
+    expect(backupRuns(home)).toEqual([]);
+  });
+
+  it('an .env.example that is a link out of the scanned directory is not written through', () => {
+    const { dir, home, config, original } = fixture();
+    const elsewhere = tempDir('hma-fixall-rollback-outside-');
+    const theirs = join(elsewhere, 'their.env.example');
+    writeFileSync(theirs, '# theirs\nTHEIR_VARIABLE=\n');
+    symlinkSync(theirs, join(dir, '.env.example'));
+
+    const fixed = cli(home, ['fix-all', dir]);
+
+    // Precondition: the config file itself was rewritten.
+    expect(readFileSync(config, 'utf8')).not.toContain(KEY_A);
+    expect(readFileSync(theirs, 'utf8')).toBe('# theirs\nTHEIR_VARIABLE=\n');
+    expect(fixed.stdout).toMatch(/FIX-WRITE-FAILED \.env\.example — \S/);
+
+    const rolled = cli(home, ['rollback', dir]);
+    expect(readFileSync(config, 'utf8')).toBe(original);
+    expect(lstatSync(join(dir, '.env.example')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(theirs, 'utf8')).toBe('# theirs\nTHEIR_VARIABLE=\n');
+    expect(rolled.status).toBe(0);
+  });
+
+  it('a config file that is a link to a file inside the directory: the fix writes the file, the link stays a link, and rollback restores the file', () => {
+    const dir = tempDir('hma-fixall-rollback-');
+    const home = tempDir('hma-fixall-rollback-home-');
+    mkdirSync(join(dir, 'shared'));
+    const real = join(dir, 'shared', 'agent-settings.json');
+    const original = JSON.stringify({ apiKey: KEY_A }) + '\n';
+    writeFileSync(real, original);
+    const link = join(dir, 'config.json');
+    symlinkSync(join('shared', 'agent-settings.json'), link);
+
+    cli(home, ['fix-all', dir]);
+
+    // Precondition: the fix landed on the file the link names.
+    expect(readFileSync(real, 'utf8')).not.toContain(KEY_A);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+
+    const rolled = cli(home, ['rollback', dir]);
+    expect(readFileSync(real, 'utf8')).toBe(original);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(rolled.status).toBe(0);
+  });
+});
+
+// A file is copied before its write. When the filesystem then refuses the
+// write, the copy records no change, and a run that changed nothing leaves no
+// backup: `rollback` undoes the newest run.
+describe('fix-all and a write the filesystem refuses after the copy', { timeout: 240_000 }, () => {
+  function lockedMcp(dir: string): { refused: string; refusedOriginal: string } {
+    mkdirSync(join(dir, '.vscode'));
+    const refused = join(dir, '.vscode', 'mcp.json');
+    const refusedOriginal = JSON.stringify({ env: { KEY: KEY_B } }) + '\n';
+    writeFileSync(refused, refusedOriginal);
+    chmodSync(join(dir, '.vscode'), 0o555);
+    lockedDirs.push(join(dir, '.vscode'));
+    return { refused, refusedOriginal };
+  }
+
+  it('the only file was refused: no backup is left, and the summary names none to undo', () => {
+    const dir = tempDir('hma-fixall-rollback-');
+    const home = tempDir('hma-fixall-rollback-home-');
+    const { refused, refusedOriginal } = lockedMcp(dir);
+
+    const fixed = cli(home, ['fix-all', dir]);
+
+    // Precondition: the write was tried and refused.
+    expect(fixed.stdout).toMatch(/FIX-WRITE-FAILED \.vscode\/mcp\.json — \S/);
+    expect(readFileSync(refused, 'utf8')).toBe(refusedOriginal);
+    expect(backupRuns(home)).toEqual([]);
+    expect(fixed.stdout).not.toContain('Undo:');
+  });
+
+  it('rollback after such a run undoes the fix before it', () => {
+    const { dir, home, config, original } = fixture();
+    cli(home, ['fix-all', dir]);
+    // Precondition: the first run rewrote the file and kept one backup.
+    expect(readFileSync(config, 'utf8')).not.toContain(KEY_A);
+    expect(backupRuns(home)).toHaveLength(1);
+
+    const { refused, refusedOriginal } = lockedMcp(dir);
+    cli(home, ['fix-all', dir]);
+    expect(readFileSync(refused, 'utf8')).toBe(refusedOriginal);
+    expect(backupRuns(home)).toHaveLength(1);
+
+    const rolled = cli(home, ['rollback', dir]);
+    expect(readFileSync(config, 'utf8')).toBe(original);
+    expect(rolled.status).toBe(0);
   });
 });

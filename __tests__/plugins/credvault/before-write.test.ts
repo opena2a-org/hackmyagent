@@ -116,3 +116,100 @@ describe('Credential Protection asks before each write', () => {
     expect(fs.readFileSync(config, 'utf-8')).toContain(KEY_A);
   });
 });
+
+// The path asked about, and written, is the one the write lands on. A link
+// that stays inside the directory is followed to its file; one that leaves the
+// directory is not written through, and the link itself is never replaced.
+describe('Credential Protection and a config file reached through a link', () => {
+  it('a link to a file outside the directory: nothing is written, the link stays, the finding stays', async () => {
+    const dir = tempDir('credvault-link-');
+    const elsewhere = tempDir('credvault-link-outside-');
+    const real = path.join(elsewhere, 'settings.json');
+    fs.writeFileSync(real, JSON.stringify({ apiKey: KEY_A }));
+    const link = path.join(dir, 'config.json');
+    fs.symlinkSync(real, link);
+    const asked: string[] = [];
+
+    const { remaining, failures } = await fix(dir, {
+      beforeWrite: async (file) => { asked.push(file); return null; },
+    });
+
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(real, 'utf-8')).toContain(KEY_A);
+    expect(asked).toEqual([]);
+    expect(failures.map((f) => f.file)).toEqual([link]);
+    expect(failures[0].reason).toContain('outside the scanned directory');
+    expect(remaining.filter((f) => f.id === 'CRED-001').map((f) => f.filePath)).toEqual(['config.json']);
+    expect(fs.existsSync(path.join(dir, '.env.example'))).toBe(false);
+  });
+
+  it('with no beforeWrite, a link out of the directory is still not written through', async () => {
+    const dir = tempDir('credvault-link-');
+    const elsewhere = tempDir('credvault-link-outside-');
+    fs.writeFileSync(path.join(elsewhere, 'mcp.json'), JSON.stringify({ key: KEY_B }));
+    fs.symlinkSync(elsewhere, path.join(dir, '.vscode'));
+
+    const { remaining, failures } = await fix(dir, {});
+
+    expect(fs.readFileSync(path.join(elsewhere, 'mcp.json'), 'utf-8')).toContain(KEY_B);
+    expect(failures.map((f) => f.file)).toEqual([path.join(dir, '.vscode', 'mcp.json')]);
+    expect(remaining.filter((f) => f.id === 'CRED-001').map((f) => f.filePath)).toEqual([path.join('.vscode', 'mcp.json')]);
+  });
+
+  it('a link to a file inside the directory: the file is asked about and written, and the link stays a link', async () => {
+    const dir = tempDir('credvault-link-');
+    fs.mkdirSync(path.join(dir, 'shared'));
+    const real = path.join(dir, 'shared', 'agent-settings.json');
+    fs.writeFileSync(real, JSON.stringify({ apiKey: KEY_A }));
+    const link = path.join(dir, 'config.json');
+    fs.symlinkSync(path.join('shared', 'agent-settings.json'), link);
+    const asked: string[] = [];
+
+    const { remaining } = await fix(dir, {
+      beforeWrite: async (file) => { asked.push(file); return null; },
+    });
+
+    expect(asked).toContain(real);
+    expect(asked).not.toContain(link);
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(real, 'utf-8')).not.toContain(KEY_A);
+    expect(remaining.filter((f) => f.id === 'CRED-001')).toEqual([]);
+  });
+
+  it('an .env.example that is a link out of the directory is not written through', async () => {
+    const { dir, config } = twoFiles();
+    const elsewhere = tempDir('credvault-link-outside-');
+    const theirs = path.join(elsewhere, 'their.env.example');
+    fs.writeFileSync(theirs, '# theirs\n');
+    fs.symlinkSync(theirs, path.join(dir, '.env.example'));
+
+    const { failures } = await fix(dir, {});
+
+    // Precondition: the config file itself was rewritten.
+    expect(fs.readFileSync(config, 'utf-8')).not.toContain(KEY_A);
+    expect(fs.readFileSync(theirs, 'utf-8')).toBe('# theirs\n');
+    expect(failures.map((f) => f.file)).toEqual([path.join(dir, '.env.example')]);
+  });
+});
+
+describe('a JWT secret finding is fixed only in the file that was written', () => {
+  it('one file written in the JWT pass, another refused: the refused file keeps its CRED-004 finding', async () => {
+    const dir = tempDir('credvault-jwt-');
+    // Two keys of one kind: the first pass replaces one, the JWT pass the other.
+    const config = path.join(dir, 'config.json');
+    fs.writeFileSync(config, JSON.stringify({ jwt_secret: 'x', a: KEY_A, b: ['sk', '-ant-api03-', 'c'.repeat(30)].join('') }, null, 2));
+    fs.mkdirSync(path.join(dir, '.openclaw'));
+    const refused = path.join(dir, '.openclaw', 'config.json');
+    fs.writeFileSync(refused, JSON.stringify({ jwt_secret: 'y', key: KEY_B }, null, 2));
+
+    const { remaining, remediations } = await fix(dir, {
+      beforeWrite: async (file) => (file === refused ? 'no copy could be kept' : null),
+    });
+
+    // Precondition: the JWT pass wrote config.json, so a CRED-004 remediation exists.
+    expect(remediations.some((r) => r.findingId === 'CRED-004')).toBe(true);
+    expect(fs.readFileSync(refused, 'utf-8')).toContain(KEY_B);
+    expect(remaining.filter((f) => f.id === 'CRED-004').map((f) => f.filePath))
+      .toEqual([path.join('.openclaw', 'config.json')]);
+  });
+});

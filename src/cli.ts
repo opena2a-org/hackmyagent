@@ -10356,7 +10356,8 @@ run prints the exact path.
 Step 1 copies each file it rewrites into a backup before the write, and
 records a file it creates, so ${CLI_PREFIX} rollback restores them. A file
 the backup cannot cover is not written: it is printed as FIX-WRITE-FAILED
-and its findings stay listed. --dry-run and --scan-only take no backup.
+and its findings stay listed. So is a file reached through a link that
+leaves the directory. --dry-run and --scan-only take no backup.
 Steps 3 and 4 keep no backup, and rollback does not undo them: commit
 before running fix-all, or preview with --dry-run.
 
@@ -10542,7 +10543,7 @@ Examples:
         // Each write a plugin computed and could not make, by file, with the
         // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
         // a refused write. The finding it would have fixed stays outstanding.
-        const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean }> = [];
+        const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
 
         // A real write gets a real backup, as harden-soul's does. Credential
         // Protection rewrites config files, and with no backup `rollback` had
@@ -10553,9 +10554,10 @@ Examples:
         // `undefined`: not started. `null`: it could not be started, and then
         // no file is written.
         let fixBackup: { scanner: HardeningScanner; dir: string } | null | undefined;
-        // The files the backup refused, so their FIX-WRITE-FAILED line names
-        // the backup and not the file's own permissions.
-        const refusedByBackup = new Set<string>();
+        // `filePath` is where the write lands: the plugin resolves a link
+        // before it asks, and the backup refuses a path that does not resolve
+        // to a place inside the directory, as `rollback` would refuse to
+        // restore it.
         const backupBeforeWrite = async (filePath: string): Promise<string | null> => {
           if (fixBackup === undefined) {
             const backupScanner = new HardeningScanner();
@@ -10563,11 +10565,9 @@ Examples:
             fixBackup = dir === null ? null : { scanner: backupScanner, dir };
           }
           if (fixBackup === null) {
-            refusedByBackup.add(filePath);
             return 'no backup could be started, so the file was left as it is';
           }
           if (!(await fixBackup.scanner.ensureExternalBackupCovers(filePath))) {
-            refusedByBackup.add(filePath);
             return 'the backup could not take a copy of it, so the file was left as it is';
           }
           coveredByBackup.push(filePath);
@@ -10587,18 +10587,21 @@ Examples:
             const findings = await plugin.scan(targetDir);
 
             let remediations: Remediation[] = [];
-            const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean }> = [];
+            const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
             if (!options.scanOnly && findings.length > 0) {
               try {
                 remediations = await plugin.fix(targetDir, {
                   dryRun: options.dryRun ?? false,
-                  onWriteFailed: (filePath, reason) => {
+                  onWriteFailed: (filePath, reason, kind) => {
                     const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
                     failedHere.push({
                       plugin: name,
                       file: rel || path.basename(filePath),
                       reason,
-                      ...(refusedByBackup.has(filePath) ? { noBackup: true } : {}),
+                      // Who refused, so the line under it says what to change:
+                      // the backup, a link, or the file's own permissions.
+                      ...(kind === 'refused' ? { noBackup: true } : {}),
+                      ...(kind === 'uncontained' ? { uncontained: true } : {}),
                     });
                   },
                   // Every write is one the plugin names and makes itself, so a
@@ -10614,6 +10617,9 @@ Examples:
                 // and each rewritten file as the fix left it, so `rollback`
                 // can tell a later edit from the fix. A run that changed
                 // nothing leaves no backup: `rollback` undoes the newest run.
+                // That holds when a file was copied and its write was then
+                // refused: a copy of a file that still holds the copied bytes
+                // is nothing to undo, and is removed with the run.
                 if (name === 'Credential Protection' && fixBackup) {
                   await fixBackup.scanner.recordCreatedFiles(targetDir, fixBackup.dir, coveredByBackup);
                   if (await fixBackup.scanner.discardExternalBackupIfEmpty()) fixBackup = undefined;
@@ -10636,7 +10642,9 @@ Examples:
                     `  ${colors.brightRed}[!!] FIX-WRITE-FAILED ${escapePathForDisplay(failure.file)} — ${escapeForDisplay(failure.reason)}${RESET()}`
                   );
                   console.log(
-                    failure.noBackup
+                    failure.uncontained
+                      ? `       Not written; its finding stays below. fix-all writes only files inside the directory it was given, and follows a link only to a file inside it. Put the file itself in the directory, or run fix-all on the directory that holds the file.`
+                    : failure.noBackup
                       ? `       Not written; its finding stays below. fix-all writes a file only once a backup can put it back. Make the file readable and the backup store ($HMA_BACKUP_HOME, else $OPENA2A_HOME/backups, else ~/.opena2a/backups) writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
                       : `       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
                   );

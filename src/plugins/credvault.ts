@@ -14,6 +14,7 @@ import type { AIMCore } from '@opena2a/aim-core';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ROOT_MCP_CONFIG_FILES } from '../hardening/root-mcp-config-files';
+import { resolveInsideTree, describeResolveRefusal } from '../hardening/contain';
 
 // --- Credential patterns (aligned with hackmyagent-core CRED-001) ---
 // Catalog is exported for introspection by the lockstep test against
@@ -356,22 +357,57 @@ function writeFailureReason(err: unknown): string {
 }
 
 /**
- * Whether the caller lets this run write `filePath`. A caller that keeps a
- * backup (`options.beforeWrite`) answers with a reason when it holds no copy
- * to roll back to; the file is then passed to `options.onWriteFailed` and must
- * not be written. A guard that throws has proven nothing, so it refuses too.
+ * Where a write to `filePath` lands, or null when it must not be made.
+ *
+ * Two questions, in this order, on every route:
+ *
+ *   1. Does it stay inside `agentDir`? The names this plugin writes are fixed,
+ *      but a directory above one, or the file itself, can be a link. A link
+ *      that stays inside is followed to the file it names, and that file is
+ *      the one written: renaming a temporary file over the link would leave a
+ *      regular file where the link was. A link that leaves the directory, or
+ *      points at nothing, is not written through. Asked whether or not the
+ *      caller keeps a backup, by the rule `rollback` restores under.
+ *   2. Does the caller allow it? A caller that keeps a backup
+ *      (`options.beforeWrite`) is asked about the resolved path, and answers
+ *      with a reason when it holds no copy to roll back to. A guard that
+ *      throws has proven nothing, so it refuses too.
+ *
+ * A refusal is passed to `options.onWriteFailed` under the path as this
+ * plugin names it, so the finding reported against that name stays
+ * outstanding.
  */
-async function writeAllowed(filePath: string, options?: FixOptions): Promise<boolean> {
-  if (!options?.beforeWrite) return true;
+async function writeDestination(filePath: string, agentDir: string, options?: FixOptions): Promise<string | null> {
+  let destination: string;
+  try {
+    const rootReal = await fs.promises.realpath(agentDir);
+    const contained = await resolveInsideTree(rootReal, path.relative(agentDir, filePath), { followLeafLink: true });
+    if (!contained.ok) {
+      options?.onWriteFailed?.(filePath, `left as it is: ${describeResolveRefusal(contained.cause)}`, 'uncontained');
+      return null;
+    }
+    // Decided on resolved paths, handed back in the caller's spelling of the
+    // directory, so the caller's backup and this write name one file.
+    destination = path.join(agentDir, path.relative(rootReal, contained.path));
+  } catch (err) {
+    options?.onWriteFailed?.(
+      filePath,
+      `left as it is: the directory being fixed could not be resolved (${writeFailureReason(err)})`,
+      'uncontained',
+    );
+    return null;
+  }
+
+  if (!options?.beforeWrite) return destination;
   let refusal: string | null;
   try {
-    refusal = await options.beforeWrite(filePath);
+    refusal = await options.beforeWrite(destination);
   } catch (err) {
     refusal = `no backup copy could be made (${writeFailureReason(err)})`;
   }
-  if (refusal === null) return true;
-  options.onWriteFailed?.(filePath, refusal);
-  return false;
+  if (refusal === null) return destination;
+  options.onWriteFailed?.(filePath, refusal, 'refused');
+  return null;
 }
 
 /**
@@ -411,19 +447,22 @@ async function fixCredentialsInFile(filePath: string, agentDir: string, options?
 
   // Asked only for a file this run is about to change, so a backup holds no
   // copy of a file that stays as it is.
-  if (!(await writeAllowed(filePath, options))) return modified;
+  const destination = await writeDestination(filePath, agentDir, options);
+  if (destination === null) return modified;
 
-  // Atomic write: write to temp file then rename to prevent corruption on crash
-  const tmpPath = filePath + '.tmp.' + process.pid;
+  // Atomic write: write to temp file then rename to prevent corruption on
+  // crash. Beside the file itself, never beside a link to it, so the rename
+  // replaces the file and a link stays a link.
+  const tmpPath = destination + '.tmp.' + process.pid;
   try {
     fs.writeFileSync(tmpPath, content, 'utf-8');
-    fs.renameSync(tmpPath, filePath);
+    fs.renameSync(tmpPath, destination);
     modified.push(path.relative(agentDir, filePath));
   } catch (err) {
     // Not written. Said so, rather than leaving the user an ordinary
     // outstanding finding with no sign the fix was tried and refused.
     try { fs.rmSync(tmpPath, { force: true }); } catch { /* nothing to remove */ }
-    options?.onWriteFailed?.(filePath, writeFailureReason(err));
+    options?.onWriteFailed?.(filePath, writeFailureReason(err), 'filesystem');
   }
 
   return modified;
@@ -469,12 +508,13 @@ async function createEnvExample(agentDir: string, findings: Finding[], options?:
 
   // An `.env.example` already there is copied before it is replaced; one this
   // run creates is recorded as absent, so `rollback` can remove it.
-  if (!(await writeAllowed(envExamplePath, options))) return null;
+  const destination = await writeDestination(envExamplePath, agentDir, options);
+  if (destination === null) return null;
 
   try {
-    fs.writeFileSync(envExamplePath, lines.join('\n'), 'utf-8');
+    fs.writeFileSync(destination, lines.join('\n'), 'utf-8');
   } catch (err) {
-    options?.onWriteFailed?.(envExamplePath, writeFailureReason(err));
+    options?.onWriteFailed?.(envExamplePath, writeFailureReason(err), 'filesystem');
     return null;
   }
   return '.env.example';
@@ -612,6 +652,9 @@ export class CredVaultPlugin implements OpenA2APlugin {
               description: 'Replaced JWT secret with environment variable reference',
               filesModified: modified,
               rollbackAvailable: false,
+              // Only the file this pass wrote: the same finding in a file
+              // that was refused, or left as it was, stays outstanding.
+              resolved: [{ filePath: finding.filePath }],
             });
           }
         }
