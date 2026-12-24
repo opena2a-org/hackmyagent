@@ -60,6 +60,7 @@ NanoMind: 3 artifact(s) compiled, 2 semantic finding(s) added
   │ mcp.json
   │ Unrestricted shell access lets the AI execute any command including destructive operations. Whitelisting specific commands limits what can be run.
   │ Fix: Add "allowedCommands": ["ls", "cat", "grep"] to the shell server config in mcp.json
+  │ Check: MCP-002
 
   ...
 
@@ -67,6 +68,7 @@ NanoMind: 3 artifact(s) compiled, 2 semantic finding(s) added
   │ mcp.json
   │ Root or home directory access lets MCP servers read/write any file on the system. Restrict to project-relative paths (./data or ./) to limit blast radius.
   │ →  hackmyagent secure --fix
+  │ Check: MCP-001
 
   │ HIGH  Wildcard Tool Access
   │ mcp.json
@@ -77,10 +79,12 @@ NanoMind: 3 artifact(s) compiled, 2 semantic finding(s) added
   │ HIGH  Sensitive MCP Tools
   │ mcp.json
   │ Tools named shell, exec, or eval typically provide arbitrary code execution. A prompt injection that invokes these tools can fully compromise the host system.
+  │ Check: MCP-009
 
   │ MEDIUM  MCP Request Timeout
   │ mcp.json
   │ Without request timeouts, a hung or malicious MCP server can block the agent indefinitely, causing denial-of-service and preventing other tools from executing.
+  │ Check: MCP-006
 
   ...
 

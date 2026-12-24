@@ -3151,6 +3151,8 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
           }
           renderConceptForFinding(f, conceptsSeen, borderColor);
         }
+        // The check ID closes the block, as in the list below.
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
       }
     } else {
       // Normal mode: individual findings sorted by attack-class tier first
@@ -3194,8 +3196,12 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
           }
           renderConceptForFinding(f, conceptsSeen, borderColor);
         }
+        // The check ID is printed with or without --verbose: it is the handle
+        // `explain <ID>`, `--ignore <ID>` and `--json` share, so the report
+        // can be searched for it. It is the last line of the finding's own
+        // block, under the fix, so the lines above it keep their places.
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
         if (verbose) {
-          if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${f.checkId}${RESET()}`);
           if (f.category) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Category: ${f.category}${RESET()}`);
         }
         shown++;

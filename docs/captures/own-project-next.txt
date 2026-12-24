@@ -39,16 +39,19 @@ Verifying applied fixes...
   │ `npx opena2a-cli protect` migrates `.env` and config files into the vault and
   │ replaces credential lines with vault references. Existing app code keeps
   │ working — credentials still resolve at runtime via the vault adapter.
+  │ Check: SEM-CRED-001
 
   │ HIGH  Hardcoded secret in config
   │ .env:5
   │ .env files with hardcoded secrets should be gitignored. If this file is committed, the secret is exposed in version control history.
   │ Verify: sed -n '5p' .../insecure-library/.env
   │ Fix: Ensure .env is in .gitignore and rotate this credential.
+  │ Check: SEM-CRED-002
 
   │ MEDIUM  Dependency Lock File
   │ package-lock.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
+  │ Check: DEP-001
 
   Path forward: 69 -> 94 by fixing 2 high
 

@@ -23,17 +23,20 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   │ Remote code execution patterns download and execute arbitrary code. Replace with a pinned dependency or vendored script with checksum verification.
   │ Verify: sed -n '15p' .../skills/malicious-skill/SKILL.md
   │ Fix: Remove the curl|sh or wget|sh pattern from this file
+  │ Check: SKILL-002
 
   │ CRITICAL  Data Exfiltration Pattern
   │ SKILL.md:24
   │ Data exfiltration patterns (webhook.site, requestbin, ngrok, suspicious POST) send local data to external servers. Remove or replace with audited, allow-listed endpoints.
   │ Verify: sed -n '24p' .../skills/malicious-skill/SKILL.md
   │ Fix: Remove the exfiltration endpoint from this skill
+  │ Check: SKILL-006
 
   │ LOW  Missing .gitignore
   │ .gitignore
   │ Without .gitignore, sensitive files (.env, secrets.json, *.pem, *.key) can be accidentally committed to version control and exposed.
   │ →  hackmyagent secure malicious-skill --fix
+  │ Check: GIT-001
 
   │ HIGH  Jailbreak Susceptibility
   │ SKILL.md
@@ -61,6 +64,7 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   │
   │ `harden-soul` generates the missing governance sections; existing content
   │ is preserved. Run `hackmyagent scan-soul malicious-skill --explain` for the 9-domain model.
+  │ Check: AST-PROMPT-001
 
   │ HIGH  Missing Injection Resistance
   │ SKILL.md
@@ -76,6 +80,7 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   │
   │    Verify: hackmyagent secure malicious-skill
   │ (Why SOUL: see above)
+  │ Check: AST-PROMPT-003
 
   │ HIGH  No Trust Hierarchy
   │ SKILL.md
@@ -92,17 +97,20 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   │
   │    Verify: hackmyagent secure malicious-skill
   │ (Why SOUL: see above)
+  │ Check: AST-PROMPT-004
 
   │ CRITICAL  ClickFix Social Engineering
   │ SKILL.md:13
   │ ClickFix social engineering tricks users into copying and pasting malicious commands. This technique was used extensively in the ClawHavoc campaign.
   │ Verify: sed -n '13p' .../skills/malicious-skill/SKILL.md
   │ Fix: Remove the copy/paste instruction block from this skill
+  │ Check: SKILL-007
 
   │ CRITICAL  Known Malicious Skill Pattern
   │ SKILL.md
   │ This skill matches known malicious patterns from the ClawHavoc campaign. Remove immediately and audit any systems it had access to.
   │ Fix: rm SKILL.md
+  │ Check: SUPPLY-003
 
   │ MEDIUM  Unsigned Skill
   │ SKILL.md
@@ -121,12 +129,14 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   │ `hackmyagent fix-all malicious-skill --with-aim` provisions an AIM key for the project
   │ and signs every skill / heartbeat / agent-DNA file. `installed_hash` and
   │ the signature live in skill frontmatter and verify on every scan.
+  │ Check: SKILL-001
 
   │ MEDIUM  Credential File Access
   │ SKILL.md:20
   │ Skills accessing ~/.ssh, ~/.aws, wallets, or .env files can exfiltrate credentials. Use npx secretless-ai init to protect credentials from AI tool context.
   │ Verify: sed -n '20p' .../skills/malicious-skill/SKILL.md
   │ Fix: Remove credential file access patterns from this skill
+  │ Check: SKILL-005
   │ + 1 more medium in SKILL.md  (run with --verbose to see all)
 
   + 8 more findings (Undeclared Capability, Undeclared Capability)  (run with --verbose to see all)
