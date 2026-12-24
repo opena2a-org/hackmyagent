@@ -238,7 +238,7 @@ describe('integrity-verifier: end-to-end tamper gate', () => {
     'replacing the manifest with a symlink writes INTEGRITY MANIFEST REJECTED to stderr',
     () => {
       // Symlink-only attack (no binary tamper). The verifier rejects the
-      // manifest and falls through to dev-mode CLEAN — but the stderr
+      // manifest and reports QUARANTINE (the copy has no `.git`); the stderr
       // warning makes the rejection visible to ops/forensics.
       const attackerTarget = join(tmpRoot, 'attacker-manifest.json');
       try {
