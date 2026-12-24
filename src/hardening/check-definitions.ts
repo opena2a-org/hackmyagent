@@ -1158,7 +1158,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'process.env is spread into subprocess options, leaking all environment variables (including secrets) to child processes.',
     category: 'nemo-secrets',
     why: 'Spreading process.env leaks all environment variables (including API keys, tokens, database URLs) to child processes. Use an explicit allowlist of only the variables the child needs.',
-    fix: 'env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV }',
+    fix: 'env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }',
   },
   'NEMO-008': {
     name: 'TOCTOU race between verify and apply',
