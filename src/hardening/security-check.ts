@@ -40,7 +40,7 @@ export type ProjectType = 'cli' | 'library' | 'sdk' | 'webapp' | 'api' | 'mcp' |
  * union inherits the right gate behaviour instead of falling through a
  * string comparison onto the wrong side.
  */
-export type ScopeChannel = 'hmaignore-path' | 'hmaignore-path-check';
+export type ScopeChannel = 'hmaignore-path' | 'hmaignore-path-check' | 'ignorePaths';
 export type PresentationalChannel = 'ignore-flag' | 'hmaignore-check';
 export type SuppressionChannel = PresentationalChannel | ScopeChannel;
 
@@ -50,7 +50,7 @@ export type SuppressionChannel = PresentationalChannel | ScopeChannel;
  * (open vocabulary, additive only).
  */
 export function isScopeChannel(ch: string): ch is ScopeChannel {
-  return ch === 'hmaignore-path' || ch === 'hmaignore-path-check';
+  return ch === 'hmaignore-path' || ch === 'hmaignore-path-check' || ch === 'ignorePaths';
 }
 
 /**

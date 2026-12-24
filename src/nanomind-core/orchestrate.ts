@@ -591,6 +591,9 @@ export async function runCoverageSweep(
     if (f.passed || f.fixed || !f.file) continue;
     if (f.severity !== 'critical' && f.severity !== 'high') continue;
     if (POSTURE_HARDENING_CHECKS.has(f.checkId)) continue;
+    // IO-004 matches two words anywhere in a file. Naming that file is no
+    // reason for the sweep to stop reading it.
+    if (f.checkId === 'IO-004') continue;
     if (findingVisible && !findingVisible(f)) continue;
     structurallyFlagged.add(f.file);
   }
