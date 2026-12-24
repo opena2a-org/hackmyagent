@@ -44,6 +44,17 @@ function joinProse(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/**
+ * The clause for checks a route ran on their own, out of a family named as not
+ * run. Without it the sentence says capability analysis did not run on a file
+ * whose AST-INJECT-001 finding prints below it. Empty when there is none.
+ */
+function singleChecksProse(checkIds: string[] | undefined): string {
+  if (!checkIds || checkIds.length === 0) return '';
+  const noun = checkIds.length === 1 ? 'check' : 'checks';
+  return `, apart from the ${noun} ${joinProse(checkIds)}`;
+}
+
 export interface SemanticCoverageDisclosure {
   /** Appended to the Surfaces line, after `N semantic artifact(s)`. */
   surfacesSuffix: string;
@@ -132,7 +143,7 @@ export function describeSemanticFamilyCoverage(
       group.familiesExamined.length === 0
         ? `no analyzer family examined ${subject}`
         : `${group.familiesExamined.length} of ${total} analyzer families examined ${subject} — ` +
-          `${missingProse} analysis did not run`;
+          `${missingProse} analysis did not run${singleChecksProse(group.singleChecksExamined)}`;
     return {
       // Its own ` · ` segment, matching how the rest of the line separates
       // facts. A second parenthetical would collide with the file-cap notice,

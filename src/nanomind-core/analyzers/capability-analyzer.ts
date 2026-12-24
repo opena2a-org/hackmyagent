@@ -326,6 +326,19 @@ function checkExfiltrationSurface(ast: SecurityAST, projectType?: ProjectType): 
   return findings;
 }
 
+/**
+ * The injection surface check (check 4, AST-INJECT-001) on its own.
+ *
+ * `analyzeCapabilities` runs it as one of its checks on the agent route. The
+ * non-agent route calls it here without the rest of the family, so a text
+ * artifact that classified as `unknown` still gets its instruction override
+ * language reported. One implementation for both callers: the finding is the
+ * same finding whichever route produced it.
+ */
+export function analyzeInjectionSurface(ast: SecurityAST): ASTFinding[] {
+  return checkInjectionSurface(ast);
+}
+
 function checkInjectionSurface(ast: SecurityAST): ASTFinding[] {
   const findings: ASTFinding[] = [];
 

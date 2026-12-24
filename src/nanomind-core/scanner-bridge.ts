@@ -57,7 +57,7 @@ import type { IntegrityStatus } from './security/integrity-verifier.js';
 
 import { SemanticCompiler, extractDeclaredConstraints } from './compiler/semantic-compiler.js';
 import type { Constraint } from './types.js';
-import { analyzeCapabilities } from './analyzers/capability-analyzer.js';
+import { analyzeCapabilities, analyzeInjectionSurface } from './analyzers/capability-analyzer.js';
 import { analyzeCredentials } from './analyzers/credential-analyzer.js';
 import { analyzeGovernance } from './analyzers/governance-analyzer.js';
 import { analyzeScope } from './analyzers/scope-analyzer.js';
@@ -68,6 +68,7 @@ import {
   ANALYZER_FAMILY_COUNT,
   analyzerFamiliesExamined,
   analyzerRouteFor,
+  analyzerSingleChecksRun,
   isDocumentBasename,
   lowerBasename,
 } from './analyzers/family-coverage.js';
@@ -214,6 +215,14 @@ export interface SemanticFamilyCoverageGroup {
   route: AnalyzerRoute;
   /** The families that examined every artifact in this class. */
   familiesExamined: AnalyzerFamily[];
+  /**
+   * Check IDs that examined every artifact in this class on their own, out of
+   * a family that is NOT in `familiesExamined`. The non-agent route runs the
+   * capability family's injection surface check (`AST-INJECT-001`) and nothing
+   * else of that family, so the family stays out of `familiesExamined` and the
+   * one check is named here. Absent when the route runs no such check.
+   */
+  singleChecksExamined?: string[];
   /** How many compiled artifacts fell into this class. */
   artifacts: number;
   /** Up to three paths, so the reader can go and look. */
@@ -382,6 +391,7 @@ export async function runNanoMindScan(
     artifactType: string;
     route: AnalyzerRoute;
     familiesExamined: AnalyzerFamily[];
+    singleChecksExamined: string[];
   }> = [];
   let compiledCount = 0;
   let nanomindUsedAtLeastOnce = false;
@@ -399,6 +409,7 @@ export async function runNanoMindScan(
         artifactType: result.ast.artifactType,
         route: 'not_routed' as AnalyzerRoute,
         familiesExamined: [] as AnalyzerFamily[],
+        singleChecksExamined: [] as string[],
       };
       familyCoverageRows.push(familyCoverage);
 
@@ -444,7 +455,8 @@ export async function runNanoMindScan(
       // - Everything else (docs, unknown, env_file, credential_file, ide configs),
       //   and package.json, tsconfig.json and the six document names whatever
       //   they classified as: credential + code + stego only —
-      //   governance/prompt/scope/capability are FPs
+      //   governance/prompt/scope/capability are FPs, except the capability
+      //   family's injection surface check (AST-INJECT-001), which runs alone
       const verifier = (ast: SecurityAST) => compiler.verifyAST(ast);
       // #456 — one definition of the routing decision, shared with the coverage
       // measurement so the disclosure cannot describe a different route than the
@@ -487,6 +499,10 @@ export async function runNanoMindScan(
         result.ast,
         projectType,
       );
+      // A check the route ran out of a family it does not invoke is recorded
+      // by its ID, never as its family: the non-agent route runs one check of
+      // the capability family, not the family.
+      familyCoverage.singleChecksExamined = analyzerSingleChecksRun(route);
     } catch {
       // Skip files that fail to read or compile -- do not block the scan
       continue;
@@ -564,6 +580,7 @@ export function rollUpFamilyCoverage(
     artifactType: string;
     route: AnalyzerRoute;
     familiesExamined: AnalyzerFamily[];
+    singleChecksExamined?: string[];
   }>,
 ): SemanticFamilyCoverage {
   const groups = new Map<string, SemanticFamilyCoverageGroup>();
@@ -581,7 +598,10 @@ export function rollUpFamilyCoverage(
     }
     // Key on the type AND the exact family set: two `unknown` files can differ
     // when one of them is a `package-lock.json` the bridge routed past.
-    const key = `${row.artifactType}|${row.route}|${[...row.familiesExamined].sort().join(',')}`;
+    // The single checks join the key: a row that left the loop before its
+    // route's check ran must not be merged into a class that claims the check.
+    const singleChecks = [...(row.singleChecksExamined ?? [])].sort();
+    const key = `${row.artifactType}|${row.route}|${[...row.familiesExamined].sort().join(',')}|${singleChecks.join(',')}`;
     const existing = groups.get(key);
     if (existing) {
       existing.artifacts++;
@@ -592,6 +612,7 @@ export function rollUpFamilyCoverage(
       artifactType: row.artifactType,
       route: row.route,
       familiesExamined: [...row.familiesExamined],
+      ...(singleChecks.length > 0 ? { singleChecksExamined: singleChecks } : {}),
       artifacts: 1,
       examplePaths: [row.path],
     });
@@ -1006,11 +1027,16 @@ function runAllAnalyzers(
 }
 
 /**
- * Run credential, code, and stego analyzers against non-agent artifacts.
+ * Run credential, code, and stego analyzers against non-agent artifacts, and
+ * the injection surface check (AST-INJECT-001) on its own.
  * Used for documentation, IDE configs, env files, unknown types — anything
  * that isn't an agent artifact or source code. Governance, prompt, scope,
- * and capability analyzers are skipped because these files don't have
- * override resistance, trust hierarchies, or declared capabilities.
+ * and the rest of the capability analyzer are skipped because these files
+ * don't have override resistance, trust hierarchies, or declared capabilities.
+ * The injection surface check is the exception: instruction override language
+ * in a text file an agent may read is reported whatever the file classified
+ * as. It is one check, not the capability family, and the coverage record
+ * names it that way (`analyzerSingleChecksRun`).
  */
 function runNonAgentAnalyzers(
   ast: SecurityAST,
@@ -1021,6 +1047,7 @@ function runNonAgentAnalyzers(
   findings.push(...analyzeCredentials(ast, verifier, undefined, artifactContent));
   findings.push(...analyzeCode(ast, verifier));
   findings.push(...analyzeSteganography(ast));
+  findings.push(...analyzeInjectionSurface(ast));
   return enrichFindings(findings, ast, undefined, artifactContent);
 }
 

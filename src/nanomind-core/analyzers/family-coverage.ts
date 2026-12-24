@@ -7,7 +7,10 @@
  * files". On any non-agent artifact those are not the same claim: a `doc.md`
  * carrying an injection payload compiles, routes to `runNonAgentAnalyzers`,
  * and is examined by exactly two of the seven families — capability,
- * governance, scope and prompt analysis never look at it.
+ * governance, scope and prompt analysis never look at it. (One check of the
+ * capability family, the injection surface check, now runs on that route on
+ * its own; it is recorded by check ID, see `ROUTE_SINGLE_CHECKS`, and the
+ * family count stays two.)
  *
  * This module is the measurement behind that disclosure. It is deliberately
  * NOT a second copy of the analyzers' own gates: each family's predicate here
@@ -65,7 +68,9 @@ export type AnalyzerRoute = 'agent' | 'source_code' | 'non_agent' | 'not_routed'
 /**
  * The families each route INVOKES. Mirrors, one for one, the `findings.push`
  * sequences in `runAllAnalyzers`, `runCodeAnalyzers` and
- * `runNonAgentAnalyzers`. Invocation is not examination — see
+ * `runNonAgentAnalyzers`, with one exception: the single check the non-agent
+ * route runs out of the capability family is not a family, and is recorded in
+ * `ROUTE_SINGLE_CHECKS` below instead. Invocation is not examination — see
  * `familyExaminesArtifact`.
  */
 const ROUTE_FAMILIES: Record<AnalyzerRoute, readonly AnalyzerFamily[]> = {
@@ -74,6 +79,34 @@ const ROUTE_FAMILIES: Record<AnalyzerRoute, readonly AnalyzerFamily[]> = {
   non_agent: ['credentials', 'code', 'stego'],
   not_routed: [],
 };
+
+/**
+ * The checks a route runs ON THEIR OWN, out of a family it does not invoke.
+ *
+ * The non-agent route runs the capability family's injection surface check
+ * (AST-INJECT-001) and none of the family's other checks. Listing
+ * `capabilities` in `ROUTE_FAMILIES.non_agent` would claim the whole family
+ * examined the artifact, which it did not: undeclared capabilities,
+ * exfiltration, credential harvesting, persistence and the rest never look at
+ * it. Leaving the check out altogether would claim less than what ran. So the
+ * record carries it by check ID, beside the families and never counted among
+ * them.
+ */
+const ROUTE_SINGLE_CHECKS: Record<AnalyzerRoute, readonly string[]> = {
+  agent: [],
+  source_code: [],
+  non_agent: ['AST-INJECT-001'],
+  not_routed: [],
+};
+
+/**
+ * The check IDs a route runs on their own, out of a family the route does not
+ * invoke. They have no gate of their own, so on their route they always
+ * examine the artifact. Empty for every route but `non_agent`.
+ */
+export function analyzerSingleChecksRun(route: AnalyzerRoute): string[] {
+  return [...ROUTE_SINGLE_CHECKS[route]];
+}
 
 /**
  * The families a route invokes at all, regardless of whether their own gate
