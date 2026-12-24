@@ -18161,7 +18161,7 @@ dist/
             fixable: false,
             file: path.relative(targetDir, file),
             line: i + 1,
-            fix: 'env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV }',
+            fix: 'env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR }',
             guidance: 'Spreading process.env leaks all environment variables (including API keys, tokens, database URLs) to child processes. Use an explicit allowlist of only the variables the child needs.',
           });
         }
