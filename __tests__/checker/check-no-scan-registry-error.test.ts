@@ -104,7 +104,7 @@ describe('check <npm-name> --no-scan: lock-in over src/cli.ts', () => {
   });
 });
 
-type Mode = 'error' | 'not-found' | 'found' | 'hang';
+type Mode = 'error' | 'rate-limited' | 'not-found' | 'found' | 'hang';
 
 describe('check <npm-name> --no-scan --json against a local fake Registry', () => {
   let server: Server;
@@ -125,6 +125,11 @@ describe('check <npm-name> --no-scan --json against a local fake Registry', () =
       if (mode === 'error') {
         res.writeHead(503, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'upstream unavailable' }));
+        return;
+      }
+      if (mode === 'rate-limited') {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'too many requests' }));
         return;
       }
       if (mode === 'not-found') {
@@ -223,6 +228,37 @@ describe('check <npm-name> --no-scan --json against a local fake Registry', () =
     expect(hits, `stderr: ${r.stderr.slice(0, 300)}`).toBe(1);
     // The diagnostic reaches the machine-readable path too: stderr says what happened.
     expect(r.stderr).toMatch(/Registry/);
+  });
+
+  // A 429 is an answer from a Registry that was reached: only the class and the
+  // stderr sentence differ from the 503 above. All three callers of the shared
+  // emitter are run, npm, GitHub and PyPI.
+  it('a Registry 429 under --no-scan is named rate-limited', async () => {
+    for (const target of [PKG, 'opena2a-parity/does-not-exist-9308', 'pip:does-not-exist-9308']) {
+      mode = 'error'; hits = 0;
+      const unreachable = await run(target);
+      expect(hits, target).toBe(1);
+      mode = 'rate-limited'; hits = 0;
+      const r = await run(target);
+      expect(hits, `${target} stderr: ${r.stderr.slice(0, 300)}`).toBe(1);
+      expect(r.json, r.stdout + r.stderr).not.toBeNull();
+      expect(r.json?.errorClass, target).toBe('rate-limited');
+      expect(r.json?.statusCode, target).toBe(429);
+      expect(r.json?.source, target).toBe('registry');
+      expect(r.json?.found, target).toBe(false);
+      expect(String(r.json?.error), target).toMatch(/^Registry query for ".+" failed: /);
+      expect(r.json, target).not.toHaveProperty('score');
+      // Same exit code, same fields in the same order, as any other failed query.
+      expect(r.status, target).toBe(unreachable.status);
+      expect(r.status, target).not.toBe(0);
+      expect(Object.keys(r.json ?? {}), target).toEqual(Object.keys(unreachable.json ?? {}));
+      expect((r.json?.coverage as Record<string, unknown>)?.reason, target)
+        .toEqual((unreachable.json?.coverage as Record<string, unknown>)?.reason);
+      expect(r.stderr, target).toMatch(/Registry is limiting requests/);
+      expect(r.stderr, target).toMatch(/nothing was verified/);
+      expect(r.stderr, target).toMatch(/Run the same command again later/);
+      expect(unreachable.stderr, target).not.toMatch(/limiting requests/);
+    }
   });
 
   // The same root cause on the other two callers of the query: a timeout or

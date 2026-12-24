@@ -14793,6 +14793,9 @@ async function queryRegistry(name: string): Promise<RegistryTrustData | null> {
  * keyed on the exit both see it. Shared by the npm, PyPI and GitHub paths,
  * which used to read the same `null` as a definitive absence (and, on npm,
  * fell through to a scan the user had switched off).
+ *
+ * A 429 is named `rate-limited`: the Registry was reached and answered, and the
+ * remedy (wait, run the same command again) differs from an unreachable one.
  */
 function emitRegistryQueryError(
   name: string,
@@ -14800,14 +14803,17 @@ function emitRegistryQueryError(
   options: { json?: boolean },
 ): void {
   const message = `Registry query for "${name}" failed: ${result.message}`;
-  console.error(`${escapeForDisplay(message)} (--no-scan: not scanning; nothing was verified)`);
+  const rateLimited = result.statusCode === 429;
+  console.error(rateLimited
+    ? `${escapeForDisplay(message)} (--no-scan: not scanning). The OpenA2A Registry is limiting requests, so nothing was verified. Run the same command again later.`
+    : `${escapeForDisplay(message)} (--no-scan: not scanning; nothing was verified)`);
   if (options.json) {
     writeJsonStdout({
       name,
       source: 'registry',
       found: false,
       error: message,
-      errorClass: 'registry-unreachable',
+      ...(rateLimited ? { errorClass: 'rate-limited' } : { errorClass: 'registry-unreachable' }),
       ...(typeof result.statusCode === 'number' ? { statusCode: result.statusCode } : {}),
       coverage: coverageJson(unmeasured(
         'target-unreachable',
@@ -16403,7 +16409,7 @@ async function checkNpmPackage(
     if (result.status === 'error') {
       // A query that produced no answer is not a miss. Previously this fell
       // through to a download-and-scan and exited 0 with a scan document.
-      emitRegistryQueryError(name, result, options); // errorClass: 'registry-unreachable'
+      emitRegistryQueryError(name, result, options); // errorClass: 'registry-unreachable', or 'rate-limited' on a 429
       return;
     }
     // --no-scan with no Registry record: UNCHANGED from before this fix. The
