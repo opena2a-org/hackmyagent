@@ -207,7 +207,8 @@ describe('(d) the selection leaves out dependencies, build output and hidden dir
  * these checks applies to (`CHECK_PROJECT_TYPES`), and holds no `.json` at its
  * root, so before the change each check recorded not applicable on the `src/`
  * layout, the six that also read `.json` included. Each record is pathless,
- * so the record under `src/` must equal the record at the top level.
+ * so the record under `src/` must equal the record at the top level; a record
+ * that names its file (`RECORDS_ITS_FILE`) must differ in that path only.
  */
 const API_PROJECT = { 'pyproject.toml': '[project]\nname = "probe-api"\ndependencies = ["fastapi"]\n' };
 
@@ -301,6 +302,16 @@ const CELLS: Array<{ checkId: string; severity: Severity; file: string; content:
   { checkId: 'AUDIT-004', severity: 'high', file: 'log.ts', content: PLAIN_LOG },
 ];
 
+/**
+ * The checks of `CELLS` whose failing record names the file it matched, with
+ * the line the cell's content puts the match on. Every other cell's record is
+ * pathless.
+ */
+const RECORDS_ITS_FILE: Record<string, number> = {
+  // The first `readFile` of download.ts is its import, on line 1.
+  'IO-004': 1,
+};
+
 describe('(e) each source check fails on its failing file under src/ as it does at the top level', () => {
   it('covers every source check but LOG-002, once', () => {
     expect(CELLS.map((c) => c.checkId).sort()).toEqual(SOURCE_CHECK_IDS.filter((id) => id !== 'LOG-002').sort());
@@ -311,8 +322,17 @@ describe('(e) each source check fails on its failing file under src/ as it does 
     const below = record(await scan(project({ ...API_PROJECT, [path.join('src', file)]: content })), checkId);
     // The premise: the file fails this check where the check always looked.
     expect(top).toMatchObject({ passed: false, severity });
-    expect(top?.file).toBeUndefined();
     expect(below?.notApplicable).toBeUndefined();
+    if (RECORDS_ITS_FILE[checkId] !== undefined) {
+      // The record names the file it matched, so the two differ in the path
+      // and in nothing else.
+      const under = path.join('src', file);
+      const line = RECORDS_ITS_FILE[checkId];
+      expect(top).toMatchObject({ file, line, details: { files: [file], lines: { [file]: line } } });
+      expect(below).toEqual({ ...top, file: under, details: { files: [under], lines: { [under]: line } } });
+      return;
+    }
+    expect(top?.file).toBeUndefined();
     expect(below).toEqual(top);
   });
 });

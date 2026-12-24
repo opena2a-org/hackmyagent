@@ -3567,6 +3567,21 @@ export function coveredFilesOfFinding(f: { file?: string; details?: Record<strin
 }
 
 /**
+ * `details.lines` of a finding as path -> 1-based line, or undefined when the
+ * finding carries no such record. Only own entries holding a number are read:
+ * the keys are paths of the scanned tree.
+ */
+function pathLinesOfFinding(f: { details?: Record<string, unknown> }): Map<string, number> | undefined {
+  const lines = f.details?.lines;
+  if (typeof lines !== 'object' || lines === null || Array.isArray(lines)) return undefined;
+  return new Map(
+    Object.entries(lines as Record<string, unknown>).filter(
+      (e): e is [string, number] => typeof e[1] === 'number',
+    ),
+  );
+}
+
+/**
  * #280 — decide whether a set of ignored paths suppresses a finding, keying
  * on ALL the paths it covers. Returns true to KEEP; may re-point `f.file` /
  * `f.details.files` onto surviving paths in place. See the method of the
@@ -3574,7 +3589,7 @@ export function coveredFilesOfFinding(f: { file?: string; details?: Record<strin
  * module level so the `<path>:<CHECK>` tier and the `check` command share it.
  */
 export function retainAfterPathSuppression(
-  f: { checkId: string; file?: string; details?: Record<string, unknown> },
+  f: { checkId: string; file?: string; line?: number; details?: Record<string, unknown> },
   ignoredPaths: string[],
 ): boolean {
   // A coverage statement is not a finding ABOUT a path's contents, so a path
@@ -3590,11 +3605,28 @@ export function retainAfterPathSuppression(
   if (survivors.length === covered.length) return true;
 
   // Partially ignored: keep it, but stop naming suppressed paths.
+  //
+  // `details.lines`, where a check records it (IO-004), maps each covered
+  // path to the line of its match. A finding that carries it and is
+  // re-pointed onto a survivor takes that survivor's line, because the line
+  // it had belongs to the path it no longer names. A finding without the
+  // record is handled as before.
+  const lineOf = pathLinesOfFinding(f);
   if (f.file && isPathIgnored(f.file, ignoredPaths)) {
     f.file = survivors[0];
+    if (lineOf) {
+      const line = lineOf.get(survivors[0]);
+      if (line === undefined) delete f.line;
+      else f.line = line;
+    }
   }
   if (Array.isArray(f.details?.files)) {
     (f.details as { files: string[] }).files = survivors;
+  }
+  if (lineOf) {
+    (f.details as { lines: Record<string, number> }).lines = Object.fromEntries(
+      [...lineOf].filter(([p]) => survivors.includes(p)),
+    );
   }
   return true;
 }
@@ -11944,7 +11976,12 @@ dist/
     }
 
     // IO-004: Check for path traversal protection
-    let hasPathTraversal = false;
+    //
+    // Every matching file is collected, in listing order, with the 1-based
+    // line of its first `readFile`. The conditions are the ones the check has
+    // always applied; what changed is that the match is now recorded.
+    const pathTraversalFiles: string[] = [];
+    const pathTraversalLines = new Map<string, number>();
     const dirReadIo004 = await readSourceCheckDir(targetDir, () => this.sourceCheckFiles(targetDir), (file) => file.endsWith('.ts') || file.endsWith('.js'));
     if (dirReadIo004.state === 'read') {
       for (const file of dirReadIo004.entries) {
@@ -11954,13 +11991,22 @@ dist/
             // Check for dangerous patterns
             if (content.includes('req.params') && content.includes('readFile')) {
               if (!content.includes('path.normalize') && !content.includes('path.resolve')) {
-                hasPathTraversal = true;
+                // Counted with `indexOf` rather than by splitting: the content
+                // is an untrusted file, and a split holds one string per line.
+                const at = content.indexOf('readFile');
+                let lineNo = 1;
+                for (let nl = content.indexOf('\n'); nl !== -1 && nl < at; nl = content.indexOf('\n', nl + 1)) lineNo++;
+                pathTraversalFiles.push(file);
+                pathTraversalLines.set(file, lineNo);
               }
             }
           } catch {}
         }
       }
     }
+
+    const pathTraversalFile: string | undefined = pathTraversalFiles[0];
+    const hasPathTraversal = pathTraversalFile !== undefined;
 
     if (dirReadIo004.state === 'absent') {
       findings.push(notApplicableRecord({ checkId: 'IO-004', name: 'Path Traversal Protection', description: 'Potential path traversal vulnerability', category: 'io' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
@@ -11975,6 +12021,20 @@ dist/
         message: hasPathTraversal
           ? 'Potential path traversal detected - use path.resolve/normalize'
           : 'No obvious path traversal vulnerabilities found',
+        // Set only when the check matched: the first matching file and the
+        // line of its first `readFile`. A passed IO-004 stays pathless.
+        file: pathTraversalFile,
+        line: pathTraversalFile === undefined ? undefined : pathTraversalLines.get(pathTraversalFile),
+        // EVERY matching file, as LOG-002 lists them. A path rule sets a
+        // finding aside only when it covers every path the finding speaks for
+        // (#280, `retainAfterPathSuppression`), so a rule naming one matching
+        // file leaves the finding standing for the others. `lines` carries
+        // each file's line, so a finding that is re-pointed onto a surviving
+        // file cites that file's line and not the line of the file it no
+        // longer names.
+        ...(hasPathTraversal
+          ? { details: { files: pathTraversalFiles, lines: Object.fromEntries(pathTraversalLines) } }
+          : {}),
         fixable: false,
         guidance: 'Path traversal (../) in file paths lets attackers read sensitive files like /etc/passwd or .env by escaping the intended directory.',
       });
