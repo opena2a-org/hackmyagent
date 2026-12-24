@@ -11754,7 +11754,7 @@ dist/
 
     // SEC-004: Check for hardcoded connection strings
     let hasHardcodedConnStr = false;
-    const connPatterns = ['mongodb://', 'postgres://', 'mysql://', 'redis://', 'amqp://'];
+    const connPatterns = ['mongodb://', 'postgres://', 'mysql://', 'redis://', 'amqp://', 'postgresql://', 'mongodb+srv://', 'mssql://'];
 
     const dirReadSec004 = await readSourceCheckDir(targetDir, () => this.sourceCheckFiles(targetDir), (file) => file.endsWith('.ts') || file.endsWith('.js') || file.endsWith('.json'));
     if (dirReadSec004.state === 'read') {
