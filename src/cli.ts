@@ -11305,6 +11305,8 @@ Maturity levels (--json: level), printed beside the conformance level:
 
 Conformance levels (--json: conformance):
   HARDENED, STANDARD, ESSENTIAL, NONE
+  --verbose lists what the next level still needs
+  (--json: missingForNextLevel, null at HARDENED).
 
 Exit codes (#390) — the same on the text and --json channels:
   ${EXIT_PASS}  conformance essential or better
@@ -11334,7 +11336,7 @@ Examples:
   .argument('[directory]', 'Directory to scan (defaults to current directory)', '.')
   .option('-f, --format <format>', 'Output format: text, json', 'text')
   .option('--json', 'Output as JSON (shorthand for --format json)')
-  .option('-v, --verbose', 'Show individual control results')
+  .option('-v, --verbose', 'Show individual control results and the controls needed for the next conformance level')
   .option('--tier <tier>', 'Override agent tier detection (BASIC, TOOL-USING, AGENTIC, MULTI-AGENT)')
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
@@ -12054,6 +12056,27 @@ Examples:
         const undefinedIds = result.criticalMissing.filter((id) => !missingCritical.some((c) => c.id === id));
         if (undefinedIds.length > 0) {
           console.log(`           ${colors.dim}${undefinedIds.join(', ')}${RESET()}`);
+        }
+      }
+      // What the next level needs, in the words `--json` carries as
+      // `missingForNextLevel`: its controls, then its score and file minimums
+      // where this run is under them.
+      if (options.verbose && result.missingForNextLevel) {
+        const next = result.missingForNextLevel;
+        const nextLabel = next.level.toUpperCase();
+        const count = next.controls.length;
+        console.log(
+          `  Next      ${colors.bold}${nextLabel}${RESET()} ${colors.dim}needs `
+          + `${count === 0 ? 'no further control' : `${count} more control${count === 1 ? '' : 's'}:`}${RESET()}`,
+        );
+        for (const c of next.controls) {
+          console.log(`            ${colors.bold}${c.id}${RESET()}  ${c.severity.padEnd(8)}  ${colors.dim}${c.name} (${c.domain})${RESET()}`);
+        }
+        if (next.minimumScore !== null && result.score < next.minimumScore) {
+          console.log(`            ${colors.dim}${nextLabel} needs a score of at least ${next.minimumScore}; this scan is at ${result.score}.${RESET()}`);
+        }
+        if (result.insufficientFile) {
+          console.log(`            ${colors.dim}${nextLabel} needs a governance file at or above the section 2.3 minimum.${RESET()}`);
         }
       }
       if (conformanceFails && result.insufficientFile) {
