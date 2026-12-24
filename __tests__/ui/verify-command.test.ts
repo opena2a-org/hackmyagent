@@ -280,6 +280,125 @@ describe("generateVerifyCommand: a hazardous root must not veto the citation (#3
   });
 });
 
+/**
+ * DEP-001 and SANDBOX-001 report that a path is absent, and record as `file`
+ * the path their fix would create. There is no line to cite, so the command
+ * tests the one thing the finding says: the path does not exist. The form is
+ * selected by the exact check id; every other finding with no line, GIT-001
+ * included, still gets no command.
+ */
+describe("generateVerifyCommand: the two checks whose finding is an absent path", () => {
+  const CASES = [
+    { checkId: "DEP-001", file: "package-lock.json" },
+    { checkId: "SANDBOX-001", file: "Dockerfile" },
+  ];
+
+  it("DEP-001 and SANDBOX-001 with no line get a test -e command", () => {
+    for (const { checkId, file } of CASES) {
+      // Joined onto the scan root, as the sed form is.
+      expect(generateVerifyCommand({ checkId, file }, "/srv/scan/proj")).toBe(
+        `test -e /srv/scan/proj/${file} || echo "${file} absent"`,
+      );
+      // A root that needs quoting is quoted as one operand.
+      expect(generateVerifyCommand({ checkId, file }, "/srv/my scans/proj")).toBe(
+        `test -e '/srv/my scans/proj/${file}' || echo "${file} absent"`,
+      );
+      // No root: the target-relative form, quoted as the rootless sed form is.
+      expect(generateVerifyCommand({ checkId, file })).toBe(
+        `test -e '${file}' || echo "${file} absent"`,
+      );
+      // A root that cannot be named drops out; the command is still given.
+      expect(generateVerifyCommand({ checkId, file }, "/srv/zwj-a\u200db-proj")).toBe(
+        `test -e ${file} || echo "${file} absent"`,
+      );
+      // A line of 0 is not a line: the record is still one with no line.
+      expect(generateVerifyCommand({ checkId, file, line: 0 }, "/srv/scan/proj")).toBe(
+        `test -e /srv/scan/proj/${file} || echo "${file} absent"`,
+      );
+    }
+
+    // GIT-001 has the same shape (a `file` its fix would create, no line) and
+    // still gets no command, with or without a root.
+    expect(generateVerifyCommand({ checkId: "GIT-001", file: ".gitignore" }, "/srv/scan/proj")).toBeUndefined();
+    expect(generateVerifyCommand({ checkId: "GIT-001", file: ".gitignore" })).toBeUndefined();
+  });
+
+  it("the check id is matched whole: no other id, and no id at all, gets the command", () => {
+    const others = [
+      undefined,
+      "",
+      "GIT-001",
+      "DEP-002",
+      "DEP-0011",
+      "DEP-001 ",
+      " DEP-001",
+      "dep-001",
+      "XDEP-001",
+      "SANDBOX-002",
+      "SANDBOX-0010",
+      "sandbox-001",
+      "DEP-001,SANDBOX-001",
+      "toString",
+      "constructor",
+      "__proto__",
+    ];
+    for (const checkId of others) {
+      for (const file of ["package-lock.json", "Dockerfile", ".gitignore"]) {
+        expect(
+          generateVerifyCommand({ checkId, file }, "/srv/scan/proj"),
+          `${JSON.stringify(checkId)} on ${file}`,
+        ).toBeUndefined();
+        expect(generateVerifyCommand({ checkId, file }), `${JSON.stringify(checkId)} on ${file}, no root`).toBeUndefined();
+      }
+    }
+  });
+
+  it("a path that cannot be quoted gets no command", () => {
+    for (const { checkId } of CASES) {
+      for (const file of ["package-lock.json\nrm -rf x", "Docker\tfile", "a\u0000b", "a\u007fb"]) {
+        expect(generateVerifyCommand({ checkId, file }, "/srv/scan/proj")).toBeUndefined();
+        expect(generateVerifyCommand({ checkId, file })).toBeUndefined();
+      }
+      // An invisible character in the record's own path: refused with a root,
+      // where the path goes through the citation test.
+      expect(generateVerifyCommand({ checkId, file: "Docker\u200dfile" }, "/srv/scan/proj")).toBeUndefined();
+    }
+    expect(generateVerifyCommand({ checkId: "DEP-001" }, "/srv/scan/proj")).toBeUndefined();
+    expect(generateVerifyCommand({ checkId: "SANDBOX-001", file: "" }, "/srv/scan/proj")).toBeUndefined();
+  });
+
+  it("the quoted words name the scanner's own file, never text of the record's path", () => {
+    // The path is one quoted operand; the text between the double quotes is
+    // fixed per check, so nothing of the path is there for a shell to expand.
+    const hostile = 'sub/$(touch pwned)`id`"; echo x #';
+    expect(generateVerifyCommand({ checkId: "DEP-001", file: hostile }, "/srv/scan/proj")).toBe(
+      `test -e '/srv/scan/proj/sub/$(touch pwned)\`id\`"; echo x #' || echo "package-lock.json absent"`,
+    );
+    expect(generateVerifyCommand({ checkId: "SANDBOX-001", file: "it's/Dockerfile" })).toBe(
+      `test -e 'it'\\''s/Dockerfile' || echo "Dockerfile absent"`,
+    );
+    // A leading dash is an operand, not an option of `test`.
+    expect(generateVerifyCommand({ checkId: "SANDBOX-001", file: "-f" }, "")).toBe(
+      'test -e ./-f || echo "Dockerfile absent"',
+    );
+  });
+
+  it("with a line, the two checks get the sed form like any other finding", () => {
+    for (const { checkId, file } of CASES) {
+      expect(generateVerifyCommand({ checkId, file, line: 4 }, "/srv/scan/proj")).toBe(
+        `sed -n '4p' /srv/scan/proj/${file}`,
+      );
+    }
+  });
+
+  it("a record read from a commit gets none: the working tree is not where it was read", () => {
+    const commit = "a".repeat(40);
+    for (const { checkId, file } of CASES) {
+      expect(generateVerifyCommand({ checkId, file, commit }, "/srv/scan/proj")).toBeUndefined();
+    }
+  });
+});
+
 describe("shellEscapePath (#141)", () => {
   it("returns undefined on tab characters", () => {
     expect(shellEscapePath("a\tb")).toBeUndefined();

@@ -5233,7 +5233,8 @@ function unverifiedReason(controlId: string): 'manual/forward' | 'no scanner dat
  * and says so: a command that does not read the cited line verifies nothing.
  */
 function benchmarkRecordVerify(record: { file?: string; line?: number } | undefined, scanRoot: string): string {
-  const cmd = record ? generateVerifyCommand(record, scanRoot) : undefined;
+  // Only the location is passed: a record with no line gets the text below.
+  const cmd = record ? generateVerifyCommand({ file: record.file, line: record.line }, scanRoot) : undefined;
   if (cmd) return cmd;
   const lined = record?.file !== undefined && Number.isInteger(record.line) && (record.line as number) >= 1;
   return lined

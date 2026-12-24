@@ -58,6 +58,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { assertDistFresh } from "../helpers/dist-freshness";
+import { tempDir } from "../helpers/temp-dir";
 
 // Every case in this file reads a scan the built CLI produced, so a checkout
 // that has not built fails here with the command to run, not with two blocks
@@ -177,6 +178,8 @@ interface RenderedFinding {
   name: string;
   location: string;
   verify?: string;
+  /** The id on the `Check:` line that closes the block, when one is printed. */
+  checkId?: string;
   /**
    * `Verify:` commands the renderer prints as part of a FIX rather than as the
    * finding's own citation: `fix-generator.ts` terminates its fix prose with
@@ -229,6 +232,10 @@ function parseRenderedFindings(text: string): RenderedFinding[] {
       const command = content.slice("Verify: ".length).trim();
       if (indent.length > 1) current.embeddedVerify.push(command);
       else current.verify = command;
+      continue;
+    }
+    if (indent.length === 1 && content.startsWith("Check: ")) {
+      current.checkId = content.slice("Check: ".length).trim();
       continue;
     }
     const embedded = content.indexOf("Verify: ");
@@ -504,20 +511,77 @@ describe("locatable, runnable citations (#368, #286)", () => {
     expect(absence, "the absence finding must render").toBeDefined();
     expect(absence!.verify).toBeUndefined();
 
+    // The two checks whose finding is that a path is absent, each with the
+    // name the scanner gives that path. A project that declares an API
+    // framework, with no lock file and no container file, fails both.
+    const absentNames = new Map([
+      ["DEP-001", "package-lock.json"],
+      ["SANDBOX-001", "Dockerfile"],
+    ]);
+    const apiDir = tempDir("hma-cite-api-");
+    writeFileSync(
+      join(apiDir, "package.json"),
+      JSON.stringify({ name: "billing-worker", version: "1.0.0", dependencies: { express: "4.19.2" } }, null, 2) + "\n",
+      "utf-8",
+    );
+    writeFileSync(join(apiDir, "server.js"), "module.exports = { port: 8080 };\n", "utf-8");
+    // `--verbose` so every finding renders, not the first ten.
+    const apiRendered = parseRenderedFindings(
+      runCli(["secure", apiDir, "--no-machine-posture", "--verbose"]).combined,
+    );
+    const apiAbsence = apiRendered.find(f => f.checkId === "GIT-001");
+    expect(apiAbsence, "GIT-001 must render on the second project").toBeDefined();
+    expect(apiAbsence!.verify).toBeUndefined();
+
     // NO LINE, NO VERIFY — and in particular never a `cat`. A revision of this
     // work degraded the no-line case to `cat <path>`, which on `test/hma`
     // rendered `Verify: cat <target>/.env` and
     // `Verify: cat <target>/.opena2a/credvault/store.key` under two CRITICALs:
     // a security scanner telling the reader to print a secret file, on findings
     // whose trigger `cat` does not verify. Every citation this generator emits
-    // is a single-line `sed`.
-    for (const f of rendered) {
+    // is a single-line `sed` on a path that exists, or, for the two checks
+    // above and only for them, a `test -e` on the path the finding says is
+    // absent.
+    const unquote = (operand: string) => operand.replace(/^'(.*)'$/, "$1").replace(/'\\''/g, "'");
+    const foreignCwd = tmpdir();
+    const absentSeen: string[] = [];
+    let sedSeen = 0;
+    for (const f of [...rendered, ...apiRendered]) {
       if (!f.verify) continue;
       expect(f.verify, `a Verify dumps a whole file: ${f.verify}`).not.toMatch(/^cat\s/);
+      const absentName = absentNames.get(f.checkId ?? "");
+      if (absentName !== undefined) {
+        const operand = /^test -e (.+) \|\| echo "([^"]+) absent"$/.exec(f.verify);
+        expect(operand, `unparseable Verify: ${f.verify}`).not.toBeNull();
+        expect(operand![2], `${f.checkId} names another file: ${f.verify}`).toBe(absentName);
+        const tested = unquote(operand![1]);
+        expect(tested, `${f.checkId} tests another path: ${f.verify}`).toBe(join(apiDir, absentName));
+        expect(existsSync(tested), `${f.verify} names a path that exists`).toBe(false);
+        // Run from a directory that is not the scan target, it says so.
+        const absent = spawnSync(f.verify, { shell: true, cwd: foreignCwd, encoding: "utf-8", timeout: 30_000 });
+        expect(absent.status, `${f.verify} exited non-zero`).toBe(0);
+        expect(absent.stdout).toBe(`${absentName} absent\n`);
+        absentSeen.push(f.checkId!);
+        continue;
+      }
       const path = /^sed -n '\d+p'\s+(.+)$/.exec(f.verify)?.[1];
       expect(path, `unparseable Verify: ${f.verify}`).toBeDefined();
-      const unquoted = path!.replace(/^'(.*)'$/, "$1").replace(/'\\''/g, "'");
-      expect(existsSync(unquoted), `${f.verify} names a missing path`).toBe(true);
+      expect(existsSync(unquote(path!)), `${f.verify} names a missing path`).toBe(true);
+      sedSeen += 1;
+    }
+    // Both forms were read, and the second one once for each of its checks.
+    expect(sedSeen, "no sed Verify was rendered").toBeGreaterThan(0);
+    expect(absentSeen.sort()).toEqual(["DEP-001", "SANDBOX-001"]);
+
+    // With the paths in place the same commands print nothing.
+    for (const name of absentNames.values()) {
+      writeFileSync(join(apiDir, name), "", "utf-8");
+    }
+    for (const f of apiRendered) {
+      if (!f.verify?.startsWith("test -e ")) continue;
+      const present = spawnSync(f.verify, { shell: true, cwd: foreignCwd, encoding: "utf-8", timeout: 30_000 });
+      expect(present.status, `${f.verify} exited non-zero`).toBe(0);
+      expect(present.stdout).toBe("");
     }
   });
 
