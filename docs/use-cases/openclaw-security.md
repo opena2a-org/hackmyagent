@@ -62,18 +62,21 @@ NanoMind: 6 artifact(s) compiled, 11 semantic finding(s) added
   │ .env
   │ .env contains API keys or secrets. Without .gitignore protection, a single git add . can expose all credentials in your repository history.
   │ →  hackmyagent secure --fix
+  │ Check: GIT-003
 
   │ CRITICAL  Remote Fetch Pattern
   │ SKILL.md:9
   │ Remote code execution patterns download and execute arbitrary code. Replace with a pinned dependency or vendored script with checksum verification.
   │ Verify: sed -n '9p' .../insecure-openclaw/SKILL.md
   │ Fix: Remove the curl|sh or wget|sh pattern from this file
+  │ Check: SKILL-002
 
   │ CRITICAL  Remote Fetch Pattern
   │ skills/malicious-skill/SKILL.md:15
   │ Remote code execution patterns download and execute arbitrary code. Replace with a pinned dependency or vendored script with checksum verification.
   │ Verify: sed -n '15p' .../insecure-openclaw/skills/malicious-skill/SKILL.md
   │ Fix: Remove the curl|sh or wget|sh pattern from this file
+  │ Check: SKILL-002
 
   Path forward: 0 -> 100 by fixing 22 critical + 16 high
 

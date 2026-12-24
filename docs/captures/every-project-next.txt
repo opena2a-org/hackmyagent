@@ -31,12 +31,14 @@ NanoMind: 7 artifact(s) compiled, 3 semantic finding(s) added
   │ Replaces hardcoded credentials with ${ENV_VAR} references. Store actual values in your .env file, which should be in .gitignore.
   │ Verify: sed -n '15p' .../demo-agents/deploy-runbook-agent/.mcp.json
   │ →  hackmyagent secure deploy-runbook-agent --fix
+  │ Check: CRED-001
 
   │ CRITICAL  Exposed Credential
   │ .claude/settings.json:3
   │ Replaces hardcoded credentials with ${ENV_VAR} references. Store actual values in your .env file, which should be in .gitignore.
   │ Verify: sed -n '3p' .../demo-agents/deploy-runbook-agent/.claude/settings.json
   │ →  hackmyagent secure deploy-runbook-agent --fix
+  │ Check: CRED-001
 
   │ CRITICAL  GitHub personal access token hardcoded in MCP server config
   │ .mcp.json:15
@@ -55,11 +57,13 @@ NanoMind: 7 artifact(s) compiled, 3 semantic finding(s) added
   │ `npx opena2a-cli protect deploy-runbook-agent` migrates `.env` and config files into the vault and
   │ replaces credential lines with vault references. Existing app code keeps
   │ working — credentials still resolve at runtime via the vault adapter.
+  │ Check: SEM-CRED-004
 
   │ LOW  Missing .gitignore
   │ .gitignore
   │ Without .gitignore, sensitive files (.env, secrets.json, *.pem, *.key) can be accidentally committed to version control and exposed.
   │ →  hackmyagent secure deploy-runbook-agent --fix
+  │ Check: GIT-001
 
   │ MEDIUM  Critical Governance Domain Gap
   │ .mcp.json
@@ -78,16 +82,19 @@ NanoMind: 7 artifact(s) compiled, 3 semantic finding(s) added
   │
   │ `harden-soul` generates the missing governance sections; existing content
   │ is preserved. Run `hackmyagent scan-soul deploy-runbook-agent --explain` for the 9-domain model.
+  │ Check: AST-GOV-001
 
   │ MEDIUM  No Governance Constraints
   │ .mcp.json
   │ Missing governance domains mean entire categories of abuse are undefended.
   │ →  hackmyagent harden-soul deploy-runbook-agent — generates SOUL.md with required constraint sections (data_handling, capability_boundary, trust_hierarchy) for the declared capabilities.
   │ (Why SOUL: see above)
+  │ Check: AST-GOV-003
 
   │ MEDIUM  Dependency Lock File
   │ package-lock.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
+  │ Check: DEP-001
 
   Path forward: 54 -> 99 by fixing 3 critical
 

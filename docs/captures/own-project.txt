@@ -24,6 +24,7 @@ Discovering assembly components...
   │ .env
   │ .env contains API keys or secrets. Without .gitignore protection, a single git add . can expose all credentials in your repository history.
   │ →  hackmyagent secure --fix
+  │ Check: GIT-003
 
   │ HIGH  Password embedded in URL
   │ .env:4
@@ -42,26 +43,31 @@ Discovering assembly components...
   │ `npx opena2a-cli protect` migrates `.env` and config files into the vault and
   │ replaces credential lines with vault references. Existing app code keeps
   │ working — credentials still resolve at runtime via the vault adapter.
+  │ Check: SEM-CRED-001
 
   │ HIGH  Hardcoded secret in config
   │ .env:5
   │ .env files with hardcoded secrets should be gitignored. If this file is committed, the secret is exposed in version control history.
   │ Verify: sed -n '5p' .../insecure-library/.env
   │ Fix: Ensure .env is in .gitignore and rotate this credential.
+  │ Check: SEM-CRED-002
 
   │ LOW  Incomplete .gitignore
   │ .gitignore
   │ No committable files match the missing patterns yet, but adding them now (.env, secrets.json, *.pem, *.key) means a future key or secrets file is never committed by accident.
   │ →  hackmyagent secure --fix
+  │ Check: GIT-002
 
   │ HIGH  Sensitive File Permissions
   │ .env
   │ Overly broad file permissions let any user on the system read sensitive config files that may contain credentials or API keys.
   │ →  hackmyagent secure --fix
+  │ Check: PERM-001
 
   │ MEDIUM  Dependency Lock File
   │ package-lock.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
+  │ Check: DEP-001
 
   Path forward: 58 -> 97 by fixing 1 critical + 3 high
 
