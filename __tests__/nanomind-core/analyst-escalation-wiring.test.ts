@@ -105,6 +105,12 @@ describe('runCoverageSweep — selection', () => {
     expect(out.stats.candidates).toBe(2);
   });
 
+  it('IO-004 does not exclude the file it names', async () => {
+    const flagged = [finding({ checkId: 'IO-004', file: 'util.ts', severity: 'high' })];
+    const out = await runCoverageSweep(dir, candidates, flagged, classifyAs(benignVerdict), true);
+    expect(out.stats.candidates).toBe(2);
+  });
+
   it('medium/low findings do not exclude a file', async () => {
     const lowSev = [finding({ file: 'SKILL.md', severity: 'medium' })];
     const out = await runCoverageSweep(dir, candidates, lowSev, classifyAs(benignVerdict), true);

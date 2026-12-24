@@ -70,13 +70,14 @@ if (match === null) {
 - The third argument of `matchHmaIgnore` is a list of further paths treated as
   `<path>` rules, such as paths a caller excludes on its command line. A match
   through one of them has `line` undefined; any other match carries the
-  1-based line of the rule.
+  1-based line of the rule. In the `outOfScope` rows of a scan, a finding the
+  `ignorePaths` option covers has `suppressedBy: 'ignorePaths'`.
 - The tiers are applied in order: `<path>`, then `<path>:<CHECK-ID>`, then
   `!<CHECK-ID>`. Check ids and patterns compare case-insensitively, and `*`
   in a pattern matches any run of characters.
 - `isScopeChannel(channel: string): channel is ScopeChannel` is true for
-  `'hmaignore-path'` and `'hmaignore-path-check'`, the channels that take a
-  finding out of the score and the exit code, and false for every other
+  `'hmaignore-path'`, `'hmaignore-path-check'` and `'ignorePaths'`, the channels
+  that take a finding out of the score and the exit code, and false for every other
   string, `'hmaignore-check'` and `'ignore-flag'` among them.
 
 The types these functions use are exported from the package root as well:
