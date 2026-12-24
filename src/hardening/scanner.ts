@@ -2327,6 +2327,41 @@ export function isMatchInsideStringLiteral(line: string, matchIndex: number): bo
 }
 
 /**
+ * True when `matchIndex` sits in a string literal that is an operand of a `+`
+ * concatenation on the same line: a `+` follows the literal's closing quote or
+ * comes before its opening quote, with only spaces or tabs between. The pieces
+ * of `'pay' + '<letter>' + 'al.com'` join into one word, so UNICODE-STEGO-005
+ * reports a confusable that is alone in such a piece.
+ *
+ * The literal's bounds come from the mask `isMatchInsideStringLiteral` builds:
+ * the opening quote is the unmasked character before the masked run and the
+ * closing quote is the run's last character.
+ */
+export function isStringLiteralJoinedWithPlus(line: string, matchIndex: number): boolean {
+  if (!isMatchInsideStringLiteral(line, matchIndex)) return false;
+  const mask = insideMaskCache!;
+  const isQuote = (c: string | undefined): boolean => c === "'" || c === '"' || c === '`';
+  const isGap = (c: string | undefined): boolean => c === ' ' || c === '\t';
+
+  let start = matchIndex;
+  while (start > 0 && mask[start - 1] === 1) start--;
+  if (start > 0 && isQuote(line[start - 1])) {
+    let k = start - 2;
+    while (k >= 0 && isGap(line[k])) k--;
+    if (k >= 0 && line[k] === '+') return true;
+  }
+
+  let end = matchIndex + 1;
+  while (end < line.length && mask[end] === 1) end++;
+  if (end - 1 > matchIndex && isQuote(line[end - 1])) {
+    let k = end;
+    while (k < line.length && isGap(line[k])) k++;
+    if (line[k] === '+') return true;
+  }
+  return false;
+}
+
+/**
  * NEMO-009 call-site patterns for TS/JS. Each carries the `g` flag so
  * `hasMatchOutsideLiteral` can walk every match on a line.
  */
@@ -17663,8 +17698,10 @@ dist/
       //     (`https://` in prose or YAML), so the line is read as written.
       //  2. A TABLE ENTRY IS NOT A USE. A confusable is reported when it is
       //     mixed into a Latin word (a directly adjacent ASCII letter or digit,
-      //     inside a string or not) or forms an identifier outside string
-      //     literals. One standing alone inside a string is a declaration.
+      //     inside a string or not), when it forms an identifier outside
+      //     string literals, or when it is alone in a string literal that is
+      //     an operand of a `+` concatenation on the same line: the pieces of
+      //     `'pay' + '<letter>' + 'al.com'` join into one word.
       const blanksJsComments = /\.(?:ts|tsx|js|jsx|mjs|cjs)$/i.test(relativePath);
       const homoglyphCommentState = { inBlockComment: false };
       const ASCII_ALNUM = /[A-Za-z0-9]/;
@@ -17713,7 +17750,11 @@ dist/
             const mixed =
               (ci > 0 && ASCII_ALNUM.test(chars[ci - 1])) ||
               (ci + 1 < chars.length && ASCII_ALNUM.test(chars[ci + 1]));
-            if (!mixed && isMatchInsideStringLiteral(codeLine, unitIndex)) {
+            if (
+              !mixed &&
+              isMatchInsideStringLiteral(codeLine, unitIndex) &&
+              !isStringLiteralJoinedWithPlus(codeLine, unitIndex)
+            ) {
               continue; // A table entry, not a use
             }
             homoglyphFound = true;
