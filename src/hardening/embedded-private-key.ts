@@ -12,14 +12,17 @@
  * not a key:
  *   - the field NAME denotes a private key: `privateKey`, `secretKey`, and
  *     their snake / kebab / any-case spellings;
- *   - the VALUE is raw key material: exactly 32 or 64 bytes written as base64
- *     (standard or url-safe, padded or not) or hex (optionally `0x`-prefixed).
- *     32 bytes is an Ed25519 / X25519 seed or a secp256k1 scalar; 64 is the
- *     seed-plus-public-key form that NaCl-family libraries call `secretKey`.
- * A decoded value with fewer than `MIN_DISTINCT_BYTES` distinct bytes is a
- * placeholder (`0x000…0`, a repeated pattern), not a key. A PEM block inside
- * JSON is out of scope here: the credential checks already report it in the
- * files they examine, and one key should not be reported twice.
+ *   - the VALUE is a private key, in one of two forms:
+ *       - raw key material: exactly 32 or 64 bytes written as base64 (standard
+ *         or url-safe, padded or not) or hex (optionally `0x`-prefixed).
+ *         32 bytes is an Ed25519 / X25519 seed or a secp256k1 scalar; 64 is
+ *         the seed-plus-public-key form that NaCl-family libraries call
+ *         `secretKey`. A decoded value with fewer than `MIN_DISTINCT_BYTES`
+ *         distinct bytes is a placeholder (`0x000…0`, a repeated pattern);
+ *       - PEM text: at least one block whose BEGIN label contains
+ *         `PRIVATE KEY` and whose body has `MIN_PEM_BODY_CHARS` or more base64
+ *         characters. Every block is examined, so a placeholder, a public key
+ *         or a certificate beside a real key does not change the answer.
  *
  * The file is identified by content, never by name, so the same detection
  * covers every tool that serialises a keypair to JSON.
@@ -28,6 +31,8 @@
 const PRIVATE_KEY_FIELD_NAMES = new Set(['privatekey', 'secretkey']);
 const KEY_BYTE_LENGTHS = new Set([32, 64]);
 const MIN_DISTINCT_BYTES = 16;
+/** Fewer base64 characters than this between the PEM markers is a placeholder. */
+const MIN_PEM_BODY_CHARS = 40;
 const MAX_DEPTH = 16;
 const MAX_NODES = 10_000;
 
@@ -59,8 +64,26 @@ function decodeKeyBytes(value: string): Buffer | null {
   return null;
 }
 
-/** True when a JSON string value is private-key material by the rules above. */
+/**
+ * True when `value` holds a PEM private-key block with a key-sized body. A body
+ * runs from its BEGIN marker to the next marker of any label, or to the end of
+ * the value, so a key cut off before its END marker counts. The bodies do not
+ * overlap and a label cannot contain `-`, so the cost is linear in the value's
+ * length, which the caller's read cap on the file bounds.
+ */
+function holdsPemPrivateKey(value: string): boolean {
+  const markers = [...value.matchAll(/-----(BEGIN|END) ([^-\\\r\n]*)-----/g)];
+  return markers.some((marker, i) => {
+    if (marker[1] !== 'BEGIN' || !marker[2].includes('PRIVATE KEY')) return false;
+    const body = value.slice(marker.index + marker[0].length, markers[i + 1]?.index);
+    // `\n` and `\r` written as two characters are line breaks, not a base64 letter.
+    return body.replace(/\\[nr]|[^A-Za-z0-9+/]/g, '').length >= MIN_PEM_BODY_CHARS;
+  });
+}
+
+/** True when a JSON string value is a private key by the rules above. */
 export function isPrivateKeyValue(value: string): boolean {
+  if (holdsPemPrivateKey(value)) return true;
   const bytes = decodeKeyBytes(value.trim());
   if (!bytes) return false;
   return new Set(bytes).size >= MIN_DISTINCT_BYTES;

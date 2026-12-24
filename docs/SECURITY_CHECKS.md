@@ -61,7 +61,7 @@ Rows without "governance" are findings outside the governance categories; rows w
 ### CRED-002: Sensitive File Types
 - **Severity:** High
 - **Fixable:** No
-- **Description:** Private key files (.pem, .key) detected in repository
+- **Description:** Private key files (.pem, .key) detected in repository, or a private key (raw or PEM) held in a JSON field such as `secretKey` or `privateKey`
 - **Remediation:** Remove private keys from repository, use secret management
 
 ### CRED-003: Hardcoded Secrets in Scripts
