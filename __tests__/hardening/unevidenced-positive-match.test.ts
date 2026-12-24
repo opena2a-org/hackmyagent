@@ -80,7 +80,6 @@ const KNOWN_UNEVIDENCED: ReadonlySet<string> = new Set([
   'ENCRYPT-003',
   'ENV-001', 'ENV-002', 'ENV-003',
   'IO-004',
-  'LOG-003',
   'NET-004',
   'PERM-002', 'PERM-003',
   'SEC-004',
@@ -199,7 +198,7 @@ describe('the guard itself catches an unevidenced positive match', () => {
       { checkId: 'ZZZ-904', notApplicable: { subject: 'x', reason: 'y' } },
       { checkId: 'ZZZ-905', passed: false, fixed: true },
       { checkId: 'AUTH-002', passed: false },
-      { checkId: 'LOG-003', passed: false },
+      { checkId: 'PERM-002', passed: false },
     ];
     expect(unevidenced(records).map((f) => f.checkId)).toEqual(['ZZZ-901']);
   });

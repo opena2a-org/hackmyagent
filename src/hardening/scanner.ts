@@ -10597,6 +10597,16 @@ dist/
         message: worldReadableLogs.length === 0
           ? 'No world-readable log files found'
           : `World-readable log files: ${worldReadableLogs.join(', ')}`,
+        // #426 — the check measured a mode on a file, so it names that file:
+        // `findings` and the score are built from the failed findings that
+        // name one (`isReportableFinding`). A passing LOG-003 stays pathless:
+        // it has nothing to point at.
+        file: worldReadableLogs.length === 0 ? undefined : worldReadableLogs[0],
+        // EVERY world-readable log, as PERM-001 does. `file` is one stand-in;
+        // the paths a finding covers (`coveredFilesOfFinding`) are what an
+        // `.hmaignore` path rule is matched against, so a rule for one log
+        // leaves the finding on the others.
+        details: worldReadableLogs.length === 0 ? undefined : { files: worldReadableLogs },
         fixable: true,
         fixed: false,
         guidance: 'World-readable log files let any local user read application logs, which often contain request details, internal errors, and sometimes credentials.',
