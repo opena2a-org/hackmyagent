@@ -5,6 +5,8 @@
  * Used only in CLI standalone mode (--deep with ANTHROPIC_API_KEY).
  */
 
+import { httpStatusFailure, transportFailure, unreadableAnswerFailure } from './failure';
+
 export interface AnthropicMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -137,31 +139,66 @@ export class AnthropicClient {
     };
   }
 
+  /**
+   * Every failure leaves here as a `Layer3CallError`, whose message is a fixed
+   * phrase. The text of the error underneath is not carried: a header error
+   * quotes the API key, a parse error quotes the reply, and an error body is
+   * the provider's text (#918).
+   */
   private async send(request: AnthropicRequest): Promise<AnthropicResponse> {
-    const response = await fetch(`${this.baseUrl}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': this.apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify(request),
-    });
-
-    if (!response.ok) {
-      const errorBody = await response.text();
-      let errorMessage: string;
-      try {
-        const parsed = JSON.parse(errorBody) as AnthropicError;
-        errorMessage = parsed.error?.message || errorBody;
-      } catch {
-        errorMessage = errorBody;
-      }
-      throw new Error(
-        `Anthropic API error (${response.status}): ${errorMessage}`
-      );
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/v1/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': this.apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify(request),
+      });
+    } catch (error) {
+      throw transportFailure(error, 'send');
     }
 
-    return (await response.json()) as AnthropicResponse;
+    if (!response.ok) {
+      // The status is the cause. The error type is read for the phrase when the
+      // body holds one; a body that cannot be read leaves the status alone.
+      let errorType: unknown;
+      try {
+        const parsed = JSON.parse(await response.text()) as Partial<AnthropicError> | null;
+        errorType = parsed?.error?.type;
+      } catch {
+        errorType = undefined;
+      }
+      throw httpStatusFailure(response.status, errorType);
+    }
+
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      // Not every failure here is a body that could not be parsed: the body is
+      // read over the connection, so a timeout or a dropped connection lands
+      // here too. `transportFailure` tells them apart.
+      throw transportFailure(error, 'receive');
+    }
+    if (!isMessageBody(body)) throw unreadableAnswerFailure();
+    return body;
   }
+}
+
+/**
+ * A body the two readers above can read without throwing: a content array
+ * with no null entry, and a usage record. Nothing else is asked of it here.
+ */
+function isMessageBody(body: unknown): body is AnthropicResponse {
+  if (body === null || body === undefined) return false;
+  const { content, usage } = body as { content?: unknown; usage?: unknown };
+  return (
+    Array.isArray(content) &&
+    content.every((entry) => entry !== null && entry !== undefined) &&
+    usage !== null &&
+    usage !== undefined
+  );
 }

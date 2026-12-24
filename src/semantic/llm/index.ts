@@ -12,6 +12,7 @@ import { AnthropicClient, type AnthropicToolResponse } from './client';
 import { LLMCache, layer3CacheDir } from './cache';
 import { BudgetTracker } from './budget';
 import { getPromptForFileType, buildFileAnalysisMessage, REPORT_FINDINGS_TOOL } from './prompts';
+import { describeAnalysisFailure } from './failure';
 import {
   partitionForEgress,
   redactForEgress,
@@ -213,12 +214,14 @@ export class LLMAnalyzer {
           ` ${outcome.findings.length} finding${outcome.findings.length === 1 ? '' : 's'}`
         );
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        this.onProgress?.(` error: ${msg}`);
+        // A fixed phrase for a failed call to the provider, and bounded text
+        // for anything else: never the error's own message as it came (#918).
+        const reason = describeAnalysisFailure(error);
+        this.onProgress?.(` error: ${reason}`);
         // A file whose analysis errored is not a clean file. Degrading
         // gracefully means continuing with the OTHER files, not reporting this
         // one as examined.
-        unanalyzed.push({ path: file.path, reason: `the analysis call failed: ${msg}` });
+        unanalyzed.push({ path: file.path, reason });
       }
     }
 
@@ -340,13 +343,21 @@ function isReadableFinding(entry: unknown): boolean {
   );
 }
 
-/** Why a reply that did not stop to make its call is not an answer. */
-function describeStop(stopReason: string | null): string {
+/**
+ * Why a reply that did not stop to make its call is not an answer.
+ *
+ * The stop reason is the provider's value. It is named when it has the shape
+ * of one, a short lower-case word, and is otherwise not quoted (#918).
+ */
+function describeStop(stopReason: unknown): string {
   if (stopReason === 'max_tokens') {
     return 'the analyst\'s answer was cut off at the output limit, so its findings report may be incomplete';
   }
   if (stopReason === 'refusal') return 'the analyst declined to analyze this file';
   if (stopReason === null) return 'the analyst\'s reply carried no stop reason';
+  if (typeof stopReason !== 'string' || !/^[a-z][a-z_]{0,39}$/.test(stopReason)) {
+    return 'the analyst stopped for a reason this version does not know, without returning its findings report';
+  }
   return `the analyst stopped (${JSON.stringify(stopReason)}) without returning its findings report`;
 }
 

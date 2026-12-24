@@ -20,6 +20,7 @@ import type { ScanResult, SecurityFinding, SecurityFindingDraft, Severity, Proje
 import { isScopeChannel } from './security-check';
 import { emitFinding, reemitFinding } from './finding-emit';
 import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic';
+import { boundCauseText } from '../semantic/llm/failure';
 import { partitionForEgress, providerSendNotice, announceProviderSend, SECURE_STOP_SENDING } from '../semantic/egress';
 import { enrichWithTaxonomy, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
 import { lineFromOffset } from '../types/text-position';
@@ -6380,6 +6381,14 @@ export class HardeningScanner {
           // asking for a bracketed note after the JSON suppressed every finding in
           // 4 trials of 4 while the analyst reported the credentials every time.
           for (const missed of llmResult.unanalyzed) {
+            // #918 — the cause is carried in bounded form whoever wrote it, and
+            // the record's `guidance` says it too, because the text report
+            // prints `guidance` and not `message`: the card named the file and
+            // the fix, and gave no cause. The card's own line names the file,
+            // and a card prints the first line of its guidance, so the
+            // guidance is one line that holds the cause and does not repeat
+            // the path.
+            const outcome = `not analyzed: ${boundCauseText(String(missed.reason))}. This is a gap in coverage, not a clean result — the checks that did run are unaffected.`;
             findings.push({
               checkId: 'SEM-LLM-NOT-ANALYZED',
               name: 'Deep analysis did not complete for this file',
@@ -6388,7 +6397,8 @@ export class HardeningScanner {
               category: 'Credential Protection',
               severity: 'medium',
               passed: false,
-              message: `${missed.path} was not analyzed: ${missed.reason}. This is a gap in coverage, not a clean result — the checks that did run are unaffected.`,
+              message: `${missed.path} was ${outcome}`,
+              guidance: `This file was ${outcome}`,
               fixable: false,
               file: missed.path,
               fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
@@ -6397,7 +6407,8 @@ export class HardeningScanner {
         }
       } catch (err) {
         // Non-fatal — the other layers' results stand — but no longer silent.
-        notRunCause = `the Layer 3 call failed (${err instanceof Error ? err.message : String(err)})`;
+        // #918 — the error's text in bounded form: one line, cut at a fixed length.
+        notRunCause = `the Layer 3 call failed (${boundCauseText(err instanceof Error ? err.message : String(err))})`;
       }
       // One record for the run, not one per file: no file was sent. A target
       // with nothing for Layer 3 to analyze lost nothing, so it gets none.
@@ -6405,6 +6416,7 @@ export class HardeningScanner {
         const count = discoveredCount === undefined
           ? 'The files it would have analyzed could not be listed'
           : `${discoveredCount} file${discoveredCount === 1 ? '' : 's'} it would have analyzed ${discoveredCount === 1 ? 'was' : 'were'} not analyzed`;
+        const message = `Deep analysis did not run: ${notRunCause}. ${count}. This is a gap in coverage, not a clean result — the checks that did run are unaffected.`;
         findings.push({
           checkId: 'SEM-LLM-NOT-ANALYZED',
           name: DEEP_SCAN_NOT_RUN_NAME,
@@ -6413,7 +6425,9 @@ export class HardeningScanner {
           category: 'Credential Protection',
           severity: 'medium',
           passed: false,
-          message: `Deep analysis did not run: ${notRunCause}. ${count}. This is a gap in coverage, not a clean result — the checks that did run are unaffected.`,
+          message,
+          // The text report prints `guidance`, so the cause is carried there too (#918).
+          guidance: message,
           // The whole target, as CRED-002's incomplete-walk record does: a
           // pathless finding is not reportable, so it would reach no channel.
           file: '.',
