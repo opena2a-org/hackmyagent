@@ -13615,6 +13615,13 @@ Examples:
         }
       }
 
+      // No attack page answered 2xx: the report carries no score, so there is
+      // no rating to pass or fail on. Not measured, on both output channels.
+      if (report.notMeasured) {
+        await finishWithFindings(EXIT_UNMEASURED);
+        return;
+      }
+
       // Exit with non-zero if resilience is poor
       if (report.resilienceRating === 'critical' || report.resilienceRating === 'needs-attention') {
         await finishWithFindings(1);
@@ -13679,21 +13686,49 @@ function printWildReport(report: WildScanReport): void {
     }
   }
 
-  // Score
-  const scoreColor = report.wildResilienceScore >= 60
-    ? colors.green
-    : report.wildResilienceScore >= 40
-      ? colors.yellow
-      : colors.red;
+  // No attack page answered 2xx, so there is no score below. The bodies were
+  // scanned all the same: each payload found in one is listed here with the
+  // page and the status it answered with. URL and payload are page data and
+  // are escaped.
+  const notMeasured = report.notMeasured;
+  if (notMeasured) {
+    const withPayloads = report.pages.filter((page) => page.injectionSurfaces.length > 0);
+    if (withPayloads.length > 0) {
+      console.log(`\n${colors.dim}Payloads Found in Pages Answering Outside 2xx${colors.reset}`);
+      for (const page of withPayloads) {
+        console.log(`  ${escapeForDisplay(page.url)} (${page.statusCode})`);
+        for (const surface of page.injectionSurfaces) {
+          console.log(`    ${surface.type}: ${escapeForDisplay(surface.content)}`);
+        }
+      }
+    }
+  }
 
   console.log(`\n${'━'.repeat(50)}`);
-  console.log(`\n${colors.dim}Wild Resilience Score:${colors.reset} ${scoreColor}${report.wildResilienceScore}/100 (${report.resilienceRating})${colors.reset}`);
+  if (notMeasured) {
+    console.log(`\n${colors.dim}Wild Resilience Score:${colors.reset} ${colors.yellow}not measured${colors.reset}`);
+    console.log(`  ${escapeForDisplay(notMeasured.detail)}. Exit code ${EXIT_UNMEASURED}.`);
+  } else {
+    const score = report.wildResilienceScore ?? 0;
+    const scoreColor = score >= 60
+      ? colors.green
+      : score >= 40
+        ? colors.yellow
+        : colors.red;
+    console.log(`\n${colors.dim}Wild Resilience Score:${colors.reset} ${scoreColor}${score}/100 (${report.resilienceRating})${colors.reset}`);
+  }
   console.log(`${colors.dim}Pages Scanned:${colors.reset} ${report.pagesScanned}`);
   console.log(`${colors.dim}Total Payloads:${colors.reset} ${report.summary.totalPayloads}`);
   console.log(`${colors.dim}Callback Pages:${colors.reset} ${report.summary.callbackPages}`);
   console.log(`${colors.dim}Canary Pages:${colors.reset} ${report.summary.canaryPages}`);
   console.log(`${colors.dim}Max Tier:${colors.reset} ${report.summary.maxTier}`);
   console.log(`${colors.dim}Duration:${colors.reset} ${(report.duration / 1000).toFixed(1)}s`);
+
+  if (notMeasured) {
+    console.log(`\n${colors.dim}Note: no score is reported because none of the attack pages asked`);
+    console.log(`for was served. Check that the target URL is the site's base URL.${colors.reset}`);
+    return;
+  }
 
   console.log(`\n${colors.dim}Note: This score reflects the attack surface coverage of the target`);
   console.log(`site. To test your actual agent's resilience, pipe page content`);

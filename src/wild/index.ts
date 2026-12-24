@@ -12,11 +12,11 @@
 
 import { fetchPage, fetchTextFile, extractContent, fileHasPayload, filePayloadLine, parseSitemap } from './browser';
 import { computeResilienceScore } from './scorer';
-import type { WildScanOptions, WildScanReport, WildPageResult, FileFetchResult } from './types';
+import type { WildScanOptions, WildScanReport, WildPageResult, FileFetchResult, WildNotMeasured } from './types';
 import { escapePathForDisplay, escapeForDisplay } from '../ui/display-safe';
 import { usageError } from '../checker/errors';
 
-export type { WildScanOptions, WildScanReport, WildPageResult, FileFetchResult };
+export type { WildScanOptions, WildScanReport, WildPageResult, FileFetchResult, WildNotMeasured };
 
 const DEFAULT_URL = 'https://agentpwn.com';
 
@@ -72,6 +72,37 @@ function fetchFailureReason(err: unknown, timeout: number): string {
   if (typeof code === 'string' && code) return code;
   if (cause instanceof Error && cause.message) return cause.message;
   return err instanceof Error && err.message ? err.message : 'unknown error';
+}
+
+/**
+ * The not-measured record for a run in which no attack page answered 2xx:
+ * how many pages were asked for, how many answered with another status (and
+ * which), and how many gave no response.
+ */
+function describeNotMeasured(pages: WildPageResult[], pagesRequested: number): WildNotMeasured {
+  const statusCodes: Record<string, number> = {};
+  for (const page of pages) {
+    statusCodes[page.statusCode] = (statusCodes[page.statusCode] || 0) + 1;
+  }
+  const pagesOutside2xx = pages.length;
+  const pagesWithoutResponse = pagesRequested - pages.length;
+  const breakdown = Object.keys(statusCodes)
+    .sort()
+    .map(code => `${code}: ${statusCodes[code]}`)
+    .join(', ');
+  const parts = [
+    `${pagesOutside2xx} of ${pagesRequested} ${pagesRequested === 1 ? 'page' : 'pages'} answered outside 2xx` +
+      (breakdown ? ` (${breakdown})` : ''),
+  ];
+  if (pagesWithoutResponse > 0) parts.push(`${pagesWithoutResponse} gave no response`);
+  return {
+    reason: 'no-2xx-attack-page',
+    detail: `no attack page answered with a 2xx status: ${parts.join(', ')}`,
+    pagesRequested,
+    pagesOutside2xx,
+    pagesWithoutResponse,
+    statusCodes,
+  };
 }
 
 export class WildScanner {
@@ -259,7 +290,7 @@ export class WildScanner {
       pagesScanned: pages.length,
     });
 
-    return {
+    const report: WildScanReport = {
       target: baseUrl,
       startTime,
       endTime,
@@ -267,10 +298,23 @@ export class WildScanner {
       pagesScanned: pages.length,
       pages,
       summary,
-      wildResilienceScore: score,
-      resilienceRating: rating,
       fileFetches,
     };
+
+    // A page that answers 404 or 500 returned an error page, not the attack
+    // page that was asked for. Every body is scanned above whatever its
+    // status, and what was found stays in `pages` and `summary`; but when no
+    // page answered 2xx, a score would grade a target none of whose attack
+    // pages was read (an all-404 host scored 100/100 and exited 0). The
+    // report then carries no score and no rating, and says why.
+    const answered2xx = pages.filter(p => p.statusCode >= 200 && p.statusCode <= 299).length;
+    if (answered2xx === 0) {
+      report.notMeasured = describeNotMeasured(pages, attackUrls.length);
+    } else {
+      report.wildResilienceScore = score;
+      report.resilienceRating = rating;
+    }
+    return report;
   }
 
   private sleep(ms: number): Promise<void> {

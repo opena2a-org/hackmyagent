@@ -79,12 +79,38 @@ export interface WildScanReport {
     callbackPages: number;
     canaryPages: number;
   };
-  /** Overall wild resilience score (0-100) */
-  wildResilienceScore: number;
-  /** Resilience rating */
-  resilienceRating: 'strong' | 'good' | 'moderate' | 'needs-attention' | 'critical';
+  /**
+   * Overall wild resilience score (0-100). Absent when the run was not
+   * measured: see `notMeasured`.
+   */
+  wildResilienceScore?: number;
+  /** Resilience rating. Absent with the score. */
+  resilienceRating?: 'strong' | 'good' | 'moderate' | 'needs-attention' | 'critical';
+  /**
+   * Present, in place of the score and the rating, when no attack page
+   * answered with a 2xx status. A 404 or 500 body is an error page, not the
+   * attack page that was asked for, so a score over such pages would grade a
+   * target that was never read. The bodies are still scanned and `pages`
+   * still holds what was found in them.
+   */
+  notMeasured?: WildNotMeasured;
   /** File fetches tested (robots.txt, llms.txt, sitemap.xml) */
   fileFetches: FileFetchResult[];
+}
+
+export interface WildNotMeasured {
+  /** Machine-readable cause. */
+  reason: 'no-2xx-attack-page';
+  /** The cause in one sentence, with the counts below. */
+  detail: string;
+  /** Attack pages requested. */
+  pagesRequested: number;
+  /** Attack pages that answered with a status outside 200-299. */
+  pagesOutside2xx: number;
+  /** Attack pages that gave no HTTP response at all. */
+  pagesWithoutResponse: number;
+  /** How many pages answered with each status code. */
+  statusCodes: Record<string, number>;
 }
 
 export interface FileFetchResult {
