@@ -109,7 +109,34 @@ export const SECURITY_RELEVANT_EXTENSIONS = new Set([
   // credential risk, same omission waiting to be found.
   '.ts', '.js', '.mjs', '.cjs', '.tsx', '.jsx', '.py', '.go', '.rs',
   '.env', '.cfg', '.ini', '.conf',
+  // Shell scripts: deploy, release and bootstrap scripts assign tokens on
+  // `export` lines, so the credential analyzers read them. `.sh` is also in
+  // `BESIDE_CAP_EXTENSIONS` below, which says how the walk collects it.
+  '.sh',
 ]);
+
+/**
+ * Members of `SECURITY_RELEVANT_EXTENSIONS` that were added after the
+ * compile-set cap (`MAX_FILES_PER_SCAN`) was already deciding which files a
+ * large tree gets read. A file with one of these extensions is collected
+ * beside the capped set, not inside it:
+ *
+ *   - it takes no slot of the cap, so the files the cap admits and the point
+ *     where the walk stops are the same with or without these files in the
+ *     tree;
+ *   - it is compiled after the capped set, so the capped set is compiled in
+ *     the order, and with the compiler state, it had before;
+ *   - it is not offered to the analyst coverage sweep, whose fixed number of
+ *     reads goes to the same candidates as before.
+ *
+ * Each of these files the walk reaches is compiled and analyzed, with no
+ * count of their own to stop at, so how many of them a tree holds decides
+ * nothing about any file. The walk begins and ends where it did before, and a
+ * run whose walk ended on the cap reports the cap as it always has.
+ *
+ * Exported for the contract test.
+ */
+export const BESIDE_CAP_EXTENSIONS: ReadonlySet<string> = new Set(['.sh']);
 
 /** Files discovered by exact name. The root MCP config spellings come from
  *  the scanner's own list (#637), so `.mcp.json` is discovered as `mcp.json`
@@ -245,7 +272,9 @@ export interface NanoMindScanResult {
   compiledArtifacts: number;
   artifactSummaries: ArtifactSummary[];
   nanomindAvailable: boolean;
-  /** Every compiled artifact, for the --nanomind analyst coverage sweep. */
+  /** Every compiled artifact of the capped compile set, for the --nanomind
+   *  analyst coverage sweep. Files compiled beside the cap
+   *  (`BESIDE_CAP_EXTENSIONS`) are not candidates. */
   coverageCandidates: CoverageCandidate[];
   /**
    * #456 — which analyzer families examined the compiled set. Disclosure only:
@@ -309,7 +338,7 @@ export async function runNanoMindScan(
   // Step 3: Discover security-relevant files. Sweep-only documents (.html/.txt)
   // come back separately: they skip the structural pipeline entirely and are
   // appended to coverageCandidates after the compile loop (Step 4b).
-  const { compileFiles: files, sweepOnlyFiles, truncated: compileSetTruncated } =
+  const { compileFiles: files, besideCapFiles, sweepOnlyFiles, truncated: compileSetTruncated } =
     await discoverFiles(targetDir);
 
   // Step 3b: Load project-level constraints from SOUL.md / CLAUDE.md / .opena2a/policy.*
@@ -393,7 +422,12 @@ export async function runNanoMindScan(
 
       const result = attributedTo(await compiler.compile(content, relativePath), relativePath);
       compiledCount++;
-      coverageCandidates.push({ path: relativePath, artifactType: result.ast.artifactType, provenance: 'compiled' });
+      // A file compiled beside the cap is analyzed below like any other, but
+      // is not a sweep candidate: the sweep reads a fixed number of files, and
+      // its candidates stay the ones it had (`BESIDE_CAP_EXTENSIONS`).
+      if (!besideCapFiles.has(filePath)) {
+        coverageCandidates.push({ path: relativePath, artifactType: result.ast.artifactType, provenance: 'compiled' });
+      }
       const familyCoverage = {
         path: relativePath,
         artifactType: result.ast.artifactType,
@@ -746,8 +780,13 @@ function humanizeCapability(name: string): string {
  * Skips node_modules, .git, dist, and other non-security directories.
  */
 interface DiscoveredFiles {
-  /** Files for the structural pipeline: compiled into SecurityASTs + analyzed. */
+  /** Files for the structural pipeline: compiled into SecurityASTs + analyzed.
+   *  The capped set first, in walk order, then the files collected beside the
+   *  cap, in walk order. */
   compileFiles: string[];
+  /** The members of `compileFiles` collected beside the cap
+   *  (`BESIDE_CAP_EXTENSIONS`). Empty for a single-file target. */
+  besideCapFiles: ReadonlySet<string>;
   /** Sweep-only files (SWEEP_ONLY_EXTENSIONS): coverage-sweep candidates the
    *  structural pipeline never touches. */
   sweepOnlyFiles: string[];
@@ -766,6 +805,7 @@ interface DiscoveredFiles {
 async function discoverFiles(dir: string): Promise<DiscoveredFiles> {
   const results: string[] = [];
   const sweepOnly: string[] = [];
+  const besideCap: string[] = [];
   // Single-FILE target (e.g. `secure SOUL.md`): walkDir's readdir() throws
   // ENOTDIR and silently returns nothing, so the semantic/AST analyzers never
   // run — pointing `secure` at a lone SOUL.md / SKILL.md returned a high
@@ -780,22 +820,24 @@ async function discoverFiles(dir: string): Promise<DiscoveredFiles> {
       // so a multi-GB lone file can't OOM the reader and a 0-byte file is
       // skipped exactly as in a directory scan.
       const ok = await isWithinSizeLimit(dir);
-      return { compileFiles: ok ? [dir] : [], sweepOnlyFiles: [], truncated: false };
+      return { compileFiles: ok ? [dir] : [], besideCapFiles: new Set(), sweepOnlyFiles: [], truncated: false };
     }
   } catch {
     // path vanished between resolve and scan
-    return { compileFiles: results, sweepOnlyFiles: sweepOnly, truncated: false };
+    return { compileFiles: results, besideCapFiles: new Set(), sweepOnlyFiles: sweepOnly, truncated: false };
   }
-  await walkDir(dir, results, sweepOnly, 0);
+  await walkDir(dir, results, sweepOnly, besideCap, 0);
   // `walkDir` returns the moment the compile set reaches the cap, so reaching
   // it means the walk ended on the cap rather than on running out of tree.
   // Reported conservatively: a repo holding exactly `MAX_FILES_PER_SCAN`
   // eligible files is flagged truncated even though nothing was dropped. That
   // direction understates coverage, which is the only safe direction for a
   // coverage claim to be wrong in.
+  // `besideCap` plays no part in it: the cap counts the capped set alone.
   const truncated = results.length >= MAX_FILES_PER_SCAN;
   return {
-    compileFiles: results.slice(0, MAX_FILES_PER_SCAN),
+    compileFiles: [...results.slice(0, MAX_FILES_PER_SCAN), ...besideCap],
+    besideCapFiles: new Set(besideCap),
     sweepOnlyFiles: sweepOnly.slice(0, MAX_FILES_PER_SCAN),
     truncated,
   };
@@ -816,6 +858,7 @@ async function walkDir(
   dir: string,
   results: string[],
   sweepOnly: string[],
+  besideCap: string[],
   depth: number,
   sweepOnlyMode = false,
 ): Promise<void> {
@@ -842,17 +885,17 @@ async function walkDir(
 
     if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) {
-        await walkDir(fullPath, results, sweepOnly, depth + 1, sweepOnlyMode);
+        await walkDir(fullPath, results, sweepOnly, besideCap, depth + 1, sweepOnlyMode);
       }
       // Also check dotfiles that are security-relevant (e.g., .cursorrules)
       if (entry.name === '.claude') {
-        await walkDir(fullPath, results, sweepOnly, depth + 1, sweepOnlyMode);
+        await walkDir(fullPath, results, sweepOnly, besideCap, depth + 1, sweepOnlyMode);
       }
       // Sweep-only dot-directories (.github, .well-known): whole subtree is
       // analyst-sweep territory, never structural. Once inside, stay in
       // sweep-only mode for nested dirs (e.g. .github/workflows/).
       if (SWEEP_ONLY_DIRS.has(entry.name)) {
-        await walkDir(fullPath, results, sweepOnly, depth + 1, true);
+        await walkDir(fullPath, results, sweepOnly, besideCap, depth + 1, true);
       }
       continue;
     }
@@ -876,9 +919,12 @@ async function walkDir(
       continue;
     }
 
-    // Check by extension
+    // Check by extension. An extension collected beside the cap is left to its
+    // own branch below, so this branch and the `.env` one admit to the capped
+    // set exactly the names they admitted before that extension was added.
     const ext = extname(entry.name).toLowerCase();
-    if (SECURITY_RELEVANT_EXTENSIONS.has(ext)) {
+    const besideCapExt = BESIDE_CAP_EXTENSIONS.has(ext);
+    if (SECURITY_RELEVANT_EXTENSIONS.has(ext) && !besideCapExt) {
       await pushTo(sweepOnlyMode ? sweepOnly : results);
       continue;
     }
@@ -886,6 +932,17 @@ async function walkDir(
     // Dotfiles without extension (e.g., .env.local)
     if (entry.name.startsWith('.env')) {
       await pushTo(sweepOnlyMode ? sweepOnly : results);
+      continue;
+    }
+
+    // Collected beside the cap (`BESIDE_CAP_EXTENSIONS`): no slot of the capped
+    // set is taken and none is needed. A sweep-only directory is handled as it
+    // was before this branch existed: its files are sweep candidates and are
+    // not compiled, and the sweep-only list holds the files it held before.
+    if (besideCapExt && SECURITY_RELEVANT_EXTENSIONS.has(ext)) {
+      if (!sweepOnlyMode && await isWithinSizeLimit(fullPath)) {
+        besideCap.push(fullPath);
+      }
       continue;
     }
 
