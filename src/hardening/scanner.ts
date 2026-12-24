@@ -45,6 +45,7 @@ import {
 } from './contain';
 import { withheldLinkRecords } from './withheld-links';
 import { firstPrivateKeyField, privateKeyFieldsInJson } from './embedded-private-key';
+import { isArmorCandidateName, scanForPgpPrivateKey, type ArmorScan } from './armored-private-key';
 import { onlyRegExpExecCalls, regExpIdentifiers } from './regexp-exec';
 import { GOVERNANCE_FILES } from '../soul/governance-files';
 // One definition of which file each MCP client loads and which top-level key
@@ -9513,6 +9514,11 @@ dist/
     namedSensitive: string[];
     configFiles: string[];
     /**
+     * `.asc` and YAML files at any depth, by name alone; whether one holds an
+     * armored private key is read by `checkCredentialsAdvanced`.
+     */
+    armorCandidates: string[];
+    /**
      * True when a BOUND stopped the walk — the entry or depth cap, an entry
      * outside the root, or a committable node_modules — so absence below the
      * bound is unproven. A directory the walk could not LIST is not a bound:
@@ -9525,6 +9531,7 @@ dist/
     const embeddedKeyFields: Record<string, string[]> = {};
     const namedSensitive: string[] = [];
     const configFiles: string[] = [];
+    const armorCandidates: string[] = [];
     const SENSITIVE_NAMES = new Set(['secrets.json', 'credentials.json']);
     const MAX_DEPTH = 25;
     const MAX_ENTRIES = 50000;
@@ -9536,9 +9543,9 @@ dist/
     // complete result, not an unverifiable one.
     try {
       const rootStat = await fs.stat(targetDir);
-      if (!rootStat.isDirectory()) return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, bounded: false };
+      if (!rootStat.isDirectory()) return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, armorCandidates, bounded: false };
     } catch {
-      return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, bounded: false };
+      return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, armorCandidates, bounded: false };
     }
 
     const targetRoot = path.resolve(targetDir);
@@ -9677,6 +9684,9 @@ dist/
         ) {
           configFiles.push(rel);
         }
+        // This run's own backup holds copies of files reported in place, so it
+        // is left out here as it is for `configFiles`, by the same identity test.
+        if (isArmorCandidateName(dirent.name) && !insideOwnBackup) armorCandidates.push(rel);
         if (dirent.name.endsWith('.key')) {
           keyFiles.push(rel);
         } else if (dirent.name.endsWith('.pem')) {
@@ -9714,8 +9724,9 @@ dist/
     // corpus goldens are byte-compared, so an unsorted list would make golden
     // stability a property of the host filesystem.
     configFiles.sort();
+    armorCandidates.sort();
 
-    return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, bounded };
+    return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, armorCandidates, bounded };
   }
 
   /**
@@ -9856,6 +9867,28 @@ dist/
       return buf.subarray(0, bytesRead).toString('utf-8');
     } catch {
       return undefined;
+    } finally {
+      try { await fh?.close(); } catch { /* ignore */ }
+    }
+  }
+
+  /**
+   * Look for a PGP private-key armor header in one `.asc` or YAML file, never
+   * through a link. A file that cannot be opened or read is recorded on the
+   * coverage ledger, where SCAN-UNREAD-001 names it, and answers `unread`; a
+   * file gone since the walk listed it answers `absent`.
+   */
+  private async armoredPrivateKey(rel: string, targetDir: string): Promise<ArmorScan | { kind: 'unread' }> {
+    const abs = path.join(targetDir, rel);
+    let fh;
+    try {
+      fh = await fs.open(abs, fsSync.constants.O_RDONLY | (fsSync.constants.O_NOFOLLOW ?? 0));
+      return await scanForPgpPrivateKey(fh);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code ?? 'UNKNOWN';
+      if (!countsAsUnread(code)) return { kind: 'absent' };
+      this.coverage.noteReadFailure(abs, code);
+      return { kind: 'unread' };
     } finally {
       try { await fh?.close(); } catch { /* ignore */ }
     }
@@ -10071,8 +10104,53 @@ dist/
     // #250 — a key at certs/server.pem is exactly as committable as one
     // at the root — and carries `file` so the finding survives the
     // user-facing concrete-findings filter.
-    const { keyFiles: foundKeys, embeddedKeyFields, bounded: keyScanBounded } =
+    const { keyFiles: foundKeys, embeddedKeyFields, armorCandidates, bounded: keyScanBounded } =
       await this.collectSensitiveArtifacts(targetDir);
+
+    // An armored PGP private key in an `.asc` or YAML file. One finding per
+    // file, apart from the aggregate below: each is cited and set aside on its
+    // own, and none can take the place of a key file the aggregate names.
+    let armorAllAbsent = true;
+    for (const rel of armorCandidates) {
+      const scan = await this.armoredPrivateKey(rel, targetDir);
+      if (scan.kind === 'absent') continue;
+      armorAllAbsent = false;
+      // SCAN-UNREAD-001 is the disclosure for a file that could not be read.
+      if (scan.kind === 'unread') continue;
+      if (scan.kind === 'incomplete') {
+        findings.push({
+          checkId: 'CRED-002',
+          name: 'Private Key Files',
+          description: 'Private-key scan could not read a file to its end',
+          category: 'credentials',
+          severity: 'high',
+          passed: false,
+          message: `Private-key scan incomplete: ${rel} is too large to read to its end`,
+          file: rel,
+          fixable: false,
+          fix: commandNaming(rel, (q) => `grep -n 'PRIVATE KEY' ${q}`)
+            ?? 'Search the file named above for a PRIVATE KEY header (its name cannot be shown truthfully in a command).',
+          guidance: 'No private key was found in the part of this file that was read, and the rest was not read. Check the rest yourself, or move the file out of the project.',
+        });
+        continue;
+      }
+      findings.push({
+        checkId: 'CRED-002',
+        name: 'Private Key Files',
+        description: 'PGP private key block found in a project file',
+        category: 'credentials',
+        severity: 'critical',
+        passed: false,
+        message: `PGP private key block found in ${rel} - move to secure location`,
+        file: rel,
+        line: scan.line,
+        fixable: false,
+        fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, revoke and replace it, then remove the key block from the file, or untrack a file that holds nothing else: '
+          + (commandNaming(rel, (q) => `git rm --cached ${q}`)
+            ?? 'git rm --cached on the file named above (its name cannot be shown truthfully in a command).'),
+        guidance: 'An armored PGP private key in a project file is easily committed to git. Once pushed, the key is compromised: whoever holds it can sign and decrypt as its owner.',
+      });
+    }
     // #577 — a JSON file is named with the field that holds the key, so the
     // finding says why a `.json` is a key file.
     const keyListing = (f: string): string =>
@@ -10127,7 +10205,10 @@ dist/
         fix: `List candidate key files yourself: find . -type f \\( -name '*.pem' -o -name '*.key' \\) -not -path '*/node_modules/*'`,
         guidance: 'The project tree is too large or deep, or contains an un-ignored node_modules — so the scanner could not confirm no private keys are committed. Verify manually and ensure keys are outside the repo or in a secrets manager.',
       });
-    } else if (this.coverage.unreadableInputs.directories === 0) {
+    } else if (armorAllAbsent && this.coverage.unreadableInputs.directories === 0) {
+      // Not stated beside an armored key reported above, nor when an `.asc` or
+      // YAML file was not read to its end.
+      //
       // #458 — "no private key files" is measured only over what the walk
       // listed. A directory it could not list makes that absence unmeasurable:
       // no verdict, rather than a pass with a caveat. SCAN-UNREAD-001 names

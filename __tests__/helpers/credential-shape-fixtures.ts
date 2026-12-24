@@ -179,6 +179,12 @@ export const SHAPE_FIXTURES: Readonly<Record<string, ShapeFixture>> = {
     sample: '-----B' + 'EGIN RSA PRIVATE KEY-----',
     nearMiss: '-----B' + 'EGIN CERTIFICATE-----',
   },
+  'pgp-private-key': {
+    alternation: '-----BEGIN PGP PRIVATE KEY BLOCK-----',
+    marker: '[REDACTED_PRIVATE_KEY]',
+    sample: '-----B' + 'EGIN PGP PRIVATE KEY BLOCK-----',
+    nearMiss: '-----B' + 'EGIN PGP PUBLIC KEY BLOCK-----',
+  },
   'aws-secret-access-key': {
     alternation: '[A-Za-z0-9/+=]{40,}',
     marker: '[REDACTED_AWS_SECRET]',
@@ -229,6 +235,7 @@ export const EXPECTED_GUARDS: Readonly<Record<string, readonly string[]>> = {
   jwt: ['eyJ'],
   'entropy-blob': ['[A-Za-z0-9+=_]{40,}'],
   'pem-private-key': ['-----BEGIN'],
+  'pgp-private-key': ['PGP PRIVATE KEY BLOCK'],
   'aws-secret-access-key': ['secret_access_key', 'secret[_\\s.-]?access'],
   'connection-string': ['postgres://', 'mongodb://'],
 };
