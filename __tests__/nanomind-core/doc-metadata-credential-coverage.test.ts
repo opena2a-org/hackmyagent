@@ -229,31 +229,56 @@ describe('#1027: documentation and metadata files reach the credential family', 
 
   describe('e: placeholders in the six document names', () => {
     const openaiPrefix = ['s', 'k-'].join('');
+    const gitlabPrefix = ['gl', 'pat-'].join('');
     const stripeLivePrefix = ['sk', '_live_'].join('');
     const awsDocsExample = ['AK', 'IA'].join('') + 'IOSFODNN7' + 'EXAMPLE';
     const placeholders = [
       githubToken('e:x', 'x'.repeat(36)),
       githubToken('e:0', '0'.repeat(36)),
       githubToken('e:run', 'aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789'),
+      `${gitlabPrefix}FAKE_${seeded('e:fake', 20)}`,
+      `${gitlabPrefix}${seeded('e:example', 10)}-EXAMPLE-${seeded('e:example2', 10)}`,
+      `${gitlabPrefix}${seeded('e:placeholder', 20)}_PLACEHOLDER`,
+      `${openaiPrefix}YOUR_API_KEY_GOES_HERE_${seeded('e:your', 8)}`,
+      `${gitlabPrefix}DUMMY-${seeded('e:dummy', 20)}`,
+    ];
+    /** A fixture word joined to other characters, in a document of its own. */
+    const joinedWords = [
       githubToken('e:fake', `FAKE${seeded('e:fake', 32)}`),
       githubToken('e:example', `EXAMPLE${seeded('e:example', 29)}`),
       githubToken('e:placeholder', `PLACEHOLDER${seeded('e:placeholder', 25)}`),
-      `${openaiPrefix}YOUR_API_KEY_GOES_HERE_${seeded('e:your', 8)}`,
       `${stripeLivePrefix}DUMMY${seeded('e:dummy', 24)}`,
       awsDocsExample,
     ];
-    const placeholderDoc = (title: string) =>
+    const placeholderDoc = (title: string, values = placeholders) =>
       `# ${title}\n\nConfigure the client:\n\n` +
-      placeholders.map((value, i) => `- KEY_${i}=${value}`).join('\n') +
+      values.map((value, i) => `- KEY_${i}=${value}`).join('\n') +
       '\n';
 
     it('report no AST-CRED finding in README.md and CHANGELOG.md', async () => {
       const result = await scanTree({
         'README.md': placeholderDoc('Readme'),
         'CHANGELOG.md': placeholderDoc('Changelog'),
+        'joined/README.md': placeholderDoc('Joined readme', joinedWords),
+        'joined/CHANGELOG.md': placeholderDoc('Joined changelog', joinedWords),
       });
       expect(credRows(result, 'README.md')).toEqual([]);
       expect(credRows(result, 'CHANGELOG.md')).toEqual([]);
+      expect(credRows(result, 'joined/README.md')).toEqual([]);
+      expect(credRows(result, 'joined/CHANGELOG.md')).toEqual([]);
+    });
+
+    it('a README token whose random body holds a fixture word is reported', async () => {
+      for (const word of ['Test', 'xxx']) {
+        for (let n = 0; n < 5; n++) {
+          const seed = `e:inside:${word}:${n}`;
+          const token = `${gitlabPrefix}${seeded(`${seed}:left`, 10)}${word}${seeded(`${seed}:right`, 10)}`;
+          const readme = `# Readme ${seed}\n\nThe mirror job pushes with:\n\nGITLAB_TOKEN=${token}\n`;
+          const result = await scanTree({ 'README.md': readme });
+          const rows = credRows(result, 'README.md').filter((r) => r.checkId === 'AST-CRED-003');
+          expect(rows.map((r) => r.line), `seed ${seed}`).toContain(lineOf(readme, token));
+        }
+      }
     });
 
     it('while a random Slack bot token in README.md is reported', async () => {
@@ -404,7 +429,7 @@ describe('#1027: the document and placeholder predicates', () => {
     expect(isPlaceholderCredentialBody('0'.repeat(36))).toBe(true);
     expect(isPlaceholderCredentialBody('aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789')).toBe(true);
     expect(isPlaceholderCredentialBody(`zz${'klmnopqrstuvwxyz'}zz`)).toBe(true);
-    expect(isPlaceholderCredentialBody(`${seeded('p:fake', 10)}fake${seeded('p:fake2', 10)}`)).toBe(true);
+    expect(isPlaceholderCredentialBody(`${seeded('p:fake', 10)}fake${seeded('p:fake2', 10)}`)).toBe(false);
     expect(isPlaceholderCredentialBody(seeded('p:real', 36))).toBe(false);
     // Fifteen characters of the ordered run are not enough.
     expect(isPlaceholderCredentialBody(`Q${'abcdefghijklmno'}Q${seeded('p:short', 10)}`)).toBe(false);
