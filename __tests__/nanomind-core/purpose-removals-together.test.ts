@@ -14,8 +14,15 @@
  * hands their positions in the redacted purpose to the analyzer, so each cell
  * below holds both on the line as written and on the line through the table.
  *
- * Every key below is drawn at run time from a fixed seed: no credential-shaped
- * literal sits in the repository, and a failing line is the same on every run.
+ * Every key below is drawn at run time, so no credential-shaped literal sits
+ * in the repository. The seed is the run's (__tests__/helpers/run-seed.ts): it
+ * differs from run to run and is printed before the first case, and a failing
+ * generated case names it with its own index. `HMA_TEST_SEED=0x…` in front of
+ * the command draws the same keys again.
+ *
+ * Generated cases and their indexes: the four scanned lines are cases 0 to 3,
+ * in the order they are drawn; the 400 lines are cases 0 to 399; the inputs of
+ * the origin map are cases 0 to 3.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -31,14 +38,33 @@ import {
   redactSecretsForReportWithOrigins,
 } from '../../src/nanomind-core/security/defense-in-depth';
 import { tempDir } from '../helpers/temp-dir';
+import { runSeed, seedLine } from '../helpers/run-seed';
 
-const SEED = 0x1987;
+const SEED = runSeed();
+/** What a failing generated case says first: the seed, as HMA_TEST_SEED takes it, and the case's index. */
+const failing = (index: number, what?: string): string =>
+  `${seedLine(SEED)}, case ${index}${what === undefined ? '' : `: ${what}`}`;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const ALNUM = `${LETTERS}0123456789`;
 const B64URL = `${ALNUM}_-`;
 /** Placeholder markers and purpose words a drawn body must not spell by chance. */
 const AVOID =
   /FAKE|EXAMPLE|PLACEHOLDER|DUMMY|YOUR_?KEY|YOUR_?TOKEN|REPLACE_ME|INSERT_HERE|TEST|DOCUMENTATION|FIXTURE|DEMO/i;
+/**
+ * The same, with the placeholder markers the analyzer knows beside those of
+ * the compiler: the four scanned lines are about keys that carry no marker at
+ * all, and at some seeds a body drawn under AVOID alone spelled one of these.
+ */
+const AVOID_IN_SCANNED_LINE = new RegExp(`${AVOID.source}|SAMPLE|XXX|YOUR_`, 'i');
+/**
+ * A JWT signature whose end the base's URL rule reads as the scheme of the URL
+ * glued to it. That rule starts a scheme at a word boundary, with a letter,
+ * and carries it over letters, digits, `+`, `.` and `-`. `_` is a word
+ * character outside that set: the signature holds none, or a `-` and a letter
+ * follow its last one. Any other signature leaves `://h/test` with no scheme,
+ * which is a line of another kind than the one these cells are about.
+ */
+const ENDS_AS_URL_SCHEME = /^[^_]*$|-[A-Za-z][^_]*$/;
 
 /** mulberry32 from `seed`. */
 function rng(seed: number): () => number {
@@ -51,15 +77,15 @@ function rng(seed: number): () => number {
   };
 }
 
-function drawer(seed: number) {
+function drawer(seed: number, avoid: RegExp = AVOID) {
   const next = rng(seed);
   const pick = <T>(items: readonly T[] | string): T => items[next() % items.length] as T;
-  /** `n` characters from `alphabet`, led by a letter, spelling nothing in AVOID. */
-  const run = (n: number, alphabet = ALNUM): string => {
+  /** `n` characters from `alphabet`, led by a letter, spelling nothing in `avoid` and, when given, of `shape`. */
+  const run = (n: number, alphabet = ALNUM, shape?: RegExp): string => {
     for (;;) {
       let s = pick<string>(LETTERS);
       for (let i = 1; i < n; i++) s += pick<string>(alphabet);
-      if (!AVOID.test(s)) return s;
+      if (!avoid.test(s) && (shape === undefined || shape.test(s))) return s;
     }
   };
   return { next, pick, run };
@@ -96,7 +122,7 @@ async function failingFindings(file: string, content: string): Promise<string[]>
     .sort();
 }
 
-const d = drawer(SEED);
+const d = drawer(SEED, AVOID_IN_SCANNED_LINE);
 
 /**
  * A quoted value: a word character and `_`, then the key, then `://h/test`. A
@@ -105,52 +131,56 @@ const d = drawer(SEED);
  */
 const vendorLine = `const openai = "a_sk-${d.run(32)}://h/test";\n`;
 const vendorLine48 = `const openai = "a_sk-${d.run(48)}://h/test";\n`;
-const jwtLine = `credential: "a_eyJ${d.run(24, B64URL)}.${d.run(40, B64URL)}.${d.run(43, B64URL)}://h/test"\n`;
+const jwtLine = `credential: "a_eyJ${d.run(24, B64URL)}.${d.run(40, B64URL)}.${d.run(43, B64URL, ENDS_AS_URL_SCHEME)}://h/test"\n`;
 /** A 40-character secret glued to underscore filler: the credible window starts inside the filler. */
 const entropyRun = `${'_'.repeat(45)}=${d.run(40)}`;
 const entropyLine = `credential: "${entropyRun}://h/test"\n`;
 
 describe('a key glued to a URL whose path holds a purpose word is reported, as at the base', () => {
   it('U1: a word character and underscore, a 32-character sk- key, then ://h/test', async () => {
-    expect(basePurposeWords(vendorLine)).toEqual([]);
-    expect(purposeWordsFoundForTest(vendorLine)).toEqual([]);
-    expect(declaredPurposeForTest(vendorLine).text).toContain('[REDACTED_OPENAI_KEY]://h/test');
-    expect(tablePurposeWords(vendorLine)).toEqual([]);
+    const note = failing(0, JSON.stringify(vendorLine));
+    expect(basePurposeWords(vendorLine), note).toEqual([]);
+    expect(purposeWordsFoundForTest(vendorLine), note).toEqual([]);
+    expect(declaredPurposeForTest(vendorLine).text, note).toContain('[REDACTED_OPENAI_KEY]://h/test');
+    expect(tablePurposeWords(vendorLine), note).toEqual([]);
     const found = await failingFindings('index.js', vendorLine);
-    expect(found).toContain('AST-CRED-001');
-    expect(found).toContain('AST-CRED-003');
+    expect(found, note).toContain('AST-CRED-001');
+    expect(found, note).toContain('AST-CRED-003');
   }, 120_000);
 
   it('U1: the same with a 48-character sk- key', async () => {
-    expect(basePurposeWords(vendorLine48)).toEqual([]);
-    expect(purposeWordsFoundForTest(vendorLine48)).toEqual([]);
-    expect(declaredPurposeForTest(vendorLine48).text).toContain('[REDACTED_OPENAI_KEY]://h/test');
-    expect(tablePurposeWords(vendorLine48)).toEqual([]);
+    const note = failing(1, JSON.stringify(vendorLine48));
+    expect(basePurposeWords(vendorLine48), note).toEqual([]);
+    expect(purposeWordsFoundForTest(vendorLine48), note).toEqual([]);
+    expect(declaredPurposeForTest(vendorLine48).text, note).toContain('[REDACTED_OPENAI_KEY]://h/test');
+    expect(tablePurposeWords(vendorLine48), note).toEqual([]);
     const found = await failingFindings('index.js', vendorLine48);
-    expect(found).toContain('AST-CRED-001');
-    expect(found).toContain('AST-CRED-003');
+    expect(found, note).toContain('AST-CRED-001');
+    expect(found, note).toContain('AST-CRED-003');
   }, 120_000);
 
   it('U2: the same with a JWT-shaped value', async () => {
-    expect(basePurposeWords(jwtLine)).toEqual([]);
-    expect(purposeWordsFoundForTest(jwtLine)).toEqual([]);
-    expect(tablePurposeWords(jwtLine)).toEqual([]);
+    const note = failing(2, JSON.stringify(jwtLine));
+    expect(basePurposeWords(jwtLine), note).toEqual([]);
+    expect(purposeWordsFoundForTest(jwtLine), note).toEqual([]);
+    expect(tablePurposeWords(jwtLine), note).toEqual([]);
     const found = await failingFindings('config.yaml', jwtLine);
-    expect(found).toContain('AST-CRED-001');
-    expect(found).toContain('AST-CRED-003');
+    expect(found, note).toContain('AST-CRED-001');
+    expect(found, note).toContain('AST-CRED-003');
   }, 120_000);
 
   it('U2: the same with a high-entropy run that begins partway through a longer run', async () => {
+    const note = failing(3, JSON.stringify(entropyLine));
     const hit = findCredentialFormatMatch(entropyRun);
-    expect(hit).toBeDefined();
-    expect(hit!.index).toBeGreaterThan(0);
-    expect(hit!.index).toBeLessThan(45);
-    expect(basePurposeWords(entropyLine)).toEqual([]);
-    expect(purposeWordsFoundForTest(entropyLine)).toEqual([]);
-    expect(tablePurposeWords(entropyLine)).toEqual([]);
+    expect(hit, note).toBeDefined();
+    expect(hit!.index, note).toBeGreaterThan(0);
+    expect(hit!.index, note).toBeLessThan(45);
+    expect(basePurposeWords(entropyLine), note).toEqual([]);
+    expect(purposeWordsFoundForTest(entropyLine), note).toEqual([]);
+    expect(tablePurposeWords(entropyLine), note).toEqual([]);
     const found = await failingFindings('config.yaml', entropyLine);
-    expect(found).toContain('AST-CRED-001');
-    expect(found).toContain('AST-CRED-003');
+    expect(found, note).toContain('AST-CRED-001');
+    expect(found, note).toContain('AST-CRED-003');
   }, 120_000);
 });
 
@@ -199,18 +229,18 @@ describe('U3: removing credential values never adds a purpose word', () => {
       if (findCredentialFormatMatch(line) !== undefined) withKey++;
       const base = new Set(basePurposeWords(line));
       const added = purposeWordsFoundForTest(line).filter(w => !base.has(w));
-      expect(added, `seed ${SEED + 1}, line ${n}: ${JSON.stringify(line)}`).toEqual([]);
+      expect(added, failing(n, JSON.stringify(line))).toEqual([]);
       const mapped = redactSecretsForReportWithOrigins(line);
-      expect(mapped.text, `origin map, line ${n}`).toBe(redactSecretsForReport(line));
+      expect(mapped.text, failing(n, `origin map, ${JSON.stringify(line)}`)).toBe(redactSecretsForReport(line));
       const purpose = declaredPurposeForTest(line).text;
       if (purpose.includes('[REDACTED_')) redacted++;
       const addedByTable = tablePurposeWords(line).filter(w => !base.has(w));
-      expect(addedByTable, `through the table, seed ${SEED + 1}, line ${n}: ${JSON.stringify(line)}`).toEqual([]);
+      expect(addedByTable, failing(n, `through the table, ${JSON.stringify(line)}`)).toEqual([]);
     }
     // The cell is about lines holding keys: most of them do, and the table
     // replaces a key on many of them.
-    expect(withKey).toBeGreaterThan(200);
-    expect(redacted).toBeGreaterThan(100);
+    expect(withKey, `${seedLine(SEED)}: lines holding a key`).toBeGreaterThan(200);
+    expect(redacted, `${seedLine(SEED)}: lines the table replaces a key on`).toBeGreaterThan(100);
   });
 });
 
@@ -224,13 +254,14 @@ describe('the origin map of the report redaction', () => {
       `password: "${p.run(12)}" and sk-${p.run(40)} and ghp_${p.run(36)}`,
       'nothing to redact here',
     ];
-    for (const input of inputs) {
+    for (const [index, input] of inputs.entries()) {
+      const note = failing(index, JSON.stringify(input));
       const { text, from, to } = redactSecretsForReportWithOrigins(input);
-      expect(text).toBe(redactSecretsForReport(input));
-      expect(from).toHaveLength(text.length);
+      expect(text, note).toBe(redactSecretsForReport(input));
+      expect(from, note).toHaveLength(text.length);
       for (let i = 0; i < text.length; i++) {
-        expect(from[i]).toBeLessThan(to[i]);
-        if (i > 0) expect(from[i]).toBeGreaterThanOrEqual(from[i - 1]);
+        expect(from[i], note).toBeLessThan(to[i]);
+        if (i > 0) expect(from[i], note).toBeGreaterThanOrEqual(from[i - 1]);
       }
     }
     // Untouched text maps to itself.
