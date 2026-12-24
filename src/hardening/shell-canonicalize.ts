@@ -714,19 +714,24 @@ class Canonicalizer {
   /**
    * A command substitution whose inside is `inner`, already canonical.
    *
-   * `printf` with one quoted argument and no `%` in it prints that argument
-   * with its escapes resolved: `\xNN` and octal `\NNN` are read here. `echo`
-   * is not read this way: a plain `echo` has no escapes.
+   * `printf` with one argument and no `%` in it prints that argument with its
+   * escapes resolved: `\xNN` and octal `\NNN` are read here, and what they give
+   * is used when it is a literal `SUBSTITUTED_LITERAL_RE` allows. So an
+   * argument with any other escape, a blank or an operator in it is kept as
+   * written. `echo` is not read this way: a plain `echo` has no escapes.
    *
-   * The resolved text is used in one place only: where the substitution
-   * begins the first word of a command of the text itself, and plain letters
-   * of the text end that word. There the whole word is known here, and it is
-   * used only when it is an ordinary command name: nothing that reads words
-   * takes it for more than the substitution was, and it is put down as it is,
-   * never as text that an assignment, a variable or another substitution
-   * reads again. In a value, in quotes, in an argument, in a text read one
-   * level down, and whenever the word is not known for certain, the
-   * substitution is kept as written.
+   * `inner` is the canonical inside, so this holds wherever the substitution
+   * stands and however it is spelled: in a command's name or its arguments,
+   * in quotes, in a value, in a text read one level down, with `$(..)` or
+   * backticks, with any quoting of the argument.
+   *
+   * What `printf` printed is put down as what the substitution gave, not as
+   * text of the source. It is shown in its word, and the word is read with
+   * it, the way the word `$(printf word)` makes is read. It is never read
+   * again as shell text: a `=` after it begins no assignment, here or in any
+   * word a value carries it to, and a string it stands in is not read again
+   * as commands. An enclosing substitution that prints it is read as before,
+   * by what it prints.
    */
   private pushSubstitution(atoms: Atom[], inner: string, quoted: boolean): void {
     const literal = SUBSTITUTED_LITERAL_RE.exec(inner);
@@ -734,65 +739,19 @@ class Canonicalizer {
       pushText(atoms, literal[1], quoted);
       return;
     }
-    const asWritten = (): void => {
-      atoms.push({ k: 'raw', s: '$(' + inner + ')' });
-    };
     // An argument that begins with `-` is an option of `printf`, not its text.
     const escaped = /^printf '([^'%-][^'%]*)'$/.exec(inner);
-    // Not in quotes or a value, not after another part of the word, not one level down.
-    if (escaped === null || quoted || atoms.length !== 0 || this.depth !== 0) return asWritten();
-    const decoded = escaped[1].replace(/\\(?:x([0-9A-Fa-f]{2})|([0-7]{1,3}))/g, (_, hex?: string, octal?: string) =>
-      String.fromCharCode(hex !== undefined ? parseInt(hex, 16) : parseInt(octal ?? '', 8))
-    );
-
-    // Where the substitution is written: only a spelling that is the canonical one, or
-    // differs from it by the quotes of the argument, is looked for.
-    const s = this.src;
-    const argument = escaped[1];
-    const spellings = ['$(' + inner + ')', '`' + inner + '`', '$(printf "' + argument + '")', '`printf "' + argument + '"`'];
-    const spelling = spellings.find((written) => s.endsWith(written, this.i));
-    if (spelling === undefined) return asWritten();
-
-    // The first word of a command: before it, past blanks, the text begins, or a line
-    // break, `;`, `(`, or one of `|`, `||`, `&`, `&&`, `|&` stands, and no backslash
-    // comes before that. A redirect (`>|`, `>&`, `&>`) is none of these.
-    let before = this.i - spelling.length;
-    while (before > 0 && (s[before - 1] === ' ' || s[before - 1] === '\t' || s[before - 1] === '\r')) before--;
-    let operator = before;
-    while (operator > 0 && '<>&|'.includes(s[operator - 1])) operator--;
-    const run = s.slice(operator, before);
-    let boundary = operator;
-    if (run === '') {
-      if (before > 0 && !'\n;('.includes(s[before - 1])) return asWritten();
-      boundary = before - 1;
-    } else if (!['|', '||', '&', '&&', '|&'].includes(run)) {
-      return asWritten();
+    if (escaped !== null) {
+      const decoded = escaped[1].replace(/\\(?:x([0-9A-Fa-f]{2})|([0-7]{1,3}))/g, (_, hex?: string, octal?: string) =>
+        String.fromCharCode(hex !== undefined ? parseInt(hex, 16) : parseInt(octal ?? '', 8))
+      );
+      // A backslash left over is an escape not read here, and no literal holds one.
+      if (SUBSTITUTED_LITERAL_RE.exec('printf ' + decoded)?.[1] === decoded) {
+        atoms.push({ k: 'raw', s: decoded });
+        return;
+      }
     }
-    if (boundary > 0 && s[boundary - 1] === '\\') return asWritten();
-
-    // The rest of the word, which must be letters that stand for themselves. A backslash
-    // left in `decoded` is an escape not read here, and no such word holds one.
-    let end = this.i;
-    while (end < s.length && !WORD_END.has(s[end])) end++;
-    const word = decoded + s.slice(this.i, end);
-    if (SUBSTITUTED_LITERAL_RE.exec('printf ' + word)?.[1] !== word) return asWritten();
-
-    // An ordinary command name: no option, number or `NAME=value`, and no word that
-    // `script` reads as anything but the name of a command with arguments after it.
-    const base = word.slice(word.lastIndexOf('/') + 1);
-    const ordinary =
-      !word.startsWith('-') &&
-      !word.includes('=') &&
-      !/^\d+$/.test(word) &&
-      !RESERVED_WORDS.has(word) &&
-      !COMMAND_PREFIXES.has(base) &&
-      !DECLARATION_COMMANDS.has(base) &&
-      !SHELL_COMMANDS.has(base) &&
-      base !== 'eval' &&
-      base !== 'for';
-    if (!ordinary) return asWritten();
-    // Not as text: a `=` after it begins no assignment.
-    atoms.push({ k: 'raw', s: decoded });
+    atoms.push({ k: 'raw', s: '$(' + inner + ')' });
   }
 
   /** An expansion, with `this.i` on the `$`. `inQuotes`: inside `".."`. */
