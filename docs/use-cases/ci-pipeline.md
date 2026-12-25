@@ -126,11 +126,30 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
     "high": 3,
     "medium": 1,
     "low": 1
+  },
+  "modelRuleDisagreement": {
+    "benignContradictedByRules": 0,
+    "concerningWithoutRuleFinding": 0,
+    "downgradesGranted": 0,
+    "downgradesRefused": 0,
+    "modelVersion": "nanomind-tme-v0.5.0"
   }
 }
 ```
 
 `exitCode` and `verdict` record the same result as the process exit code.
+
+`modelRuleDisagreement` records where the intent classifier and the rules read the same artifact differently in this scan. `secure --json` and `check <directory> --json` both carry it, with these five fields and no others:
+
+| Field | What it counts |
+| --- | --- |
+| `benignContradictedByRules` | Artifacts the classifier read as `benign` on which this scan raised a HIGH or CRITICAL finding. |
+| `concerningWithoutRuleFinding` | Artifacts the classifier read as `malicious` or `suspicious` on which this scan raised no HIGH or CRITICAL finding. |
+| `downgradesGranted` | Verdict downgrades the semantic layer applied to its own reading of an artifact. |
+| `downgradesRefused` | Verdict downgrades it refused because a rule finding sat on the same artifact. |
+| `modelVersion` | The version of what read the intent: the classifier's (`nanomind-tme-v0.5.0`), or `heuristic-v1` when the classifier did not run. `null` when the semantic layer compiled nothing, as under `--static-only`. |
+
+The two label counts are the labels `--verbose` lists as withheld from the `Artifacts` line. The block holds counts and a version: no path and no file content. It is a record only. The score, the verdict and the exit code do not read it, and it is written to this document alone: no registry publish, report, contribution event or usage telemetry carries it.
 
 ## SARIF output for GitHub Security tab
 

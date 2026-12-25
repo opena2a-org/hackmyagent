@@ -138,6 +138,49 @@ export function reconcileArtifactIntents<T extends { path: string; intent: Artif
 }
 
 /**
+ * The `modelRuleDisagreement` block of the local `secure --json` and
+ * `check --json` documents: where the intent reader and the rules pulled in
+ * different directions in this scan. Counts and a version, never a path and
+ * never content. It is written to the tool's own output and read by nothing:
+ * no score, verdict or exit code depends on it, and no payload carries it.
+ */
+export interface ModelRuleDisagreement {
+  /** Artifacts read `benign` on which this scan raised a HIGH or CRITICAL finding. */
+  benignContradictedByRules: number;
+  /** Artifacts read `malicious` or `suspicious` with no HIGH or CRITICAL finding on them. */
+  concerningWithoutRuleFinding: number;
+  /** Verdict downgrades the compile step granted. */
+  downgradesGranted: number;
+  /** Verdict downgrades the compile step refused because a rule finding sat underneath. */
+  downgradesRefused: number;
+  /** The version of what read the intent. Null when the semantic layer compiled nothing. */
+  modelVersion: string | null;
+}
+
+/**
+ * Build the block. The two label counts are the labels
+ * `reconcileArtifactIntents` withholds, counted, so the block and the
+ * `--verbose` lines cannot disagree; `corroborating` must be the set that
+ * reconciliation reads. A count that is not a whole number of zero or more
+ * reads 0. Pure.
+ */
+export function modelRuleDisagreement(
+  artifacts: readonly { path: string; intent: ArtifactIntent }[],
+  corroborating: readonly { file?: string; severity?: string }[],
+  signals?: { downgradesGranted?: number; downgradesRefused?: number; modelVersion?: string | null },
+): ModelRuleDisagreement {
+  const { suppressed } = reconcileArtifactIntents(artifacts, corroborating);
+  const count = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0);
+  return {
+    benignContradictedByRules: suppressed.filter(s => s.rawIntent === 'benign').length,
+    concerningWithoutRuleFinding: suppressed.filter(s => s.rawIntent !== 'benign').length,
+    downgradesGranted: count(signals?.downgradesGranted),
+    downgradesRefused: count(signals?.downgradesRefused),
+    modelVersion: typeof signals?.modelVersion === 'string' ? signals.modelVersion : null,
+  };
+}
+
+/**
  * A finding's `nanomindIntent` as `check --json` writes it (#1024). The same
  * signal the scanner attached, except that a `benign` read this scan
  * contradicts reads `unknown`, as it does on the text `Artifacts` line, and

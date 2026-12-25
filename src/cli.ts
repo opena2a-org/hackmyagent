@@ -468,7 +468,7 @@ import {
   OBSERVATION_LABEL_WIDTH,
 } from './ui/quick-scan-labels';
 import { checkGroupTally, scanDepthDisclosure } from './ui/scan-depth-disclosure';
-import { reconcileArtifactIntents, reconcileFindingIntents, rawIntentDisclosureLines } from './ui/artifact-intent';
+import { reconcileArtifactIntents, reconcileFindingIntents, rawIntentDisclosureLines, modelRuleDisagreement } from './ui/artifact-intent';
 import { describeSemanticFamilyCoverage } from './ui/semantic-coverage-labels';
 import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
@@ -1141,10 +1141,11 @@ Examples:
           // the caller asked to see (#370), with a `benign` intent this scan
           // contradicts read as `unknown`. The counts and the band read the
           // suppressed penalties as well.
-          const reported = reconcileFindingIntents(issues, [
+          const corroborating = [
             ...result.findings.filter((f: any) => countsAgainstScore(f)),
             ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
-          ]);
+          ];
+          const reported = reconcileFindingIntents(issues, corroborating);
           writeJsonStdout({
             path: resolved,
             type: 'local-scan',
@@ -1173,6 +1174,12 @@ Examples:
             // `examined` and `unit` sit at the same depth as on every other
             // `check` path; an unmeasured run keeps its `reason` and `detail`.
             coverage: fullScanCoverageJson(result, nmResult, coverageJson(verdict)) ?? coverageJson(verdict),
+            // Where the intent reader and the rules disagreed in this scan, as
+            // counts, on the key `secure --json` uses. Written here and sent
+            // nowhere.
+            modelRuleDisagreement: modelRuleDisagreement(
+              nmResult.artifactSummaries, corroborating, nmResult.modelRuleSignals,
+            ),
             // The same list as `findings`, kept on the key earlier releases
             // used for it.
             details: reported,
@@ -6881,6 +6888,18 @@ Backups (--fix):
           measured: settled.measured,
           counts: settled.counts,
           ...(jsonCoverage ? { coverage: jsonCoverage } : {}),
+          // Where the intent reader and the rules disagreed in this scan, as
+          // five values: two label counts, two downgrade counts and the
+          // reader's version. The corroborating set is the one the text
+          // `Artifacts` line reads (#1000). Written to this document only.
+          modelRuleDisagreement: modelRuleDisagreement(
+            nmResult.artifactSummaries,
+            [
+              ...result.findings.filter((f) => countsAgainstScore(f)),
+              ...attachSuppressedLocations(expandSuppressed(result.suppressed), suppressedLocations),
+            ],
+            nmResult.modelRuleSignals,
+          ),
           ...(nmResult.analystFindings?.length ? { analystFindings: nmResult.analystFindings } : {}),
           ...(nmResult.analystEscalations?.length ? { analystEscalations: nmResult.analystEscalations } : {}),
           ...(nmResult.coverageSweep ? { coverageSweep: nmResult.coverageSweep } : {}),

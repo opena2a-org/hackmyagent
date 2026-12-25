@@ -15,7 +15,7 @@
  */
 
 import type { SecurityFinding, SecurityFindingDraft, ProjectType } from '../hardening/security-check.js';
-import type { NanoMindScanResult, ArtifactSummary, CoverageCandidate, SemanticFamilyCoverage } from './scanner-bridge.js';
+import type { NanoMindScanResult, ArtifactSummary, CoverageCandidate, SemanticFamilyCoverage, ModelRuleSignals } from './scanner-bridge.js';
 import { ANALYZER_FAMILY_COUNT } from './analyzers/family-coverage.js';
 import type { AnalystResponse, ArtifactCoverageVerdict } from './inference/security-analyst.js';
 import { routeAnalystVerdict, combineVerdict } from './analyst-coverage.js';
@@ -78,6 +78,11 @@ export interface OrchestrationResult {
    * belongs beside it, and they differ on every non-agent artifact.
    */
   semanticFamilyCoverage: SemanticFamilyCoverage;
+  /**
+   * The verdict downgrades the compile results recorded, counted, and the
+   * version of what read the intent. Read by the local `--json` block only.
+   */
+  modelRuleSignals: ModelRuleSignals;
   /** Compact per-artifact summaries (skills / MCPs / SOULs / A2A cards).
    *  Empty when NanoMind is unavailable or only source code was scanned. */
   artifactSummaries: ArtifactSummary[];
@@ -197,6 +202,7 @@ export async function orchestrateNanoMind(
         partial: [],
       },
       artifactSummaries: [],
+      modelRuleSignals: { downgradesGranted: 0, downgradesRefused: 0, modelVersion: null },
       newSemanticFindings: 0,
       integrityStatus: 'SKIPPED',
     };
@@ -251,6 +257,7 @@ export async function orchestrateNanoMind(
       compileSetTruncated: nmResult.compileSetTruncated,
       semanticFamilyCoverage: nmResult.semanticFamilyCoverage,
       artifactSummaries: nmResult.artifactSummaries,
+      modelRuleSignals: nmResult.modelRuleSignals,
       newSemanticFindings: newFindings,
       integrityStatus: nmResult.integrityStatus,
     };
@@ -404,6 +411,7 @@ export async function orchestrateNanoMind(
         partial: [],
       },
       artifactSummaries: [],
+      modelRuleSignals: { downgradesGranted: 0, downgradesRefused: 0, modelVersion: null },
       newSemanticFindings: 0,
       integrityStatus: 'UNAVAILABLE',
     };
