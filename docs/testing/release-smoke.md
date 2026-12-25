@@ -630,11 +630,24 @@ is scanned instead of refused.
 ## 6.7 Recorded walkthroughs (needs Docker)
 
 The README links walkthroughs rendered from tapes under `docs/vhs/`. Each has
-a sidecar JSON naming the hackmyagent version it ran, and
-`__tests__/docs/recording-sidecars.test.ts` fails when a sidecar it pins names
-a version other than the one in `package.json`. Re-render each pinned
-walkthrough after the version bump is committed and before the tag push, with
-the command its tape names on its `# Record:` line:
+a sidecar JSON naming the hackmyagent version it ran. A sidecar that
+`__tests__/docs/recording-sidecars.test.ts` pins may name the version in
+`package.json` or the release before it: the highest dated heading of
+`CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`) below that version. That is the
+admitted range, and `__tests__/helpers/recorded-release.ts` computes it. The
+test fails when a pinned sidecar names a version outside it, and when a
+sidecar of the earlier version does not name a published build: it carries
+`npmIntegrity` and no `packedFromCommit`.
+
+A release may be tagged with the recording of the release before it. The
+version a release commit writes into `package.json` is not on npm yet, so the
+only build with a published integrity at that point is the last release. The
+release after that one fails the test until the recording is rendered again,
+so a recording is never more than one release behind.
+
+Render each pinned walkthrough after the publish, from the published build,
+with the command its tape names on its `# Record:` line, and commit the result
+as an ordinary change:
 
 ```bash
 # Unset ANTHROPIC_API_KEY and OPENAI_API_KEY first: the render scripts exit 2 when either is set.
@@ -642,20 +655,25 @@ docs/vhs/record-secure.sh --dry-run   # the build, the image and the files a ren
 docs/vhs/record-secure.sh             # renders docs/vhs/secure.tape; its last line is the sidecar line
 ```
 
-A version npm does not have yet is packed from this checkout, so build first
-(§0) and commit the changes under `src/` and `package.json`; the sidecar then
-names `packedFromCommit` instead of `npmIntegrity`. The last line of the render
-has this shape:
+Once npm has the version, the render installs it from npm and the sidecar
+names its `npmIntegrity`. The last line of the render has this shape:
 
 ```
-sidecar docs/vhs/secure.json sha256 <hex>: hackmyagent <version> (packed from <commit>), rendered <UTC time>, wall clock <seconds> s, metered cost $0
+sidecar docs/vhs/secure.json sha256 <hex>: hackmyagent <version> (from npm), rendered <UTC time>, wall clock <seconds> s, metered cost $0
 ```
 
-Copy that line into the release notes, then commit the sidecar, the GIF, the
-frames and the capture by name. From the repository root,
+Copy that line into the description of that change, then commit the sidecar,
+the GIF, the frames and the capture by name. From the repository root,
 `node docs/vhs/sidecar-line.mjs docs/vhs/secure.json` prints the same line
 again; it exits 1 and prints no line when the sidecar carries no measured wall
 clock or a metered cost other than 0.
+
+A version npm does not have yet can still be rendered: it is packed from this
+checkout, so build first (§0) and commit the changes under `src/` and
+`package.json`; the sidecar then names `packedFromCommit` instead of
+`npmIntegrity`, and its line reads `(packed from <commit>)`. Such a sidecar is
+admitted only while its version is the one in `package.json`, so the release
+after it needs a render from a published build.
 
 `docs/vhs/record-detect.sh` chooses the build as `record-secure.sh` does
 (`docs/vhs/render-build.sh`). With no argument it materializes
@@ -664,8 +682,10 @@ renders the version being tagged over it, and ends with its sidecar line.
 Until such a render is committed, `docs/vhs/detect.json` stays at the version
 it was recorded with, and the test lists it with that reason.
 
-Fail the release if: a render exits non-zero, the version in the sidecar line is
-not the version being tagged, or `recording-sidecars.test.ts` fails.
+Fail the release if: `recording-sidecars.test.ts` fails, which for the version
+a sidecar names happens only when it is outside the admitted range, or when a
+sidecar of the release before names no published build. A render that exits
+non-zero writes no sidecar line and is not committed.
 
 ---
 

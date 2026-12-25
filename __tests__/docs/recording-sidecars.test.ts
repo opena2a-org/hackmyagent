@@ -4,8 +4,11 @@
  * that says which build ran, on which fixture, and how large the outputs are.
  * This suite holds them to each other and to the repository:
  *
- *  - the sidecar names the version in package.json, so a release that does not
- *    re-render the recording fails here;
+ *  - the sidecar names the version in package.json or the release before it
+ *    (the highest dated heading of CHANGELOG.md below that version), so a
+ *    release may keep the recording of the release before it, and the release
+ *    after that fails here until the recording is rendered again; a recording
+ *    of the earlier version names the published build by its npm integrity;
  *  - the lines the tape types on screen are the sidecar's `commands`, in
  *    order, and the commands the text capture ran;
  *  - the tape, the fixture script and the outputs on disk are the ones the
@@ -20,8 +23,9 @@
  * with docs/vhs as it was, and a render ends with the sidecar line (the
  * sidecar's path, sha256, build, wall clock and metered cost) or exits 1 when
  * the sidecar carries no measured wall clock or a cost other than 0. The
- * release checklist re-renders each pinned recording with the command its tape
- * names and records that line.
+ * release checklist renders each pinned recording with the command its tape
+ * names, after the publish and from the published build, and records that
+ * line; it says which versions a sidecar may name.
  *
  * Re-render with the script the README line names; the sidecar is written by
  * the render, never by hand.
@@ -31,6 +35,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { datedReleases, recordedBuildFaults, recordedRelease, recordedReleaseFrom } from '../helpers/recorded-release';
 import { parseTape } from '../helpers/tape';
 import { tempDir } from '../helpers/temp-dir';
 import { gitFreeEnv, initThrowawayRepo } from '../helpers/throwaway-repo';
@@ -40,6 +45,8 @@ const at = (rel: string): string => path.join(REPO_ROOT, rel);
 const text = (rel: string): string => readFileSync(at(rel), 'utf8');
 const sha256 = (rel: string): string => createHash('sha256').update(readFileSync(at(rel))).digest('hex');
 const PACKAGE = JSON.parse(text('package.json')) as { version: string };
+/** The versions a pinned recording may name: the one in package.json and the release before it. */
+const RELEASE = recordedRelease();
 const README_LINES = text('README.md').split('\n');
 
 /** The sidecars this suite pins. */
@@ -100,6 +107,118 @@ function readmeLines(gif: string): string[] {
   return README_LINES.filter((line) => line.includes(`](${gif})`));
 }
 
+/** The render command a tape names on its `# Record:` line. */
+function renderCommand(tapePath: string): string {
+  const record = text(tapePath).match(/^# Record: (\S.*)$/m);
+  expect(record, `${tapePath} names no render command on a "# Record:" line`).not.toBeNull();
+  return record![1].trim();
+}
+
+/** A changelog text with one dated release heading for each version, newest first. */
+function changelogOf(...versions: string[]): string {
+  const sections = versions.map((v, i) => `## [${v}] - 2026-0${9 - i}-01\n\n### Fixed\n\n- An entry of ${v}.\n`);
+  return ['# Changelog', '', '## [Unreleased]', '', ...sections].join('\n');
+}
+
+describe('the versions a pinned recording may name', () => {
+  const FILE = 'docs/vhs/walkthrough.json';
+
+  it.each([
+    { current: '0.34.0', headings: ['0.34.0', '0.33.2', '0.33.1'], previous: '0.33.2', admitted: ['0.33.2', '0.34.0'], refused: ['0.33.1', '0.33.0', '0.35.0'] },
+    { current: '0.33.2', headings: ['0.33.2', '0.33.1'], previous: '0.33.1', admitted: ['0.33.1', '0.33.2'], refused: ['0.33.0'] },
+    // A recording two releases old.
+    { current: '0.35.0', headings: ['0.35.0', '0.34.0', '0.33.2'], previous: '0.34.0', admitted: ['0.34.0', '0.35.0'], refused: ['0.33.2'] },
+    // Numbers, not strings: 0.9.0 is lower than 0.10.0.
+    { current: '0.10.0', headings: ['0.10.0', '0.9.0'], previous: '0.9.0', admitted: ['0.9.0', '0.10.0'], refused: ['0.8.9', '0.10.1', '0.11.0', '1.0.0'] },
+    // The release commit before its heading is dated: the newest dated heading is the release before.
+    { current: '0.34.0', headings: ['0.33.2', '0.33.1'], previous: '0.33.2', admitted: ['0.33.2', '0.34.0'], refused: ['0.33.1'] },
+    // The order the headings are written in decides nothing.
+    { current: '0.10.0', headings: ['0.2.0', '0.9.0', '0.10.0', '0.3.0'], previous: '0.9.0', admitted: ['0.9.0'], refused: ['0.3.0', '0.2.0'] },
+  ])('package.json $current with headings $headings admits $admitted and refuses $refused', ({ current, headings, previous, admitted, refused }) => {
+    const release = recordedReleaseFrom(current, changelogOf(...headings));
+    expect(release.current).toBe(current);
+    expect(release.previous).toBe(previous);
+    expect(admitted.filter((v) => !release.admits(v, FILE))).toEqual([]);
+    expect(refused.filter((v) => release.admits(v, FILE))).toEqual([]);
+  });
+
+  it('throws and names CHANGELOG.md when it has no dated heading below the version in package.json', () => {
+    expect(() => recordedReleaseFrom('0.34.0', changelogOf('0.34.0'))).toThrow(/CHANGELOG\.md: no dated release heading/);
+    expect(() => recordedReleaseFrom('0.34.0', changelogOf('0.35.0', '0.34.0'))).toThrow(/CHANGELOG\.md/);
+    expect(() => recordedReleaseFrom('0.34.0', '# Changelog\n\n## [Unreleased]\n')).toThrow(/CHANGELOG\.md/);
+  });
+
+  it('a heading with a placeholder date, or with no date, is not a release heading', () => {
+    const changelog = [
+      '# Changelog', '', '## [Unreleased]', '',
+      '## [0.34.0] - YYYY-MM-DD', '', '## [0.33.9] - TBD', '', '## [0.33.8] - unreleased', '', '## [0.33.7]', '',
+      '### [0.33.6] - 2026-09-20', '', 'See ## [0.33.5] - 2026-09-19 below.', '',
+      '## [0.33.2] - 2026-09-17', '', '## [0.33.1] - 2026-09-15', '',
+    ].join('\n');
+    expect(datedReleases(changelog)).toEqual(['0.33.2', '0.33.1']);
+    const release = recordedReleaseFrom('0.34.0', changelog);
+    expect(release.previous).toBe('0.33.2');
+    expect(release.admits('0.33.1', FILE)).toBe(false);
+    expect(() => recordedReleaseFrom('0.33.1', changelog)).toThrow(/CHANGELOG\.md/);
+  });
+
+  it('throws and names the file when a version is not three numbers', () => {
+    const changelog = changelogOf('0.33.2', '0.33.1');
+    expect(() => recordedReleaseFrom('0.34', changelog)).toThrow(/^package\.json: version "0\.34" is not three numbers/);
+    expect(() => recordedReleaseFrom('0.34.0-rc.1', changelog)).toThrow(/^package\.json: /);
+    expect(() => recordedReleaseFrom('0.34.0', `${changelog}\n## [0.33] - 2026-01-01\n`)).toThrow(/^CHANGELOG\.md: version "0\.33" is not three numbers/);
+    const release = recordedReleaseFrom('0.34.0', changelog);
+    for (const version of ['0.33', 'v0.33.2', '0.33.2-beta.1', ' 0.33.2', '']) {
+      expect(() => release.admits(version, FILE), JSON.stringify(version)).toThrow(`${FILE}: version ${JSON.stringify(version)} is not three numbers`);
+    }
+  });
+
+  describe('the build a sidecar names', () => {
+    const release = recordedReleaseFrom('0.34.0', changelogOf('0.34.0', '0.33.2', '0.33.1'));
+    const RENDER = 'docs/vhs/record-walkthrough.sh';
+    const faults = (sidecar: { version: string; npmIntegrity?: string; packedFromCommit?: string }): string[] =>
+      recordedBuildFaults(FILE, sidecar, release, RENDER);
+    const INTEGRITY = 'sha512-AAAA';
+    const COMMIT = '0123456789abcdef0123456789abcdef01234567';
+
+    it('a sidecar of the version in package.json is admitted with either mark of its build', () => {
+      expect(faults({ version: '0.34.0', npmIntegrity: INTEGRITY })).toEqual([]);
+      expect(faults({ version: '0.34.0', packedFromCommit: COMMIT })).toEqual([]);
+    });
+
+    it('a sidecar of the release before it is admitted when it names the published build', () => {
+      expect(faults({ version: '0.33.2', npmIntegrity: INTEGRITY })).toEqual([]);
+    });
+
+    it('a sidecar of an earlier version with packedFromCommit in place of npmIntegrity is refused', () => {
+      const found = faults({ version: '0.33.2', packedFromCommit: COMMIT });
+      expect(found).toHaveLength(2);
+      expect(found[0]).toContain(`${FILE} names version 0.33.2, earlier than 0.34.0, and carries no npmIntegrity`);
+      expect(found[1]).toContain(`${FILE} names version 0.33.2, earlier than 0.34.0, and carries packedFromCommit`);
+      for (const fault of found) expect(fault).toContain(`render it again with ${RENDER}`);
+      expect(faults({ version: '0.33.2', npmIntegrity: INTEGRITY, packedFromCommit: COMMIT })).toHaveLength(1);
+      expect(faults({ version: '0.33.2' })).toHaveLength(1);
+    });
+
+    it('a sidecar outside the range is refused in words that name it, its version, the range and the render command', () => {
+      for (const version of ['0.33.1', '0.33.0', '0.35.0']) {
+        expect(faults({ version, npmIntegrity: INTEGRITY })).toEqual([
+          `${FILE} names version ${version}, outside the admitted range 0.33.2 to 0.34.0 ` +
+            `(the release before the one package.json names, and that one): render it again with ${RENDER}`,
+        ]);
+      }
+    });
+  });
+
+  it('this repository: the range ends at the version in package.json and starts at a dated heading of CHANGELOG.md below it', () => {
+    expect(RELEASE.current).toBe(PACKAGE.version);
+    expect(datedReleases(text('CHANGELOG.md'))).toContain(RELEASE.previous);
+    expect(RELEASE.admits(RELEASE.previous, 'CHANGELOG.md')).toBe(true);
+    expect(RELEASE.admits(RELEASE.current, 'package.json')).toBe(true);
+    expect(RELEASE.previous).not.toBe(RELEASE.current);
+  });
+});
+
 describe('recording sidecars', () => {
   it('every sidecar under docs/ is pinned here or listed with the reason it is not', () => {
     expect(sidecarsOnDisk('docs').sort()).toEqual([...SIDECARS, ...NOT_PINNED.map((e) => e.path)].sort());
@@ -116,8 +235,19 @@ describe('recording sidecars', () => {
     const tape = parseTape(text(sidecar.tape));
     const capture = text(sidecar.outputs.capture);
 
-    it('names the version in package.json', () => {
-      expect(sidecar.version, `${sidecarPath} was recorded with another version: re-render the recording`).toBe(PACKAGE.version);
+    it('names the version in package.json or the release before it, and no older', () => {
+      expect(RELEASE.current).toBe(PACKAGE.version);
+      const faults = recordedBuildFaults(sidecarPath, sidecar, RELEASE, renderCommand(sidecar.tape));
+      expect(faults.filter((fault) => fault.includes('outside the admitted range'))).toEqual([]);
+    });
+
+    it('names a published build, by npmIntegrity and with no packedFromCommit, when its version is not the one in package.json', () => {
+      const faults = recordedBuildFaults(sidecarPath, sidecar, RELEASE, renderCommand(sidecar.tape));
+      expect(faults.filter((fault) => !fault.includes('outside the admitted range'))).toEqual([]);
+      if (sidecar.version !== PACKAGE.version) {
+        expect(sidecar.npmIntegrity, `${sidecarPath} records no published build`).toMatch(/^sha512-/);
+        expect(sidecar).not.toHaveProperty('packedFromCommit');
+      }
     });
 
     it('carries every provenance key, and names the build by its npm integrity or by the commit it was packed from', () => {
@@ -455,6 +585,26 @@ describe('the release checklist', () => {
     const command = record![1].trim();
     expect(smoke.split('\n').some((l) => l.trim().startsWith(command)), `release-smoke.md does not run ${command}`).toBe(true);
     expect(smoke).toContain(`node ${SIDECAR_LINE} ${sidecarPath}`);
+  });
+
+  it('says which versions a sidecar may name, and that the render follows the publish', () => {
+    const start = smoke.indexOf('\n## 6.7 Recorded walkthroughs');
+    expect(start, 'release-smoke.md has no section 6.7 on recorded walkthroughs').toBeGreaterThan(-1);
+    const end = smoke.indexOf('\n## ', start + 1);
+    // One line of words, so that a sentence wrapped at another column still reads the same.
+    const section = smoke.slice(start, end === -1 ? undefined : end).replace(/\s+/g, ' ');
+    // The rule the tests hold, where the tests hold it.
+    expect(section).toContain('__tests__/helpers/recorded-release.ts');
+    expect(section).toContain('__tests__/docs/recording-sidecars.test.ts');
+    expect(section).toContain('A release may be tagged with the recording of the release before it');
+    expect(section).toContain('after the publish, from the published build');
+    expect(section).toContain('`npmIntegrity` and no `packedFromCommit`');
+    const failWhen = section.slice(section.lastIndexOf('Fail the release if:'));
+    expect(failWhen).toContain('outside the admitted range');
+    // What held before: a sidecar at any version but the one being tagged failed the release.
+    expect(section).not.toContain('a version other than the one in `package.json`');
+    expect(section).not.toContain('is not the version being tagged');
+    expect(section).not.toContain('before the tag push');
   });
 });
 

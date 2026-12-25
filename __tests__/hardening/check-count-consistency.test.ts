@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { checkLayerOf, getCheckCounts, getCheckIdsByLayer, getCountedCheckIds, getNotCountedCheckIds, getTaxonomyMap, isDeclaredExcludedCheckId } from '../../src/hardening/taxonomy';
 import { CHECK_METHOD_PREFIXES } from '../../src/hardening/coverage-ledger';
+import { recordedRelease } from '../helpers/recorded-release';
 
 /**
  * Guards the single source of truth for HMA's check/category counts.
@@ -106,9 +107,11 @@ describe('check-count single source of truth', () => {
   // of until the next release. Such a capture is not rewritten by hand: it
   // would then disagree with its frames. Each one is named here, and an entry
   // holds only while its sidecar records that published build at the version
-  // in package.json (a release fails recording-sidecars.test.ts until it is
-  // re-rendered) and while the capture states a count other than the derived
-  // one. Once a re-render prints the derived count, drop the entry.
+  // in package.json or at the release before it (a release may keep the
+  // recording of the release before it, and the release after that fails here
+  // and in recording-sidecars.test.ts until the recording is rendered again)
+  // and while the capture states a count other than the derived one. Once a
+  // render prints the derived count, drop the entry.
   const RECORDED_FROM_PUBLISHED_BUILD = [
     { capture: 'docs/vhs/secure-capture.txt', sidecar: 'docs/vhs/secure.json' },
   ];
@@ -141,16 +144,19 @@ describe('check-count single source of truth', () => {
     expect(stated.filter(s => !s.endsWith(`: ${counts.static}`))).toEqual([]);
   });
 
-  it('a capture left out of that census records the published build at the version in package.json', () => {
+  it('a capture left out of that census records the published build at the version in package.json or the release before it', () => {
     const root = join(__dirname, '../..');
     const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
-    const version = (JSON.parse(read('package.json')) as { version: string }).version;
+    const release = recordedRelease();
     for (const entry of RECORDED_FROM_PUBLISHED_BUILD) {
       const sidecar = JSON.parse(read(entry.sidecar)) as {
         version: string; npmIntegrity?: string; outputs: { capture: string };
       };
       expect(sidecar.outputs.capture).toBe(entry.capture);
-      expect(sidecar.version, `${entry.sidecar} records another version: re-render it`).toBe(version);
+      expect(
+        release.admits(sidecar.version, entry.sidecar),
+        `${entry.sidecar} records version ${sidecar.version}, outside the admitted range ${release.range}: render it again`,
+      ).toBe(true);
       expect(sidecar.npmIntegrity, `${entry.sidecar} records no published build`).toMatch(/^sha512-/);
       const figures = staticFigures(read(entry.capture));
       expect(figures.length).toBeGreaterThan(0);
