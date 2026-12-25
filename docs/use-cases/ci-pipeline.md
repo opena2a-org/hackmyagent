@@ -139,7 +139,7 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
 
 `exitCode` and `verdict` record the same result as the process exit code.
 
-`modelRuleDisagreement` records where the intent classifier and the rules read the same artifact differently in this scan. Every document written after a scan carries it: `secure --json`, and `check --json` for a local path, an npm package, a PyPI package, a GitHub repository and a URL. A document of a run that scanned nothing (a target that was not found, a registry answer under `--no-scan`) has no such block. It has these five fields and no others:
+`modelRuleDisagreement` records where the intent classifier and the rules read the same artifact differently in this scan. Every `secure --json` and `check --json` document written after a scan carries it, on stdout or in the `--output` file: the plain `secure --json` report, the two benchmark reports (`secure -b oasb-1 --json` and `secure -b oasb-2 --json`, where it sits at the top level beside the rating or the composite score), and `check --json` for a local path, an npm package, a PyPI package, a GitHub repository and a URL. A document that reports no scan (a target that was not found or could not be fetched or read, a registry answer under `--no-scan`) has no such block. The other formats (`--format sarif`, `html`, `asp`, `asff`) keep their own shape and do not carry it. It has these five fields and no others:
 
 | Field | What it counts |
 | --- | --- |

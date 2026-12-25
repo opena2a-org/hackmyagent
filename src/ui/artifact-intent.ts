@@ -182,6 +182,21 @@ export function modelRuleDisagreement(
 }
 
 /**
+ * A JSON document of a scan, with the block on it. Every `secure --json` and
+ * `check --json` document written after the semantic pass is built through
+ * here, whatever its shape (the plain report, a benchmark report, the report
+ * of a fetched tree) and wherever it is written (stdout or a report file), so
+ * the key is spelled in one place and a document cannot carry a block other
+ * than the one the pass built. The document handed in is not changed. Pure.
+ */
+export function withModelRuleDisagreement<T extends object>(
+  doc: T,
+  block: ModelRuleDisagreement,
+): T & { modelRuleDisagreement: ModelRuleDisagreement } {
+  return { ...doc, modelRuleDisagreement: block };
+}
+
+/**
  * A finding's `nanomindIntent` as `check --json` writes it (#1024). The same
  * signal the scanner attached, except that a `benign` read this scan
  * contradicts reads `unknown`, as it does on the text `Artifacts` line, and

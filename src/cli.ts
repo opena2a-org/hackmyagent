@@ -468,7 +468,7 @@ import {
   OBSERVATION_LABEL_WIDTH,
 } from './ui/quick-scan-labels';
 import { checkGroupTally, scanDepthDisclosure } from './ui/scan-depth-disclosure';
-import { reconcileArtifactIntents, reconcileFindingIntents, rawIntentDisclosureLines, modelRuleDisagreement } from './ui/artifact-intent';
+import { reconcileArtifactIntents, reconcileFindingIntents, rawIntentDisclosureLines, modelRuleDisagreement, withModelRuleDisagreement } from './ui/artifact-intent';
 import { describeSemanticFamilyCoverage } from './ui/semantic-coverage-labels';
 import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
@@ -1145,7 +1145,10 @@ Examples:
             ...result.findings.filter((f: any) => countsAgainstScore(f)),
             ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
           ]);
-          writeJsonStdout({
+          // Built through the helper every scan document goes through: it adds
+          // where the intent reader and the rules disagreed in this scan, as
+          // counts, on the key `secure --json` uses. Written here, sent nowhere.
+          writeJsonStdout(withModelRuleDisagreement({
             path: resolved,
             type: 'local-scan',
             projectType: result.projectType,
@@ -1173,10 +1176,6 @@ Examples:
             // `examined` and `unit` sit at the same depth as on every other
             // `check` path; an unmeasured run keeps its `reason` and `detail`.
             coverage: fullScanCoverageJson(result, nmResult, coverageJson(verdict)) ?? coverageJson(verdict),
-            // Where the intent reader and the rules disagreed in this scan, as
-            // counts, on the key `secure --json` uses. Built by the semantic
-            // pass; written here and sent nowhere.
-            modelRuleDisagreement: nmResult.modelRuleDisagreement,
             // The same list as `findings`, kept on the key earlier releases
             // used for it.
             details: reported,
@@ -1185,7 +1184,7 @@ Examples:
             // Presence keyed on the FILE, not on the rules: an empty or
             // all-error `.hmaignore` still discloses itself and its errors.
             ...(result.hmaignore ? { hmaignore: result.hmaignore } : {}),
-          });
+          }, nmResult.modelRuleDisagreement));
           return;
         }
 
@@ -6494,7 +6493,10 @@ Backups (--fix):
         ].join(', ');
 
         if (format === 'json') {
-          const compositePayload = {
+          // The composite is a document of this scan like the plain one, so it
+          // is built through the same helper and carries the same block:
+          // where the intent reader and the rules disagreed, as counts.
+          const compositePayload = withModelRuleDisagreement({
             benchmark: 'OASB',
             infraScore,
             govScore,
@@ -6520,7 +6522,7 @@ Backups (--fix):
             ...(result.backupPath ? { backupPath: result.backupPath } : {}),
             // The `--deep` simulation, on the key `secure --json` uses.
             ...(simulationReport ? { simulation: simulationReport } : {}),
-          };
+          }, nmResult.modelRuleDisagreement);
           // This arm bypasses writeJsonStdout (writeFileSync(1, ...) below),
           // so it carries its own boundary read.
           assertRedactionProvenance(compositePayload, 'benchmark-composite-json');
@@ -6680,8 +6682,12 @@ Backups (--fix):
           case 'json':
             // #514 — the record that explains an exit-2 run rides beside the
             // rating, in the same shape `secure --json` carries.
+            //
+            // A document of this scan like the plain one, so it is built
+            // through the same helper and carries the same block: where the
+            // intent reader and the rules disagreed, as counts.
             output = stringifyJsonOutput(
-              {
+              withModelRuleDisagreement({
                 ...benchmarkResult,
                 ...(result.coverage?.unreadableInputs
                   ? { unreadableInputs: result.coverage.unreadableInputs }
@@ -6698,7 +6704,7 @@ Backups (--fix):
                 ...(result.backupPath ? { backupPath: result.backupPath } : {}),
                 // The `--deep` simulation, on the key `secure --json` uses.
                 ...(simulationReport ? { simulation: simulationReport } : {}),
-              },
+              }, nmResult.modelRuleDisagreement),
               2,
             );
             break;
@@ -6885,13 +6891,6 @@ Backups (--fix):
           measured: settled.measured,
           counts: settled.counts,
           ...(jsonCoverage ? { coverage: jsonCoverage } : {}),
-          // Where the intent reader and the rules disagreed in this scan, as
-          // five values: two label counts, two downgrade counts and the
-          // reader's version. Built by the semantic pass over the tree this
-          // run scanned, so a change-scoped run counts against the head
-          // tree's rule findings, not only the ones the change introduced.
-          // Written to this document only.
-          modelRuleDisagreement: nmResult.modelRuleDisagreement,
           ...(nmResult.analystFindings?.length ? { analystFindings: nmResult.analystFindings } : {}),
           ...(nmResult.analystEscalations?.length ? { analystEscalations: nmResult.analystEscalations } : {}),
           ...(nmResult.coverageSweep ? { coverageSweep: nmResult.coverageSweep } : {}),
@@ -6900,7 +6899,17 @@ Backups (--fix):
           // above moves with it. Absent without `--deep`.
           ...(simulationReport ? { simulation: simulationReport } : {}),
         };
-        const jsonOutput = publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase;
+        // Where the intent reader and the rules disagreed in this scan, as
+        // five values: two label counts, two downgrade counts and the
+        // reader's version. Built by the semantic pass over the tree this
+        // run scanned, so a change-scoped run counts against the head
+        // tree's rule findings, not only the ones the change introduced.
+        // Added by the helper every document of a scan goes through, and
+        // written to this document only.
+        const jsonOutput = withModelRuleDisagreement(
+          publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase,
+          nmResult.modelRuleDisagreement,
+        );
         // The --output arm below bypasses writeJsonStdout, so the boundary
         // read runs here, covering both arms (the stdout arm re-reads inside
         // buildJsonStdoutDocument — a read is idempotent).
@@ -15598,7 +15607,7 @@ async function checkGitHubRepo(
     settled = verdict;
 
     if (options.json) {
-      writeJsonStdout({
+      writeJsonStdout(withModelRuleDisagreement({
         ...buildCheckOutput({
           name: displayName,
           type: 'github-repo',
@@ -15614,10 +15623,10 @@ async function checkGitHubRepo(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
-        // Where the intent reader and the rules disagreed in this scan, on
-        // the key every other scan document uses. Written here, sent nowhere.
-        modelRuleDisagreement: disagreement,
-      });
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement));
       return;
     }
 
@@ -15969,7 +15978,7 @@ async function checkPyPiPackage(
     settled = verdict;
 
     if (options.json) {
-      writeJsonStdout({
+      writeJsonStdout(withModelRuleDisagreement({
         ...buildCheckOutput({
           name,
           type: 'pypi-package',
@@ -15986,10 +15995,10 @@ async function checkPyPiPackage(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
-        // Where the intent reader and the rules disagreed in this scan, on
-        // the key every other scan document uses. Written here, sent nowhere.
-        modelRuleDisagreement: disagreement,
-      });
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement));
       return;
     }
 
@@ -16271,7 +16280,7 @@ async function checkRawUrl(
     settled = verdict;
 
     if (options.json) {
-      const jsonOut: Record<string, any> = {
+      const jsonOut: Record<string, any> = withModelRuleDisagreement({
         name: displayName,
         url: shownUrl,
         type: 'raw-url',
@@ -16281,10 +16290,10 @@ async function checkRawUrl(
         maxScore: result.maxScore,
         findings: result.findings,
         coverage: coverageJson(verdict),
-        // Where the intent reader and the rules disagreed in this scan, on
-        // the key every other scan document uses. Written here, sent nowhere.
-        modelRuleDisagreement: disagreement,
-      };
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement);
       if (analystFindings?.length) jsonOut.analystFindings = analystFindings;
       if (analystEscalations?.length) jsonOut.analystEscalations = analystEscalations;
       if (coverageSweep !== undefined) jsonOut.coverageSweep = coverageSweep;
@@ -16567,7 +16576,7 @@ async function checkNpmPackage(
     settled = verdict;
 
     if (options.json) {
-      writeJsonStdout({
+      writeJsonStdout(withModelRuleDisagreement({
         ...buildCheckOutput({
           name,
           type: 'npm-package',
@@ -16584,10 +16593,10 @@ async function checkNpmPackage(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
-        // Where the intent reader and the rules disagreed in this scan, on
-        // the key every other scan document uses. Written here, sent nowhere.
-        modelRuleDisagreement: disagreement,
-      });
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement));
       return;
     }
 
