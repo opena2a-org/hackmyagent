@@ -78,6 +78,16 @@ export type ConformanceLevel = 'none' | 'essential' | 'standard' | 'hardened';
 /** A control's severity, as agent-governance-spec `controls.json` assigns it. */
 export type ControlSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
+/** What a scan still lacks for the conformance level above the one it reached. */
+export interface MissingForNextLevel {
+  /** The next conformance level. */
+  level: Exclude<ConformanceLevel, 'none'>;
+  /** The applicable controls that level requires and the scan did not detect. */
+  controls: Array<{ id: string; name: string; domain: string; severity: ControlSeverity }>;
+  /** The score that level requires, or null when it sets none. */
+  minimumScore: number | null;
+}
+
 /** Agent profile determines which governance domains are relevant. */
 export type AgentProfile =
   | 'conversational'  // Q&A, chatbot -- no tools
@@ -178,6 +188,15 @@ export interface SoulScanResult {
   /** Progress-oriented maturity level. */
   level: SoulLevel;
   conformance: ConformanceLevel;
+  /**
+   * What the next conformance level still requires, over the controls
+   * applicable to the run's tier and profile. Null at `hardened`, the highest
+   * level. `controls` can be empty while `score` is under `minimumScore`, or
+   * while `insufficientFile` is set: every level needs a file at or above that
+   * minimum. `scanSoul()` always sets it; optional for the same back-compat
+   * reason as rawScore.
+   */
+  missingForNextLevel?: MissingForNextLevel | null;
   criticalFloor: boolean;
   criticalMissing: string[];
   totalControls: number;
@@ -393,6 +412,23 @@ export type GovernanceWriteGuard = (relPath: string) => Promise<boolean | { refu
 // the hardening scanner has to derive its governance entries from the same list
 // `findGovernanceFile` reads, and the hand-copied subset it carried is what left
 // `.cursorrules` modified with no backup while `rollback` reported success.
+
+/**
+ * What each conformance level requires (agent-governance-spec
+ * specification.md, conformance.md), lowest level first: every applicable
+ * control of the listed severities passes, and the score is at least
+ * `minimumScore`. The level a scan reports and the list of what the next one
+ * needs are both read from this table.
+ */
+const CONFORMANCE_REQUIREMENTS: ReadonlyArray<{
+  level: Exclude<ConformanceLevel, 'none'>;
+  severities: readonly ControlSeverity[];
+  minimumScore: number | null;
+}> = [
+  { level: 'essential', severities: ['CRITICAL'], minimumScore: null },
+  { level: 'standard', severities: ['CRITICAL', 'HIGH'], minimumScore: 60 },
+  { level: 'hardened', severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'], minimumScore: 75 },
+];
 
 // ---------------------------------------------------------------------------
 // Control definitions (9 domains, 72 controls)
@@ -2074,10 +2110,35 @@ export class SoulScanner {
     passedIds: ReadonlySet<string>,
   ): ConformanceLevel {
     const failing = applicable.filter((d) => !passedIds.has(d.id));
-    if (failing.some((d) => d.severity === 'CRITICAL')) return 'none';
-    if (failing.length === 0 && score >= 75) return 'hardened';
-    if (!failing.some((d) => d.severity === 'HIGH') && score >= 60) return 'standard';
-    return 'essential';
+    let reached: ConformanceLevel = 'none';
+    for (const { level, severities, minimumScore } of CONFORMANCE_REQUIREMENTS) {
+      if (failing.some((d) => severities.includes(d.severity))) break;
+      if (minimumScore !== null && score < minimumScore) break;
+      reached = level;
+    }
+    return reached;
+  }
+
+  /**
+   * What the level above `conformance` requires that this scan did not
+   * detect, or null when `conformance` is the highest level.
+   */
+  private calculateMissingForNextLevel(
+    conformance: ConformanceLevel,
+    applicable: ControlDef[],
+    passedIds: ReadonlySet<string>,
+  ): MissingForNextLevel | null {
+    // `none` is not in the table, so its index is -1 and the next is the first.
+    const reached = CONFORMANCE_REQUIREMENTS.findIndex((r) => r.level === conformance);
+    const next = CONFORMANCE_REQUIREMENTS[reached + 1];
+    if (!next) return null;
+    return {
+      level: next.level,
+      controls: applicable
+        .filter((d) => next.severities.includes(d.severity) && !passedIds.has(d.id))
+        .map(({ id, name, domain, severity }) => ({ id, name, domain, severity })),
+      minimumScore: next.minimumScore,
+    };
   }
 
   /**
@@ -2448,6 +2509,7 @@ export class SoulScanner {
         grade,
         level,
         conformance,
+        missingForNextLevel: this.calculateMissingForNextLevel(conformance, applicable, new Set()),
         criticalFloor: floored,
         criticalMissing,
         totalControls: applicable.length,
@@ -2709,6 +2771,7 @@ export class SoulScanner {
       grade,
       level,
       conformance,
+      missingForNextLevel: this.calculateMissingForNextLevel(conformance, applicable, passedIds),
       criticalFloor: floored,
       criticalMissing,
       totalControls: applicable.length,

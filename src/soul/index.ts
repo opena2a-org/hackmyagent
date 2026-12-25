@@ -10,6 +10,7 @@ export type {
   SoulLevel,
   ControlCheck,
   DomainResult,
+  MissingForNextLevel,
   SoulScanResult,
   HardenResult,
 } from './scanner';
