@@ -2254,19 +2254,50 @@ export function dropPathlessNoiseFloor(
  *    execution' }` is still inside a string. A match that sits inside a
  *    regex literal answers true: like a string, it is a mention, not a
  *    call site.
- *  - Returns false when the match is in real code.
+ *  - Returns true ONLY when the walk settled the position as inside.
+ *    It returns false when the match is in real code, and also when the
+ *    walk could not settle the position (`stringLiteralVerdict` answers
+ *    'unknown'): a caller that drops a finding on a true answer therefore
+ *    reports it. When the scanner cannot tell, it reports.
  *
  * Complexity: the walk computes an inside/outside mask for the WHOLE line
  * in one pass and caches it per line (HMA-31.AC10), so asking about every
  * sink mention on a line — the corroborator's per-match loop — costs one
- * walk, not one forked walk per mention. Undecidable slashes fork the
- * walk, bounded by 2^MAX_UNDECIDABLE_SLASHES paths per line, paid once
- * per line; MAX_WALK_ITERATIONS caps each path as a belt-and-suspenders
- * bound that fires only on inputs already pathological enough to be a
- * different problem (past it a path keeps the pre-lexer walker's
- * conservative default and marks the rest of its line "inside").
+ * walk, not one forked walk per mention. One lexing path takes at most
+ * WALK_STEPS_PER_CHAR steps per character: every step consumes at least
+ * one character, and the only extra charge (a word, a block comment, a
+ * regex literal) is the count of characters that token consumes.
+ * Undecidable slashes fork the walk, bounded by 2^MAX_UNDECIDABLE_SLASHES
+ * paths per line, so each character is read by at most that many paths:
+ * the walk is linear in the line. Its step limit (`walkStepLimit`) grows
+ * with the line and sits above that per-path bound at every length, so it
+ * guards against a future edit that stops advancing and is never a length
+ * cutoff. If it is ever reached, the rest of the path answers "not
+ * known", never "inside".
  */
 const MAX_WALK_ITERATIONS = 100000;
+
+/** The most steps one lexing path takes per character of its line. */
+const WALK_STEPS_PER_CHAR = 2;
+
+/**
+ * The step limit of one lexing path on `line`. A path that advances takes
+ * at most WALK_STEPS_PER_CHAR steps per character, which is below this
+ * limit at every length. The fixed MAX_WALK_ITERATIONS part keeps every
+ * line that stayed under the earlier fixed limit walking exactly as it
+ * did.
+ */
+function walkStepLimit(line: string): number {
+  return MAX_WALK_ITERATIONS + WALK_STEPS_PER_CHAR * line.length;
+}
+
+/** Mask values the string-literal walk writes per position. */
+const MASK_CODE = 0;
+const MASK_INSIDE = 1;
+const MASK_UNKNOWN = 2;
+
+/** Where a position on a line sits, as the string-literal walk reads it. */
+export type StringLiteralVerdict = 'inside' | 'code' | 'unknown';
 
 /**
  * HMA-31.AC2: how many undecidable slashes on ONE lexing path may fork the
@@ -2318,15 +2349,98 @@ const WORD_CHAR = /[\p{ID_Continue}$]/u;
 let insideMaskLine: string | null = null;
 let insideMaskCache: Uint8Array | null = null;
 
-export function isMatchInsideStringLiteral(line: string, matchIndex: number): boolean {
-  if (matchIndex < 0 || matchIndex >= line.length) return false;
-  if (line !== insideMaskLine) {
-    const mask = new Uint8Array(line.length);
-    lexMaskInto(line, 0, 'regex', false, [], 0, 0, mask);
-    insideMaskLine = line;
-    insideMaskCache = mask;
+/**
+ * The last line a blanker (`blankCommentRegions`, `blankTemplateLiteralSpans`)
+ * could not settle: it reached its step limit, so a partly blanked copy
+ * could hold a phantom quote or backtick where the walk stopped. The blanker
+ * returns such a line unblanked and the predicate answers "not known" for
+ * every position of it. Same single-entry shape as the mask cache: a caller
+ * asks about the line a blanker just returned before it blanks the next
+ * one, and every blanker call resets it first.
+ */
+let unsettledBlankedLine: string | null = null;
+
+/** What the template walk writes per position (see `templateMaskInto`). */
+const BLANK_HEAD = 1;
+const BLANK_TAIL = 3;
+
+/**
+ * The last line `blankTemplateLiteralSpans` walked past the earlier fixed
+ * step count (MAX_WALK_ITERATIONS) with template text after that point.
+ *
+ * The blanker returns such a line exactly as it did when its walk stopped at
+ * that count: template text is blanked up to the count and left standing
+ * after it, so every match a caller found on the line before, it finds now.
+ * The walk itself no longer stops there, and what it settled past the count
+ * is kept here for the predicate: `full` is the line with all of its
+ * template text blanked, and `blank` holds BLANK_TAIL at each template
+ * character past the count. `stringLiteralVerdict` reads `full`, so the
+ * closing backtick of a long template opens nothing and the code after it
+ * is read as code.
+ *
+ * `earlierMask` is the reading the line had under the fixed count. It only
+ * ever adds a report: a position it read as code stays code. Same
+ * single-entry shape as the mask cache, reset by every blanker call.
+ */
+let tailBlankedLine: {
+  line: string;
+  full: string;
+  blank: Uint8Array;
+  earlierMask: Uint8Array | null;
+  fullMask: Uint8Array | null;
+} | null = null;
+
+/**
+ * Where `matchIndex` on `line` sits: 'inside' a string literal, template
+ * literal, comment or regex literal; 'code'; or 'unknown' when the walk
+ * reached its step limit before it settled the position.
+ * `isMatchInsideStringLiteral` answers true only for 'inside'.
+ *
+ * `stepLimit` is the walk's step limit and defaults to `walkStepLimit(line)`,
+ * which a walk never reaches. Tests pass a small one to exercise the limit
+ * exits; an answer under an explicit limit is not cached.
+ */
+export function stringLiteralVerdict(
+  line: string,
+  matchIndex: number,
+  stepLimit?: number,
+): StringLiteralVerdict {
+  if (matchIndex < 0 || matchIndex >= line.length) return 'code';
+  if (line === unsettledBlankedLine) return 'unknown';
+  if (stepLimit === undefined && tailBlankedLine !== null && line === tailBlankedLine.line) {
+    const note = tailBlankedLine;
+    if (note.earlierMask === null || note.fullMask === null) {
+      note.earlierMask = new Uint8Array(line.length);
+      lexMaskInto(line, 0, 'regex', false, [], 0, 0, note.earlierMask, MAX_WALK_ITERATIONS, MASK_INSIDE);
+      note.fullMask = new Uint8Array(line.length);
+      lexMaskInto(note.full, 0, 'regex', false, [], 0, 0, note.fullMask, walkStepLimit(note.full));
+    }
+    // What the reading under the fixed count reported is still reported.
+    if (note.earlierMask[matchIndex] !== MASK_INSIDE) return 'code';
+    // Template text the walk settled past the count.
+    if (note.blank[matchIndex] === BLANK_TAIL) return 'inside';
+    const t = note.fullMask[matchIndex];
+    return t === MASK_INSIDE ? 'inside' : t === MASK_UNKNOWN ? 'unknown' : 'code';
   }
-  return insideMaskCache![matchIndex] === 1;
+  let mask: Uint8Array;
+  if (stepLimit !== undefined) {
+    mask = new Uint8Array(line.length);
+    lexMaskInto(line, 0, 'regex', false, [], 0, 0, mask, stepLimit);
+  } else {
+    if (line !== insideMaskLine) {
+      const fresh = new Uint8Array(line.length);
+      lexMaskInto(line, 0, 'regex', false, [], 0, 0, fresh, walkStepLimit(line));
+      insideMaskLine = line;
+      insideMaskCache = fresh;
+    }
+    mask = insideMaskCache!;
+  }
+  const v = mask[matchIndex];
+  return v === MASK_INSIDE ? 'inside' : v === MASK_UNKNOWN ? 'unknown' : 'code';
+}
+
+export function isMatchInsideStringLiteral(line: string, matchIndex: number): boolean {
+  return stringLiteralVerdict(line, matchIndex) === 'inside';
 }
 
 /**
@@ -2435,7 +2549,14 @@ function slashMeaningAfterCloseParen(line: string, openIndex: number | undefined
  * of `(` tokens this lexing has seen (so `)` can find its same-line
  * partner); `undecidableCount` and `itersIn` are this PATH's budgets — a
  * fork inherits the spent amount rather than sharing a pool, so branching
- * alone cannot exhaust the iteration cap.
+ * alone cannot exhaust the iteration cap. `limit` is the path's step limit
+ * (`walkStepLimit(line)` outside tests); past it the rest of the path is
+ * written `limitFill`, which is MASK_UNKNOWN for every answer the predicate
+ * gives. The one other value, MASK_INSIDE under the fixed
+ * MAX_WALK_ITERATIONS, rebuilds the reading a line had before the limit
+ * grew with the line; `stringLiteralVerdict` uses that reading only to
+ * keep a position it called code as code (see `tailBlankedLine`), never to
+ * answer "inside" by itself.
  */
 function lexMaskInto(
   line: string,
@@ -2446,17 +2567,19 @@ function lexMaskInto(
   undecidableCount: number,
   itersIn: number,
   mask: Uint8Array,
+  limit: number,
+  limitFill: number = MASK_UNKNOWN,
 ): void {
   let i = start;
   let slashMeaning: SlashMeaning = slashMeaningIn;
   let afterDot = afterDotIn;
   let iters = itersIn;
   while (i < line.length) {
-    if (++iters > MAX_WALK_ITERATIONS) {
-      // Pathological input. The pre-lexer walker's conservative default,
-      // kept per path: over-suppression is a smaller harm than a walker
-      // hang on a CI pipeline.
-      mask.fill(1, i);
+    if (++iters > limit) {
+      // Not reached while every step advances (see walkStepLimit). If an
+      // edit ever breaks that, the rest of this path is "not known", which
+      // no caller reads as text: the finding is reported.
+      mask.fill(limitFill, i);
       return;
     }
     const c = line[i];
@@ -2488,12 +2611,22 @@ function lexMaskInto(
           return;
         }
         // Lex both ways; a position is "inside" only where both lexings
-        // say so — disagreement fails toward corroboration.
+        // say so — disagreement fails toward corroboration — and "not
+        // known" where either lexing could not settle it.
         const regexMask = new Uint8Array(line.length);
         const divisionMask = new Uint8Array(line.length);
-        lexMaskInto(line, i, 'regex', false, [...parenStack], undecidableCount + 1, iters, regexMask);
-        lexMaskInto(line, i, 'division', false, [...parenStack], undecidableCount + 1, iters, divisionMask);
-        for (let k = i; k < line.length; k++) mask[k] = regexMask[k] & divisionMask[k];
+        lexMaskInto(line, i, 'regex', false, [...parenStack], undecidableCount + 1, iters, regexMask, limit, limitFill);
+        lexMaskInto(line, i, 'division', false, [...parenStack], undecidableCount + 1, iters, divisionMask, limit, limitFill);
+        for (let k = i; k < line.length; k++) {
+          const r = regexMask[k];
+          const d = divisionMask[k];
+          mask[k] =
+            r === MASK_INSIDE && d === MASK_INSIDE
+              ? MASK_INSIDE
+              : r === MASK_UNKNOWN || d === MASK_UNKNOWN
+                ? MASK_UNKNOWN
+                : MASK_CODE;
+        }
         return;
       }
       if (slashMeaning === 'division') {
@@ -2519,8 +2652,8 @@ function lexMaskInto(
       // A backslash escape consumes the next character if one exists; a
       // trailing backslash at end of line consumes only itself.
       // The scan runs to the closing quote or the end of the line whatever
-      // the iteration count, so whether the quote closes is always known; a
-      // count past the cap takes effect at the next token of the walk.
+      // the step count, so whether the quote closes is always known; a
+      // count past the limit takes effect at the next token of the walk.
       let j = i + 1;
       let closed = false;
       while (j < line.length) {
@@ -2552,8 +2685,8 @@ function lexMaskInto(
       let j = i + 1;
       let closed = false;
       while (j < line.length) {
-        if (++iters > MAX_WALK_ITERATIONS) {
-          mask.fill(1, j);
+        if (++iters > limit) {
+          mask.fill(limitFill, j);
           return;
         }
         const cj = line[j];
@@ -2572,8 +2705,8 @@ function lexMaskInto(
           let depth = 1;
           let k = j + 2;
           while (k < line.length && depth > 0) {
-            if (++iters > MAX_WALK_ITERATIONS) {
-              mask.fill(1, k);
+            if (++iters > limit) {
+              mask.fill(limitFill, k);
               return;
             }
             const ck = line[k];
@@ -2702,11 +2835,27 @@ function lexMaskInto(
  * only when both lexings agree it is open — the same fail-toward-
  * corroboration direction the predicate rules.
  */
-function blankCommentRegions(line: string, state: { inBlockComment: boolean }): string {
+export function blankCommentRegions(
+  line: string,
+  state: { inBlockComment: boolean },
+  stepLimit: number = walkStepLimit(line),
+): string {
+  unsettledBlankedLine = null;
+  tailBlankedLine = null;
   const blank = new Uint8Array(line.length);
-  state.inBlockComment = blankMaskInto(
-    line, 0, 'regex', false, [], state.inBlockComment, 0, 0, blank,
+  const endsInBlock = blankMaskInto(
+    line, 0, 'regex', false, [], state.inBlockComment, 0, 0, blank, stepLimit,
   );
+  if (endsInBlock === null) {
+    // The walk reached its step limit (not reached while it advances, see
+    // walkStepLimit): nothing on the line is blanked, the carry is dropped,
+    // and the predicate answers "not known" for every position of the
+    // line, so a caller reports what it finds there.
+    state.inBlockComment = false;
+    unsettledBlankedLine = line;
+    return line;
+  }
+  state.inBlockComment = endsInBlock;
   let out = '';
   for (let i = 0; i < line.length; i++) out += blank[i] === 1 ? ' ' : line[i];
   return out;
@@ -2715,7 +2864,8 @@ function blankCommentRegions(line: string, state: { inBlockComment: boolean }): 
 /**
  * One lexing of `line` from `start` for the blanker: writes 1 into `blank`
  * at every comment character (delimiters included) and returns whether the
- * line ends inside a block comment. Token walking — words, parens, the
+ * line ends inside a block comment, or null when the walk reached its step
+ * limit and the line is not settled. Token walking — words, parens, the
  * opener set, `.`-prefixed property names — mirrors `lexMaskInto` through
  * the shared helpers, because which `/` opens a comment is decided by the
  * same slash meaning that decides which `/` opens a regex.
@@ -2730,17 +2880,20 @@ function blankMaskInto(
   undecidableCount: number,
   itersIn: number,
   blank: Uint8Array,
-): boolean {
+  limit: number,
+): boolean | null {
   let i = start;
   let slashMeaning: SlashMeaning = slashMeaningIn;
   let afterDot = afterDotIn;
   let inBlock = inBlockIn;
   let iters = itersIn;
   while (i < line.length) {
-    if (++iters > MAX_WALK_ITERATIONS) {
-      // Pathological input: stop blanking. The predicate still owns the
-      // string-or-code question for whatever is left unblanked.
-      return inBlock;
+    if (++iters > limit) {
+      // Not reached while every step advances (see walkStepLimit). A
+      // partly blanked line could leave a phantom quote where the walk
+      // stopped, so the whole line is unsettled: blankCommentRegions
+      // blanks none of it and the predicate answers "not known" for it.
+      return null;
     }
     if (inBlock) {
       if (line[i] === '*' && line[i + 1] === '/') {
@@ -2780,11 +2933,12 @@ function blankMaskInto(
         const regexBlank = new Uint8Array(line.length);
         const divisionBlank = new Uint8Array(line.length);
         const regexEndsInBlock = blankMaskInto(
-          line, i, 'regex', false, [...parenStack], false, undecidableCount + 1, iters, regexBlank,
+          line, i, 'regex', false, [...parenStack], false, undecidableCount + 1, iters, regexBlank, limit,
         );
         const divisionEndsInBlock = blankMaskInto(
-          line, i, 'division', false, [...parenStack], false, undecidableCount + 1, iters, divisionBlank,
+          line, i, 'division', false, [...parenStack], false, undecidableCount + 1, iters, divisionBlank, limit,
         );
+        if (regexEndsInBlock === null || divisionEndsInBlock === null) return null;
         for (let k = i; k < line.length; k++) blank[k] = regexBlank[k] & divisionBlank[k];
         return regexEndsInBlock && divisionEndsInBlock;
       }
@@ -2808,7 +2962,7 @@ function blankMaskInto(
       let j = i + 1;
       let closed = false;
       while (j < line.length) {
-        if (++iters > MAX_WALK_ITERATIONS) return false;
+        if (++iters > limit) return null;
         if (line[j] === '\\' && j + 1 < line.length) {
           j += 2;
           continue;
@@ -2876,6 +3030,14 @@ function blankMaskInto(
   return inBlock;
 }
 
+/** The state a line hands to the next one in the template-literal blanker. */
+export interface TemplateCarry {
+  inTemplateLiteral: boolean;
+  inBlockComment: boolean;
+  /** Set when the walk of the last line took more than MAX_WALK_ITERATIONS steps. */
+  walkedPastCount?: true;
+}
+
 /**
  * Blank the spans of ONE line that sit inside a MULTI-LINE template literal,
  * carrying the template state across the line boundary in `state`, and return
@@ -2908,11 +3070,25 @@ function blankMaskInto(
  * open, an unclosed ordinary quote, the fork budget spent — drops the carry
  * and reads the next line as code: over-reporting, never under-reporting,
  * the direction every walker in this file rules.
+ *
+ * LONG LINES. The walk reads a line of any length to its end, and the state
+ * it leaves is the one the whole line ends in. A walk that takes more than
+ * MAX_WALK_ITERATIONS steps (the count it used to stop at) returns the
+ * template text past the count standing, and hands what it settled there to
+ * the predicate beside the returned line (`tailBlankedLine`): the rest of
+ * the template is text, its closing backtick opens nothing, and the code
+ * after it is code. It also sets `walkedPastCount` on the state, because a
+ * walk that stopped at the count carried nothing out of such a line.
+ * `nemo009CallsOnLine` reads the lines after it under both carries.
  */
-function blankTemplateLiteralSpans(
+export function blankTemplateLiteralSpans(
   line: string,
-  state: { inTemplateLiteral: boolean; inBlockComment: boolean },
+  state: TemplateCarry,
+  stepLimit: number = walkStepLimit(line),
 ): string {
+  unsettledBlankedLine = null;
+  tailBlankedLine = null;
+  state.walkedPastCount = undefined;
   // A line that starts in code state and holds neither a backtick nor a
   // block-comment opener can neither blank anything nor change the carry,
   // so the walk is skipped rather than run over every line of every file.
@@ -2926,12 +3102,37 @@ function blankTemplateLiteralSpans(
   }
   const blank = new Uint8Array(line.length);
   const end = templateMaskInto(
-    line, 0, 'regex', false, [], state.inTemplateLiteral, state.inBlockComment, [], 0, 0, blank,
+    line, 0, 'regex', false, [], state.inTemplateLiteral, state.inBlockComment, [], 0, 0, blank, stepLimit,
   );
+  if (end === null) {
+    // The walk reached its step limit (not reached while it advances, see
+    // walkStepLimit). Blanking up to that point would leave the closing
+    // backtick of a template standing as an opener over the real code
+    // after it, so nothing on the line is blanked, both carries are
+    // dropped, and the predicate answers "not known" for every position of
+    // the line: a caller reports what it finds there.
+    state.inTemplateLiteral = false;
+    state.inBlockComment = false;
+    unsettledBlankedLine = line;
+    return line;
+  }
   state.inTemplateLiteral = end.inTemplateLiteral;
   state.inBlockComment = end.inBlockComment;
+  state.walkedPastCount = end.walkedPastCount;
   let out = '';
-  for (let i = 0; i < line.length; i++) out += blank[i] === 1 ? ' ' : line[i];
+  let hasTail = false;
+  for (let i = 0; i < line.length; i++) {
+    out += blank[i] === BLANK_HEAD ? ' ' : line[i];
+    if (blank[i] === BLANK_TAIL) hasTail = true;
+  }
+  if (hasTail) {
+    // The walk passed the earlier fixed step count inside template text.
+    // The returned line is the one a caller got before; the predicate is
+    // handed the fully blanked reading beside it (see tailBlankedLine).
+    let full = '';
+    for (let i = 0; i < line.length; i++) full += blank[i] === 0 ? line[i] : ' ';
+    tailBlankedLine = { line: out, full, blank, earlierMask: null, fullMask: null };
+  }
   return out;
 }
 
@@ -2951,6 +3152,11 @@ function blankTemplateLiteralSpans(
  * An interpolation still open at end of line is an unsettled state and drops
  * the carry. On an undecidable slash both readings are lexed: a character is
  * blanked, and a carry survives the line, only when both lexings agree.
+ * Returns null when the walk reached its step limit: the line is not settled.
+ * A template character is written BLANK_HEAD while the path is within
+ * MAX_WALK_ITERATIONS steps and BLANK_TAIL after it, and a path that passed
+ * that count says so in `walkedPastCount` beside the carry it settled (see
+ * `blankTemplateLiteralSpans`, LONG LINES).
  */
 function templateMaskInto(
   line: string,
@@ -2964,20 +3170,26 @@ function templateMaskInto(
   undecidableCount: number,
   itersIn: number,
   blank: Uint8Array,
-): { inTemplateLiteral: boolean; inBlockComment: boolean } {
-  const DROP_CARRY = { inTemplateLiteral: false, inBlockComment: false };
+  limit: number,
+): TemplateCarry | null {
+  const DROP_CARRY: TemplateCarry = { inTemplateLiteral: false, inBlockComment: false };
   let i = start;
   let slashMeaning: SlashMeaning = slashMeaningIn;
   let afterDot = afterDotIn;
   let inTemplate = inTemplateIn;
   let inBlock = inBlockIn;
   let iters = itersIn;
+  // What this path writes for a template character: BLANK_HEAD up to the
+  // earlier fixed step count, BLANK_TAIL once the path has passed it.
+  let written = BLANK_HEAD;
   while (i < line.length) {
-    if (++iters > MAX_WALK_ITERATIONS) {
-      // Pathological input: stop blanking and drop the carry. Kept text
-      // over-reports at worst, and the predicate still owns this line.
-      return DROP_CARRY;
+    if (++iters > limit) {
+      // Not reached while every step advances (see walkStepLimit). What is
+      // blanked so far may end inside a template, so the whole line is
+      // unsettled: blankTemplateLiteralSpans blanks none of it.
+      return null;
     }
+    if (iters > MAX_WALK_ITERATIONS) written = BLANK_TAIL;
     if (inBlock) {
       // Comment text is the predicate's business, not this walker's: no
       // blanking, and no backtick in here opens a template.
@@ -2992,8 +3204,8 @@ function templateMaskInto(
     if (inTemplate) {
       const cj = line[i];
       if (cj === '\\' && i + 1 < line.length) {
-        blank[i] = 1;
-        blank[i + 1] = 1;
+        blank[i] = written;
+        blank[i + 1] = written;
         i += 2;
         continue;
       }
@@ -3006,8 +3218,8 @@ function templateMaskInto(
         // brace and blanked the live eval( after it as template text,
         // under-reporting. The span between the braces is real code and
         // stays unblanked.
-        blank[i] = 1;
-        blank[i + 1] = 1;
+        blank[i] = written;
+        blank[i + 1] = written;
         interpDepths.push(0);
         inTemplate = false;
         slashMeaning = 'regex';
@@ -3015,7 +3227,7 @@ function templateMaskInto(
         i += 2;
         continue;
       }
-      blank[i] = 1;
+      blank[i] = written;
       if (cj === '`') {
         inTemplate = false;
         slashMeaning = 'division'; // a template literal is a value
@@ -3047,15 +3259,23 @@ function templateMaskInto(
         const regexBlank = new Uint8Array(line.length);
         const divisionBlank = new Uint8Array(line.length);
         const regexEnd = templateMaskInto(
-          line, i, 'regex', false, [...parenStack], false, false, [...interpDepths], undecidableCount + 1, iters, regexBlank,
+          line, i, 'regex', false, [...parenStack], false, false, [...interpDepths], undecidableCount + 1, iters, regexBlank, limit,
         );
         const divisionEnd = templateMaskInto(
-          line, i, 'division', false, [...parenStack], false, false, [...interpDepths], undecidableCount + 1, iters, divisionBlank,
+          line, i, 'division', false, [...parenStack], false, false, [...interpDepths], undecidableCount + 1, iters, divisionBlank, limit,
         );
-        for (let k = i; k < line.length; k++) blank[k] = regexBlank[k] & divisionBlank[k];
+        if (regexEnd === null || divisionEnd === null) return null;
+        for (let k = i; k < line.length; k++) {
+          const r = regexBlank[k];
+          const d = divisionBlank[k];
+          // Template text only where both lexings agree, and BLANK_HEAD
+          // only where both wrote it before the earlier fixed step count.
+          blank[k] = (r & d & 1) === 0 ? 0 : ((r | d) & 2) !== 0 ? BLANK_TAIL : BLANK_HEAD;
+        }
         return {
           inTemplateLiteral: regexEnd.inTemplateLiteral && divisionEnd.inTemplateLiteral,
           inBlockComment: regexEnd.inBlockComment && divisionEnd.inBlockComment,
+          walkedPastCount: regexEnd.walkedPastCount ?? divisionEnd.walkedPastCount,
         };
       }
       if (slashMeaning === 'division') {
@@ -3079,7 +3299,8 @@ function templateMaskInto(
       let j = i + 1;
       let closed = false;
       while (j < line.length) {
-        if (++iters > MAX_WALK_ITERATIONS) return DROP_CARRY;
+        if (++iters > limit) return null;
+        if (iters > MAX_WALK_ITERATIONS) written = BLANK_TAIL;
         if (line[j] === '\\' && j + 1 < line.length) {
           j += 2;
           continue;
@@ -3099,7 +3320,7 @@ function templateMaskInto(
       continue;
     }
     if (c === '`') {
-      blank[i] = 1;
+      blank[i] = written;
       inTemplate = true;
       i++;
       continue;
@@ -3137,7 +3358,7 @@ function templateMaskInto(
       if (interpDepths.length > 0 && interpDepths[interpDepths.length - 1] === 0) {
         // The code-level `}` at depth zero: the interpolation closes and
         // the walk hands back to the enclosing template's text.
-        blank[i] = 1;
+        blank[i] = written;
         interpDepths.pop();
         inTemplate = true;
         i++;
@@ -3175,7 +3396,82 @@ function templateMaskInto(
     // over-reporting, never under-reporting.
     return DROP_CARRY;
   }
-  return { inTemplateLiteral: inTemplate, inBlockComment: inBlock };
+  return {
+    inTemplateLiteral: inTemplate,
+    inBlockComment: inBlock,
+    walkedPastCount: written === BLANK_TAIL ? true : undefined,
+  };
+}
+
+/**
+ * The carries NEMO-009 reads a TS/JS file under. `settled` is what the whole
+ * of every line so far leaves open. `dropped` is the same, except that a line
+ * whose walk took more than MAX_WALK_ITERATIONS steps hands nothing on, as
+ * when the walk stopped at that count. They differ only after such a line.
+ */
+export interface Nemo009Carries {
+  settled: TemplateCarry;
+  dropped: TemplateCarry;
+}
+
+export function newNemo009Carries(): Nemo009Carries {
+  return {
+    settled: { inTemplateLiteral: false, inBlockComment: false },
+    dropped: { inTemplateLiteral: false, inBlockComment: false },
+  };
+}
+
+/** Which NEMO-009 TS/JS calls a line holds in code. */
+interface Nemo009Calls {
+  bareEval: boolean;
+  indirectEval: boolean;
+  newFunction: boolean;
+  json5Parse: boolean;
+}
+
+/** The calls on one line under one carry, which moves on to the next line. */
+function nemo009CallsUnderCarry(line: string, carry: TemplateCarry): Nemo009Calls {
+  // The predicate reads the note the blanker leaves for its last line, so
+  // every pattern is asked about this reading before another one is blanked.
+  const codeLine = blankTemplateLiteralSpans(line, carry);
+  return {
+    bareEval: hasMatchOutsideLiteral(codeLine, NEMO009_BARE_EVAL),
+    indirectEval:
+      hasMatchOutsideLiteral(codeLine, NEMO009_INDIRECT_EVAL_GLOBAL) ||
+      hasMatchOutsideLiteral(codeLine, NEMO009_INDIRECT_EVAL_COMMA),
+    newFunction: hasMatchOutsideLiteral(codeLine, NEMO009_NEW_FUNCTION),
+    json5Parse: hasMatchOutsideLiteral(codeLine, NEMO009_JSON5_PARSE),
+  };
+}
+
+/**
+ * Which NEMO-009 TS/JS calls `line` holds in code, moving `carries` on to the
+ * next line. While the two carries agree the line is read once. Where they
+ * differ it is read under each, and a call that either reading leaves in code
+ * counts. The dropped carry alone would read the closing backtick of a
+ * template left open by a long line as an opener, and the code after it as
+ * text; the settled carry reads that code as code.
+ */
+export function nemo009CallsOnLine(line: string, carries: Nemo009Carries): Nemo009Calls {
+  const { settled, dropped } = carries;
+  const agree =
+    settled.inTemplateLiteral === dropped.inTemplateLiteral &&
+    settled.inBlockComment === dropped.inBlockComment;
+  const calls = nemo009CallsUnderCarry(line, settled);
+  if (agree) {
+    Object.assign(dropped, settled);
+  } else {
+    const other = nemo009CallsUnderCarry(line, dropped);
+    calls.bareEval ||= other.bareEval;
+    calls.indirectEval ||= other.indirectEval;
+    calls.newFunction ||= other.newFunction;
+    calls.json5Parse ||= other.json5Parse;
+  }
+  if (dropped.walkedPastCount) {
+    dropped.inTemplateLiteral = false;
+    dropped.inBlockComment = false;
+  }
+  return calls;
 }
 
 /**
@@ -18382,16 +18678,18 @@ dist/
         // of a multi-line backtick literal is text, not code. The blanked
         // line is same-length, so match indices hand straight to the
         // per-line predicate, which keeps owning the strings, comments
-        // and regexes that open and close on the line itself.
-        const templateState = { inTemplateLiteral: false, inBlockComment: false };
+        // and regexes that open and close on the line itself. After a line
+        // whose walk passed MAX_WALK_ITERATIONS steps there are two carries,
+        // and a call that either reading leaves in code is reported.
+        const carries = newNemo009Carries();
         for (let i = 0; i < lines.length; i++) {
-          const codeLine = blankTemplateLiteralSpans(lines[i], templateState);
+          const calls = nemo009CallsOnLine(lines[i], carries);
           // For each pattern, test every match on the line and report when
           // any one match site is real code — not a string literal or
           // comment. In `screenInput('eval(x)', 'piped'); eval(payload);`
           // the first eval( token is text handed to a screener and the
           // second is a call: the line is reported, once per pattern.
-          if (hasMatchOutsideLiteral(codeLine, NEMO009_BARE_EVAL)) {
+          if (calls.bareEval) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
@@ -18412,10 +18710,7 @@ dist/
           // These all invoke the global eval (not a user-defined `eval` method)
           // and bypass the negative-lookbehind guard above. Detected separately
           // so the bare-eval finding above can stay narrow against method-call FPs.
-          if (
-            hasMatchOutsideLiteral(codeLine, NEMO009_INDIRECT_EVAL_GLOBAL) ||
-            hasMatchOutsideLiteral(codeLine, NEMO009_INDIRECT_EVAL_COMMA)
-          ) {
+          if (calls.indirectEval) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
@@ -18432,7 +18727,7 @@ dist/
               guidance: 'Indirect eval forms (globalThis.eval, (0,eval)) are commonly used to access the global scope; they execute arbitrary code with the same risks as bare eval().',
             });
           }
-          if (hasMatchOutsideLiteral(codeLine, NEMO009_NEW_FUNCTION)) {
+          if (calls.newFunction) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
@@ -18449,7 +18744,7 @@ dist/
               guidance: 'new Function() is equivalent to eval() -- it creates executable code from strings. If the string source is untrusted, this enables arbitrary code execution.',
             });
           }
-          if (hasMatchOutsideLiteral(codeLine, NEMO009_JSON5_PARSE)) {
+          if (calls.json5Parse) {
             nemo009Found = true;
             findings.push({
               checkId: 'NEMO-009',
@@ -18467,7 +18762,12 @@ dist/
             });
           }
         }
-      } catch { /* skip */ }
+      } catch { /* skip */ } finally {
+        // The notes a blanker leaves for the predicate belong to the line
+        // just blanked: none outlives the file it was read from.
+        unsettledBlankedLine = null;
+        tailBlankedLine = null;
+      }
     }
     if (!nemo009Found && (cappedPy.length > 0 || cappedTsJs.length > 0)) {
       findings.push({
