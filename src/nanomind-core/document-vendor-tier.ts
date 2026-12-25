@@ -28,7 +28,8 @@ import { anchoredVendorAlternation, matchVendorPrefix } from '../types/credentia
 
 /**
  * The fixture words, matched case-insensitively on the body after the vendor
- * prefix. The same nine words the credential analyzer's own fixture test uses.
+ * prefix. With `PLACEHOLDER_OPENERS`, these are the nine words the credential
+ * analyzer's own fixture test uses.
  * The prefix is removed first because the prefix of a real Stripe test key
  * carries the word TEST: matched with its prefix, every such key would read
  * as a placeholder.
@@ -41,9 +42,19 @@ const PLACEHOLDER_WORDS: readonly string[] = [
   'DUMMY',
   'SAMPLE',
   'XXX',
-  'YOUR_',
-  '<YOUR',
 ];
+
+/** The fixture words that open a longer phrase: only their left side is bounded. */
+const PLACEHOLDER_OPENERS: readonly string[] = ['YOUR_', '<YOUR'];
+
+/**
+ * Matches a fixture word as a part of its own. Letters inside a random body
+ * belong to the token, so a token that spells a word there is reported.
+ */
+const PLACEHOLDER_PART = new RegExp(
+  `(?<![^_.-])(?:(?:${PLACEHOLDER_WORDS.join('|')})(?![^_.-])|${PLACEHOLDER_OPENERS.join('|')})`,
+  'i',
+);
 
 /** The run a placeholder spells by writing the alphabet and the digits in order. */
 const ORDERED_RUN = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -53,13 +64,11 @@ const ORDERED_RUN_MIN = 16;
 
 /**
  * Is this credential body (the value with its vendor prefix removed) a
- * placeholder? True when it contains a fixture word, is one character
- * repeated, or contains a 16-character run of `ORDERED_RUN`, case-insensitive.
+ * placeholder? Every test here is case-insensitive.
  */
 export function isPlaceholderCredentialBody(body: string): boolean {
   if (body.length === 0) return true;
-  const upper = body.toUpperCase();
-  if (PLACEHOLDER_WORDS.some((word) => upper.includes(word))) return true;
+  if (PLACEHOLDER_PART.test(body)) return true;
   const lower = body.toLowerCase();
   if ([...lower].every((ch) => ch === lower[0])) return true;
   for (let start = 0; start + ORDERED_RUN_MIN <= ORDERED_RUN.length; start++) {
