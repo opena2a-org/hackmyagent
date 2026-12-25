@@ -139,7 +139,7 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
 
 `exitCode` and `verdict` record the same result as the process exit code.
 
-`modelRuleDisagreement` records where the intent classifier and the rules read the same artifact differently in this scan. `secure --json` and `check <directory> --json` both carry it, with these five fields and no others:
+`modelRuleDisagreement` records where the intent classifier and the rules read the same artifact differently in this scan. Every document written after a scan carries it: `secure --json`, and `check --json` for a local path, an npm package, a PyPI package, a GitHub repository and a URL. A document of a run that scanned nothing (a target that was not found, a registry answer under `--no-scan`) has no such block. It has these five fields and no others:
 
 | Field | What it counts |
 | --- | --- |
@@ -149,7 +149,9 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
 | `downgradesRefused` | Verdict downgrades it refused because a rule finding sat on the same artifact. |
 | `modelVersion` | The version of what read the intent: the classifier's (`nanomind-tme-v0.5.0`), or `heuristic-v1` when the classifier did not run. `null` when the semantic layer compiled nothing, as under `--static-only`. |
 
-The two label counts are the labels `--verbose` lists as withheld from the `Artifacts` line. The block holds counts and a version: no path and no file content. It is a record only. The score, the verdict and the exit code do not read it, and it is written to this document alone: no registry publish, report, contribution event or usage telemetry carries it.
+The two label counts are taken once, when the classifier and the rules have both read the tree, against every failing HIGH or CRITICAL finding the scan holds at that point for the project type. They do not move with what the report lists afterwards. Under `secure --range` or `--staged` the artifacts are those of the whole head tree, so a finding the base already had still counts as a rule finding here, while `findings` and `changeScope` describe the change alone. A finding set aside by an ignore entry or `--ignore` counts in the same way. On a scan of a local tree with nothing set aside, the two counts are the labels `--verbose` lists as withheld from the `Artifacts` line.
+
+The block holds counts and a version: no path and no file content. It is a record only. The score, the verdict and the exit code do not read it, and it is written to this document alone: no registry publish, report, contribution event or usage telemetry carries it.
 
 ## SARIF output for GitHub Security tab
 

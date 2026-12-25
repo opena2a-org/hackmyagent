@@ -15,11 +15,12 @@
  */
 
 import type { SecurityFinding, SecurityFindingDraft, ProjectType } from '../hardening/security-check.js';
-import type { NanoMindScanResult, ArtifactSummary, CoverageCandidate, SemanticFamilyCoverage, ModelRuleSignals } from './scanner-bridge.js';
+import type { NanoMindScanResult, ArtifactSummary, CoverageCandidate, SemanticFamilyCoverage } from './scanner-bridge.js';
 import { ANALYZER_FAMILY_COUNT } from './analyzers/family-coverage.js';
 import type { AnalystResponse, ArtifactCoverageVerdict } from './inference/security-analyst.js';
 import { routeAnalystVerdict, combineVerdict } from './analyst-coverage.js';
 import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
+import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
 
 export type { ArtifactSummary } from './scanner-bridge.js';
@@ -79,10 +80,15 @@ export interface OrchestrationResult {
    */
   semanticFamilyCoverage: SemanticFamilyCoverage;
   /**
-   * The verdict downgrades the compile results recorded, counted, and the
-   * version of what read the intent. Read by the local `--json` block only.
+   * Where the intent reader and the rules disagreed in this pass: the block
+   * every `secure --json` and `check --json` document written after a scan
+   * carries. It is built here, once, against every rule finding the pass
+   * holds for the tree it read, so no later narrowing of a report (an ignore
+   * entry, a change-scoped run, a filter of a fetched tree) can turn a rule
+   * finding into the absence of one. Five values, no path and no content.
+   * Required, so a return of this function cannot leave it out.
    */
-  modelRuleSignals: ModelRuleSignals;
+  modelRuleDisagreement: ModelRuleDisagreement;
   /** Compact per-artifact summaries (skills / MCPs / SOULs / A2A cards).
    *  Empty when NanoMind is unavailable or only source code was scanned. */
   artifactSummaries: ArtifactSummary[];
@@ -202,7 +208,8 @@ export async function orchestrateNanoMind(
         partial: [],
       },
       artifactSummaries: [],
-      modelRuleSignals: { downgradesGranted: 0, downgradesRefused: 0, modelVersion: null },
+      // Nothing was compiled: no label and no downgrade to count.
+      modelRuleDisagreement: modelRuleDisagreement([], []),
       newSemanticFindings: 0,
       integrityStatus: 'SKIPPED',
     };
@@ -257,7 +264,15 @@ export async function orchestrateNanoMind(
       compileSetTruncated: nmResult.compileSetTruncated,
       semanticFamilyCoverage: nmResult.semanticFamilyCoverage,
       artifactSummaries: nmResult.artifactSummaries,
-      modelRuleSignals: nmResult.modelRuleSignals,
+      // The rule findings are read here, before any caller narrows or
+      // re-grades them: the failing findings that apply to this project type,
+      // the ones the pass was handed and the ones it added.
+      modelRuleDisagreement: modelRuleDisagreement(
+        nmResult.artifactSummaries,
+        nmResult.mergedFindings.filter(f =>
+          countsAgainstScore(f) && (!options.findingVisible || options.findingVisible(f))),
+        nmResult.modelRuleSignals,
+      ),
       newSemanticFindings: newFindings,
       integrityStatus: nmResult.integrityStatus,
     };
@@ -411,7 +426,8 @@ export async function orchestrateNanoMind(
         partial: [],
       },
       artifactSummaries: [],
-      modelRuleSignals: { downgradesGranted: 0, downgradesRefused: 0, modelVersion: null },
+      // Nothing was compiled: no label and no downgrade to count.
+      modelRuleDisagreement: modelRuleDisagreement([], []),
       newSemanticFindings: 0,
       integrityStatus: 'UNAVAILABLE',
     };

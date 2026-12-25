@@ -1141,11 +1141,10 @@ Examples:
           // the caller asked to see (#370), with a `benign` intent this scan
           // contradicts read as `unknown`. The counts and the band read the
           // suppressed penalties as well.
-          const corroborating = [
+          const reported = reconcileFindingIntents(issues, [
             ...result.findings.filter((f: any) => countsAgainstScore(f)),
             ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
-          ];
-          const reported = reconcileFindingIntents(issues, corroborating);
+          ]);
           writeJsonStdout({
             path: resolved,
             type: 'local-scan',
@@ -1175,11 +1174,9 @@ Examples:
             // `check` path; an unmeasured run keeps its `reason` and `detail`.
             coverage: fullScanCoverageJson(result, nmResult, coverageJson(verdict)) ?? coverageJson(verdict),
             // Where the intent reader and the rules disagreed in this scan, as
-            // counts, on the key `secure --json` uses. Written here and sent
-            // nowhere.
-            modelRuleDisagreement: modelRuleDisagreement(
-              nmResult.artifactSummaries, corroborating, nmResult.modelRuleSignals,
-            ),
+            // counts, on the key `secure --json` uses. Built by the semantic
+            // pass; written here and sent nowhere.
+            modelRuleDisagreement: nmResult.modelRuleDisagreement,
             // The same list as `findings`, kept on the key earlier releases
             // used for it.
             details: reported,
@@ -6890,16 +6887,11 @@ Backups (--fix):
           ...(jsonCoverage ? { coverage: jsonCoverage } : {}),
           // Where the intent reader and the rules disagreed in this scan, as
           // five values: two label counts, two downgrade counts and the
-          // reader's version. The corroborating set is the one the text
-          // `Artifacts` line reads (#1000). Written to this document only.
-          modelRuleDisagreement: modelRuleDisagreement(
-            nmResult.artifactSummaries,
-            [
-              ...result.findings.filter((f) => countsAgainstScore(f)),
-              ...attachSuppressedLocations(expandSuppressed(result.suppressed), suppressedLocations),
-            ],
-            nmResult.modelRuleSignals,
-          ),
+          // reader's version. Built by the semantic pass over the tree this
+          // run scanned, so a change-scoped run counts against the head
+          // tree's rule findings, not only the ones the change introduced.
+          // Written to this document only.
+          modelRuleDisagreement: nmResult.modelRuleDisagreement,
           ...(nmResult.analystFindings?.length ? { analystFindings: nmResult.analystFindings } : {}),
           ...(nmResult.analystEscalations?.length ? { analystEscalations: nmResult.analystEscalations } : {}),
           ...(nmResult.coverageSweep ? { coverageSweep: nmResult.coverageSweep } : {}),
@@ -15559,6 +15551,9 @@ async function checkGitHubRepo(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(repoDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -15573,6 +15568,7 @@ async function checkGitHubRepo(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable — surface this in the CLI output instead of going
       // silent when --nanomind was requested. Keeps the render path honest.
@@ -15618,6 +15614,9 @@ async function checkGitHubRepo(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
+        // Where the intent reader and the rules disagreed in this scan, on
+        // the key every other scan document uses. Written here, sent nowhere.
+        modelRuleDisagreement: disagreement,
       });
       return;
     }
@@ -15927,6 +15926,9 @@ async function checkPyPiPackage(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(extractDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -15941,6 +15943,7 @@ async function checkPyPiPackage(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable -- use base scan results
     }
@@ -15983,6 +15986,9 @@ async function checkPyPiPackage(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
+        // Where the intent reader and the rules disagreed in this scan, on
+        // the key every other scan document uses. Written here, sent nowhere.
+        modelRuleDisagreement: disagreement,
       });
       return;
     }
@@ -16222,6 +16228,9 @@ async function checkRawUrl(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(scanDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -16236,6 +16245,7 @@ async function checkRawUrl(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable — surface this in the CLI output instead of going
       // silent when --nanomind was requested. Keeps the render path honest.
@@ -16271,6 +16281,9 @@ async function checkRawUrl(
         maxScore: result.maxScore,
         findings: result.findings,
         coverage: coverageJson(verdict),
+        // Where the intent reader and the rules disagreed in this scan, on
+        // the key every other scan document uses. Written here, sent nowhere.
+        modelRuleDisagreement: disagreement,
       };
       if (analystFindings?.length) jsonOut.analystFindings = analystFindings;
       if (analystEscalations?.length) jsonOut.analystEscalations = analystEscalations;
@@ -16509,6 +16522,9 @@ async function checkNpmPackage(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(packageDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -16523,6 +16539,7 @@ async function checkNpmPackage(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable — surface this in the CLI output instead of going
       // silent when --nanomind was requested. Keeps the render path honest.
@@ -16567,6 +16584,9 @@ async function checkNpmPackage(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
+        // Where the intent reader and the rules disagreed in this scan, on
+        // the key every other scan document uses. Written here, sent nowhere.
+        modelRuleDisagreement: disagreement,
       });
       return;
     }

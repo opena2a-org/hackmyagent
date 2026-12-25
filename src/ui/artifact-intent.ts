@@ -138,9 +138,9 @@ export function reconcileArtifactIntents<T extends { path: string; intent: Artif
 }
 
 /**
- * The `modelRuleDisagreement` block of the local `secure --json` and
- * `check --json` documents: where the intent reader and the rules pulled in
- * different directions in this scan. Counts and a version, never a path and
+ * The `modelRuleDisagreement` block of the `secure --json` and `check --json`
+ * documents written after a scan: where the intent reader and the rules
+ * pulled in different directions. Counts and a version, never a path and
  * never content. It is written to the tool's own output and read by nothing:
  * no score, verdict or exit code depends on it, and no payload carries it.
  */
@@ -159,10 +159,11 @@ export interface ModelRuleDisagreement {
 
 /**
  * Build the block. The two label counts are the labels
- * `reconcileArtifactIntents` withholds, counted, so the block and the
- * `--verbose` lines cannot disagree; `corroborating` must be the set that
- * reconciliation reads. A count that is not a whole number of zero or more
- * reads 0. Pure.
+ * `reconcileArtifactIntents` withholds over `corroborating`, counted. The
+ * semantic pass calls this once, with every failing finding it holds for the
+ * tree, and each document writes that result: a caller that narrows its
+ * report afterwards does not build a block of its own. A count that is not a
+ * whole number of zero or more reads 0. Pure.
  */
 export function modelRuleDisagreement(
   artifacts: readonly { path: string; intent: ArtifactIntent }[],
