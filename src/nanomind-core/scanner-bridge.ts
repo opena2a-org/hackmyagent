@@ -902,6 +902,7 @@ async function discoverFiles(dir: string): Promise<DiscoveredFiles> {
       // so a multi-GB lone file can't OOM the reader and a 0-byte file is
       // skipped exactly as in a directory scan.
       const ok = await isWithinSizeLimit(dir);
+      if (!ok) await noteIfUnopenable(dir);
       return { compileFiles: ok ? [dir] : [], sweepOnlyFiles: [], truncated: false };
     }
   } catch {
@@ -981,10 +982,14 @@ async function walkDir(
 
     if (!entry.isFile()) continue;
 
+    // Only a file that lands in `results` is opened by the compile loop, which
+    // records it when it cannot be read. Every other listed file is opened
+    // here, whatever its name, extension or size, so an unreadable one is on
+    // the unread-input record too (#588).
     const pushTo = async (target: string[]) => {
-      if (target.length < MAX_FILES_PER_SCAN && await isWithinSizeLimit(fullPath)) {
-        target.push(fullPath);
-      }
+      const pushed = target.length < MAX_FILES_PER_SCAN && await isWithinSizeLimit(fullPath);
+      if (pushed) target.push(fullPath);
+      if (!pushed || target !== results) await noteIfUnopenable(fullPath);
     };
 
     // Check by exact name first
@@ -995,6 +1000,7 @@ async function walkDir(
 
     // Skip test files -- their `should`/`expect` language is not governance
     if (TEST_FILE_PATTERN.test(entry.name)) {
+      await noteIfUnopenable(fullPath);
       continue;
     }
 
@@ -1016,8 +1022,33 @@ async function walkDir(
     // compile checks above (the `continue`s), so a file lands in exactly one set.
     if (SWEEP_ONLY_EXTENSIONS.has(ext)) {
       await pushTo(sweepOnly);
+      continue;
     }
+
+    // Neither compiled nor a sweep candidate.
+    await noteIfUnopenable(fullPath);
   }
+}
+
+/**
+ * Open a discovered file and close it again, recording the file as an unread
+ * input when it does not open.
+ *
+ * No bytes are read, and a file that opens is recorded nowhere: the walk runs
+ * outside a `coverage.run()` frame, where a success is dropped as
+ * unattributable, so `filesExamined` is unchanged. The ledger decides which
+ * errno codes count, and it keeps one record per path, so a file a static
+ * check also failed to read is still counted once.
+ */
+async function noteIfUnopenable(filePath: string): Promise<void> {
+  let handle;
+  try {
+    handle = await open(filePath, 'r');
+  } catch (err) {
+    noteReadFailure(filePath, (err as NodeJS.ErrnoException | null)?.code);
+    return;
+  }
+  await handle.close().catch(() => {});
 }
 
 /**
@@ -1065,26 +1096,14 @@ async function isWithinSizeLimit(filePath: string): Promise<boolean> {
  * This runs the same walk the compile loop consumes and opens each file it
  * would have read, so the set of inputs the run reports as discovered does
  * not depend on whether the analyzer runs. Nothing is compiled or analyzed and
- * no bytes are read: a file that opens is not recorded anywhere (outside a
- * `coverage.run()` frame a success is unattributable and dropped, so
- * `filesExamined` is unchanged), and a file that does not open is recorded on
- * the failure channel the compile loop's `readFile` would have used. The
- * walker's own list and `stat` failures are recorded by the walk itself.
- * Sweep-only documents are left out because the compile loop does not read
- * them either.
+ * no bytes are read; a file that does not open is recorded on the failure
+ * channel the compile loop's `readFile` would have used. The walk itself
+ * records its own list and `stat` failures, and every file it lists and leaves
+ * out of the compile set (#588).
  */
 export async function noteUnreadDiscoveredInputs(targetDir: string): Promise<void> {
   const { compileFiles } = await discoverFiles(targetDir);
-  for (const filePath of compileFiles) {
-    let handle;
-    try {
-      handle = await open(filePath, 'r');
-    } catch (err) {
-      noteReadFailure(filePath, (err as NodeJS.ErrnoException | null)?.code);
-      continue;
-    }
-    await handle.close().catch(() => {});
-  }
+  for (const filePath of compileFiles) await noteIfUnopenable(filePath);
 }
 
 // ============================================================================
