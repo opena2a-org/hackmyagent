@@ -612,6 +612,19 @@ export class BackupStore {
 
     const rel = this.toTargetRelativePath(filePath, ctx.targetDir);
     if (!rel) return false; // escapes the scanned tree — not ours to rewrite
+
+    // Covered means `rollback` can put it back, and `rollback` resolves every
+    // entry inside the tree before it restores one (`restoreOneBackupFile`).
+    // The same question is asked here, with the same answer, before anything
+    // is copied or taken as covered: `toTargetRelativePath` is lexical, and
+    // `copyFile` follows a link wherever it points, so a path under a linked
+    // directory, or a file that is itself a link out of the tree, was copied
+    // and counted as covered while its restore would be refused. The two
+    // callers that existed (`applyFixWrite`, `hardenSoul`) contain the path
+    // before they ask; the gate does not rely on its caller for that. Asked
+    // before the `covered` shortcut too: a candidate proven absent when the
+    // backup was taken can sit under a directory that links out.
+    if (!(await this.destinationStaysInsideTree(ctx.targetDir, rel))) return false;
     if (ctx.covered.has(rel)) return true;
 
     // `copyFile` follows symlinks, matching `createBackup`: the fix sites
@@ -646,6 +659,22 @@ export class BackupStore {
     if (!(await this.appendToBackupManifest(ctx.backupDir, rel, existed, sourceMode))) return false;
     ctx.covered.add(rel);
     return true;
+  }
+
+  /**
+   * Whether a write to `rel` lands inside the tree, by the rule `rollback`
+   * restores under: the directory holding it resolves inside, and a leaf that
+   * is a link resolves inside too. False when the tree itself cannot be
+   * resolved: nothing was proven, so nothing is covered.
+   */
+  private async destinationStaysInsideTree(targetDir: string, rel: string): Promise<boolean> {
+    let targetReal: string;
+    try {
+      targetReal = await fs.realpath(targetDir);
+    } catch {
+      return false;
+    }
+    return (await this.resolveInsideTree(targetReal, rel, { followLeafLink: true })).ok;
   }
 
   /**
@@ -922,6 +951,14 @@ export class BackupStore {
    * Only this run's own directory, decided by identity, and only when it
    * holds nothing but its manifest: a copy the manifest does not list (a
    * manifest write that failed after the copy) keeps the run.
+   *
+   * A copy is taken before its write, so a write the filesystem then refused
+   * left a copy of a file that never changed, and the run was kept for it:
+   * `rollback` undid that step, which changed nothing, in place of the fix
+   * before it. A listed copy whose file still holds the copied bytes, at the
+   * recorded mode, is nothing to undo either. When every listed copy is one,
+   * and nothing was created and no mode recorded, the copies are removed with
+   * the run. A copy that cannot be compared with its file keeps the run.
    */
   async discardExternalBackupIfEmpty(): Promise<boolean> {
     const ctx = this.backupContext;
@@ -930,14 +967,55 @@ export class BackupStore {
       const manifestPath = path.join(ctx.backupDir, '.manifest.json');
       const manifest = this.parseManifest(await fs.readFile(manifestPath, 'utf-8'));
       if (
-        manifest.existingFiles.length > 0
-        || manifest.createdFiles.length > 0
+        manifest.createdFiles.length > 0
         || (manifest.legacyCreatedFiles?.length ?? 0) > 0
         || Object.keys(manifest.modeOnlyFiles ?? {}).length > 0
       ) return false;
       if (!sameIdentity(identityOrUndefined(await identityOf(ctx.backupDir)), ctx.backupIdent)) return false;
-      const entries = await fs.readdir(ctx.backupDir);
-      if (entries.some((e) => e !== '.manifest.json')) return false;
+
+      // Every listed copy must be of a file the run left as it was. Decided
+      // for all of them before any is removed, so a run that is kept is kept
+      // whole.
+      const unchangedCopies: string[] = [];
+      if (manifest.existingFiles.length > 0) {
+        const targetReal = await fs.realpath(ctx.targetDir);
+        for (const rel of manifest.existingFiles) {
+          const copyPath = path.join(ctx.backupDir, rel);
+          if (!this.isPathWithinDirectory(copyPath, ctx.backupDir)) return false;
+          const live = await this.resolveInsideTree(targetReal, rel, { followLeafLink: true });
+          if (!live.ok) return false;
+          const [copied, current] = await Promise.all([fs.readFile(copyPath), fs.readFile(live.path)]);
+          if (!copied.equals(current)) return false;
+          const recordedMode = manifest.existingFileModes
+            && Object.prototype.hasOwnProperty.call(manifest.existingFileModes, rel)
+            ? manifest.existingFileModes[rel]
+            : undefined;
+          if (recordedMode !== undefined && ((await fs.stat(live.path)).mode & 0o777) !== recordedMode) return false;
+          unchangedCopies.push(copyPath);
+        }
+      }
+
+      // The run holds its manifest and the listed copies, and nothing else.
+      const listed = new Set(unchangedCopies.map((p) => path.resolve(p)));
+      const copyDirs: string[] = [];
+      const pending = [ctx.backupDir];
+      while (pending.length > 0) {
+        const dir = pending.pop() as string;
+        for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            copyDirs.push(full);
+            pending.push(full);
+          } else if (!(dir === ctx.backupDir && entry.name === '.manifest.json') && !listed.has(path.resolve(full))) {
+            return false;
+          }
+        }
+      }
+
+      for (const copyPath of unchangedCopies) await fs.unlink(copyPath);
+      // Deepest first: each directory held only copies, and is empty now.
+      copyDirs.sort((a, b) => b.length - a.length);
+      for (const dir of copyDirs) await fs.rmdir(dir);
       await fs.unlink(manifestPath);
       await fs.rmdir(ctx.backupDir);
       this.backupContext = undefined;

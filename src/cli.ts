@@ -10354,8 +10354,13 @@ The private key never enters the project tree: it lives in your user
 store, $OPENA2A_HOME/projects/<key>/aim/ (default root ~/.opena2a); each
 run prints the exact path.
 
-fix-all keeps no backup: commit before running it, or preview with
---dry-run. rollback does not cover fix-all.
+Step 1 copies each file it rewrites into a backup before the write, and
+records a file it creates, so ${CLI_PREFIX} rollback restores them. A file
+the backup cannot cover is not written: it is printed as FIX-WRITE-FAILED
+and its findings stay listed. So is a file reached through a link that
+leaves the directory. --dry-run and --scan-only take no backup.
+Steps 3 and 4 keep no backup, and rollback does not undo them: commit
+before running fix-all, or preview with --dry-run.
 
 Exit codes:
   ${EXIT_PASS}  no critical or high issue remains after fixing
@@ -10539,7 +10544,39 @@ Examples:
         // Each write a plugin computed and could not make, by file, with the
         // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
         // a refused write. The finding it would have fixed stays outstanding.
-        const writeFailures: Array<{ plugin: string; file: string; reason: string }> = [];
+        const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
+
+        // A real write gets a real backup, as harden-soul's does. Credential
+        // Protection rewrites config files, and with no backup `rollback` had
+        // nothing of this run to restore. The backup is started by the first
+        // file the plugin is about to write, so a dry run, --scan-only and a
+        // run with nothing to rewrite take none.
+        //
+        // `undefined`: not started. `null`: it could not be started, and then
+        // no file is written.
+        let fixBackup: { scanner: HardeningScanner; dir: string } | null | undefined;
+        // `filePath` is where the write lands: the plugin resolves a link
+        // before it asks, and the backup refuses a path that does not resolve
+        // to a place inside the directory, as `rollback` would refuse to
+        // restore it.
+        const backupBeforeWrite = async (filePath: string): Promise<string | null> => {
+          if (fixBackup === undefined) {
+            const backupScanner = new HardeningScanner();
+            const dir = await backupScanner.beginExternalBackup(targetDir);
+            fixBackup = dir === null ? null : { scanner: backupScanner, dir };
+          }
+          if (fixBackup === null) {
+            return 'no backup could be started, so the file was left as it is';
+          }
+          if (!(await fixBackup.scanner.ensureExternalBackupCovers(filePath))) {
+            return 'the backup could not take a copy of it, so the file was left as it is';
+          }
+          coveredByBackup.push(filePath);
+          return null;
+        };
+        // The files the backup covers: each was copied, or recorded as absent,
+        // before Credential Protection wrote it.
+        const coveredByBackup: string[] = [];
 
         for (const { name, plugin } of plugins) {
           if (!options.json) {
@@ -10551,19 +10588,44 @@ Examples:
             const findings = await plugin.scan(targetDir);
 
             let remediations: Remediation[] = [];
-            const failedHere: Array<{ plugin: string; file: string; reason: string }> = [];
+            const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
             if (!options.scanOnly && findings.length > 0) {
-              remediations = await plugin.fix(targetDir, {
-                dryRun: options.dryRun ?? false,
-                onWriteFailed: (filePath, reason) => {
-                  const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
-                  failedHere.push({ plugin: name, file: rel || path.basename(filePath), reason });
-                },
-                // Every write is one the plugin names and makes itself, so a
-                // refused one is reported above; a step another package
-                // writes for (secretless-ai's init) does not run.
-                externalWrites: false,
-              });
+              try {
+                remediations = await plugin.fix(targetDir, {
+                  dryRun: options.dryRun ?? false,
+                  onWriteFailed: (filePath, reason, kind) => {
+                    const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
+                    failedHere.push({
+                      plugin: name,
+                      file: rel || path.basename(filePath),
+                      reason,
+                      // Who refused, so the line under it says what to change:
+                      // the backup, a link, or the file's own permissions.
+                      ...(kind === 'refused' ? { noBackup: true } : {}),
+                      ...(kind === 'uncontained' ? { uncontained: true } : {}),
+                    });
+                  },
+                  // Every write is one the plugin names and makes itself, so a
+                  // refused one is reported above; a step another package
+                  // writes for (secretless-ai's init) does not run.
+                  externalWrites: false,
+                  // Only this plugin's writes go through the backup so far.
+                  ...(name === 'Credential Protection' ? { beforeWrite: backupBeforeWrite } : {}),
+                });
+              } finally {
+                // What the step wrote is recorded whether or not it finished:
+                // a file it created with its hash, so `rollback` removes it,
+                // and each rewritten file as the fix left it, so `rollback`
+                // can tell a later edit from the fix. A run that changed
+                // nothing leaves no backup: `rollback` undoes the newest run.
+                // That holds when a file was copied and its write was then
+                // refused: a copy of a file that still holds the copied bytes
+                // is nothing to undo, and is removed with the run.
+                if (name === 'Credential Protection' && fixBackup) {
+                  await fixBackup.scanner.recordCreatedFiles(targetDir, fixBackup.dir, coveredByBackup);
+                  if (await fixBackup.scanner.discardExternalBackupIfEmpty()) fixBackup = undefined;
+                }
+              }
             }
             writeFailures.push(...failedHere);
 
@@ -10580,7 +10642,13 @@ Examples:
                   console.log(
                     `  ${colors.brightRed}[!!] FIX-WRITE-FAILED ${escapePathForDisplay(failure.file)} — ${escapeForDisplay(failure.reason)}${RESET()}`
                   );
-                  console.log(`       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`);
+                  console.log(
+                    failure.uncontained
+                      ? `       Not written; its finding stays below. fix-all writes only files inside the directory it was given, and follows a link only to a file inside it. Put the file itself in the directory, or run fix-all on the directory that holds the file.`
+                    : failure.noBackup
+                      ? `       Not written; its finding stays below. fix-all writes a file only once a backup can put it back. Make the file readable and the backup store ($HMA_BACKUP_HOME, else $OPENA2A_HOME/backups, else ~/.opena2a/backups) writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                      : `       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                  );
                 }
                 if (
                   name === 'AI Visibility Protection'
@@ -10781,8 +10849,23 @@ Examples:
           }
           const credentialFixes = results.find((r) => r.name === 'Credential Protection')?.remediations.length ?? 0;
           if (credentialFixes > 0) {
-            console.log(`Credential vault: none — fix-all removes credentials from config files and stores nothing;`);
-            console.log(`  recover each value from your provider or from history, then set it in the environment.`);
+            if (fixBackup) {
+              // The backup holds each rewritten file as it was, so it holds
+              // the values this run took out of the tree. Said with the place
+              // and the way to remove it: a reader told only that nothing is
+              // stored would leave the credentials on disk.
+              const backupPath = citationPath(fixBackup.dir);
+              const backupShown = backupPath ?? `under the backup store (path not printable)`;
+              console.log(`Credential vault: none. A copy of each rewritten file, with its credentials, is kept in the backup store:`);
+              console.log(`  ${backupShown}`);
+              console.log(`  ${CLI_PREFIX} rollback ${citationTarget(targetDir)} puts the files back from it. Set each value in the environment, then`);
+              console.log(backupPath
+                ? `  remove the copies: rm -rf ${backupPath}`
+                : `  remove the copies: delete that backup directory.`);
+            } else {
+              console.log(`Credential vault: none — fix-all removes credentials from config files and stores nothing;`);
+              console.log(`  recover each value from your provider or from history, then set it in the environment.`);
+            }
           }
           // Only what THIS run wrote, by the plugins' own filesModified — a file
           // that merely exists may hold anything and is not ours to call safe.
@@ -10801,7 +10884,12 @@ Examples:
               console.log(`  ${rel.padEnd(36)} ${what}`);
             }
           }
-          console.log(`fix-all keeps no backup: commit before running it, or preview with --dry-run. rollback does not cover fix-all.\n`);
+          if (fixBackup) {
+            console.log(`Backup: the files Credential Protection rewrote or created. Undo: ${CLI_PREFIX} rollback ${citationTarget(targetDir)}`);
+            console.log(`File Signing and Skill Safety Scanner keep no backup, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          } else {
+            console.log(`This run kept no backup. Credential Protection copies a file into a backup before it rewrites it; File Signing and Skill Safety Scanner keep none, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          }
         }
 
         // All clear message

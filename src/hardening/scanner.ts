@@ -13371,6 +13371,17 @@ dist/
   }
 
   /**
+   * The gate in front of a write made outside `scan()`, after
+   * `beginExternalBackup`: `fix-all` asks it before Credential Protection
+   * writes a file. `filePath` is the path the write lands on. False when no
+   * recoverable copy could be made, and a false must abandon the write. See
+   * `BackupStore.ensureBackupCovers`.
+   */
+  ensureExternalBackupCovers(filePath: string): Promise<boolean> {
+    return this.backups.ensureBackupCovers(filePath);
+  }
+
+  /**
    * Remove the run `beginExternalBackup` created when it holds nothing to
    * undo. See `BackupStore.discardExternalBackupIfEmpty`.
    */
