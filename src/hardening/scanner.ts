@@ -2166,6 +2166,25 @@ export function isReportableFinding(
 }
 
 /**
+ * #426 — a FAILED finding the scan withheld on its own: it names no file, or
+ * its check is outside the project type. The complement of
+ * `isReportableFinding` over the failed (or fixed) measured findings, and the
+ * set `coverage.suppressedFailures` and `coverage.unevidencedFailures` account
+ * for.
+ *
+ * An ignore entry sets aside what would have been reported. A finding of this
+ * kind was never going to be, so no entry applies to it: it is not marked, not
+ * removed, and not disclosed as set aside.
+ */
+export function isWithheldFailure(
+  f: Parameters<typeof isReportableFinding>[0],
+  projectType: ProjectType,
+): boolean {
+  if (f.notApplicable || typeof f.passed !== 'boolean') return false;
+  return retainForVerdict(f) && !isReportableFinding(f, projectType);
+}
+
+/**
  * Drop failed findings that are pathless AND do not apply to the current
  * project type (issue #131 / #130). A check that fires `passed: false`
  * without `file` evidence on a project type the check is not meant for
@@ -7126,6 +7145,13 @@ export class HardeningScanner {
     );
     const hmaignoreDisclosure = buildHmaIgnoreDisclosure(hmaIgnore, hmaTally.matchedByLine, hmaTally.excludedByLine);
 
+    // #426 — the findings an entry of the person set aside, taken from the
+    // reportable set while it still holds them. These, and no others, are what
+    // `suppressed`, `outOfScope` and the per-rule counts above account for.
+    const setAsideByEntry = new Set<SecurityFindingDraft>(
+      filteredFindings.filter((f) => f.suppressed),
+    );
+
     filteredFindings = filteredFindings.filter((f) => !f.suppressed);
 
     // #421 — which FAILED findings did the scanner silence on its own?
@@ -7165,11 +7191,19 @@ export class HardeningScanner {
       if (!isMeasured(f)) continue;
       if (f.passed && !f.fixed) continue;
       if (survived.has(f)) continue;
-      if (ignoredChecks.has(f.checkId.toUpperCase())) continue;
-      // One classifier for all three `.hmaignore` channels — a finding any of
-      // them covers was withheld at the USER's request and is disclosed
-      // through `suppressed`/`outOfScope`, not re-reported here.
-      if (matchHmaIgnore(f, hmaIgnore, options.ignorePaths || [])) continue;
+      // #426 — withheld at the USER's request means it was in the reportable
+      // set and an entry took it out: that is disclosed through
+      // `suppressed`/`outOfScope`, and is not re-reported here. Asked of the
+      // set the disclosure was built from, NOT of the entries again. An entry
+      // can also cover a finding this scan had already withheld (no file, or
+      // a check outside the project type), which the entry did not set aside
+      // and no disclosure names. Re-matching the entries here skipped those
+      // too, so a failed finding left this ledger with nothing saying so: on
+      // a library, a path rule for `app.log` took the failing LOG-003 out of
+      // `suppressedFailures`, `outOfScope` stayed empty and the rule read
+      // `matched: 0`. Every failed finding is now in exactly one place:
+      // reported, disclosed as set aside, or counted below.
+      if (setAsideByEntry.has(f)) continue;
       if (!f.file) {
         unevidencedFailures++;
         continue;
@@ -10647,6 +10681,16 @@ dist/
         message: worldReadableLogs.length === 0
           ? 'No world-readable log files found'
           : `World-readable log files: ${worldReadableLogs.join(', ')}`,
+        // #426 — the check measured a mode on a file, so it names that file:
+        // `findings` and the score are built from the failed findings that
+        // name one (`isReportableFinding`). A passing LOG-003 stays pathless:
+        // it has nothing to point at.
+        file: worldReadableLogs.length === 0 ? undefined : worldReadableLogs[0],
+        // EVERY world-readable log, as PERM-001 does. `file` is one stand-in;
+        // the paths a finding covers (`coveredFilesOfFinding`) are what an
+        // `.hmaignore` path rule is matched against, so a rule for one log
+        // leaves the finding on the others.
+        details: worldReadableLogs.length === 0 ? undefined : { files: worldReadableLogs },
         fixable: true,
         fixed: false,
         guidance: 'World-readable log files let any local user read application logs, which often contain request details, internal errors, and sometimes credentials.',
