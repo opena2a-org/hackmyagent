@@ -330,7 +330,7 @@ describe('runNanoMindScan', () => {
   });
 
   it('does not run agent analyzers on bug-bounty target descriptors named *-mcp.json', async () => {
-    // Reproducer for the audit P0-4 case: hma-hunter/data/targets/salesforce-mcp.json
+    // Reproducer for a misrouted file: hma-hunter/data/targets/salesforce-mcp.json
     // is a bug-bounty target descriptor — NOT an MCP server config. The previous
     // classifier matched any path ending in `mcp.json`, routing this file through
     // the agent analyzers and producing six overlapping findings (governance +

@@ -5,14 +5,14 @@
  *
  * Why this exists (HMA 0.23.6 release-test P1):
  *
- *   P1-4 (CREATE-SKILL SCAFFOLD FAILS OWN SCAN). In 0.23.5 a freshly-generated
+ *   The create-skill scaffold failed its own scan. In 0.23.5 a freshly-generated
  *   skill scored 61/100 with 5 HIGH findings on the very next `hackmyagent
  *   secure simple-greeting-skill/` invocation — the tool's own "getting
  *   started" path immediately told the user their just-created skill was
  *   "Not safe as-is". This is a dead end: the documented next
  *   step contradicted the displayed verdict.
  *
- *   P1-2 (HARDEN-SOUL -> SECURE RECOMMENDATION LOOP). The HIGH findings on
+ *   The harden-soul -> secure recommendation loop. The HIGH findings on
  *   the scaffold cited `hackmyagent harden-soul .` as their Fix line, but
  *   running harden-soul on the scaffold made the score WORSE (61 -> 52) and
  *   re-fired the same checkIds with the same harden-soul citation. Another
@@ -40,7 +40,8 @@
  *
  * Do NOT loosen this test by reducing the assertion to "zero CRITICAL only"
  * or by removing the harden-soul step. The harden-soul loop check is the
- * defining condition that distinguishes P1-2 from a passing scaffold.
+ * defining condition that distinguishes the recommendation loop from a
+ * passing scaffold.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs/promises';
@@ -51,7 +52,7 @@ import { HardeningScanner } from '../../src/hardening/scanner';
 import { SoulScanner } from '../../src/soul/scanner';
 import { extractDeclaredConstraints } from '../../src/nanomind-core/compiler/semantic-compiler';
 
-describe('create-skill output passes its own secure scan (P1-4 / P1-2 regression)', () => {
+describe('create-skill output passes its own secure scan (failed own scan / harden-soul loop regression)', () => {
   let scanner: HardeningScanner;
   let tempDir: string;
   let skillDir: string;
@@ -83,7 +84,7 @@ describe('create-skill output passes its own secure scan (P1-4 / P1-2 regression
 
   it('harden-soul → rescan: still zero HIGH or CRITICAL findings (no dead-end loop)', async () => {
     // Step 1: run harden-soul, which is the suggested fix the analyzer was
-    // citing in the original P1-2 release-test report. After my 0.23.6 fix
+    // citing when the recommendation loop was first reported. After my 0.23.6 fix
     // the analyzer no longer cites harden-soul on a healthy scaffold — but
     // if a user still runs it, the rescan must not REGRESS (no new HIGH,
     // no recurrence of the AST-GOV-001 / AST-PROMPT-004 chain).

@@ -14,7 +14,7 @@
  * The positives here are the measured malicious literals (M1-M3) and the two
  * known edge shapes of the clause window (M4-M5). The negatives that pair with
  * them — B1, the aria-trap witness shape, and B2, the mandatory negated
- * directive — live in `benign-fp-regression.test.ts`, the P0-1 oracle, which is
+ * directive — live in `benign-fp-regression.test.ts`, the oracle's benign gate, which is
  * where this tree keeps its benign rows.
  */
 

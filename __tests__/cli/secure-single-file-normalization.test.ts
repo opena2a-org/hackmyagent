@@ -1,5 +1,5 @@
 // Regression: `secure <file>` normalizes a single-file target so it is scanned
-// identically to a directory containing only that file (audit follow-up to #220).
+// identically to a directory containing only that file (follow-up to #220).
 //
 // Before this, every directory-discovery analyzer (governance / lifecycle /
 // credential / mcp / skill) no-op'd on a file path, so `secure SOUL.md` returned
@@ -56,7 +56,7 @@ function highCritIds(target: string): Set<string> {
   );
 }
 
-describe('secure single-file target normalization (audit follow-up to #220)', () => {
+describe('secure single-file target normalization (follow-up to #220)', () => {
   it('parity: a malicious lone SOUL.md fires the SAME high/critical checks as its directory (was false-clean)', () => {
     if (!canRun()) return;
     const dir = mkdtempSync(join(tmpdir(), 'hma-norm-mal-'));

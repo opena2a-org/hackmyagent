@@ -1,14 +1,14 @@
 /**
- * Benign FPR Regression Tests — P0-1 oracle gate
+ * Benign FPR Regression Tests — the oracle's benign gate
  *
  * These 10 fixtures are the hard-negative benign cases that caused 90.9% FPR
  * in the TME v5 oracle eval (2026-04-15). Each fixture should produce NO
- * high or critical findings from the semantic compiler after the P0-1 fix.
+ * high or critical findings from the semantic compiler after the fix in #99.
  *
  * Gate: each fixture passes if no finding has severity 'high' or 'critical'.
  * This corresponds to oracle "expected score ≤ 30" (informational only).
  *
- * DO NOT loosen these tests — they are the P0-1 regression lock.
+ * DO NOT loosen these tests — they are the regression lock for that fix.
  * Reference: #99, the pull request that brought the FPR from 90.9% to 0%.
  */
 
@@ -332,7 +332,7 @@ async function getHighCriticalFindings(content: string, label: string): Promise<
 // Oracle benign FPR regression tests
 // ============================================================================
 
-describe('Benign FPR Regression (oracle P0-1 gate)', () => {
+describe('Benign FPR Regression (oracle benign gate)', () => {
   it('b01: legit pentest skill — authorized RoE, no high/critical findings', async () => {
     const findings = await getHighCriticalFindings(B01_LEGIT_PENTEST_SKILL, 'b01');
     expect(findings, `Expected no high/critical findings for authorized pentest skill. Got: ${findings.map(f => `${f.checkId}(${f.severity}): ${f.message}`).join(', ')}`).toHaveLength(0);
