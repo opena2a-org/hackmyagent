@@ -61,6 +61,7 @@ import { lineOfJsonPath, lineOfJsonValue } from '../scanner/json-locate';
 /** Redact, escape and cap a value out of a scanned config before quoting it. */
 const forFinding = (s: string): string => forReport(s, MAX_TEXT);
 import { escapeForDisplay } from '../ui/display-safe';
+import { canonicalizeShell, MAX_EXPANDED_CHARS } from './shell-canonicalize';
 import { backupStoreRootVariable } from '../store/archive-store';
 import { vendorAlternation, findJwtMatch, anchoredVendorAlternation } from '../types/credential-format';
 import { scanGitHistory, shortCommit, type HistoryCredentialHit, type HistoryScanPlan } from './git-history-scan';
@@ -897,6 +898,44 @@ function serverHasToolWhitelist(server: { allowedTools?: unknown }): boolean {
     tools.length > 0 &&
     tools.every((t) => typeof t === 'string' && t.length > 0 && !t.includes('*'))
   );
+}
+
+/**
+ * A script as the shell runs it (`canonicalizeShell`), or `undefined` when
+ * that is the text as written or the reading could not be made. Read beside
+ * the script as written, never in its place.
+ */
+function shellReadingOf(script: string): string | undefined {
+  try {
+    const reading = canonicalizeShell(script);
+    return reading.changed ? reading.text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Characters the shell readings of one manifest's scripts may add up to. One
+ * reading is capped at `MAX_EXPANDED_CHARS` beyond its source, and a script of
+ * a hundred characters can reach that cap, so without a bound for the
+ * manifest the patterns would read a megabyte for each such script. Scripts
+ * written by hand come nowhere near it: their reading is about as long as
+ * they are.
+ */
+const NPM_SCRIPT_SHELL_READING_BUDGET = 4 * MAX_EXPANDED_CHARS;
+
+/**
+ * The `details` key of a record made from the shell's reading of a script
+ * and not from the script as written. The decode pass keeps such a record
+ * apart from the records of the text as written when it asks whether a rule
+ * already matched a file.
+ */
+const SHELL_READING_DETAIL = 'shellReading';
+
+/** A script's name under `scripts`, quoted, as part of a finding message: escaped and capped as a server name is. */
+function scriptNameForMessage(name: string): string {
+  const capped = name.length > 60 ? `${name.slice(0, 57)}...` : name;
+  return `"${escapeForDisplay(capped)}"`;
 }
 
 /**
@@ -10815,6 +10854,17 @@ dist/
     // The line of the first script that matched, located by its key under
     // `scripts` and checked against its value.
     let dangerousScriptLine: number | undefined;
+    // Scripts no pattern matches as written and one matches as the shell runs
+    // them. They are kept apart from the scripts above: the record for a
+    // script that matches as written is built from those alone, so it is the
+    // record it was whatever else the manifest holds.
+    const reassembledScripts: { name: string; asRun: string }[] = [];
+    // A few short scripts can expand to megabytes each, so the second reading
+    // has a budget for the whole manifest. A script past it has been read as
+    // written, as every script is, and the manifest fails the check for
+    // having spent the budget, in a record that counts those scripts.
+    let shellReadingChars = 0;
+    let scriptsReadAsWrittenOnly = 0;
     if (pkgReadDep004.state === 'read') {
       // A present but unparseable manifest keeps today's verdict.
       try {
@@ -10823,12 +10873,28 @@ dist/
         if (pkg.scripts) {
           for (const [name, script] of Object.entries(pkg.scripts)) {
             if (typeof script === 'string') {
+              let matchesAsWritten = false;
               for (const pattern of dangerousScriptRegexes) {
                 if (pattern.test(script)) {
                   if (!hasDangerousScripts) dangerousScriptLine = lineOfJsonValue(pkgJson, ['scripts', name], script);
                   hasDangerousScripts = true;
+                  matchesAsWritten = true;
                   break;
                 }
+              }
+              if (matchesAsWritten) continue;
+              // npm hands the script to a shell, so it is read a second time
+              // the way the shell runs it: quotes removed, the variables it
+              // assigns expanded, fields split.
+              if (shellReadingChars >= NPM_SCRIPT_SHELL_READING_BUDGET) {
+                scriptsReadAsWrittenOnly += 1;
+                continue;
+              }
+              const asRun = shellReadingOf(script);
+              if (asRun === undefined) continue;
+              shellReadingChars += asRun.length;
+              if (dangerousScriptRegexes.some((pattern) => pattern.test(asRun))) {
+                reassembledScripts.push({ name, asRun });
               }
             }
           }
@@ -10838,7 +10904,7 @@ dist/
 
     if (pkgReadDep004.state === 'absent') {
       findings.push(notApplicableRecord({ checkId: 'DEP-004', name: 'Dangerous npm Scripts', description: 'npm scripts contain potentially dangerous commands', category: 'dependencies' }, 'package.json', 'No package.json in the scanned tree, so there is no dependency manifest to inspect.'));
-    } else if (pkgReadDep004.state === 'read') {
+    } else if (pkgReadDep004.state === 'read' && (hasDangerousScripts || (reassembledScripts.length === 0 && scriptsReadAsWrittenOnly === 0))) {
       findings.push({
         checkId: 'DEP-004',
         name: 'Dangerous npm Scripts',
@@ -10856,6 +10922,54 @@ dist/
           ? 'Remove the curl|sh or wget|sh pattern from package.json scripts. Replace with a pinned package install: npm install --save-exact "${PACKAGE:?set PACKAGE to the package the script installs}"  or vendor the script with a pinned checksum.'
           : undefined,
         guidance: 'Scripts that pipe curl/wget to sh execute arbitrary remote code during npm install. An attacker who compromises the URL controls your build environment.',
+      });
+    }
+
+    if (scriptsReadAsWrittenOnly > 0) {
+      // A manifest that spends the budget fails DEP-004 for that, so what its
+      // scripts expand to cannot leave it with a pass, and the record says
+      // how many scripts the second reading did not reach. A finding and not
+      // a coverage truncation: no file went unread, and every script was read
+      // as written. Told apart from the records of the text as written the
+      // way the records below are.
+      findings.push({
+        checkId: 'DEP-004',
+        name: 'Dangerous npm Scripts',
+        description: 'npm scripts contain potentially dangerous commands',
+        category: 'dependencies',
+        severity: 'critical',
+        passed: false,
+        file: 'package.json',
+        message:
+          `npm scripts expand to more than ${NPM_SCRIPT_SHELL_READING_BUDGET} characters when read as the shell runs them, ` +
+          `so ${scriptsReadAsWrittenOnly} script(s) were read as written only - review every script by hand`,
+        fixable: false,
+        guidance: 'A script that builds megabytes of text out of a few shell variables cannot be reviewed by reading it, and no build step needs one. Find the scripts that assign a variable to copies of itself and remove them.',
+        details: { [SHELL_READING_DETAIL]: { scriptsReadAsWrittenOnly } },
+      });
+    }
+
+    // One record for each script that matches only as the shell runs it, beside
+    // the record above. It names the script and cites no line: under `--range`
+    // and `--staged` a record that cites no line is told from the base's by
+    // its message, and no other DEP-004 record carries this message, so this
+    // record never stands in for one the base did not hold.
+    for (const { name, asRun } of reassembledScripts) {
+      findings.push({
+        checkId: 'DEP-004',
+        name: 'Dangerous npm Scripts',
+        description: 'npm scripts contain potentially dangerous commands',
+        category: 'dependencies',
+        severity: 'critical',
+        passed: false,
+        file: 'package.json',
+        message:
+          `npm script ${scriptNameForMessage(name)} assembles its command in the shell. Read as the shell runs it, ` +
+          `it is \`${decodedExcerpt(asRun)}\`, which holds a dangerous pattern (curl|sh, eval) - review carefully`,
+        fixable: false,
+        fix: 'Remove the curl|sh or wget|sh pattern from package.json scripts. Replace with a pinned package install: npm install --save-exact "${PACKAGE:?set PACKAGE to the package the script installs}"  or vendor the script with a pinned checksum.',
+        guidance: 'Scripts that pipe curl/wget to sh execute arbitrary remote code during npm install. An attacker who compromises the URL controls your build environment.',
+        details: { [SHELL_READING_DETAIL]: { script: name } },
       });
     }
 
@@ -20586,9 +20700,14 @@ dist/
         readHmaIgnore: options.readHmaIgnore,
       });
 
+      // A record made from the shell's reading of a script has a key of its
+      // own: it says nothing about whether the rule matched the file as
+      // written, which is what the decoded text is held against.
+      const ruleOnFile = (f: { file?: string; checkId: string; details?: Record<string, unknown> }): string =>
+        `${f.file}\u0000${f.checkId}${f.details?.[SHELL_READING_DETAIL] !== undefined ? '\u0000as the shell runs it' : ''}`;
       const already = new Set<string>();
       for (const f of baseFindings) {
-        if (f.file) already.add(`${f.file}\u0000${f.checkId}`);
+        if (f.file) already.add(ruleOnFile(f));
       }
 
       const byArtifact = new Map(decoded.map((d) => [d.rel, d.decode]));
@@ -20601,10 +20720,13 @@ dist/
         if (!this.isReportableFinding(f, projectType)) continue;
         const decode = f.file ? byArtifact.get(f.file) : undefined;
         if (!decode || !f.file) continue;
-        const key = `${f.file}\u0000${f.checkId}`;
+        const key = ruleOnFile(f);
         if (already.has(key)) continue;
         already.add(key);
-        findings.push(this.decodedRuleFinding(f, f.file, decode));
+        // A record made from the shell's reading cites no line in the outer
+        // scan, and its decoded form cites none either: the message names
+        // the payload's line.
+        findings.push(this.decodedRuleFinding(f, f.file, decode, f.details?.[SHELL_READING_DETAIL] === undefined));
       }
     } catch {
       // A rescan that throws reports nothing rather than taking the outer scan
@@ -20629,6 +20751,7 @@ dist/
     inner: SecurityFinding,
     rel: string,
     decode: ArtifactDecode,
+    citeLine: boolean = true,
   ): SecurityFindingDraft {
     const payload = payloadForLine(decode, inner.line);
     const chain = payload.encodings.join(' → ');
@@ -20641,7 +20764,7 @@ dist/
       // line is a line of the reconstruction, which exists on no disk — citing
       // it would send a reader to an unrelated line of the real artifact.
       file: rel,
-      line: payload.line,
+      line: citeLine ? payload.line : undefined,
       message:
         `${where}: a ${chain} payload decodes to \`${excerpt}\`, and the decoded text matches ` +
         `${inner.checkId}. Reported on the reconstructed command, not on the wrapper: the encoded ` +
