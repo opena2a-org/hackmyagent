@@ -711,11 +711,47 @@ class Canonicalizer {
     return out;
   }
 
-  /** A command substitution whose inside is `inner`, already canonical. */
+  /**
+   * A command substitution whose inside is `inner`, already canonical.
+   *
+   * `printf` with one argument and no `%` in it prints that argument with its
+   * escapes resolved: `\xNN` and octal `\NNN` are read here, and what they give
+   * is used when it is a literal `SUBSTITUTED_LITERAL_RE` allows. So an
+   * argument with any other escape, a blank or an operator in it is kept as
+   * written. `echo` is not read this way: a plain `echo` has no escapes.
+   *
+   * `inner` is the canonical inside, so this holds wherever the substitution
+   * stands and however it is spelled: in a command's name or its arguments,
+   * in quotes, in a value, in a text read one level down, with `$(..)` or
+   * backticks, with any quoting of the argument.
+   *
+   * What `printf` printed is put down as what the substitution gave, not as
+   * text of the source. It is shown in its word, and the word is read with
+   * it, the way the word `$(printf word)` makes is read. It is never read
+   * again as shell text: a `=` after it begins no assignment, here or in any
+   * word a value carries it to, and a string it stands in is not read again
+   * as commands. An enclosing substitution that prints it is read as before,
+   * by what it prints.
+   */
   private pushSubstitution(atoms: Atom[], inner: string, quoted: boolean): void {
     const literal = SUBSTITUTED_LITERAL_RE.exec(inner);
-    if (literal !== null) pushText(atoms, literal[1], quoted);
-    else atoms.push({ k: 'raw', s: '$(' + inner + ')' });
+    if (literal !== null) {
+      pushText(atoms, literal[1], quoted);
+      return;
+    }
+    // An argument that begins with `-` is an option of `printf`, not its text.
+    const escaped = /^printf '([^'%-][^'%]*)'$/.exec(inner);
+    if (escaped !== null) {
+      const decoded = escaped[1].replace(/\\(?:x([0-9A-Fa-f]{2})|([0-7]{1,3}))/g, (_, hex?: string, octal?: string) =>
+        String.fromCharCode(hex !== undefined ? parseInt(hex, 16) : parseInt(octal ?? '', 8))
+      );
+      // A backslash left over is an escape not read here, and no literal holds one.
+      if (SUBSTITUTED_LITERAL_RE.exec('printf ' + decoded)?.[1] === decoded) {
+        atoms.push({ k: 'raw', s: decoded });
+        return;
+      }
+    }
+    atoms.push({ k: 'raw', s: '$(' + inner + ')' });
   }
 
   /** An expansion, with `this.i` on the `$`. `inQuotes`: inside `".."`. */
