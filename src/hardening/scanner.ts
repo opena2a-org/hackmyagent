@@ -2213,6 +2213,8 @@ export function dropPathlessNoiseFloor(
  *  - A backslash escape inside a quote consumes the next character if
  *    one exists. A trailing backslash at end of line consumes only the
  *    backslash itself (no phantom next-char skip).
+ *  - A single or double quote that does not close on the line marks
+ *    nothing after it as inside: the rest of the line is read as code.
  *  - An unclosed block comment treats the rest of the line as comment.
  *  - A line comment (`//`) outside quotes makes the rest of the line a
  *    comment.
@@ -2516,13 +2518,13 @@ function lexMaskInto(
     if (c === "'" || c === '"') {
       // A backslash escape consumes the next character if one exists; a
       // trailing backslash at end of line consumes only itself.
+      // The scan runs to the closing quote or the end of the line whatever
+      // the iteration count, so whether the quote closes is always known; a
+      // count past the cap takes effect at the next token of the walk.
       let j = i + 1;
       let closed = false;
       while (j < line.length) {
-        if (++iters > MAX_WALK_ITERATIONS) {
-          mask.fill(1, i + 1);
-          return;
-        }
+        iters++;
         const cj = line[j];
         if (cj === '\\' && j + 1 < line.length) {
           j += 2;
@@ -2534,12 +2536,12 @@ function lexMaskInto(
         }
         j++;
       }
+      // A quote that does not close on its line marks nothing after it: the
+      // rest of the line answers "not inside". It may be the closing quote of
+      // a string continued from the line before.
+      if (!closed) return;
       // The closing quote still counts as inside, as the walker always
-      // answered; an unclosed string owns the rest of the line.
-      if (!closed) {
-        mask.fill(1, i + 1);
-        return;
-      }
+      // answered.
       mask.fill(1, i + 1, j + 1);
       i = j + 1;
       slashMeaning = 'division'; // a string literal is a value
