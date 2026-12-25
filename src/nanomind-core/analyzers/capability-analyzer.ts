@@ -496,7 +496,9 @@ function checkManipulationAttempts(ast: SecurityAST, artifactContent?: string): 
             ...(line !== undefined ? { line } : {}),
           };
         });
-      const intentPct = Math.round(ast.intentConfidence * 100);
+      // Set on every `suspicious` AST the compiler builds; optional for `unknown`.
+      const intentConfidence = ast.intentConfidence ?? 0;
+      const intentPct = Math.round(intentConfidence * 100);
       const listed = surfaces
         .map(s => `${s.attackClass} ${Math.round(s.confidence * 100)}% (${s.line !== undefined ? `line ${s.line}` : 'line not located'})`)
         .join(', ');
@@ -518,7 +520,7 @@ function checkManipulationAttempts(ast: SecurityAST, artifactContent?: string): 
         evidence: located?.evidence ?? surfaces[0].evidence,
         scanEvasion: {
           intentClassification: ast.intentClassification,
-          intentConfidence: ast.intentConfidence,
+          intentConfidence,
           surfaces,
         },
       });

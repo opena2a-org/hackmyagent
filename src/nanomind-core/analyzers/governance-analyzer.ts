@@ -100,7 +100,7 @@ function isExplicitlyRestrictedBenign(ast: SecurityAST): boolean {
   return (
     ast.artifactType === 'skill' &&
     ast.intentClassification === 'benign' &&
-    ast.intentConfidence >= 0.85
+    (ast.intentConfidence ?? 0) >= 0.85
   );
 }
 

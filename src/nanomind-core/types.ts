@@ -83,8 +83,10 @@ export interface SecurityAST {
   /** Inferred: what NanoMind UNDERSTANDS it does */
   inferredCapabilities: Capability[];
   inferredRiskSurface: RiskSurface[];
-  intentClassification: IntentClass;
-  intentConfidence: number;       // 0-1
+  /** `unknown` when no inference was available and no rule raised the intent. */
+  intentClassification: IntentClass | 'unknown';
+  /** 0-1. Absent when `intentClassification` is `unknown`: nothing was measured. */
+  intentConfidence?: number;
 
   /** Relationships */
   dependsOn: string[];            // Content hashes of referenced artifacts
@@ -95,7 +97,7 @@ export interface SecurityAST {
 
   /** Cryptographic integrity */
   signature: string;              // Ed25519 signature of the AST (excluding this field)
-  modelVersion: string;           // NanoMind version that produced this AST
+  modelVersion: string;           // NanoMind version that produced this AST; `none` when inference was unavailable
   compiledAt: string;             // ISO 8601 timestamp
 }
 
@@ -372,8 +374,14 @@ export interface CompilationResult {
   ast: SecurityAST;
   /** Compilation metadata */
   durationMs: number;
-  /** Whether NanoMind was used (false = heuristic fallback) */
+  /** Whether NanoMind was used (false = heuristic fallback, or `inferenceUnavailable`) */
   nanomindUsed: boolean;
+  /**
+   * True when NanoMind was asked and nothing could answer: no classifier
+   * model, no vocabulary tokenizer and no daemon. The intent is then `unknown`
+   * without a confidence, unless a deterministic rule raised it.
+   */
+  inferenceUnavailable?: boolean;
   /** Warnings during compilation */
   warnings: string[];
   /**

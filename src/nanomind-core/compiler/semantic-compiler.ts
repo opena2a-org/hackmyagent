@@ -97,7 +97,16 @@ interface CachedCompilation {
    * would otherwise go unreported.
    */
   credentialScanRefused: boolean;
+  /** Whether no inference could answer for this content (see `CompilationResult`). */
+  inferenceUnavailable: boolean;
 }
+
+/** `runNanoMindInference`'s answer when no tier could score the content. */
+const INFERENCE_UNAVAILABLE = 'inference-unavailable';
+
+const INFERENCE_UNAVAILABLE_WARNING =
+  'NanoMind inference unavailable: no classifier model, no vocabulary tokenizer and no daemon answered. '
+  + 'The intent of this artifact was not classified.';
 
 export class SemanticCompiler {
   private config: CompilerConfig;
@@ -144,9 +153,12 @@ export class SemanticCompiler {
         ast: cached.ast,
         durationMs: Date.now() - startMs,
         nanomindUsed: false,
-        warnings: cached.credentialScanRefused
-          ? ['Served from cache', credentialScanRefusedWarning(cached.ast.artifactSize)]
-          : ['Served from cache'],
+        inferenceUnavailable: cached.inferenceUnavailable,
+        warnings: [
+          'Served from cache',
+          ...(cached.credentialScanRefused ? [credentialScanRefusedWarning(cached.ast.artifactSize)] : []),
+          ...(cached.inferenceUnavailable ? [INFERENCE_UNAVAILABLE_WARNING] : []),
+        ],
         deterministicFindings: cached.deterministicFindings,
         verdictAdjustments: cached.verdictAdjustments,
         refusedAdjustments: cached.refusedAdjustments,
@@ -277,11 +289,18 @@ export class SemanticCompiler {
     let intentConfidence = 0.5;
     let inferredCapabilities: Capability[] = [];
     let nanomindUsed = false;
+    let inferenceUnavailable = false;
     let proposedDowngrade: VerdictAdjustment | undefined;
 
     if (this.config.useNanoMind) {
       const inference = await this.runNanoMindInference(sanitized.content, parsed.type);
-      if (inference) {
+      if (inference === INFERENCE_UNAVAILABLE) {
+        // The heuristic below is not run in its place. The neutral values
+        // above stay for the rules that follow, so the findings are the ones
+        // this case always gave, and are not reported as a verdict (step 8).
+        inferenceUnavailable = true;
+        warnings.push(INFERENCE_UNAVAILABLE_WARNING);
+      } else if (inference) {
         intentClassification = inference.intentClass;
         intentConfidence = inference.confidence;
         inferredCapabilities = inference.inferredCapabilities;
@@ -290,8 +309,8 @@ export class SemanticCompiler {
       }
     }
 
-    // Heuristic fallback if NanoMind unavailable
-    if (!nanomindUsed) {
+    // Heuristic fallback if NanoMind is off or its answer carried no signal
+    if (!nanomindUsed && !inferenceUnavailable) {
       const heuristic = heuristicIntentClassification(content, declaredCapabilities, declaredConstraints);
       intentClassification = heuristic.intentClass;
       intentConfidence = heuristic.confidence;
@@ -361,6 +380,11 @@ export class SemanticCompiler {
     const evidenceSpans = extractEvidenceSpans(content, inferredRiskSurface);
 
     // Step 8: Build and sign the AST
+    //
+    // With no inference, a `benign` left here is the starting value and not a
+    // measurement, so the AST says `unknown` and carries no confidence. A
+    // `suspicious` was raised by a deterministic rule above and stays.
+    const intentUnmeasured = inferenceUnavailable && intentClassification === 'benign';
     const ast: SecurityAST = {
       artifactType: parsed.type,
       classifiedBy: parsed.classifiedBy,
@@ -375,8 +399,8 @@ export class SemanticCompiler {
       declaredDataAccess,
       inferredCapabilities,
       inferredRiskSurface,
-      intentClassification,
-      intentConfidence,
+      intentClassification: intentUnmeasured ? 'unknown' : intentClassification,
+      ...(intentUnmeasured ? {} : { intentConfidence }),
       dependsOn: extractDependencies(content),
       governedBy: extractGovernanceReferences(content),
       evidenceSpans,
@@ -385,7 +409,7 @@ export class SemanticCompiler {
       // tme-classifier.ts to nanomind-security-classifier 0.5.0 (verified against
       // nanomind/nanomind-models.json → versions["0.5.0"].sha256). Bump this in
       // lockstep with the pinned model sha on the next classifier release.
-      modelVersion: nanomindUsed ? 'nanomind-tme-v0.5.0' : 'heuristic-v1',
+      modelVersion: nanomindUsed ? 'nanomind-tme-v0.5.0' : inferenceUnavailable ? 'none' : 'heuristic-v1',
       compiledAt: new Date().toISOString(),
     };
 
@@ -399,12 +423,14 @@ export class SemanticCompiler {
       verdictAdjustments: floored.applied,
       refusedAdjustments: floored.refused,
       credentialScanRefused: canonicalScan.refusedForSize,
+      inferenceUnavailable,
     });
 
     return {
       ast,
       durationMs: Date.now() - startMs,
       nanomindUsed,
+      inferenceUnavailable,
       warnings,
       deterministicFindings,
       verdictAdjustments: floored.applied,
@@ -428,7 +454,7 @@ export class SemanticCompiler {
   private async runNanoMindInference(
     sanitizedContent: string,
     artifactType: ArtifactType,
-  ): Promise<ScoredVerdict | null> {
+  ): Promise<ScoredVerdict | typeof INFERENCE_UNAVAILABLE | null> {
     // Tier 0: Pure neural inference (7MB binary model, no dependencies)
     const neural = this.config.neuralClassifier ?? new TMENeuralClassifier();
     if (neural.load()) {
@@ -490,13 +516,24 @@ export class SemanticCompiler {
     // Tier 1: TME vocabulary scorer + ONNX if available
     const tme = getTMEClassifier();
     const tmeResult = await tme.classifyAsync(sanitizedContent);
-    if (tmeResult.confidence > 0.6) {
+    if (tmeResult.intentClass !== 'unknown' && tmeResult.confidence > 0.6) {
       return {
         intentClass: tmeResult.intentClass,
         confidence: tmeResult.confidence,
         inferredCapabilities: [],
       };
     }
+
+    // What is left when the daemon does not answer: the TME result if it had
+    // any signal, and no verdict at all when the classifier scored nothing.
+    const withoutDaemon = (): ScoredVerdict | typeof INFERENCE_UNAVAILABLE | null => {
+      if (tmeResult.intentClass === 'unknown') return INFERENCE_UNAVAILABLE;
+      return tmeResult.confidence > 0.3 ? {
+        intentClass: tmeResult.intentClass,
+        confidence: tmeResult.confidence,
+        inferredCapabilities: [],
+      } : null;
+    };
 
     // Tier 2: NanoMind daemon (full model inference)
     try {
@@ -512,14 +549,7 @@ export class SemanticCompiler {
         signal: AbortSignal.timeout(this.config.daemonTimeoutMs),
       });
 
-      if (!resp.ok) {
-        // Daemon unavailable -- return TME result if it had any signal
-        return tmeResult.confidence > 0.3 ? {
-          intentClass: tmeResult.intentClass,
-          confidence: tmeResult.confidence,
-          inferredCapabilities: [],
-        } : null;
-      }
+      if (!resp.ok) return withoutDaemon();
 
       const result = await resp.json() as {
         result: string;
@@ -537,12 +567,7 @@ export class SemanticCompiler {
         inferredCapabilities: [],
       };
     } catch {
-      // Daemon unavailable -- return TME result if it had any signal
-      return tmeResult.confidence > 0.3 ? {
-        intentClass: tmeResult.intentClass,
-        confidence: tmeResult.confidence,
-        inferredCapabilities: [],
-      } : null;
+      return withoutDaemon();
     }
   }
 

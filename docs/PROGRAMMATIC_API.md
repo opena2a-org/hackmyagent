@@ -15,8 +15,10 @@ import {
 } from 'hackmyagent/nanomind-core';
 
 const compiler = new SemanticCompiler();
-const { ast } = await compiler.compile(skillContent, 'my-skill.skill.md');
-// ast.intentClassification: 'benign' | 'suspicious' | 'malicious'
+const { ast, inferenceUnavailable } = await compiler.compile(skillContent, 'my-skill.skill.md');
+// ast.intentClassification: 'benign' | 'suspicious' | 'malicious' | 'unknown'
+// 'unknown' comes with no ast.intentConfidence: inferenceUnavailable is true, because
+// no classifier model, vocabulary tokenizer or NanoMind daemon could answer.
 // ast.inferredCapabilities, ast.declaredConstraints, ast.inferredRiskSurface
 const findings = analyzeCapabilities(ast);
 ```
