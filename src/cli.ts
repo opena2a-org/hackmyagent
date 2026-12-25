@@ -106,7 +106,11 @@ const TELEMETRY_TOOL = 'hackmyagent';
 // Measured by __tests__/mcp/stdio-egress-witness.test.ts: with the event, a
 // session behind a logging proxy shows exactly one `CONNECT api.oa2a.org:443`
 // before the first tool call; without it, zero.
-const NON_TRACKED_TELEMETRY_COMMANDS = new Set<string>(['telemetry', 'help', 'mcp-serve']);
+//
+// 'verdict' is excluded because it records the user's own verdict on a finding
+// in a local file and sends nothing: the command event would be the one
+// request the run makes.
+const NON_TRACKED_TELEMETRY_COMMANDS = new Set<string>(['telemetry', 'help', 'mcp-serve', 'verdict']);
 
 /**
  * How long a command will wait for its telemetry post before giving up (#297).
@@ -13338,6 +13342,144 @@ program
       console.log(`  ${colors.cyan}All commands:${RESET()}         ${CLI_PREFIX} --help`);
       console.log();
     }
+  });
+
+// verdict command: the user's own verdict on one finding of a JSON report,
+// real or noise, appended as one row to a local file beside config.json
+// (src/telemetry/finding-verdicts.ts). The row holds no content of the file
+// and no path. The command sends nothing: it opens no connection, and it is
+// in NON_TRACKED_TELEMETRY_COMMANDS, so a run posts no usage event either.
+// No scan reads the file, so a verdict changes nothing a scan reports.
+program
+  .command('verdict')
+  .argument('<checkId>', 'Check ID of the finding in the report (e.g., CRED-001)')
+  .argument('<verdict>', 'Your verdict on the finding: real or noise')
+  .requiredOption('--report <file>', 'JSON report that holds the finding, as secure --json writes it')
+  .option('--directory <directory>', 'Directory the report was made from; the file the finding names is hashed there', '.')
+  .option('--file <path>', 'Pick the finding on this file, spelled as the report spells it')
+  .option('--line <n>', 'Pick the finding on this line')
+  .option('--no-hash', 'Record the verdict without a content hash, for a finding whose file is not there to read')
+  .description('Record your own verdict on a finding, real or noise, in a local file. Nothing is sent')
+  .addHelpText('after', `
+One row is appended to hma-finding-verdicts.jsonl in ~/.opena2a (or
+$OPENA2A_HOME), readable by you only: check ID, severity, a SHA-256 of the
+file the finding names, the classifier's class and confidence when the report
+carries them, your verdict, the tool version and the time. No content of the
+file and no path is kept. Nothing is sent, and a verdict changes nothing a
+scan reports.
+
+Examples:
+  $ ${CLI_PREFIX} secure --json > report.json
+  $ ${CLI_PREFIX} verdict CRED-001 real --report report.json
+  $ ${CLI_PREFIX} verdict CRED-001 noise --report report.json --file mcp.json --line 15
+  $ ${CLI_PREFIX} verdict MCP-002 real --report report.json --directory ./my-agent
+
+Exit codes:
+  0 the verdict was recorded
+  1 nothing was recorded: the report, the finding or the file it names was not found
+  ${EXIT_USAGE} the command line could not be parsed`)
+  .action(async (
+    rawCheckId: string,
+    rawVerdict: string,
+    options: { report: string; directory: string; file?: string; line?: string; hash: boolean },
+  ) => {
+    const {
+      isFindingVerdict,
+      reportFindings,
+      selectFinding,
+      hashFindingFile,
+      buildFindingVerdictRow,
+      appendFindingVerdict,
+      getFindingVerdictsPath,
+    } = await import('./telemetry/finding-verdicts.js');
+    const refuse = (code: number, ...lines: string[]): void => {
+      for (const text of lines) process.stderr.write(`${text}\n`);
+      raiseExitCode(code);
+    };
+    const errnoOf = (err: unknown): string => {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code;
+      return typeof code === 'string' ? code : 'error';
+    };
+
+    const verdict = rawVerdict.trim().toLowerCase();
+    if (!isFindingVerdict(verdict)) {
+      return refuse(EXIT_USAGE, `Unknown verdict: ${escapeForDisplay(rawVerdict)}. A verdict is one of: real, noise.`);
+    }
+    let lineNumber: number | undefined;
+    if (options.line !== undefined) {
+      if (!/^[0-9]{1,9}$/.test(options.line)) {
+        return refuse(EXIT_USAGE, `--line takes a line number, not ${escapeForDisplay(options.line)}.`);
+      }
+      lineNumber = Number(options.line);
+    }
+    const checkId = rawCheckId.trim().toUpperCase();
+    const shownId = escapeForDisplay(checkId);
+
+    let reportText: string;
+    try {
+      reportText = (require('fs') as typeof import('fs')).readFileSync(options.report, 'utf-8');
+    } catch (err) {
+      return refuse(
+        1,
+        `The report could not be read (${errnoOf(err)}). Nothing was recorded.`,
+        `  Write one with: ${CLI_PREFIX} secure --json > report.json`,
+      );
+    }
+    const findings = reportFindings(reportText);
+    if (findings === null) {
+      return refuse(
+        1,
+        'The report is not a JSON report with a findings list. Nothing was recorded.',
+        `  Write one with: ${CLI_PREFIX} secure --json > report.json`,
+      );
+    }
+
+    const narrowed = options.file !== undefined || lineNumber !== undefined;
+    const selection = selectFinding(findings, { checkId, file: options.file, line: lineNumber });
+    if (selection.kind === 'none') {
+      return refuse(
+        1,
+        `No finding with check ID ${shownId}${narrowed ? ' on that file and line' : ''} is in the report. Nothing was recorded.`,
+      );
+    }
+    if (selection.kind === 'several') {
+      return refuse(
+        1,
+        `${selection.count} findings in the report have check ID ${shownId}${narrowed ? ' on that file and line' : ''}. Nothing was recorded.`,
+        '  Pick one with --file <path>, spelled as the report spells it, and --line <n>.',
+      );
+    }
+    const finding = selection.finding;
+
+    let contentHash: string | null = null;
+    if (options.hash) {
+      if (finding.file === undefined) {
+        return refuse(
+          1,
+          'This finding names no file, so there is no content to hash. Nothing was recorded.',
+          '  To record the verdict without a content hash, add --no-hash.',
+        );
+      }
+      contentHash = hashFindingFile(options.directory, finding.file);
+      if (contentHash === null) {
+        return refuse(
+          1,
+          'The file this finding names was not found under the directory --directory gives, so no content hash was taken. Nothing was recorded.',
+          '  Give the directory the report was made from: --directory <directory>',
+          '  For a finding about a file that does not exist, add --no-hash.',
+        );
+      }
+    }
+
+    const verdictsPath = getFindingVerdictsPath();
+    try {
+      appendFindingVerdict(verdictsPath, buildFindingVerdictRow(finding, verdict, contentHash, VERSION, new Date()));
+    } catch (err) {
+      return refuse(1, `The verdict file could not be written (${errnoOf(err)}). Nothing was recorded.`);
+    }
+    console.log(`Recorded: ${shownId} (${finding.severity}) is ${verdict}${contentHash === null ? ', with no content hash' : ''}.`);
+    console.log('  Kept in: hma-finding-verdicts.jsonl, in ~/.opena2a (or $OPENA2A_HOME), readable by you only.');
+    console.log('  Nothing was sent. A verdict changes nothing a scan reports.');
   });
 
 // red-team command: derives an artifact's attack surface and generates the
