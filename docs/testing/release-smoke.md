@@ -635,6 +635,10 @@ a sidecar JSON naming the hackmyagent version it ran. A sidecar that
 `package.json` or the release before it: the highest dated heading of
 `CHANGELOG.md` (`## [X.Y.Z] - YYYY-MM-DD`) below that version. That is the
 admitted range, and `__tests__/helpers/recorded-release.ts` computes it. The
+heading of every release is in `CHANGELOG.md`. Under the heading of a new
+release the section holds one link for each file of `changelog/X.Y.Z/`, and
+the entries are in those files:
+`node scripts/changelog.mjs preview --virtual` prints them in place. The
 test fails when a pinned sidecar names a version outside it, and when a
 sidecar of the earlier version does not name a published build: it carries
 `npmIntegrity` and no `packedFromCommit`.

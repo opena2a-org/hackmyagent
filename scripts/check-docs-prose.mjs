@@ -15,11 +15,13 @@
  * option prefix or the end-of-options separator, not a dash. A table delimiter
  * row and a line of hyphens alone are markup, not prose.
  *
- * Out of scope, by path: CHANGELOG.md and the fragments in changelog.d/
- * (released history is not rewritten; changelog.d/README.md is in scope),
- * LICENSE files, dependency and build output, and every test, fixture, corpus,
- * golden, snapshot or example directory, whose text is data a test compares
- * against.
+ * Out of scope, by path: CHANGELOG.md, the fragments in changelog.d/ and the
+ * part files a release copies them into, changelog/<version>/NN-<type>.md
+ * (released history is not rewritten, and a part file holds the entries byte
+ * for byte as the fragments held them; changelog.d/README.md and any other
+ * file under changelog/ are in scope), LICENSE files, dependency and build
+ * output, and every test, fixture, corpus, golden, snapshot or example
+ * directory, whose text is data a test compares against.
  *
  *   node scripts/check-docs-prose.mjs           every tracked file in scope
  *   node scripts/check-docs-prose.mjs <file>... the named files, in scope or not
@@ -37,12 +39,20 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 /** Directory names whose Markdown is data, output or a dependency rather than documentation. */
 const EXCLUDED_DIR = /^(?:node_modules|vendor|dist|build|__tests__|tests?|test-[\w.-]+|[\w.-]*fixtures?|corpus|golden|__snapshots__|snapshots?|examples?)$/i;
 
+/**
+ * A release's part file, as scripts/changelog.mjs names it: a file
+ * `NN-<type>.md` in a version directory directly under a `changelog/`
+ * directory.
+ */
+const RELEASE_PART = /(?:^|\/)changelog\/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\/\d{2,}-[a-z]+(?:-[a-z]+)*\.md$/;
+
 /** True when a repository-relative path is held to the prose rules. */
 export function inScope(relPath) {
   const parts = relPath.split('/');
   const base = parts[parts.length - 1];
   if (!/\.mdx?$/i.test(base)) return false;
   if (base === 'CHANGELOG.md') return false;
+  if (RELEASE_PART.test(relPath)) return false;
   if (/^LICENSE/i.test(base)) return false;
   if (parts.slice(0, -1).some((dir) => EXCLUDED_DIR.test(dir))) return false;
   const changelogDir = parts.indexOf('changelog.d');

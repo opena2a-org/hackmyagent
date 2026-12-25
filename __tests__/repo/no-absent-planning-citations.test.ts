@@ -19,7 +19,15 @@ const REPO_ROOT = path.join(__dirname, '..', '..');
 const SELF_PATH = '__tests__/repo/no-absent-planning-citations.test.ts';
 
 // The roots walked. Every regular file under a directory root is read.
-const ROOTS: readonly string[] = ['CHANGELOG.md', 'changelog.d', '__tests__'];
+// `changelog` holds the part files a release moves the fragments into; it does
+// not exist before the first release that writes them, and is walked from then on.
+const RELEASE_PARTS = 'changelog';
+const ROOTS: readonly string[] = [
+  'CHANGELOG.md',
+  'changelog.d',
+  ...(fs.existsSync(path.join(REPO_ROOT, RELEASE_PARTS)) ? [RELEASE_PARTS] : []),
+  '__tests__',
+];
 
 // Files the walk reads but does not hold to these shapes, each by exact path:
 // byte-identical copies of an upstream gitleaks configuration, pinned by
@@ -116,6 +124,8 @@ describe('CHANGELOG.md and the tests cite public issues, not planning documents 
   it('the walk reads the changelog, the fragments and the test tree, and each upstream copy is still there', () => {
     const files = walk();
     expect(files).toContain('CHANGELOG.md');
+    expect(files.some((f) => f.startsWith('changelog.d/'))).toBe(true);
+    expect(files.some((f) => f.startsWith(`${RELEASE_PARTS}/`))).toBe(fs.existsSync(path.join(REPO_ROOT, RELEASE_PARTS)));
     expect(files).toContain(SELF_PATH);
     expect(files.some((f) => f.startsWith('__tests__/helpers/'))).toBe(true);
     for (const copy of UPSTREAM_COPIES) expect(files).toContain(copy);
