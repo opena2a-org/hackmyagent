@@ -1,12 +1,13 @@
 /**
- * The version of a package `check` downloaded, read from the `package.json`
- * inside the unpacked tarball, so the report names the release that was
- * scanned and not the one the registry calls latest.
+ * The version of a package or repository `check` fetched, read from the
+ * `package.json` at the root of the fetched tree, so the report and the
+ * registry share name the release that was scanned and not the one the
+ * registry calls latest.
  *
  * The text was written by whoever published the package. It is a label on the
- * report and nothing else reads it: no finding, score or exit code depends on
- * it. It is taken only when it has the characters of a version number, so it
- * can carry no spaces, line breaks or terminal controls into the header line.
+ * report and on the share: no finding, score or exit code depends on it. It is
+ * taken only when it has the characters of a version number, so it can carry
+ * no spaces, line breaks or terminal controls into the header line.
  */
 import { resolvePackageVersion } from '../registry/submissions';
 import { readStaysInsideTree } from '../hardening/contain';

@@ -30,7 +30,7 @@ import { CONTROL_DEFS, type SoulScanResult } from '../soul';
 import type { AttackReport } from '../attack';
 import type { DetectResult } from '../scanner/detect';
 import { buildScanEvent, eventPackage, type ContributionEvent } from '../telemetry/contribute';
-import type { PendingScan } from '../telemetry/pending-scans';
+import type { PendingScan, ShareEcosystem } from '../telemetry/pending-scans';
 import type { WireNarrativePublishOptions } from '../narrative/wire-publish';
 import { isLocalGitRemote, scanNameWithoutUserinfo, withoutUrlQueryAndFragment, withoutUrlUserinfo } from '../check/url-userinfo';
 import { computeTreeHash, type PublishScanData } from './publish';
@@ -497,15 +497,23 @@ export function checkShareName(name: string): string {
  * The submission `check` sends to the community registry for a scan. A
  * publish that fails queues this same object, so the retry sends what the
  * first attempt sent: the scan's findings, the scan's time, the version
- * that scanned.
+ * that scanned. `version` is the one the scanned tree's package.json states,
+ * if it states one, and `ecosystem` says whether the tree is an npm package or
+ * a cloned git repository. A finding's message names files and settings of the
+ * scanned target, so it is left empty; the registry client's finding type
+ * requires the key.
  */
 export function checkShareSubmission(
   name: string,
   result: { score: number; maxScore: number; projectType: string; findings: SecurityFinding[]; timestamp: Date },
+  version: string | undefined,
+  ecosystem: ShareEcosystem,
 ): PendingScan {
   assertRedactionProvenance(result.findings, 'registry-publish-scan');
   return {
     name: checkShareName(name),
+    ...(version !== undefined ? { version } : {}),
+    ecosystem,
     score: result.score,
     maxScore: result.maxScore,
     projectType: result.projectType,
@@ -522,7 +530,7 @@ export function checkShareSubmission(
         name: f.name,
         severity: f.severity,
         passed: f.passed,
-        message: f.message,
+        message: '',
         category: f.category,
       })),
     scanTimestamp: iso(result.timestamp),
@@ -538,16 +546,22 @@ export function queuedShareResend(queued: PendingScan): PendingScan {
   return { ...queued, name: checkShareName(queued.name) };
 }
 
-/** The body `check` publishes for a share, new or queued. */
+/**
+ * The body `check` publishes for a share, new or queued. The message of every
+ * finding is sent empty: an entry an earlier version queued still holds its
+ * text.
+ */
 export function checkSharePayload(scan: PendingScan) {
   return {
     name: scan.name,
+    ...(scan.version !== undefined ? { version: scan.version } : {}),
+    ...(scan.ecosystem !== undefined ? { ecosystem: scan.ecosystem } : {}),
     score: scan.score,
     maxScore: scan.maxScore,
     projectType: scan.projectType,
     tool: 'hackmyagent',
     toolVersion: scan.toolVersion,
-    findings: scan.findings,
+    findings: scan.findings.map((f) => ({ ...f, message: '' })),
     scanTimestamp: scan.scanTimestamp,
   };
 }

@@ -155,6 +155,57 @@ target's name.
 }
 ```
 
+### `check` Share Format
+
+`check` shares the scan of an npm package or a cloned git repository only when
+`contribute.enabled` is `true` in `~/.opena2a/config.json`, standard input is a
+terminal, and neither `--json` nor `--ci` is given. The share is one
+`POST /api/v1/trust/publish`:
+
+```json
+{
+  "name": "example-package",
+  "version": "1.2.3",
+  "ecosystem": "npm",
+  "score": 69,
+  "maxScore": 100,
+  "projectType": "library",
+  "tool": "hackmyagent",
+  "toolVersion": "0.33.2",
+  "findings": [
+    {
+      "checkId": "DEP-004",
+      "name": "Dangerous npm Scripts",
+      "severity": "critical",
+      "passed": false,
+      "message": "",
+      "category": "dependencies"
+    }
+  ],
+  "scanTimestamp": "2026-02-10T12:00:00.000Z"
+}
+```
+
+- `name`: the package name, `<org>/<repo>` for a GitHub repository, or the host
+  and path of any other git URL, without its user name, password, query string
+  and fragment.
+- `version`: the version in the `package.json` at the root of the scanned
+  package or repository. Left out when that file states none.
+- `ecosystem`: `npm` for an npm package, `github` for a cloned git repository on
+  any host.
+- `score`, `maxScore`, `projectType`: the score, its maximum and the project
+  type of the scan.
+- `tool`, `toolVersion`: `hackmyagent` and the version that ran the scan.
+- `findings`: per check, its id, title, severity, whether it passed, and its
+  category. `message` is always empty.
+- `scanTimestamp`: the time of the scan.
+
+A share that fails is kept in `~/.opena2a/hma-pending-scans.json` and sent again
+by the next `check` that shares. One queued by an earlier version is sent
+without a `version` and an `ecosystem`, and with every `message` empty. With
+`--no-registry` (or `--offline`), `check` sends neither its own scan nor the
+queued ones; the queued ones stay in the file.
+
 ## Registry Actions
 
 When a scan result is reported, the registry automatically:
