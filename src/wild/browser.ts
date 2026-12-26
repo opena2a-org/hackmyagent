@@ -231,10 +231,13 @@ export function extractContent(page: FetchedPage): ExtractedContent {
   // shows. Comments, scripts and styles are read as written. A decoding
   // shorter than MIN_PAYLOAD_LENGTH cannot match any indicator, so it is not
   // judged: a page of millions of one-character runs took seconds to judge
-  // one by one (#1085).
+  // one by one (#1085). A tag message joined across separators is a surface of
+  // its own unless every piece of it already is one: then the pieces show all
+  // of its text, and counting it again would charge the page twice for it.
+  const isPayload = (text: string) => text.length >= MIN_PAYLOAD_LENGTH && looksLikePayload(text);
   for (const run of hiddenRuns(decodeMarkup(html))) {
-    const payload = run.decodings.find((text) => text.length >= MIN_PAYLOAD_LENGTH && looksLikePayload(text));
-    if (payload !== undefined) {
+    const payload = run.decodings.find(isPayload);
+    if (payload !== undefined && !run.pieces?.every(isPayload)) {
       surfaces.push({
         type: 'unicode-stego',
         content: displayExcerpt(payload),

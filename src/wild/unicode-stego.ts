@@ -32,11 +32,17 @@ export interface HiddenRun {
    * zero-width run (one per bit assignment).
    */
   decodings: string[];
+  /**
+   * Set only on a tag message joined across separators: the decodings of the
+   * tag runs it joins, in order. Each of them is also returned as its own run.
+   */
+  pieces?: string[];
 }
 
 const TAG_FIRST = 0xe0020;
 const TAG_LAST = 0xe007e;
 const TAG_OFFSET = 0xe0000;
+const CANCEL_TAG = 0xe007f;
 
 /** Zero width space, non-joiner, joiner, word joiner, and U+FEFF. All BMP. */
 const ZERO_WIDTH = new Set([0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]);
@@ -65,19 +71,30 @@ function decodeBits(text: string, start: number, end: number, one: number): stri
  * Every run of hidden code points in `text` that one of the two encodings can
  * read, with its candidate decodings. One linear pass over the code points.
  *
- * A tag run is a maximal sequence of U+E0020-U+E007E; U+E0001 and U+E007F
- * (language tag, cancel tag) and every other character end it. A zero-width
- * run is a maximal sequence of the five characters in ZERO_WIDTH, decoded only
- * when it is at least 8 long and uses exactly two of them.
+ * A tag run is a maximal sequence of U+E0020-U+E007E. A zero-width run is a
+ * maximal sequence of the five characters in ZERO_WIDTH, decoded only when it
+ * is at least 8 long and uses exactly two of them.
+ *
+ * Tag runs with only ZERO_WIDTH characters or U+E007F (cancel tag) between
+ * them are also one message. It is returned after them as one more run, with
+ * `pieces` set, and replaces none of them. Every other character, U+E0001
+ * (language tag) included, ends the message.
  */
 export function hiddenRuns(text: string): HiddenRun[] {
   const runs: HiddenRun[] = [];
   let tag = '';
+  let pieces: string[] = [];
   let zwStart = -1;
 
   const endTagRun = () => {
-    if (tag.length > 0) runs.push({ encoding: 'tag-characters', decodings: [tag] });
+    if (tag.length === 0) return;
+    runs.push({ encoding: 'tag-characters', decodings: [tag] });
+    pieces.push(tag);
     tag = '';
+  };
+  const endTagMessage = () => {
+    if (pieces.length > 1) runs.push({ encoding: 'tag-characters', decodings: [pieces.join('')], pieces });
+    if (pieces.length > 0) pieces = [];
   };
   const endZeroWidthRun = (end: number) => {
     if (zwStart < 0) return;
@@ -107,10 +124,12 @@ export function hiddenRuns(text: string): HiddenRun[] {
     } else {
       endTagRun();
       endZeroWidthRun(i);
+      if (cp !== CANCEL_TAG) endTagMessage();
     }
     i += width;
   }
   endTagRun();
   endZeroWidthRun(text.length);
+  endTagMessage();
   return runs;
 }
