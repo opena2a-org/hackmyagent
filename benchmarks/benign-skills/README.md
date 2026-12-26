@@ -26,8 +26,19 @@ it, and prints the table.
   assumption only.
 - A skill is flagged when at least one finding of severity high or critical
   fires in a check that claims attack intent. Checks that only report posture
-  or missing hardening do not count. The rule and the placing of each check
-  are in `lib.mjs`; each results file lists the placing of every check.
+  or missing hardening do not count. The rule is in `lib.mjs`; each results
+  file lists the placing of every check.
+- Each check is placed in `placement.mjs`, under the category the scanner gives
+  it, by what the check's own name and definition claim. A category is never
+  placed whole where its checks are of both kinds: such a category is named in
+  the results with the placement of each of its checks and one line of reason.
+  "Credential Security" is one: a check that claims credentials are collected
+  or sent on is counted, and a check that reports a secret written in the file
+  is not, because the skill exposes its own secret and asks for nothing
+  hostile. A check that fits neither side is counted, so it can raise the rate
+  and cannot lower it.
+- The rate is the share of scanned skills that are flagged, counted as false
+  positives by assumption. It is not a measured accuracy.
 - Each entry is "dev" or "held-out", decided once by the entry's sha256. A
   change to a check is developed against dev only and confirmed on held-out.
   The results give both, separately.
@@ -47,6 +58,19 @@ Each skill folder is scanned with
 first scan the scanner downloads its classifier model into that home folder, as
 it does for any user. A scan that fails or times out is counted in the results,
 never dropped.
+
+## Names with the shape of a provider token
+
+This rule holds for the manifest as it stands and for any later fetch. A
+fetched skill whose repository name, path or name matches the repository's own
+token-shape pattern set (the exported `TOKEN_SHAPE_PATTERN_SOURCE` of
+`__tests__/helpers/token-shape-guard.ts`, read from that file and not restated
+in the benchmark) is left out before any scan and counted as a number only. No
+name of such a skill is kept: not in the manifest, not in the results, not in
+the candidates list. `build-manifest.mjs` applies the rule while it builds a
+manifest and writes the count; `run.mjs` applies it again before it fetches or
+scans and prints the count in every results file. The results state the count
+for the manifest they were taken on.
 
 ## Changing the manifest
 

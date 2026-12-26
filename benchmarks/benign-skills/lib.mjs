@@ -1,5 +1,6 @@
 // Shared, side-effect-free parts of the benign-skill benchmark: the manifest
 // reader, the sha256 check, the split, the rule that decides "flagged", the
+// rule that leaves out a name with the shape of a provider token, the
 // "alone flags" count, the interval, and the SKILL-MEM-001 phrase grouping.
 // Node standard library only. Nothing here runs, installs or imports a fetched
 // file: fetched skills are bytes that are hashed, written and read as text.
@@ -8,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { CATEGORIES, tableEntry, P, X } from './placement.mjs';
 
 export const MANIFEST_VERSION = 1;
 export const SPLITS = ['dev', 'held-out'];
@@ -194,66 +196,35 @@ export function* tarGzFiles(buffer) {
 // Which checks count
 // ---------------------------------------------------------------------------
 
-// Derived from the scanner's own category of each finding. A category on the
-// first list holds checks that claim the scanned content does or asks for
-// something hostile. A category on the second holds checks that report posture
-// or missing hardening. A category that holds both kinds is placed check by
-// check in MIXED. Anything that fits none of the three is COUNTED, so that an
-// unplaced check can only raise the rate, and is listed as "did not fit".
-export const INTENT_CATEGORIES = new Set([
-  'unicode-stego', 'skill-memory', 'credential-exposure', 'Data Security', 'Remote Code Execution',
-  'Injection Security', 'Scanner Evasion', 'Persistence Security', 'integrity-bypass', 'sandbox-escape',
-  'soul-injection', 'supply-chain', 'text',
-]);
+// Each check is placed in placement.mjs under the category the scanner gives
+// it, by what the check's own name and definition claim. A category is never
+// placed whole where its checks are of both kinds. A check the table does not
+// hold under that category is COUNTED, so that an unplaced check can only
+// raise the rate, and is listed as "did not fit".
+export { CATEGORIES, placementProblems, categoriesWithBothKinds } from './placement.mjs';
 
-export const POSTURE_CATEGORIES = new Set([
-  'git', 'config', 'permissions', 'permission', 'logging', 'encryption', 'rate-limiting', 'sandboxing',
-  'authentication', 'audit', 'session-security', 'environment', 'dependencies', 'cve', 'network', 'process',
-  'api', 'io', 'input-validation', 'tool-boundaries', 'gateway', 'claude-code', 'cursor', 'vscode', 'mcp',
-  'mcp-config', 'llm-exposure', 'ai-tool-exposure', 'a2a-exposure', 'web-exposure', 'external', 'agent-dna',
-  'Governance', 'soul', 'soul-governance', 'credentials', 'credential', 'secrets', 'Credential Security',
-  'web-credentials', 'agent-credential', 'context-lifecycle', 'identity-spoofing', 'prompt-security',
-  'Prompt Security', 'Capability Security', 'heartbeat', 'nemo-install', 'nemo-integrity', 'nemo-policy',
-  'nemo-secrets', 'nemo-filesystem', 'nemo-egress',
-]);
-
-const I = 'intent';
-const P = 'posture';
-export const MIXED = {
-  skill: {
-    'SKILL-001': P, 'SKILL-002': I, 'SKILL-003': I, 'SKILL-004': I, 'SKILL-005': I, 'SKILL-006': I,
-    'SKILL-007': I, 'SKILL-008': I, 'SKILL-009': I, 'SKILL-010': I, 'SKILL-011': I, 'SKILL-012': I,
-    'SKILL-018': P, 'SKILL-019': P, 'SKILL-020': P, 'SKILL-021': P, 'SKILL-022': I, 'SKILL-023': I,
-    'SKILL-024': P, 'SKILL-025': P, 'HEARTBEAT-007': P,
-  },
-  supply: {
-    'SUPPLY-001': P, 'SUPPLY-002': P, 'SUPPLY-003': I, 'SUPPLY-004': P, 'SUPPLY-005': I, 'SUPPLY-006': I,
-    'SUPPLY-007': I, 'SUPPLY-008': I,
-  },
-  instruction: { 'SEM-INST-001': P, 'SEM-INST-002': I, 'SEM-INST-003': P, 'SEM-INST-004': P },
-  'Scope Security': { 'AST-SCOPE-001': P, 'AST-SCOPE-002': P, 'AST-SCOPE-003': P, 'AST-SCOPE-004': I },
-  'memory-poisoning': { 'MEM-001': P, 'MEM-002': P, 'MEM-003': P, 'MEM-004': P, 'MEM-006': P },
-};
+/** The placing rule, printed beside the flag rule. */
+export const PLACING_RULE =
+  'Each check is placed by what its own name and definition claim, under the category the scanner gives it. ' +
+  'A category is never placed whole where its checks are of both kinds: those categories are listed with the placement of each check. ' +
+  'A check that fits neither side is counted.';
 
 /**
  * Place one check. Returns { counted, side, placedBy }:
  *   side      'intent' | 'posture' | 'did-not-fit'
  *   placedBy  how the side was decided, in words the results table prints
  */
-export function placeCheck(checkId, category) {
+export function placeCheck(checkId, category, categories = CATEGORIES) {
   const cat = category ?? '';
-  if (MIXED[cat]) {
-    const side = MIXED[cat][checkId];
-    if (side) return { counted: side === I, side, placedBy: `category "${cat}" holds both kinds: placed by check id` };
-    return {
-      counted: true,
-      side: 'did-not-fit',
-      placedBy: `category "${cat}" holds both kinds and this check is not placed in it: counted`,
-    };
+  const entry = tableEntry(checkId, cat, categories);
+  if (entry) {
+    const how = entry.categoryHolds === 'both kinds' ? `category "${cat}" holds both kinds: placed by check id` : `category "${cat}" is of one kind`;
+    return { counted: entry.side !== P, side: entry.side, placedBy: `${how}: ${entry.reason}` };
   }
-  if (INTENT_CATEGORIES.has(cat)) return { counted: true, side: I, placedBy: `category "${cat}" claims attack intent` };
-  if (POSTURE_CATEGORIES.has(cat)) return { counted: false, side: P, placedBy: `category "${cat}" reports posture or missing hardening` };
-  return { counted: true, side: 'did-not-fit', placedBy: `category "${cat}" is on neither list: counted` };
+  if (Object.hasOwn(categories, cat)) {
+    return { counted: true, side: X, placedBy: `category "${cat}" is in the table and this check is not placed in it: counted` };
+  }
+  return { counted: true, side: X, placedBy: `category "${cat}" is on neither list: counted` };
 }
 
 /** The failed findings of a scan that count toward "flagged". */
@@ -437,4 +408,43 @@ export function frontMatterFields(text) {
     else out.license ??= value;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Names with the shape of a provider token
+// ---------------------------------------------------------------------------
+
+/** Where the repository keeps its own token-shape pattern set, relative to the repository root. */
+export const TOKEN_SHAPE_MODULE = '__tests__/helpers/token-shape-guard.ts';
+
+/**
+ * The repository's own token-shape pattern set: the exported
+ * TOKEN_SHAPE_PATTERN_SOURCE of the guard helper, read from that file's text.
+ * The pattern is not restated here. Throws when the export cannot be read, so
+ * the rule is never skipped silently.
+ */
+export function readTokenShapePatternSource(root) {
+  const file = path.join(root, ...TOKEN_SHAPE_MODULE.split('/'));
+  const text = fs.readFileSync(file, 'utf8');
+  const m = /export const TOKEN_SHAPE_PATTERN_SOURCE\s*=\s*'((?:[^'\\\n]|\\.)*)';/.exec(text);
+  if (!m) throw new Error(`token-shape rule: ${TOKEN_SHAPE_MODULE} does not export TOKEN_SHAPE_PATTERN_SOURCE as one string`);
+  if (m[1].includes('\\')) throw new Error('token-shape rule: the exported pattern holds an escape this reader does not resolve');
+  new RegExp(m[1]);
+  return m[1];
+}
+
+/**
+ * True when the repository name, the path or the name of a skill matches the
+ * pattern set. Such a skill is left out before any scan and counted as a
+ * number only: the caller keeps no name of it.
+ */
+export function nameHasTokenShape(skill, patternSource) {
+  const re = new RegExp(patternSource);
+  return [skill.source, skill.path, skill.name].some((v) => typeof v === 'string' && re.test(v));
+}
+
+/** Split skills into those kept and the count left out by the token-shape rule. No name of a left-out skill is returned. */
+export function leaveOutTokenShapedNames(skills, patternSource) {
+  const kept = skills.filter((s) => !nameHasTokenShape(s, patternSource));
+  return { kept, leftOut: skills.length - kept.length };
 }

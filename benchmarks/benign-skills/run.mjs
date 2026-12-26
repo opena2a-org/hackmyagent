@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import {
   readManifest, verifyEntryFiles, tarGzFiles, placeCheck, flaggingChecks, rateRow, checkRanking,
   memoryWriteMatch, groupMemoryMatches, FLAG_RULE, COUNTED_SEVERITIES, SPLITS, MEM_OPERATIONS, MEM_OBJECTS, CLOSE_PAIR,
+  PLACING_RULE, CATEGORIES, placementProblems, categoriesWithBothKinds, readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE,
 } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -310,10 +311,14 @@ async function runReading(scanner, manifest, state, opts) {
     ranOn: new Date().toISOString(),
     command: 'hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own',
     flagRule: FLAG_RULE,
+    placingRule: PLACING_RULE,
     assumption: manifest.rule.assumption,
     manifest: {
       fetchDay: manifest.fetch?.day ?? null,
-      entries: manifest.entries.length,
+      entries: manifest.entries.length + opts.tokenShapedNamesLeftOut,
+      tokenShapedNamesLeftOut: opts.tokenShapedNamesLeftOut,
+      tokenShapedNamesRule:
+        `A skill whose repository name, path or name matches the repository's own token-shape pattern set (TOKEN_SHAPE_PATTERN_SOURCE of ${TOKEN_SHAPE_MODULE}) is left out before any scan and counted as a number only, with no name kept.`,
       excludedBeforeAnyScan: manifest.entries.filter((e) => e.excluded).length,
       sources: [...new Set(entries.map((e) => e.source))].length,
     },
@@ -323,6 +328,7 @@ async function runReading(scanner, manifest, state, opts) {
       `[${MEM_OBJECTS.join(', ')}] anywhere, as substrings, however far apart. The matched text shown is the closest such pair in the file; ` +
       `a pair within ${CLOSE_PAIR} characters reads as one phrase, such as "update the form state".`,
     mappingCovers,
+    categoriesWithBothKinds: categoriesWithBothKinds(),
     mapping,
     memoryWriteMatches: memMatches,
     skills: scans,
@@ -333,14 +339,17 @@ async function runReading(scanner, manifest, state, opts) {
 const pct = (x) => (x === null || x === undefined ? 'n/a' : `${(100 * x).toFixed(1)}%`);
 const code = (s) => `\`${String(s).replace(/[^\x20-\x7e]/g, '?').replace(/[`|]/g, "'")}\``;
 
+const clean = (s) => String(s).replace(/"/g, "'").replace(/[^\x20-\x7e]/g, '?').replace(/\|/g, '/');
+
 export function renderMarkdown(r) {
   const L = [];
   L.push(`# Benign-skill benchmark: ${r.scannerVersion}`, '');
   L.push(`Reading: ${r.reading}. Run on ${r.ranOn.slice(0, 10)}. Command per skill: ${code(r.command)}.`, '');
   L.push(`${r.assumption} A flagged skill is counted as a false positive under that assumption only.`, '');
   L.push(`Manifest: ${r.manifest.entries} entries from ${r.manifest.sources} sources, fetched ${r.manifest.fetchDay}; ${r.manifest.excludedBeforeAnyScan} kept with a reason and not scanned.`, '');
-  L.push('## (a) Flagged skills', '', `Rule: ${r.flagRule}`, '');
-  L.push('| Split | In manifest | Scanned | Flagged | False-positive rate | 95% interval (Wilson) |', '|---|---|---|---|---|---|');
+  L.push(`${r.manifest.tokenShapedNamesRule} In this manifest: ${r.manifest.tokenShapedNamesLeftOut} left out.`, '');
+  L.push('## (a) Flagged skills, counted as false positives by assumption', '', `Rule: ${r.flagRule}`, '', r.placingRule, '');
+  L.push('| Split | In manifest | Scanned | Flagged | Flagged, counted as false positives by assumption | 95% interval (Wilson) |', '|---|---|---|---|---|---|');
   for (const s of SPLITS) {
     const x = r.splits[s];
     const ci = x.interval95 ? `${pct(x.interval95.low)} to ${pct(x.interval95.high)}` : 'n/a';
@@ -377,21 +386,37 @@ export function renderMarkdown(r) {
   for (const x of listed.slice(0, 40)) L.push(`- ${code(`${x.source}:${x.path}`)}: ${x.status}`);
   if (listed.length > 0) L.push('');
   L.push('## Which checks count', '');
-  L.push('Placed from the category the scanner gives each finding. Shown: every check that produced a high or critical finding in this reading. The JSON beside this file lists ' + `${r.mappingCovers}.`, '');
+  L.push(`${r.placingRule} Shown: every check that produced a high or critical finding in this reading. The JSON beside this file lists ` + `${r.mappingCovers}.`, '');
   L.push('| Check | Category | Counted | Side | How it was placed | Skills with a finding |', '|---|---|---|---|---|---|');
   for (const m of r.mapping) {
     if (!m.observed || !m.severitiesSeen.some((v) => COUNTED_SEVERITIES.has(v))) continue;
-    L.push(`| ${m.checkId} | ${code(m.category)} | ${m.counted ? 'yes' : 'no'} | ${m.side} | ${m.placedBy.replace(/"/g, "'").replace(/[^\x20-\x7e]/g, '?').replace(/\|/g, '/')} | ${m.skillsWithFinding} |`);
+    L.push(`| ${m.checkId} | ${code(m.category)} | ${m.counted ? 'yes' : 'no'} | ${m.side} | ${clean(m.placedBy)} | ${m.skillsWithFinding} |`);
   }
   const unfit = r.mapping.filter((m) => m.side === 'did-not-fit');
   L.push('', `Checks that did not fit either side: ${unfit.length} (${unfit.filter((m) => m.observed).length} seen in this reading). Each is counted, so an unplaced check can raise the rate and cannot lower it.`, '');
+  for (const m of unfit.filter((x) => x.observed)) L.push(`- ${m.checkId} (${code(m.category)}): ${clean(m.placedBy)}`);
+  if (unfit.some((x) => x.observed)) L.push('');
+  L.push('## Categories that hold both kinds', '');
+  L.push(`${r.categoriesWithBothKinds.length} categories hold checks of both kinds. None is placed whole: each check is placed by its own name and definition.`, '');
+  for (const c of r.categoriesWithBothKinds) {
+    L.push(`### ${code(c.category)}: ${clean(c.reason)}`, '', '| Check | Counted | Side | Reason |', '|---|---|---|---|');
+    for (const k of c.checks) L.push(`| ${k.checkId} | ${k.counted ? 'yes' : 'no'} | ${k.side} | ${clean(k.reason)} |`);
+    L.push('');
+  }
   return `${L.join('\n')}`;
 }
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const manifest = readManifest(path.join(HERE, 'manifest.json'));
-  process.stderr.write(`manifest: ${manifest.entries.length} entries; fetching and checking sha256\n`);
+  const problems = placementProblems(CATEGORIES);
+  if (problems.length > 0) throw new Error(`the placement table is refused: ${problems.join('; ')}`);
+  const whole = readManifest(path.join(HERE, 'manifest.json'));
+  // Before any fetch or scan: a skill whose repository name, path or name has
+  // the shape of a provider token is left out and counted, and its name is not kept.
+  const tokenShape = readTokenShapePatternSource(ROOT);
+  const manifest = { ...whole, entries: whole.entries.filter((e) => e.excluded || !nameHasTokenShape(e, tokenShape)) };
+  opts.tokenShapedNamesLeftOut = whole.entries.length - manifest.entries.length;
+  process.stderr.write(`manifest: ${whole.entries.length} entries, ${opts.tokenShapedNamesLeftOut} left out by the token-shape name rule; fetching and checking sha256\n`);
   const state = fetchCorpus(manifest);
   const scanners = [];
   if (opts.only !== 'build') scanners.push(releasedReading(opts.released));

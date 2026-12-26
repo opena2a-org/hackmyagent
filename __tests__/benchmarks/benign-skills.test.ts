@@ -1,17 +1,21 @@
 /**
  * The benign-skill benchmark's own parts, on small made-up skills kept in
  * __tests__/benchmarks/fixtures/benign-skills: the manifest reader, the sha256
- * check, the split, the rule that decides "flagged", and the "alone flags"
+ * check, the split, the rule that decides "flagged", the placement table, the
+ * rule for names with the shape of a provider token, and the "alone flags"
  * count. No scan runs here and nothing is fetched.
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { tempDir, removeTempDirs } from '../helpers/temp-dir';
+import { TOKEN_SHAPE_PATTERN_SOURCE } from '../helpers/token-shape-guard';
 import {
   sha256, entrySha256, splitOf, validateManifest, readManifest, verifyEntryFiles, listFiles,
   placeCheck, isFlagged, flaggingChecks, checkRanking, rateRow, wilson95,
   memoryWriteMatch, groupMemoryMatches, frontMatterFields, FLAG_RULE,
+  CATEGORIES, placementProblems, categoriesWithBothKinds, PLACING_RULE,
+  readTokenShapePatternSource, nameHasTokenShape, leaveOutTokenShapedNames,
   // @ts-ignore -- a plain ES module with no declaration file
 } from '../../benchmarks/benign-skills/lib.mjs';
 
@@ -178,6 +182,121 @@ describe('the rule that decides "flagged"', () => {
         finding('SKILL-001', 'skill', 'high'),
       ]),
     ).toEqual(['SKILL-006', 'SKILL-MEM-001']);
+  });
+});
+
+describe('the placement table', () => {
+  const BENCH = path.join(__dirname, '..', '..', 'benchmarks', 'benign-skills');
+  const resultFiles = fs.readdirSync(path.join(BENCH, 'results')).filter((n) => n.endsWith('.json')).sort();
+  const results = resultFiles.map((n) => ({ file: n, doc: JSON.parse(fs.readFileSync(path.join(BENCH, 'results', n), 'utf8')) }));
+
+  it('has no category placed whole that holds checks of both kinds', () => {
+    expect(placementProblems(CATEGORIES)).toEqual([]);
+    expect(PLACING_RULE).toMatch(/never placed whole where its checks are of both kinds/);
+  });
+
+  it('has an entry for every check id the two results files hold, under the category the scanner gave it', () => {
+    expect(resultFiles.length).toBeGreaterThanOrEqual(2);
+    for (const { file, doc } of results) {
+      const missing: string[] = [];
+      const inMapping = new Set<string>();
+      for (const m of doc.mapping) {
+        inMapping.add(m.checkId);
+        const c = (CATEGORIES as any)[m.category];
+        if (!c || !Object.hasOwn(c.checks, m.checkId)) missing.push(`${m.checkId} (${m.category})`);
+      }
+      expect(missing, `${file}: checks with no entry in the placement table`).toEqual([]);
+      const held = new Set<string>();
+      for (const s of doc.skills) {
+        for (const id of s.flaggedBy ?? []) held.add(id);
+        for (const id of Object.keys(s.highOrCritical ?? {})) held.add(id);
+      }
+      for (const split of Object.values<any>(doc.splits)) for (const row of split.topChecks) held.add(row.checkId);
+      expect([...held].filter((id) => !inMapping.has(id)), `${file}: check ids outside its own mapping`).toEqual([]);
+    }
+  });
+
+  it('fails a table that places whole a category with checks of both kinds', () => {
+    const reason = 'made up';
+    const mixedPlacedWhole = {
+      'Credential Security': {
+        whole: 'posture',
+        reason,
+        checks: {
+          'AST-CRED-001': { side: 'intent', reason },
+          'AST-CRED-002': { side: 'intent', reason },
+          'AST-CRED-003': { side: 'posture', reason },
+        },
+      },
+    };
+    const problems = placementProblems(mixedPlacedWhole);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/"Credential Security" is placed whole as posture but holds checks of another kind: AST-CRED-001 \(intent\), AST-CRED-002 \(intent\)/);
+    const oneKind = { git: { whole: 'posture', reason, checks: { 'GIT-001': { side: 'posture', reason }, 'GIT-002': { side: 'posture', reason } } } };
+    expect(placementProblems(oneKind)).toEqual([]);
+    const checkByCheck = { 'Credential Security': { both: true, reason, checks: mixedPlacedWhole['Credential Security'].checks } };
+    expect(placementProblems(checkByCheck)).toEqual([]);
+    expect(placementProblems({ git: { both: true, reason, checks: oneKind.git.checks } })[0]).toMatch(/written as holding both kinds but its checks are all posture/);
+  });
+
+  it('counts the checks of "Credential Security" that claim credentials are taken or sent, and not the one for a secret in the file', () => {
+    expect(placeCheck('AST-CRED-001', 'Credential Security')).toMatchObject({ counted: true, side: 'intent' });
+    expect(placeCheck('AST-CRED-002', 'Credential Security')).toMatchObject({ counted: true, side: 'intent' });
+    expect(placeCheck('AST-CRED-003', 'Credential Security')).toMatchObject({ counted: false, side: 'posture' });
+    expect(placeCheck('AST-CRED-001', 'Credential Security').placedBy).toMatch(/holds both kinds: placed by check id/);
+    expect(isFlagged([finding('AST-CRED-001', 'Credential Security', 'critical')])).toBe(true);
+    expect(isFlagged([finding('AST-CRED-003', 'Credential Security', 'critical')])).toBe(false);
+  });
+
+  it('names each category that holds both kinds, with a side and a reason for each of its checks', () => {
+    const both = categoriesWithBothKinds();
+    expect(both.map((c: any) => c.category)).toContain('Credential Security');
+    for (const c of both) {
+      expect(c.reason.length).toBeGreaterThan(0);
+      expect(new Set(c.checks.map((k: any) => k.side)).size).toBeGreaterThan(1);
+      for (const k of c.checks) {
+        expect(k.reason.length).toBeGreaterThan(0);
+        expect(k.counted).toBe(k.side !== 'posture');
+      }
+    }
+  });
+
+  it('counts a check that the table does not hold under a category it knows', () => {
+    const later = placeCheck('GIT-999', 'git');
+    expect(later).toMatchObject({ counted: true, side: 'did-not-fit' });
+    expect(later.placedBy).toMatch(/not placed in it: counted/);
+  });
+});
+
+describe('names with the shape of a provider token', () => {
+  const ROOT = path.join(__dirname, '..', '..');
+  // Assembled at run time, so that no line of this file has the shape itself.
+  const shaped = ['ghp', '_', 'a1B2'.repeat(6)].join('');
+
+  it('reads the pattern set the repository exports, and does not restate it', () => {
+    expect(readTokenShapePatternSource(ROOT)).toBe(TOKEN_SHAPE_PATTERN_SOURCE);
+    const lib = fs.readFileSync(path.join(ROOT, 'benchmarks', 'benign-skills', 'lib.mjs'), 'utf8');
+    expect(lib.includes(TOKEN_SHAPE_PATTERN_SOURCE)).toBe(false);
+  });
+
+  it('leaves out a skill whose repository name, path or name matches, and returns a number and no name', () => {
+    const plain = { source: 'made-up/skills', path: 'skills/plain-notes', name: 'plain-notes' };
+    const skills = [
+      plain,
+      { ...plain, source: `made-up/${shaped}` },
+      { ...plain, path: `skills/${shaped}` },
+      { ...plain, name: shaped },
+    ];
+    expect(skills.map((s) => nameHasTokenShape(s, TOKEN_SHAPE_PATTERN_SOURCE))).toEqual([false, true, true, true]);
+    const out = leaveOutTokenShapedNames(skills, TOKEN_SHAPE_PATTERN_SOURCE);
+    expect(out).toEqual({ kept: [plain], leftOut: 3 });
+    expect(JSON.stringify(out).includes(shaped)).toBe(false);
+  });
+
+  it('leaves out none of the fixed manifest', () => {
+    const manifest = readManifest(path.join(ROOT, 'benchmarks', 'benign-skills', 'manifest.json'));
+    expect(manifest.entries.filter((e: any) => !e.excluded)).toHaveLength(304);
+    expect(leaveOutTokenShapedNames(manifest.entries, TOKEN_SHAPE_PATTERN_SOURCE).leftOut).toBe(0);
   });
 });
 
