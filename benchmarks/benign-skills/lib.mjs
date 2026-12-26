@@ -1,5 +1,6 @@
 // Shared, side-effect-free parts of the benign-skill benchmark: the manifest
-// reader, the sha256 check, the split, the one rule that decides "flagged", the
+// reader, the check of an outside-given repository name and commit id, the
+// sha256 check, the split, the one rule that decides "flagged", the
 // rule that leaves out a name with the shape of a provider token, the counts by
 // severity, the table by check with its "alone flags" count, the interval, and
 // the SKILL-MEM-001 phrase grouping.
@@ -11,7 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 
-export const MANIFEST_VERSION = 1;
+export const MANIFEST_VERSION = 2;
 export const SPLITS = ['dev', 'held-out'];
 
 /** The name of the figure, in full wherever it is printed. */
@@ -34,13 +35,76 @@ export function sha256(data) {
 }
 
 // ---------------------------------------------------------------------------
+// Repository names and commit ids given from outside
+// ---------------------------------------------------------------------------
+
+/** The longest owner or name part taken: two parts, a commit id and an ending still fit in one file name. */
+export const MAX_NAME_PART = 100;
+
+const shown = (v) => (typeof v === 'string' ? JSON.stringify(v.length > 60 ? `${v.slice(0, 60)}...` : v) : typeof v);
+
+/**
+ * The two parts of a repository name that came from outside (an API answer or
+ * a manifest file). It is exactly owner/name, each part 1 to MAX_NAME_PART
+ * letters, digits, '.', '_' or '-', and neither part is '.' or '..'. Anything
+ * else throws. Every path and URL below is built from what this returns.
+ */
+export function checkedRepository(source) {
+  const parts = typeof source === 'string' ? source.split('/') : [];
+  const good = parts.length === 2 && parts.every((p) => /^[A-Za-z0-9._-]+$/.test(p) && p.length <= MAX_NAME_PART && p !== '.' && p !== '..');
+  if (!good) throw new Error(`repository name ${shown(source)} is not owner/name`);
+  return { owner: parts[0], name: parts[1] };
+}
+
+/** A commit id that came from outside: 40 lower-case hex characters, or an error. */
+export function checkedCommit(commit) {
+  if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/.test(commit)) throw new Error(`commit id ${shown(commit)} is not 40 hex characters`);
+  return commit;
+}
+
+/** The one name a repository has on disk: one path part, never a separator. */
+export function repositoryFileName(source) {
+  const { owner, name } = checkedRepository(source);
+  return `${owner}__${name}`;
+}
+
+/** Where the archive of a repository at a commit is fetched from. */
+export function archiveUrl(source, commit) {
+  const { owner, name } = checkedRepository(source);
+  return `https://codeload.github.com/${owner}/${name}/tar.gz/${checkedCommit(commit)}`;
+}
+
+/** Where the API gives the commit id of a repository's default branch. */
+export function headCommitUrl(source) {
+  const { owner, name } = checkedRepository(source);
+  return `https://api.github.com/repos/${owner}/${name}/commits/HEAD`;
+}
+
+/**
+ * The archive of a repository at a commit, kept in `dir`: the one there, or
+ * the one `get(url, file)` writes. `get` returns null, or the reason it could
+ * not. The name and the commit id are checked before `get` is called.
+ */
+export function fetchArchive(dir, source, commit, get) {
+  const url = archiveUrl(source, commit);
+  const archive = path.join(dir, `${repositoryFileName(source)}-${checkedCommit(commit)}.tar.gz`);
+  if (fs.existsSync(archive)) return { archive, reason: null };
+  return { archive, reason: get(url, archive) };
+}
+
+// ---------------------------------------------------------------------------
 // Manifest
 // ---------------------------------------------------------------------------
 
-/** sha256 of an entry: its identity and every file's path and sha256. The split is read from it. */
-export function entrySha256(entry) {
-  const lines = [entry.source, entry.path, entry.version];
-  for (const f of [...entry.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+/**
+ * sha256 of a skill: its source, path and commit id, and the path and sha256
+ * of every file in it. It pins the skill's content, and the split is read from
+ * it. `files` are the computed ones of a fetched skill: the manifest keeps
+ * this digest and no list of files.
+ */
+export function entrySha256({ source, path: skillPath, version, files }) {
+  const lines = [source, skillPath, version];
+  for (const f of [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     lines.push(`${f.path}\t${f.sha256}`);
   }
   return sha256(lines.join('\n'));
@@ -53,51 +117,83 @@ export function splitOf(entrySha) {
 
 const SHA_RE = /^[0-9a-f]{64}$/;
 
+// No control character: a tab or a line break in a path would let two
+// different lists of files give the same lines to entrySha256.
 function safeRelative(p) {
   if (typeof p !== 'string' || p.length === 0) return false;
-  if (p.includes('\0') || p.includes('\\')) return false;
+  if (/[\x00-\x1f\x7f\\]/.test(p)) return false;
   if (path.posix.isAbsolute(p)) return false;
   return p.split('/').every((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
 }
 
 /**
- * Validate a parsed manifest and return it. Throws an Error that names the
- * first entry and field at fault. A manifest is refused, never repaired.
+ * An entry with its digest and its split, from the files of the skill. A file
+ * path that a run would not write or would refuse is refused here too, so that
+ * no manifest pins a skill that can never match.
+ */
+export function pinnedEntry(entry, files) {
+  for (const f of files) {
+    if (!safeRelative(f.path)) throw new Error(`${entry.source}:${entry.path}: ${JSON.stringify(f.path)} is not a relative path inside the skill`);
+  }
+  const digest = entrySha256({ ...entry, files });
+  return { ...entry, entrySha256: digest, split: splitOf(digest) };
+}
+
+/** What every entry of one source shares. An entry file states each once, at its top. */
+const SOURCE_FIELDS = ['source', 'version', 'rankingCount', 'rankingCountIs'];
+const ENTRY_FIELDS = [...SOURCE_FIELDS, 'name', 'path', 'license', 'entrySha256', 'split', 'excluded'];
+
+const manifestFault = (msg) => {
+  throw new Error(`manifest: ${msg}`);
+};
+
+function checkVersion(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) manifestFault('not an object');
+  if (m.manifestVersion === 1) {
+    manifestFault(`manifestVersion 1 lists every file of a skill and is no longer read; manifestVersion must be ${MANIFEST_VERSION}: write the manifest again with build-manifest.mjs`);
+  }
+  if (m.manifestVersion !== MANIFEST_VERSION) manifestFault(`manifestVersion must be ${MANIFEST_VERSION}`);
+}
+
+/**
+ * Validate a manifest, as readManifest gives it (every entry with the facts of
+ * its source), and return it. Throws an Error that names the first entry and
+ * field at fault. A manifest is refused, never repaired.
  */
 export function validateManifest(m) {
-  const fail = (msg) => {
-    throw new Error(`manifest: ${msg}`);
-  };
-  if (!m || typeof m !== 'object' || Array.isArray(m)) fail('not an object');
-  if (m.manifestVersion !== MANIFEST_VERSION) fail(`manifestVersion must be ${MANIFEST_VERSION}`);
+  const fail = manifestFault;
+  checkVersion(m);
   if (!m.rule || typeof m.rule !== 'object') fail('the selection rule is missing');
   for (const k of ['writtenBeforeFetch', 'sources', 'ranking', 'split']) {
     if (m.rule[k] === undefined) fail(`rule.${k} is missing`);
   }
   if (!Array.isArray(m.entries)) fail('entries is not an array');
   const seen = new Set();
+  const facts = new Map();
   m.entries.forEach((e, i) => {
     const at = `entry ${i} (${e && e.source}:${e && e.path})`;
-    for (const k of ['source', 'name', 'path', 'version', 'url', 'license', 'entrySha256', 'split']) {
+    if (!e || typeof e !== 'object') fail(`${at}: not an object`);
+    for (const k of ['source', 'name', 'path', 'version', 'rankingCountIs', 'license', 'entrySha256', 'split']) {
       if (typeof e[k] !== 'string' || e[k].length === 0) fail(`${at}: ${k} is missing`);
     }
-    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(e.source)) fail(`${at}: source is not owner/name`);
+    for (const k of Object.keys(e)) if (!ENTRY_FIELDS.includes(k)) fail(`${at}: ${k} is not a field of an entry`);
+    try {
+      checkedRepository(e.source);
+      checkedCommit(e.version);
+    } catch (err) {
+      fail(`${at}: ${err.message}`);
+    }
     if (e.path !== '.' && !safeRelative(e.path)) fail(`${at}: path is not a relative path inside the source`);
     if (typeof e.rankingCount !== 'number' || !Number.isFinite(e.rankingCount)) fail(`${at}: rankingCount is not a number`);
-    if (!Array.isArray(e.files) || e.files.length === 0) fail(`${at}: files is empty`);
-    const paths = new Set();
-    for (const f of e.files) {
-      if (!f || !safeRelative(f.path)) fail(`${at}: a file path is not a relative path inside the skill`);
-      if (!SHA_RE.test(f.sha256 || '')) fail(`${at}: ${f.path}: sha256 is not 64 hex characters`);
-      if (paths.has(f.path)) fail(`${at}: ${f.path} is listed twice`);
-      paths.add(f.path);
-    }
-    if (entrySha256(e) !== e.entrySha256) fail(`${at}: entrySha256 does not match the entry`);
+    if (!SHA_RE.test(e.entrySha256)) fail(`${at}: entrySha256 is not 64 hex characters`);
     if (!SPLITS.includes(e.split)) fail(`${at}: split is not dev or held-out`);
     if (splitOf(e.entrySha256) !== e.split) fail(`${at}: split does not follow from entrySha256`);
     if (e.excluded !== undefined && (typeof e.excluded !== 'string' || e.excluded.length === 0)) {
       fail(`${at}: excluded must carry its reason`);
     }
+    const first = facts.get(e.source) ?? e;
+    facts.set(e.source, first);
+    for (const k of SOURCE_FIELDS) if (e[k] !== first[k]) fail(`${at}: ${k} is not that of the source's other entries`);
     const key = `${e.source}\n${e.path}`;
     if (seen.has(key)) fail(`${at}: listed twice`);
     seen.add(key);
@@ -108,8 +204,10 @@ export function validateManifest(m) {
 /**
  * Read manifest.json. Its head holds the rule; its entries are either in the
  * file itself or, when the head has `entryFiles`, in those files beside it,
- * in that order (one file per source, so that no file is too large to read
- * in one piece). A part must sit in the manifest's own folder tree.
+ * in that order, one file per source. An entry file states the source, the
+ * commit id, the ranking count and the usual licence once, at its top; the
+ * entries returned each carry them. A part must sit in the manifest's own
+ * folder tree.
  */
 export function readManifest(file) {
   const read = (f) => {
@@ -120,20 +218,23 @@ export function readManifest(file) {
     }
   };
   const parsed = read(file);
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.entryFiles !== undefined) {
-    if (parsed.entries !== undefined) throw new Error('manifest: entries and entryFiles are both present');
-    if (!Array.isArray(parsed.entryFiles)) throw new Error('manifest: entryFiles is not an array');
-    const entries = [];
-    for (const rel of parsed.entryFiles) {
-      if (!safeRelative(rel)) throw new Error(`manifest: entryFiles: ${JSON.stringify(rel)} is not a relative path beside the manifest`);
-      const part = read(path.join(path.dirname(file), ...rel.split('/')));
-      if (!part || !Array.isArray(part.entries)) throw new Error(`manifest: ${rel}: entries is not an array`);
-      entries.push(...part.entries);
+  checkVersion(parsed);
+  if (parsed.entryFiles === undefined) return validateManifest(parsed);
+  if (parsed.entries !== undefined) manifestFault('entries and entryFiles are both present');
+  if (!Array.isArray(parsed.entryFiles)) manifestFault('entryFiles is not an array');
+  const entries = [];
+  for (const rel of parsed.entryFiles) {
+    if (!safeRelative(rel)) manifestFault(`entryFiles: ${JSON.stringify(rel)} is not a relative path beside the manifest`);
+    const part = read(path.join(path.dirname(file), ...rel.split('/')));
+    if (!part || !Array.isArray(part.entries)) manifestFault(`${rel}: entries is not an array`);
+    const { entries: own, commit, ...top } = part;
+    for (const e of own) {
+      for (const k of [...SOURCE_FIELDS, 'commit']) if (e && e[k] !== undefined) manifestFault(`${rel}: ${k} is stated in an entry; it is stated once, at the top of the file`);
+      entries.push({ ...top, version: commit, ...e });
     }
-    const { entryFiles, ...head } = parsed;
-    return validateManifest({ ...head, entries });
   }
-  return validateManifest(parsed);
+  const { entryFiles, ...head } = parsed;
+  return validateManifest({ ...head, entries });
 }
 
 /** JSON text with objects and arrays opened line by line down to `depth`, and written on one line below it. */
@@ -150,10 +251,19 @@ export function jsonLines(value, depth, level = 0) {
   return `{\n${keys.map((k) => `${pad}${JSON.stringify(k)}: ${jsonLines(value[k], depth, level + 1)}`).join(',\n')}\n${end}}`;
 }
 
+/** The licence most entries state (the first of them on a tie): the one an entry file states at its top. */
+function usualLicense(entries) {
+  const n = new Map();
+  for (const e of entries) n.set(e.license, (n.get(e.license) ?? 0) + 1);
+  return [...n].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+}
+
 /**
  * Write a manifest as its head (manifest.json) and one file of entries per
- * source under manifest/, in the order the sources first appear. Returns the
- * paths written, relative to the manifest's folder.
+ * source under manifest/, in the order the sources first appear. What the
+ * entries of a source share is written once, at the top of its file; an entry
+ * states a licence only when it is not the one at the top. Returns the paths
+ * written, relative to the manifest's folder.
  */
 export function writeManifest(file, manifest) {
   validateManifest(manifest);
@@ -170,8 +280,25 @@ export function writeManifest(file, manifest) {
   let n = 0;
   for (const [source, own] of bySource) {
     n += 1;
-    const rel = `manifest/${String(n).padStart(2, '0')}-${source.replace('/', '__')}.json`;
-    fs.writeFileSync(path.join(dir, ...rel.split('/')), `${jsonLines({ source, entries: own }, 4)}\n`);
+    const rel = `manifest/${String(n).padStart(2, '0')}-${repositoryFileName(source)}.json`;
+    const { version, rankingCount, rankingCountIs } = own[0];
+    const license = usualLicense(own);
+    const part = {
+      source,
+      commit: version,
+      rankingCount,
+      rankingCountIs,
+      license,
+      entries: own.map((e) => ({
+        name: e.name,
+        path: e.path,
+        license: e.license === license ? undefined : e.license,
+        entrySha256: e.entrySha256,
+        split: e.split,
+        excluded: e.excluded,
+      })),
+    };
+    fs.writeFileSync(path.join(dir, ...rel.split('/')), `${jsonLines(part, 2)}\n`);
     entryFiles.push(rel);
   }
   fs.writeFileSync(file, `${JSON.stringify({ ...head, entryFiles }, null, 1)}\n`);
@@ -199,26 +326,49 @@ export function listFiles(dir) {
 }
 
 /**
- * Compare a fetched skill folder with its manifest entry. `ok` is true only
- * when every listed file is present with its sha256 and nothing else is there.
- * A skill that is not ok is reported and is not scanned.
+ * Compare a fetched skill folder with its manifest entry: the files' paths and
+ * sha256 values are computed and must give the entry's entrySha256. A changed,
+ * an added or a removed file, or a link, gives `ok: false`: the skill is
+ * reported and is not scanned.
+ *
+ * `files` is the computed list. The digest alone does not say which file
+ * differs, so `knownFiles`, a list kept from an earlier fetch that matched,
+ * may be given: it is used only when it gives the entry's digest itself, and
+ * then `problems` names exactly the files that differ (`compared: true`).
+ * Without it `problems` is every file as fetched.
  */
-export function verifyEntryFiles(dir, entry) {
-  const problems = [];
+export function verifyEntryFiles(dir, entry, knownFiles = null) {
   const { files: present, links } = listFiles(dir);
-  const listed = new Map(entry.files.map((f) => [f.path, f.sha256]));
-  for (const [p, want] of listed) {
-    const abs = path.join(dir, ...p.split('/'));
-    if (!present.includes(p)) {
-      problems.push({ path: p, problem: 'missing' });
-      continue;
+  const files = present.map((p) => ({ path: p, sha256: sha256(fs.readFileSync(path.join(dir, ...p.split('/')))) }));
+  const gives = (list) => list.every((f) => f && safeRelative(f.path) && SHA_RE.test(f.sha256)) && entrySha256({ ...entry, files: list }) === entry.entrySha256;
+  if (links.length === 0 && gives(files)) return { ok: true, problems: [], files };
+  const problems = [];
+  const compared = Array.isArray(knownFiles) && gives(knownFiles);
+  if (compared) {
+    const listed = new Map(knownFiles.map((f) => [f.path, f.sha256]));
+    const got = new Map(files.map((f) => [f.path, f.sha256]));
+    for (const [p, want] of listed) {
+      if (!got.has(p)) problems.push({ path: p, problem: 'missing' });
+      else if (got.get(p) !== want) problems.push({ path: p, problem: 'sha256 differs', expected: want, actual: got.get(p) });
     }
-    const got = sha256(fs.readFileSync(abs));
-    if (got !== want) problems.push({ path: p, problem: 'sha256 differs', expected: want, actual: got });
+    for (const p of present) if (!listed.has(p)) problems.push({ path: p, problem: 'not in the manifest' });
+  } else {
+    for (const f of files) problems.push({ path: f.path, problem: 'as fetched', actual: f.sha256 });
   }
-  for (const p of present) if (!listed.has(p)) problems.push({ path: p, problem: 'not in the manifest' });
   for (const p of links) problems.push({ path: p, problem: 'is a link' });
-  return { ok: problems.length === 0, problems };
+  return { ok: false, compared, problems, files };
+}
+
+/** What a run says of a skill that verifyEntryFiles refused: the skill and the files that differ, or every file as fetched. */
+export function refusalMessage(entry, { compared, problems, files }) {
+  const line = (p) => `  ${JSON.stringify(p.path)}: ${p.problem}${p.actual ? `, sha256 ${p.actual}` : ''}`;
+  return [
+    `${entry.source}:${entry.path} is refused and not scanned: its files give ${entrySha256({ ...entry, files })}, the manifest has ${entry.entrySha256}`,
+    compared
+      ? 'the files that differ:'
+      : `no list of an earlier matching fetch is kept, so the files that differ cannot be told from the rest; the ${files.length} file(s) as fetched:`,
+    ...problems.map(line),
+  ].join('\n');
 }
 
 // ---------------------------------------------------------------------------

@@ -65,13 +65,19 @@ Each results file holds these tables, for dev and held-out:
 
 - `manifest.json` holds the sources and the ranking rule at its head, and
   names the files of its entries in `entryFiles`: one file per source under
-  `manifest/`, read as one manifest. An entry has its source, name, commit
-  id, the URL it was fetched from, the sha256 of every file, the licence as
-  the skill states it, and the star count the ranking used.
-  `build-manifest.mjs` is the script that made it.
-- Each entry is "dev" or "held-out", decided by the entry's sha256 alone. The
-  reader refuses an entry whose split or sha256 does not follow from its
-  files.
+  `manifest/`, read as one manifest. Such a file states once, at its top, what
+  its entries share: the source, the commit id, the star count the ranking
+  used and what that count is, and the licence most of its skills state. An
+  entry has its name, its path, its digest and its split, and its own licence
+  where that differs. The archive's URL is made from the source and the commit
+  id. `build-manifest.mjs` is the script that writes the manifest.
+- Each skill is pinned by one digest: the sha256 of the source, the path, the
+  commit id and the path and sha256 of every file. The files themselves are
+  not listed; a run computes the list from the fetched archive.
+  For a skill set aside for its size the digest is over its `SKILL.md` only.
+- Each entry is "dev" or "held-out", decided by its digest alone. The reader
+  refuses an entry whose split does not follow from it, and a manifest of the
+  earlier version, which listed every file.
 - The manifest is fixed: 326 entries, 304 of them scanned. To take an entry
   out, keep it and add `"excluded": "<the reason>"`: the reader refuses an
   excluded entry without a reason, and the command does not scan an excluded
@@ -82,8 +88,14 @@ Each results file holds these tables, for dev and held-out:
 The corpus is not in this repository and is not redistributed. The command
 fetches each source's archive again, by commit id, into `.cache/benign-skills/`
 at the repository root (ignored by git), one request at a time with a pause
-between, with no sign-in and no key. It checks every file's sha256. A skill
-with a file that differs is reported as changed upstream and is not scanned.
+between, with no sign-in and no key. A repository name that is not
+`owner/name` or a commit id of another shape is refused before it is used in a
+path or a URL. The command computes the sha256 of every file and compares the
+skill's digest with the manifest's. A skill with a changed, an added or a
+removed file is reported as changed upstream and is not scanned, with a
+message that names the skill. The message names the files that differ when an
+earlier run on the same machine fetched the skill as pinned, because that run
+kept the list in the cache; otherwise it prints every file as fetched.
 Fetched files are read and scanned as text: nothing fetched is executed or
 installed.
 
@@ -108,8 +120,8 @@ count in every results file. In the fixed manifest the count is 0.
 ## Tests
 
 `__tests__/benchmarks/benign-skills.test.ts` holds the manifest reader, the
-sha256 check, the rule, the counts by severity and the "alone flags" count on
-small made-up skills. It also makes a results set of its own from those
+check of names and commit ids given from outside, the digest check, the rule,
+the counts by severity and the "alone flags" count on small made-up skills. It also makes a results set of its own from those
 made-up skills and their fixed scan outcomes, through the writer the command
 uses, in a temporary folder: every figure of a Markdown table is the one in
 the results file beside it, the figures of a results file are the ones its

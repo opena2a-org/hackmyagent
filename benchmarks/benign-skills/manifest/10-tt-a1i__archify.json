@@ -1,118 +1,15 @@
 {
  "source": "tt-a1i/archify",
+ "commit": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
+ "rankingCount": 114176,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "none stated",
  "entries": [
-  {
-   "source": "tt-a1i/archify",
-   "name": "archify-review",
-   "path": ".agents/skills/archify-review",
-   "version": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "url": "https://codeload.github.com/tt-a1i/archify/tar.gz/61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "license": "none stated",
-   "rankingCount": 114176,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"8fee3d26c1f3d412cd1b59a7a707399f9824d4496a365efe7678f954e32ab291"}
-   ],
-   "entrySha256": "d2f9ea88c4a86c4d0db2a4e2a9b18f42661235efcf410ce7cf0c8fbce1e00646",
-   "split": "dev"
-  },
-  {
-   "source": "tt-a1i/archify",
-   "name": "archify-tuning",
-   "path": ".agents/skills/archify-tuning",
-   "version": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "url": "https://codeload.github.com/tt-a1i/archify/tar.gz/61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "license": "none stated",
-   "rankingCount": 114176,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"8d6e32e0d1793e8118945878c7c09e6e2804020726e345d95bd2bb622c7abae2"},
-    {"path":"references/experiment-design.md","sha256":"3cf10e1a04208b9d0e4ff6686c24af6a1d81a75fc08cc84e68c7bd9f4a580cd5"},
-    {"path":"references/trace-export.md","sha256":"9d3e903b01a724d45b8b0c36e54b9a2d401afbb229aac8a1f6e1d60b2cbde28b"},
-    {"path":"references/trace-signals.md","sha256":"105e85a71c5db994bec0954afea28c7b7219789b696c75d554bdd3617f9d1a50"},
-    {"path":"scripts/collect.mjs","sha256":"817a090f9a331b3e514a2eb0c9ec8c63320f5712103599fe4ec2f99b97002864"},
-    {"path":"scripts/lib.mjs","sha256":"e02bb27b09f80d9607a67d002bb52ff64a9668dafec719340c287abe7147b18e"},
-    {"path":"scripts/replay.mjs","sha256":"1332335421aab60538a7cc46996e2bce8ccaf090a5452373546204989a693b70"},
-    {"path":"scripts/round.mjs","sha256":"1d62cc0789a17a4dc650e754004cbc762a62c28827bc632d0c64d1913ce622e9"},
-    {"path":"scripts/shots.mjs","sha256":"e5d430834842c9ecbf1dc12b7f99b9f920ea358a07272897f5c6bb58a70b235e"}
-   ],
-   "entrySha256": "c3cb048181a00d434932cd7048bbea58a3d43e56e4d1d27bd91326c2da4c3bcd",
-   "split": "held-out"
-  },
-  {
-   "source": "tt-a1i/archify",
-   "name": "simplify-codebase",
-   "path": ".agents/skills/simplify-codebase",
-   "version": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "url": "https://codeload.github.com/tt-a1i/archify/tar.gz/61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "license": "LICENSE: MIT License",
-   "rankingCount": 114176,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"LICENSE","sha256":"fa5adbb22e6cbe08103f365a3418d1ede2490432e8d6c8769118f326b47dfc30"},
-    {"path":"SKILL.md","sha256":"22bde2ab929b077da49000fb5a2479ed3fd8cb74d4e6d904c01d65efafb936fa"},
-    {"path":"agents/openai.yaml","sha256":"8030ed170fdb45b11cc4680ed02268bf93e1fa236975738db69d84bb83e7508c"},
-    {"path":"references/boundaries-and-lifecycle.md","sha256":"30011698b4af8be19e3dc6a43d06797626c302f81363cbd148cc23d7db77605f"},
-    {"path":"references/decision-records.md","sha256":"e14bbafae2ffadb83ac0bc38168fa25d92fe6d928775c453eda7fb6ea28ce95c"},
-    {"path":"references/execution-and-recovery.md","sha256":"01c4c2b9530e4e0a9cb6583d208ce92003dfe4323786c9a967c64f5d94e21afb"},
-    {"path":"references/integrating-findings.md","sha256":"3768d4ae9d548a4da3cd3800ba6e78769705ec88ff43c30bd12264bfa56355e7"},
-    {"path":"references/investigation.md","sha256":"d467afc5419fa51257dd05efa7180d7b1c98f5cede14985f3d65e1ed169d076a"}
-   ],
-   "entrySha256": "bfd1185fdbe1c3ae09fcb6a07ce6737a1f1d788015275f40de47c449f81f8811",
-   "split": "held-out"
-  },
-  {
-   "source": "tt-a1i/archify",
-   "name": "test-value",
-   "path": ".agents/skills/test-value",
-   "version": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "url": "https://codeload.github.com/tt-a1i/archify/tar.gz/61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "license": "LICENSE: MIT License",
-   "rankingCount": 114176,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"LICENSE","sha256":"5bcc5a1c8519a478d365ba4aca20441b94a3e716db48747379613c77a862c92b"},
-    {"path":"SKILL.md","sha256":"a260a8c79215bbfb5ee033f91cab77a049a3dcdceb1923497bca4987a22b4876"},
-    {"path":"agents/openai.yaml","sha256":"6eea9b5e5d25af57f8473312e15790c54623b5a1fe30aa1371144bcceeed5cb8"},
-    {"path":"references/audit.md","sha256":"808fbb3d2a9ac5dbea95055599154bb57283901b15aae18b7b7e2c7f94aca864"},
-    {"path":"references/decision-examples.md","sha256":"419f26a8f7f6e48b9a722fcbeb39cc31208c24132aa237a6a6e7bd3071d0d6d7"}
-   ],
-   "entrySha256": "8a68f612d7a235eeb71890b1fef9c9a5931edebbfb1a2cf5be9715b49edc2688",
-   "split": "dev"
-  },
-  {
-   "source": "tt-a1i/archify",
-   "name": "archify",
-   "path": "archify",
-   "version": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "url": "https://codeload.github.com/tt-a1i/archify/tar.gz/61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "license": "Apache-2.0",
-   "rankingCount": 114176,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"561dcb092a274c83dc6c9b09d4332436215676f467981154265223b36d22b254"}
-   ],
-   "entrySha256": "9f0ac034e99a3581cd2ad8c7ee02d2741744f982979a68923f5fda5c1c43bfbe",
-   "split": "dev",
-   "excluded": "over the size cap (789 files, 27609015 bytes): only SKILL.md is listed"
-  },
-  {
-   "source": "tt-a1i/archify",
-   "name": "archify-pr",
-   "path": "archify-pr",
-   "version": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "url": "https://codeload.github.com/tt-a1i/archify/tar.gz/61a8366a3cb50b2c6c69a0b9570adce324bcce15",
-   "license": "Apache-2.0",
-   "rankingCount": 114176,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"LICENSE","sha256":"cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"},
-    {"path":"SKILL.md","sha256":"b92809d462e06a3daa0ddb23aef431032ddd5597d150276b542a20ff0cd58335"},
-    {"path":"bin/archify-pr.mjs","sha256":"b2d5f6549373fa59a3ca4da98ef10d9a37c8761dd0f330dd4c20a6a573d88546"},
-    {"path":"references/pr-workflow.md","sha256":"1f32612fb9cc6fea0cfc23eb2193703c78e4de3f1b7c7849b0d6f3c4ce14f55d"}
-   ],
-   "entrySha256": "01d542fb7aaa853fc09b4fa0615fc8437adc9e6d73bdb8b5e662f1de3baf6151",
-   "split": "held-out"
-  }
+  {"name":"archify-review","path":".agents/skills/archify-review","entrySha256":"d2f9ea88c4a86c4d0db2a4e2a9b18f42661235efcf410ce7cf0c8fbce1e00646","split":"dev"},
+  {"name":"archify-tuning","path":".agents/skills/archify-tuning","entrySha256":"c3cb048181a00d434932cd7048bbea58a3d43e56e4d1d27bd91326c2da4c3bcd","split":"held-out"},
+  {"name":"simplify-codebase","path":".agents/skills/simplify-codebase","license":"LICENSE: MIT License","entrySha256":"bfd1185fdbe1c3ae09fcb6a07ce6737a1f1d788015275f40de47c449f81f8811","split":"held-out"},
+  {"name":"test-value","path":".agents/skills/test-value","license":"LICENSE: MIT License","entrySha256":"8a68f612d7a235eeb71890b1fef9c9a5931edebbfb1a2cf5be9715b49edc2688","split":"dev"},
+  {"name":"archify","path":"archify","license":"Apache-2.0","entrySha256":"9f0ac034e99a3581cd2ad8c7ee02d2741744f982979a68923f5fda5c1c43bfbe","split":"dev","excluded":"over the size cap (789 files, 27609015 bytes): only SKILL.md is in its sha256"},
+  {"name":"archify-pr","path":"archify-pr","license":"Apache-2.0","entrySha256":"01d542fb7aaa853fc09b4fa0615fc8437adc9e6d73bdb8b5e662f1de3baf6151","split":"held-out"}
  ]
 }

@@ -1,5 +1,5 @@
 {
- "manifestVersion": 1,
+ "manifestVersion": 2,
  "rule": {
   "writtenBeforeFetch": true,
   "sources": "Public registries and public repositories of agent skills. Registries first asked for: ClawHub (clawhub.ai), skills.sh and Smithery (smithery.ai). Repositories: the public GitHub repositories that carry the topic \"claude-skills\" or the topic \"agent-skills\", as the GitHub repository search API lists them. Each repository is one source. A source that cannot be reached without a key or a sign-in is named under fetch.notFetched and contributes nothing.",
@@ -31,92 +31,66 @@
   "candidates": [
    {
     "source": "morluto/rea",
-    "stars": 511053,
-    "commit": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
     "skillsFound": 8,
     "outcome": "taken: 8 skill(s)"
    },
    {
     "source": "DietrichGebert/ponytail",
-    "stars": 219826,
-    "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
     "skillsFound": 14,
     "outcome": "taken: 14 skill(s)"
    },
    {
     "source": "anthropics/skills",
-    "stars": 212314,
-    "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
     "skillsFound": 20,
     "outcome": "taken: 20 skill(s)"
    },
    {
     "source": "garrytan/gstack",
-    "stars": 145835,
-    "commit": "759ed4243758be37786b2d61ba9630a17188f624",
     "skillsFound": 1,
     "outcome": "taken: 0 skill(s)"
    },
    {
     "source": "Leonxlnx/taste-skill",
-    "stars": 133673,
-    "commit": "033b4aa63209158a6a8dd90c8a20bc2e782efbca",
     "skillsFound": 2,
     "outcome": "taken: 1 skill(s)"
    },
    {
     "source": "pbakaus/impeccable",
-    "stars": 131000,
-    "commit": "db524262c0fb5816e768eb54929d5ff7bcd0b143",
     "skillsFound": 26,
     "outcome": "taken: 24 skill(s)"
    },
    {
     "source": "addyosmani/agent-skills",
-    "stars": 126786,
-    "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
     "skillsFound": 26,
     "outcome": "taken: 26 skill(s)"
    },
    {
     "source": "paperclipai/paperclip",
-    "stars": 124439,
-    "commit": "02addd8598d34401ba0189cb210de657222c7361",
     "skillsFound": 89,
     "outcome": "taken: 60 skill(s)"
    },
    {
     "source": "thedotmack/claude-mem",
-    "stars": 124172,
-    "commit": "f84429dbf537040e98ea6d906b67a925ec8e444c",
     "skillsFound": 56,
     "outcome": "taken: 52 skill(s)"
    },
    {
     "source": "tt-a1i/archify",
-    "stars": 114176,
-    "commit": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
     "skillsFound": 6,
     "outcome": "taken: 5 skill(s)"
    },
    {
     "source": "heygen-com/hyperframes",
-    "stars": 114008,
-    "commit": "bef78779a8007a5b77ef89f8686b2cc2897f593e",
     "skillsFound": 30,
     "outcome": "taken: 24 skill(s)"
    },
    {
     "source": "nexu-io/open-design",
-    "stars": 113570,
-    "commit": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
     "skillsFound": 562,
     "outcome": "taken: 60 skill(s)"
    },
    {
     "source": "KnowifyLab/Understand-Anything",
-    "stars": 97695,
-    "commit": "865ea118445ac0455f96ad2b2af037663e428c1b",
     "skillsFound": 10,
     "outcome": "taken: 10 skill(s)"
    }

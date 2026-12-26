@@ -1,149 +1,17 @@
 {
  "source": "morluto/rea",
+ "commit": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
+ "rankingCount": 511053,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "none stated",
  "entries": [
-  {
-   "source": "morluto/rea",
-   "name": "rea-analysis-optimization",
-   "path": ".agents/skills/rea-analysis-optimization",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"554817f8535aba08f642b0ee3e8bc81bc3046cf82c2afb9fd1ce85a7fd07b471"},
-    {"path":"agents/openai.yaml","sha256":"56b9f54df5f01eb8a0ebd0eadb33f565519737494849ad188865f9f595a03da3"},
-    {"path":"references/kuna-case-study.md","sha256":"69af48780802f81033b0332274a9caf36e8b2125d6e5ade4b55002e469a39a2a"}
-   ],
-   "entrySha256": "2a765b10416c57e7eee7be37f76f5e1eb0e8734f6a709e0376a0a458b1e4040c",
-   "split": "held-out"
-  },
-  {
-   "source": "morluto/rea",
-   "name": "rea-artifact-format",
-   "path": ".agents/skills/rea-artifact-format",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"c2a7cb430852cf8c8e5b17df8e325efd51cc2a3ca2b9bfbfac783cf4163835c0"},
-    {"path":"agents/openai.yaml","sha256":"4e46702df23a7b7fa16a8516d50b32bf71dbac3d64e4a07d00a57d70f1f258c5"}
-   ],
-   "entrySha256": "6117c4b1b3d98bd056ab33544c281987b6f9bf95f2cabd752b1e29752cdc895c",
-   "split": "dev"
-  },
-  {
-   "source": "morluto/rea",
-   "name": "rea-bug-fix",
-   "path": ".agents/skills/rea-bug-fix",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"c3c14a12277840f2be0d4bd20dfc134bf03a5ea379fa75a2bf15a650cef4e407"},
-    {"path":"agents/openai.yaml","sha256":"5dcfd5041d63104ec76216112d521ab7739794e5c2683322c97ba15ccfab2784"}
-   ],
-   "entrySha256": "5d86f89dac066c57bfafb92b580f45ad1772c45d832ed18b48caf368d8e44adf",
-   "split": "dev"
-  },
-  {
-   "source": "morluto/rea",
-   "name": "rea-changelog-update",
-   "path": ".agents/skills/rea-changelog-update",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"b8f37b542147ebdfcb78cd5c98dc3d0a68aed30f242345cf48e707ffaa5be64e"}
-   ],
-   "entrySha256": "5ff3ac1c8806fe1d71c6b0abf3d488eb5573859e09d2636319b717b2e9c660a2",
-   "split": "dev"
-  },
-  {
-   "source": "morluto/rea",
-   "name": "rea-ci-tests-audit",
-   "path": ".agents/skills/rea-ci-tests-audit",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"fa08a3d91216403536b9b1ac70d160be6edc28c9497e0b55eddd32f7bb14195f"},
-    {"path":"agents/openai.yaml","sha256":"389cac55e7a6faf9b22e871b18adcdfd3bd89bdd00aa9e6636de07ca913ec916"},
-    {"path":"references/measurement-and-ci.md","sha256":"691eb55373b24b8276dce5abcf94d9011b6ebeb7bdd9c23fb371654c5e52a583"}
-   ],
-   "entrySha256": "e190ac735abb2c5faacc4733e2d2d0f4a1a2b4595e98553f0cd47b175a5dd2bf",
-   "split": "dev"
-  },
-  {
-   "source": "morluto/rea",
-   "name": "rea-tool-design",
-   "path": ".agents/skills/rea-tool-design",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"2d76570363526eabe93f0d073204d34c28eede931485967bc10bab9f4f56ca44"}
-   ],
-   "entrySha256": "a10c5c7bfb2f05641503fcdf6c29bffb94045caa3787c00425e305cd53f99c6d",
-   "split": "dev"
-  },
-  {
-   "source": "morluto/rea",
-   "name": "reverse-engineer-anything",
-   "path": ".agents/skills/reverse-engineer-anything",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"8b31ecf2364954320f7b16982f817747a30cebdc23fdd13c170a7e01033a652f"},
-    {"path":"references/android-applications.md","sha256":"bef03fdc4df00f9d9277165a64f3c619ee3fd18db5427a8ee95721f7379bfc1d"},
-    {"path":"references/connection-and-recovery.md","sha256":"b2b3744ff23546da2c3d43e3cd0b1985327ce6351cb28253dc2a7fadaac227d5"},
-    {"path":"references/desktop-build.md","sha256":"6c464e87896ed7be4b57f35840afec7c19a56fa9e26c2aea5354d20e2144a7ac"},
-    {"path":"references/environments.md","sha256":"857cbc608272c4962315a4ee07a5d63e5cb2bd0c4bf51b54412c778eb141e3c8"},
-    {"path":"references/evidence-workflows.md","sha256":"102c2085f6f733d87bb0fcaf00ae396cfb6bc98e0548f39fd3e5525a349b6bc3"},
-    {"path":"references/javascript-applications.md","sha256":"46e1ec451bb7d1a08c2d0607dd9d441914fcba540efe4ba8703c8e44f64811dd"},
-    {"path":"references/native-and-artifacts.md","sha256":"79a62c57964c1d8f22cdf1d28bb25c9b13c973e9011883446a010bc7e1d81c9c"},
-    {"path":"references/runtime-observation.md","sha256":"4692b593e1f8b2472f14bde4ee3c0cd35869e67f55d3813b59e12abc1caf8b19"},
-    {"path":"references/vb6-native-ocx.md","sha256":"d8d91338d4324d1a38b304c39f101473c894318c57b9a5699a0fe5436e34137b"}
-   ],
-   "entrySha256": "497e80cf2afec5834e8de7b2af8ccb42c1dedcc3cefa017080995b285691c997",
-   "split": "held-out"
-  },
-  {
-   "source": "morluto/rea",
-   "name": "reverse-engineer-anything",
-   "path": ".cursor-plugin/skills/reverse-engineer-anything",
-   "version": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "url": "https://codeload.github.com/morluto/rea/tar.gz/f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
-   "license": "none stated",
-   "rankingCount": 511053,
-   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
-   "files": [
-    {"path":"SKILL.md","sha256":"99c235042b5992dc070af7d58f87ebf0fce0db3ff04c78a7bc44de31bec5536a"},
-    {"path":"references/android-applications.md","sha256":"bef03fdc4df00f9d9277165a64f3c619ee3fd18db5427a8ee95721f7379bfc1d"},
-    {"path":"references/connection-and-recovery.md","sha256":"b2b3744ff23546da2c3d43e3cd0b1985327ce6351cb28253dc2a7fadaac227d5"},
-    {"path":"references/desktop-build.md","sha256":"6c464e87896ed7be4b57f35840afec7c19a56fa9e26c2aea5354d20e2144a7ac"},
-    {"path":"references/environments.md","sha256":"857cbc608272c4962315a4ee07a5d63e5cb2bd0c4bf51b54412c778eb141e3c8"},
-    {"path":"references/evidence-workflows.md","sha256":"102c2085f6f733d87bb0fcaf00ae396cfb6bc98e0548f39fd3e5525a349b6bc3"},
-    {"path":"references/javascript-applications.md","sha256":"46e1ec451bb7d1a08c2d0607dd9d441914fcba540efe4ba8703c8e44f64811dd"},
-    {"path":"references/native-and-artifacts.md","sha256":"79a62c57964c1d8f22cdf1d28bb25c9b13c973e9011883446a010bc7e1d81c9c"},
-    {"path":"references/runtime-observation.md","sha256":"4692b593e1f8b2472f14bde4ee3c0cd35869e67f55d3813b59e12abc1caf8b19"},
-    {"path":"references/vb6-native-ocx.md","sha256":"d8d91338d4324d1a38b304c39f101473c894318c57b9a5699a0fe5436e34137b"}
-   ],
-   "entrySha256": "0125cef14e03d70d49031752ecc760d842bd243a030e4e5727dc6bde8eda4303",
-   "split": "dev"
-  }
+  {"name":"rea-analysis-optimization","path":".agents/skills/rea-analysis-optimization","entrySha256":"2a765b10416c57e7eee7be37f76f5e1eb0e8734f6a709e0376a0a458b1e4040c","split":"held-out"},
+  {"name":"rea-artifact-format","path":".agents/skills/rea-artifact-format","entrySha256":"6117c4b1b3d98bd056ab33544c281987b6f9bf95f2cabd752b1e29752cdc895c","split":"dev"},
+  {"name":"rea-bug-fix","path":".agents/skills/rea-bug-fix","entrySha256":"5d86f89dac066c57bfafb92b580f45ad1772c45d832ed18b48caf368d8e44adf","split":"dev"},
+  {"name":"rea-changelog-update","path":".agents/skills/rea-changelog-update","entrySha256":"5ff3ac1c8806fe1d71c6b0abf3d488eb5573859e09d2636319b717b2e9c660a2","split":"dev"},
+  {"name":"rea-ci-tests-audit","path":".agents/skills/rea-ci-tests-audit","entrySha256":"e190ac735abb2c5faacc4733e2d2d0f4a1a2b4595e98553f0cd47b175a5dd2bf","split":"dev"},
+  {"name":"rea-tool-design","path":".agents/skills/rea-tool-design","entrySha256":"a10c5c7bfb2f05641503fcdf6c29bffb94045caa3787c00425e305cd53f99c6d","split":"dev"},
+  {"name":"reverse-engineer-anything","path":".agents/skills/reverse-engineer-anything","entrySha256":"497e80cf2afec5834e8de7b2af8ccb42c1dedcc3cefa017080995b285691c997","split":"held-out"},
+  {"name":"reverse-engineer-anything","path":".cursor-plugin/skills/reverse-engineer-anything","entrySha256":"0125cef14e03d70d49031752ecc760d842bd243a030e4e5727dc6bde8eda4303","split":"dev"}
  ]
 }

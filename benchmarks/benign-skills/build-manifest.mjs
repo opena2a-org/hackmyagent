@@ -15,7 +15,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  sha256, entrySha256, splitOf, tarGzFiles, frontMatterFields, validateManifest, writeManifest, MANIFEST_VERSION,
+  sha256, pinnedEntry, tarGzFiles, frontMatterFields, validateManifest, writeManifest, MANIFEST_VERSION,
+  checkedRepository, checkedCommit, headCommitUrl, fetchArchive,
   readTokenShapePatternSource, nameHasTokenShape,
 } from './lib.mjs';
 
@@ -89,6 +90,18 @@ function get(url, { out, maxBytes, accept } = {}) {
   }
 }
 
+/**
+ * The repositories of one answer of the search API. Their names come from
+ * outside: a name that is not owner/name stops the build here, before it is
+ * used for anything.
+ */
+export function searchedRepositories(text, topic) {
+  return JSON.parse(text).items.map((repo) => {
+    checkedRepository(repo.full_name);
+    return { fullName: repo.full_name, stars: repo.stargazers_count, topic };
+  });
+}
+
 function skillsOf(archive) {
   const files = [];
   for (const f of tarGzFiles(fs.readFileSync(archive))) {
@@ -137,9 +150,7 @@ function main() {
     const url = `https://api.github.com/search/repositories?q=topic:${topic}&sort=stars&order=desc&per_page=50`;
     const r = get(url, { accept: 'application/vnd.github+json' });
     if (!r.ok) throw new Error(`search for topic ${topic} failed: ${r.reason}`);
-    for (const repo of JSON.parse(r.body.toString('utf8')).items) {
-      found.set(repo.full_name, { fullName: repo.full_name, stars: repo.stargazers_count, topic });
-    }
+    for (const repo of searchedRepositories(r.body.toString('utf8'), topic)) found.set(repo.fullName, repo);
   }
   const ranked = [...found.values()].sort((a, b) => b.stars - a.stars || (a.fullName < b.fullName ? -1 : 1));
 
@@ -164,20 +175,18 @@ function main() {
       note.outcome = 'left out: published by this organisation';
       continue;
     }
-    const head = get(`https://api.github.com/repos/${repo.fullName}/commits/HEAD`, { accept: 'application/vnd.github.sha' });
-    const commit = head.ok ? head.body.toString('utf8').trim() : '';
-    if (!/^[0-9a-f]{40}$/.test(commit)) {
+    const head = get(headCommitUrl(repo.fullName), { accept: 'application/vnd.github.sha' });
+    let commit;
+    try {
+      commit = checkedCommit(head.ok ? head.body.toString('utf8').trim() : '');
+    } catch {
       note.outcome = `not fetched: no commit id (${head.reason ?? 'unexpected answer'})`;
       continue;
     }
-    const url = `https://codeload.github.com/${repo.fullName}/tar.gz/${commit}`;
-    const archive = path.join(TARBALLS, `${repo.fullName.replace('/', '__')}-${commit}.tar.gz`);
-    if (!fs.existsSync(archive)) {
-      const r = get(url, { out: archive, maxBytes: MAX_ARCHIVE });
-      if (!r.ok) {
-        note.outcome = `not fetched: ${r.reason}`;
-        continue;
-      }
+    const { archive, reason } = fetchArchive(TARBALLS, repo.fullName, commit, (url, out) => get(url, { out, maxBytes: MAX_ARCHIVE }).reason ?? null);
+    if (reason) {
+      note.outcome = `not fetched: ${reason}`;
+      continue;
     }
     let skills;
     try {
@@ -197,26 +206,23 @@ function main() {
       const bytes = skill.files.reduce((n, f) => n + f.data.length, 0);
       const over = skill.files.length > MAX_SKILL_FILES || bytes > MAX_SKILL_BYTES;
       const listed = over ? [md] : skill.files;
-      const entry = {
+      const unpinned = {
         source: repo.fullName,
         name: frontMatterFields(md.data.toString('utf8')).name ?? path.posix.basename(skill.dir === '.' ? repo.fullName : skill.dir),
         path: skill.dir,
         version: commit,
-        url,
         license: licenceOf(skill),
         rankingCount: repo.stars,
         rankingCountIs: 'GitHub stars of the repository on the day of the fetch',
-        files: listed.map((f) => ({ path: f.path, sha256: sha256(f.data) })),
       };
-      if (nameHasTokenShape(entry, TOKEN_SHAPE)) {
+      if (nameHasTokenShape(unpinned, TOKEN_SHAPE)) {
         tokenShapedNames += 1;
         continue;
       }
-      entry.entrySha256 = entrySha256(entry);
-      entry.split = splitOf(entry.entrySha256);
+      const entry = pinnedEntry(unpinned, listed.map((f) => ({ path: f.path, sha256: sha256(f.data) })));
       const content = sha256(skill.files.map((f) => `${f.path}\t${sha256(f.data)}`).join('\n'));
       if (over) {
-        entry.excluded = `over the size cap (${skill.files.length} files, ${bytes} bytes): only SKILL.md is listed`;
+        entry.excluded = `over the size cap (${skill.files.length} files, ${bytes} bytes): only SKILL.md is in its sha256`;
       } else if (byContent.has(content)) {
         entry.excluded = `same files as ${byContent.get(content)}`;
       } else {
@@ -225,7 +231,7 @@ function main() {
       }
       entries.push(entry);
     }
-    note.commit = commit;
+    delete note.stars; // stated once, with the commit id, at the top of the source's entry file
     note.skillsFound = skills.length;
     note.outcome = `taken: ${taken} skill(s)`;
     console.log(`${repo.fullName} (${repo.stars} stars): ${skills.length} found, ${taken} taken; total ${included().length}`);
@@ -261,4 +267,4 @@ function main() {
   console.log(JSON.stringify(manifest.counts, null, 1));
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

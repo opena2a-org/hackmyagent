@@ -3,7 +3,8 @@
  * __tests__/benchmarks/fixtures/benign-skills: the manifest reader, the sha256
  * check, the split, the one rule that decides "flagged", the counts by
  * severity, the table by check with its "alone flags" count, and the rule for
- * names with the shape of a provider token. No scan runs here and nothing is
+ * names with the shape of a provider token, and the check of a repository name
+ * and a commit id given from outside. No scan runs here and nothing is
  * fetched: scan-outcomes.json beside the made-up skills holds made-up
  * findings.
  *
@@ -29,39 +30,46 @@ import {
   sha256, entrySha256, splitOf, validateManifest, readManifest, verifyEntryFiles, listFiles,
   isFlagged, flaggingChecks, findingsSummary, checkRanking, rateRow, severityRow, byCheckTable, wilson95, highOrCriticalChecks,
   memoryWriteMatch, groupMemoryMatches, frontMatterFields, FLAG_RULE, FLAGGED_NAME, NOT_DECIDED, BY_CHECK_FIELDS, writeManifest,
-  readTokenShapePatternSource, nameHasTokenShape, leaveOutTokenShapedNames,
+  readTokenShapePatternSource, nameHasTokenShape, leaveOutTokenShapedNames, refusalMessage, pinnedEntry,
+  checkedRepository, checkedCommit, repositoryFileName, archiveUrl, headCommitUrl, fetchArchive, MAX_NAME_PART,
   // @ts-ignore -- a plain ES module with no declaration file
 } from '../../benchmarks/benign-skills/lib.mjs';
 import {
   FIGURE_HEAD, SEVERITY_HEAD, BY_CHECK_HEAD, NO_DEFINITION, figureRow, severityLine, byCheckLine, statedCell, renderMarkdown,
-  resultDocument, writeResults, RESULTS_DIR,
+  resultDocument, writeResults, RESULTS_DIR, checkFetched,
   // @ts-ignore -- a plain ES module with no declaration file
 } from '../../benchmarks/benign-skills/run.mjs';
+// @ts-ignore -- a plain ES module with no declaration file
+import { searchedRepositories } from '../../benchmarks/benign-skills/build-manifest.mjs';
 
 const FIXTURES = path.join(__dirname, 'fixtures', 'benign-skills');
 const COMMIT = 'a'.repeat(40);
 
+/** The paths and sha256 values of a made-up skill's files, which the manifest does not list. */
+function filesOf(name: string): Array<{ path: string; sha256: string }> {
+  const dir = path.join(FIXTURES, name);
+  return listFiles(dir).files.map((p: string) => ({ path: p, sha256: sha256(fs.readFileSync(path.join(dir, p))) }));
+}
+
 function entryFor(name: string): any {
   const dir = path.join(FIXTURES, name);
-  const files = listFiles(dir).files.map((p: string) => ({ path: p, sha256: sha256(fs.readFileSync(path.join(dir, p))) }));
   const e: any = {
     source: 'made-up/skills',
     name,
     path: `skills/${name}`,
     version: COMMIT,
-    url: `https://example.invalid/made-up/skills/tar.gz/${COMMIT}`,
     license: frontMatterFields(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8')).license ?? 'none stated',
     rankingCount: 12,
-    files,
+    rankingCountIs: 'made up',
   };
-  e.entrySha256 = entrySha256(e);
+  e.entrySha256 = entrySha256({ ...e, files: filesOf(name) });
   e.split = splitOf(e.entrySha256);
   return e;
 }
 
 function manifestOf(entries: any[]): any {
   return {
-    manifestVersion: 1,
+    manifestVersion: 2,
     rule: { writtenBeforeFetch: true, sources: 'made up', ranking: 'made up', split: 'by entrySha256' },
     entries,
   };
@@ -98,7 +106,7 @@ describe('manifest reader', () => {
     const m = readManifest(file);
     expect(m.entries.map((e: any) => e.name)).toEqual(['form-state', 'plain-notes']);
     expect(m.entries.map((e: any) => e.license)).toEqual(['MIT', 'none stated']);
-    expect(m.entries[1].files.map((f: any) => f.path)).toEqual(['SKILL.md', 'notes.txt']);
+    expect(m.entries).toEqual([entryFor('form-state'), entryFor('plain-notes')]);
   });
 
   it('refuses a manifest without the rule written at its head', () => {
@@ -107,10 +115,32 @@ describe('manifest reader', () => {
     expect(() => validateManifest(m)).toThrow(/selection rule is missing/);
   });
 
-  it('refuses an entry whose files were edited after its sha256 was written', () => {
+  it('refuses version 1 with a plain message, whole or in entry files, and any other version', () => {
+    const v1 = { ...manifestOf([{ ...entryFor('plain-notes'), files: filesOf('plain-notes') }]), manifestVersion: 1 };
+    const plain = /manifestVersion 1 lists every file of a skill and is no longer read; manifestVersion must be 2: write the manifest again with build-manifest\.mjs/;
+    expect(() => validateManifest(v1)).toThrow(plain);
+    const file = path.join(tempDir('bench-benign-v1-'), 'manifest.json');
+    fs.writeFileSync(file, JSON.stringify(v1));
+    expect(() => readManifest(file)).toThrow(plain);
+    // The version is read before any entry file: none is there.
+    const { entries, ...head } = v1;
+    fs.writeFileSync(file, JSON.stringify({ ...head, entryFiles: ['manifest/absent.json'] }));
+    expect(() => readManifest(file)).toThrow(plain);
+    for (const manifestVersion of [3, '2', undefined]) expect(() => validateManifest({ ...manifestOf([]), manifestVersion })).toThrow(/manifestVersion must be 2/);
+  });
+
+  it('refuses an entry that lists its files or its URL, and a digest that is not a sha256', () => {
     const e = entryFor('plain-notes');
-    e.files[0].sha256 = 'b'.repeat(64);
-    expect(() => validateManifest(manifestOf([e]))).toThrow(/entrySha256 does not match/);
+    expect(() => validateManifest(manifestOf([{ ...e, files: filesOf('plain-notes') }]))).toThrow(/files is not a field of an entry/);
+    expect(() => validateManifest(manifestOf([{ ...e, url: 'https://example.invalid/' }]))).toThrow(/url is not a field of an entry/);
+    expect(() => validateManifest(manifestOf([{ ...e, entrySha256: '../../outside' }]))).toThrow(/entrySha256 is not 64 hex characters/);
+  });
+
+  it('refuses two entries of one source that differ in a fact of the source', () => {
+    for (const [k, v] of [['version', 'b'.repeat(40)], ['rankingCount', 13], ['rankingCountIs', 'something else']]) {
+      expect(() => validateManifest(manifestOf([entryFor('form-state'), { ...entryFor('plain-notes'), [k as string]: v }])), String(k))
+        .toThrow(new RegExp(`${k} is not that of the source's other entries`));
+    }
   });
 
   it('refuses a split that does not follow from the entry sha256', () => {
@@ -119,15 +149,21 @@ describe('manifest reader', () => {
     expect(() => validateManifest(manifestOf([e]))).toThrow(/split does not follow/);
   });
 
-  it('refuses a file path that leaves the skill folder, and a text that is not JSON', () => {
-    const e = entryFor('plain-notes');
-    e.files.push({ path: '../outside.txt', sha256: 'c'.repeat(64) });
-    e.entrySha256 = entrySha256(e);
-    e.split = splitOf(e.entrySha256);
-    expect(() => validateManifest(manifestOf([e]))).toThrow(/not a relative path inside the skill/);
+  it('refuses a skill path that leaves the source, and a text that is not JSON', () => {
+    for (const bad of ['../outside', 'skills/../../outside', '/outside', 'skills\\outside', 'skills/a\nb', 'skills/a\0b']) {
+      expect(() => validateManifest(manifestOf([{ ...entryFor('plain-notes'), path: bad }])), JSON.stringify(bad)).toThrow(/path is not a relative path inside the source/);
+    }
     const dir = tempDir('bench-benign-badjson-');
     fs.writeFileSync(path.join(dir, 'manifest.json'), '{ not json');
     expect(() => readManifest(path.join(dir, 'manifest.json'))).toThrow(/cannot be read as JSON/);
+  });
+
+  it('pins an entry by the files it is given, and refuses a file path that leaves the skill folder', () => {
+    const { entrySha256: digest, split, ...rest } = entryFor('plain-notes');
+    expect(pinnedEntry(rest, filesOf('plain-notes'))).toEqual({ ...rest, entrySha256: digest, split });
+    for (const bad of ['../outside.txt', '/outside.txt', 'a\\b', 'a\nb', 'a\tb', 'a\0b', '']) {
+      expect(() => pinnedEntry(rest, [...filesOf('plain-notes'), { path: bad, sha256: 'c'.repeat(64) }]), JSON.stringify(bad)).toThrow(/not a relative path inside the skill/);
+    }
   });
 
   it('keeps an entry that is set aside only when it carries its reason', () => {
@@ -150,30 +186,185 @@ describe('sha256 check of a fetched skill', () => {
     return dir;
   }
 
+  const entry = entryFor('plain-notes');
+  const known = filesOf('plain-notes');
+  const NAME = 'made-up/skills:skills/plain-notes is refused and not scanned';
+
   it('passes a folder whose files are those of the manifest', () => {
-    expect(verifyEntryFiles(copyOf('plain-notes'), entryFor('plain-notes'))).toEqual({ ok: true, problems: [] });
+    expect(verifyEntryFiles(copyOf('plain-notes'), entry)).toEqual({ ok: true, problems: [], files: known });
   });
 
   it('reports a file that changed, with both sha256 values', () => {
     const dir = copyOf('plain-notes');
     fs.appendFileSync(path.join(dir, 'notes.txt'), 'three\n');
-    const v = verifyEntryFiles(dir, entryFor('plain-notes'));
-    expect(v.ok).toBe(false);
-    expect(v.problems).toHaveLength(1);
-    expect(v.problems[0]).toMatchObject({ path: 'notes.txt', problem: 'sha256 differs' });
-    expect(v.problems[0].actual).toBe(sha256('one\ntwo\nthree\n'));
+    const v = verifyEntryFiles(dir, entry, known);
+    expect(v).toMatchObject({ ok: false, compared: true });
+    expect(v.problems).toEqual([
+      { path: 'notes.txt', problem: 'sha256 differs', expected: known[1].sha256, actual: sha256('one\ntwo\nthree\n') },
+    ]);
   });
 
   it('reports a missing file and a file the manifest does not list', () => {
     const dir = copyOf('plain-notes');
     fs.rmSync(path.join(dir, 'notes.txt'));
     fs.writeFileSync(path.join(dir, 'added.md'), 'new');
-    const v = verifyEntryFiles(dir, entryFor('plain-notes'));
+    const v = verifyEntryFiles(dir, entry, known);
     expect(v.ok).toBe(false);
     expect(v.problems).toEqual([
       { path: 'notes.txt', problem: 'missing' },
       { path: 'added.md', problem: 'not in the manifest' },
     ]);
+  });
+
+  const edits: Array<[string, (dir: string) => void, string]> = [
+    ['one changed file', (dir) => fs.appendFileSync(path.join(dir, 'notes.txt'), 'three\n'), '"notes.txt": sha256 differs'],
+    ['one added file', (dir) => fs.writeFileSync(path.join(dir, 'added.md'), 'new'), '"added.md": not in the manifest'],
+    ['one removed file', (dir) => fs.rmSync(path.join(dir, 'notes.txt')), '"notes.txt": missing'],
+  ];
+  for (const [what, edit, named] of edits) {
+    it(`refuses by the digest a fetched skill with ${what}, and names the skill and that file alone after a fetch that matched`, () => {
+      const lists = path.join(tempDir('bench-benign-lists-'), 'file-lists');
+      const said: string[] = [];
+      expect(checkFetched(copyOf('plain-notes'), entry, lists, (t: string) => said.push(t))).toEqual({ status: 'verified' });
+      expect(said).toEqual([]);
+      const dir = copyOf('plain-notes');
+      edit(dir);
+      expect(checkFetched(dir, entry, lists, (t: string) => said.push(t)).status).toBe('changed-upstream');
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain(NAME);
+      expect(said[0]).toContain(`the manifest has ${entry.entrySha256}`);
+      const lines = said[0].split('\n');
+      expect(lines[1]).toBe('the files that differ:');
+      expect(lines).toHaveLength(3);
+      expect(lines[2].trim().startsWith(named)).toBe(true);
+    });
+
+    it(`refuses by the digest a fetched skill with ${what} when no earlier fetch matched, and prints every file as fetched`, () => {
+      const lists = path.join(tempDir('bench-benign-nolists-'), 'file-lists');
+      const dir = copyOf('plain-notes');
+      edit(dir);
+      const said: string[] = [];
+      expect(checkFetched(dir, entry, lists, (t: string) => said.push(t)).status).toBe('changed-upstream');
+      expect(said[0]).toContain(NAME);
+      expect(said[0]).toContain('the files that differ cannot be told from the rest');
+      const fetched = listFiles(dir).files;
+      expect(said[0].split('\n').slice(2)).toEqual(fetched.map((p: string) => `  ${JSON.stringify(p)}: as fetched, sha256 ${sha256(fs.readFileSync(path.join(dir, p)))}`));
+      // A list of a skill that did not match is not kept.
+      expect(fs.existsSync(lists)).toBe(false);
+    });
+  }
+
+  it('uses a kept list only when it gives the digest of the entry itself, and never to accept a skill', () => {
+    const dir = copyOf('plain-notes');
+    fs.appendFileSync(path.join(dir, 'notes.txt'), 'three\n');
+    const edited = [known[0], { path: 'notes.txt', sha256: sha256('one\ntwo\nthree\n') }];
+    for (const list of [edited, [], [null], [{ path: 'SKILL.md' }], { not: 'a list' }, 'text']) {
+      expect(verifyEntryFiles(dir, entry, list as any), JSON.stringify(list)).toMatchObject({ ok: false, compared: false });
+    }
+  });
+
+  it('refuses a link beside the files, and a file name whose line break would give the digest of two files', () => {
+    const linked = copyOf('plain-notes');
+    fs.symlinkSync('notes.txt', path.join(linked, 'link.txt'));
+    const v = verifyEntryFiles(linked, entry, known);
+    expect(v).toMatchObject({ ok: false, compared: true, problems: [{ path: 'link.txt', problem: 'is a link' }] });
+    // One file whose name holds the first file's line: the digest over it is the entry's.
+    const joined = [{ path: `SKILL.md\t${known[0].sha256}\nnotes.txt`, sha256: known[1].sha256 }];
+    expect(entrySha256({ ...entry, files: joined })).toBe(entry.entrySha256);
+    const dir = tempDir('bench-benign-joined-');
+    fs.copyFileSync(path.join(FIXTURES, 'plain-notes', 'notes.txt'), path.join(dir, joined[0].path));
+    const j = verifyEntryFiles(dir, entry, joined);
+    expect(j).toMatchObject({ ok: false, compared: false });
+    expect(refusalMessage(entry, j).split('\n')).toHaveLength(3);
+  });
+});
+
+describe('a repository name and a commit id given from outside', () => {
+  const planted: Array<[string, unknown]> = [
+    ['a third part', 'owner/name/third'],
+    ['a dot-dot name', 'owner/..'],
+    ['a leading dot-dot part', '../name'],
+    ['a leading dot-dot part and a third', '../../outside'],
+    ['a dot part', './name'],
+    ['a backslash', 'owner\\..\\outside/name'],
+    ['a NUL', 'owner/na\0me'],
+    ['a line break at the end', 'owner/name\n'],
+    ['a very long name', `owner/${'n'.repeat(5000)}`],
+    ['a name one over the bound', `owner/${'n'.repeat(MAX_NAME_PART + 1)}`],
+    ['an empty part', 'owner/'],
+    ['no slash', 'owner'],
+    ['a query', 'owner/name?x=1'],
+    ['an escaped slash', 'owner/..%2f..%2foutside'],
+    ['no text', undefined],
+    ['a list', ['owner/name']],
+  ];
+
+  for (const [what, name] of planted) {
+    it(`refuses ${what} before any path, URL or request, and writes nothing`, () => {
+      const top = tempDir('bench-benign-planted-');
+      const cache = path.join(top, 'a', 'b', 'cache');
+      fs.mkdirSync(cache, { recursive: true });
+      const asked: string[] = [];
+      const get = (url: string, out: string) => {
+        asked.push(url);
+        fs.mkdirSync(path.dirname(out), { recursive: true });
+        fs.writeFileSync(out, 'fetched');
+        return null;
+      };
+      const refused = /is not owner\/name/;
+      expect(() => fetchArchive(cache, name, COMMIT, get)).toThrow(refused);
+      expect(() => checkedRepository(name)).toThrow(refused);
+      expect(() => repositoryFileName(name)).toThrow(refused);
+      expect(() => archiveUrl(name, COMMIT)).toThrow(refused);
+      expect(() => headCommitUrl(name)).toThrow(refused);
+      expect(() => searchedRepositories(JSON.stringify({ items: [{ full_name: name, stargazers_count: 1 }] }), 'made-up')).toThrow(refused);
+      expect(() => writeManifest(path.join(cache, 'manifest.json'), manifestOf([{ ...entryFor('plain-notes'), source: name }]))).toThrow(/^manifest: /);
+      expect(asked).toEqual([]);
+      expect(filesUnder(top)).toEqual([]);
+    });
+  }
+
+  it('refuses a commit id that is not 40 hex characters', () => {
+    for (const bad of ['', 'main', 'a'.repeat(39), 'a'.repeat(41), 'A'.repeat(40), `${'a'.repeat(40)}\n`, `../${'a'.repeat(37)}`, undefined, [COMMIT]]) {
+      const get = () => {
+        throw new Error('asked');
+      };
+      expect(() => checkedCommit(bad), JSON.stringify(bad)).toThrow(/is not 40 hex characters/);
+      expect(() => archiveUrl('owner/name', bad)).toThrow(/is not 40 hex characters/);
+      expect(() => fetchArchive(tempDir('bench-benign-commit-'), 'owner/name', bad, get)).toThrow(/is not 40 hex characters/);
+    }
+  });
+
+  it('gives the URLs and the one file name of a checked name, and fetches an archive once', () => {
+    expect(archiveUrl('Own-er/na.me_1', COMMIT)).toBe(`https://codeload.github.com/Own-er/na.me_1/tar.gz/${COMMIT}`);
+    expect(headCommitUrl('Own-er/na.me_1')).toBe('https://api.github.com/repos/Own-er/na.me_1/commits/HEAD');
+    expect(repositoryFileName('Own-er/na.me_1')).toBe('Own-er__na.me_1');
+    expect(searchedRepositories('{"items":[{"full_name":"owner/name","stargazers_count":3}]}', 'made-up')).toEqual([{ fullName: 'owner/name', stars: 3, topic: 'made-up' }]);
+    const dir = tempDir('bench-benign-archive-');
+    const longest = `${'o'.repeat(MAX_NAME_PART)}/${'n'.repeat(MAX_NAME_PART)}`;
+    const asked: string[] = [];
+    const get = (url: string, out: string) => {
+      asked.push(url);
+      fs.writeFileSync(out, 'fetched');
+      return null;
+    };
+    for (let i = 0; i < 2; i += 1) {
+      expect(fetchArchive(dir, longest, COMMIT, get)).toEqual({ archive: path.join(dir, `${longest.replace('/', '__')}-${COMMIT}.tar.gz`), reason: null });
+    }
+    expect(asked).toEqual([archiveUrl(longest, COMMIT)]);
+    expect(fetchArchive(dir, 'owner/name', COMMIT, () => 'not there').reason).toBe('not there');
+  });
+
+  it('is built into a path or a URL in one place: no script joins a name or a commit id itself', () => {
+    const lib = fs.readFileSync(path.join(BENCH, 'lib.mjs'), 'utf8');
+    for (const file of ['build-manifest.mjs', 'run.mjs']) {
+      const text = fs.readFileSync(path.join(BENCH, file), 'utf8');
+      expect(text, file).not.toMatch(/codeload\.github\.com|api\.github\.com\/repos/);
+      expect(text, file).not.toMatch(/\.replace\('\/'/);
+      expect(text, file).toContain('fetchArchive(TARBALLS, ');
+    }
+    expect(lib).not.toMatch(/\.replace\('\/'/);
+    expect(lib.match(/codeload\.github\.com|api\.github\.com\/repos/g)).toHaveLength(2);
   });
 });
 
@@ -696,11 +887,10 @@ describe('the repository holds the tool and no reading', () => {
 
   it('has in the fixed manifest no entry that carries an outcome of a scan', () => {
     const manifest = readManifest(path.join(BENCH, 'manifest.json'));
-    const fields = ['source', 'name', 'path', 'version', 'url', 'license', 'rankingCount', 'rankingCountIs', 'files', 'entrySha256', 'split', 'excluded'];
+    const fields = ['source', 'name', 'path', 'version', 'license', 'rankingCount', 'rankingCountIs', 'entrySha256', 'split', 'excluded'];
     const more = new Set<string>();
     for (const e of manifest.entries) {
       for (const k of Object.keys(e)) if (!fields.includes(k)) more.add(k);
-      for (const f of e.files) for (const k of Object.keys(f)) if (k !== 'path' && k !== 'sha256') more.add(`files.${k}`);
     }
     expect([...more]).toEqual([]);
     // A reason an entry is set aside is written before any scan: it names no check.
@@ -725,19 +915,61 @@ describe('the fixed manifest, kept as a head and one file of entries per source'
     expect(onDisk).toEqual([...head.entryFiles].sort());
   });
 
+  it('keeps the digest and the split of every entry as they were when the files were listed', () => {
+    const { entries } = readManifest(path.join(BENCH, 'manifest.json'));
+    const count = (split: string) => entries.filter((e: any) => !e.excluded && e.split === split).length;
+    expect([count('dev'), count('held-out')]).toEqual([201, 103]);
+    // Written from the list of version 1: source, path, commit id, digest and split of all 326 entries, in order.
+    const lines = entries.map((e: any) => [e.source, e.path, e.version, e.entrySha256, e.split].join('\t'));
+    expect(sha256(lines.join('\n'))).toBe('0b4baa4b1940912042eed5b94cd08a673085131eb792bc8ca32e956e2b8e4c6e');
+  });
+
+  it('states each fact of a source once, at the top of its file, and lists no file of a skill', () => {
+    const head = JSON.parse(fs.readFileSync(path.join(BENCH, 'manifest.json'), 'utf8'));
+    let bytes = fs.statSync(path.join(BENCH, 'manifest.json')).size;
+    for (const rel of head.entryFiles) {
+      const text = fs.readFileSync(path.join(BENCH, rel), 'utf8');
+      const part = JSON.parse(text);
+      bytes += Buffer.byteLength(text);
+      expect(Object.keys(part), rel).toEqual(['source', 'commit', 'rankingCount', 'rankingCountIs', 'license', 'entries']);
+      for (const e of part.entries) {
+        expect(Object.keys(e).filter((k) => !['name', 'path', 'license', 'entrySha256', 'split', 'excluded'].includes(k)), `${rel}: ${e.path}`).toEqual([]);
+        expect(e.license, `${rel}: ${e.path}`).not.toBe(part.license);
+      }
+      // One digest for each entry and one commit id, and no other long hex string.
+      expect(text.match(/[0-9a-f]{40,}/g), rel).toHaveLength(part.entries.length + 1);
+    }
+    expect(bytes).toBeLessThan(150000);
+  });
+
   it('writes a manifest of the made-up skills in that form and reads the same entries back', () => {
     const dir = tempDir('bench-benign-split-');
     const file = path.join(dir, 'manifest.json');
     const other = { ...entryFor('form-state'), source: 'made-up/other' };
-    other.entrySha256 = entrySha256(other);
+    other.entrySha256 = entrySha256({ ...other, files: filesOf('form-state') });
     other.split = splitOf(other.entrySha256);
-    const whole = manifestOf([entryFor('plain-notes'), other]);
+    const second = entryFor('form-state');
+    const whole = manifestOf([entryFor('plain-notes'), second, other]);
     expect(writeManifest(file, whole)).toEqual(['manifest.json', 'manifest/01-made-up__skills.json', 'manifest/02-made-up__other.json']);
     expect(readManifest(file)).toEqual(whole);
-    // An entry edited in its own file is refused like any other.
+    // The source's facts stand at the top; the second licence stands on its own entry.
     const part = path.join(dir, 'manifest', '01-made-up__skills.json');
-    fs.writeFileSync(part, fs.readFileSync(part, 'utf8').replace(/"sha256":"[0-9a-f]{64}"/, `"sha256":"${'b'.repeat(64)}"`));
-    expect(() => readManifest(file)).toThrow(/entrySha256 does not match/);
+    const written = fs.readFileSync(part, 'utf8');
+    expect(JSON.parse(written)).toEqual({
+      source: 'made-up/skills', commit: COMMIT, rankingCount: 12, rankingCountIs: 'made up', license: 'none stated',
+      entries: [
+        { name: 'plain-notes', path: 'skills/plain-notes', entrySha256: whole.entries[0].entrySha256, split: whole.entries[0].split },
+        { name: 'form-state', path: 'skills/form-state', license: 'MIT', entrySha256: second.entrySha256, split: second.split },
+      ],
+    });
+    // An entry edited in its own file is refused like any other: here its split, and a fact of the source stated again.
+    fs.writeFileSync(part, written.replace(/"split":"(dev|held-out)"/, (_, x) => `"split":"${x === 'dev' ? 'held-out' : 'dev'}"`));
+    expect(() => readManifest(file)).toThrow(/split does not follow/);
+    fs.writeFileSync(part, written.replace('"name":"plain-notes"', `"commit":"${'b'.repeat(40)}","name":"plain-notes"`));
+    expect(() => readManifest(file)).toThrow(/commit is stated in an entry; it is stated once, at the top of the file/);
+    // An edited digest is one the made-up skill's files do not give.
+    fs.writeFileSync(part, written.replace(whole.entries[0].entrySha256, whole.entries[0].split === 'dev' ? `${'0'.repeat(7)}1${'b'.repeat(56)}` : '0'.repeat(64)));
+    expect(verifyEntryFiles(path.join(FIXTURES, 'plain-notes'), readManifest(file).entries[0]).ok).toBe(false);
   });
 
   it('refuses an entry file outside the manifest\'s folder, a missing one, and a head with both forms', () => {

@@ -20,10 +20,11 @@
 //   --reuse-scans   write the tables again from the scans the last run kept in the cache
 //
 // The corpus is not in the repository. It is fetched again from the manifest
-// into .cache/benign-skills/ at the repository root (ignored by git) and
-// every file's sha256 is checked. A skill
-// with a file that changed upstream is reported and not scanned. Fetched files
-// are read and scanned as text: nothing fetched is executed or installed.
+// into .cache/benign-skills/ at the repository root (ignored by git), and the
+// sha256 of every file is computed and must give the one digest the manifest
+// has for the skill. A skill with a changed, an added or a removed file is
+// reported and not scanned. Fetched files are read and scanned as text:
+// nothing fetched is executed or installed.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 import {
   readManifest, verifyEntryFiles, tarGzFiles, findingsSummary, failedFindings, rateRow, severityRow, byCheckTable,
   memoryWriteMatch, groupMemoryMatches, FLAG_RULE, FLAGGED_NAME, NOT_DECIDED, SPLITS, MEM_OPERATIONS, MEM_OBJECTS, CLOSE_PAIR, jsonLines,
-  readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE,
+  readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE, repositoryFileName, fetchArchive, refusalMessage,
 } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -43,6 +44,7 @@ const ROOT = path.resolve(HERE, '..', '..');
 const CACHE = path.join(ROOT, '.cache', 'benign-skills');
 const TARBALLS = path.join(CACHE, 'tarballs');
 const CORPUS = path.join(CACHE, 'corpus');
+const FILE_LISTS = path.join(CACHE, 'file-lists');
 /**
  * Where a run writes its three files per reading: under the ignored cache,
  * never in a tracked folder. A reading is not committed.
@@ -52,6 +54,8 @@ const PAUSE_MS = 2000;
 const MEM_CHECK = 'SKILL-MEM-001';
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
 function parseArgs(argv) {
   const o = { only: null, released: null, concurrency: 4, timeoutMs: 120000, reuseScans: false };
@@ -70,38 +74,65 @@ function parseArgs(argv) {
     else throw new Error(`unknown argument ${a}`);
   }
   if (o.only && !['build', 'released'].includes(o.only)) throw new Error('--only takes build or released');
-  if (o.released && !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(o.released)) throw new Error('--released takes an exact version');
+  if (o.released && !EXACT_VERSION.test(o.released)) throw new Error('--released takes an exact version');
   return o;
 }
 
-const sourceDir = (source) => path.join(CORPUS, source.replace('/', '__'));
+const sourceDir = (source) => path.join(CORPUS, repositoryFileName(source));
 const skillDir = (e) => (e.path === '.' ? sourceDir(e.source) : path.join(sourceDir(e.source), ...e.path.split('/')));
 
+/**
+ * Check one fetched skill against its entry. The computed list of a skill that
+ * matched is kept in `lists`, so that when a later fetch does not match, the
+ * files that differ can be named; a kept list decides nothing else. A skill
+ * that does not match is refused, and `say` is given the message.
+ */
+export function checkFetched(dir, entry, lists, say) {
+  const kept = path.join(lists, `${entry.entrySha256}.json`);
+  let known = null;
+  try {
+    known = JSON.parse(fs.readFileSync(kept, 'utf8'));
+  } catch {
+    /* no list is kept, or not a readable one: the refusal then says so */
+  }
+  const v = verifyEntryFiles(dir, entry, known);
+  if (v.ok) {
+    fs.mkdirSync(lists, { recursive: true });
+    fs.writeFileSync(kept, JSON.stringify(v.files));
+    return { status: 'verified' };
+  }
+  say(refusalMessage(entry, v));
+  return { status: 'changed-upstream', detail: v.problems.slice(0, 20) };
+}
+
 // ---- Fetch again from the manifest, one request at a time ------------------
+function getArchive(url, archive) {
+  try {
+    execFileSync('curl', ['-sSL', '--fail', '--connect-timeout', '15', '--max-time', '300', '-A', 'benign-skills-benchmark', '-o', archive, url], { stdio: ['ignore', 'ignore', 'pipe'] });
+    return null;
+  } catch (err) {
+    fs.rmSync(archive, { force: true });
+    return `curl exit ${err.status}`;
+  } finally {
+    sleep(PAUSE_MS);
+  }
+}
+
 function fetchCorpus(manifest) {
   fs.mkdirSync(TARBALLS, { recursive: true });
   fs.rmSync(CORPUS, { recursive: true, force: true });
   const bySource = new Map();
   for (const e of manifest.entries) {
     if (e.excluded) continue;
-    const key = `${e.source}\n${e.version}\n${e.url}`;
-    if (!bySource.has(key)) bySource.set(key, []);
-    bySource.get(key).push(e);
+    if (!bySource.has(e.source)) bySource.set(e.source, []);
+    bySource.get(e.source).push(e);
   }
   const state = new Map(); // entry -> { status, detail }
-  for (const [key, entries] of bySource) {
-    const [source, version, url] = key.split('\n');
-    const archive = path.join(TARBALLS, `${source.replace('/', '__')}-${version}.tar.gz`);
-    let reason = null;
-    if (!fs.existsSync(archive)) {
-      try {
-        execFileSync('curl', ['-sSL', '--fail', '--connect-timeout', '15', '--max-time', '300', '-A', 'benign-skills-benchmark', '-o', archive, url], { stdio: ['ignore', 'ignore', 'pipe'] });
-      } catch (err) {
-        fs.rmSync(archive, { force: true });
-        reason = `curl exit ${err.status}`;
-      }
-      sleep(PAUSE_MS);
-    }
+  for (const [source, entries] of bySource) {
+    // The reader holds every entry of a source to one commit id.
+    const got = fetchArchive(TARBALLS, source, entries[0].version, getArchive);
+    const { archive } = got;
+    let { reason } = got;
     if (!reason) {
       try {
         const wanted = entries.map((e) => ({ e, prefix: e.path === '.' ? '' : `${e.path}/` }));
@@ -122,8 +153,7 @@ function fetchCorpus(manifest) {
         state.set(e, { status: 'not-fetched', detail: reason });
         continue;
       }
-      const v = verifyEntryFiles(skillDir(e), e);
-      state.set(e, v.ok ? { status: 'verified' } : { status: 'changed-upstream', detail: v.problems.slice(0, 20) });
+      state.set(e, checkFetched(skillDir(e), e, FILE_LISTS, (text) => process.stderr.write(`${text}\n`)));
     }
   }
   return state;
@@ -139,6 +169,7 @@ function buildReading() {
 function releasedReading(version) {
   let v = version;
   if (!v) v = execFileSync('npm', ['view', 'hackmyagent', 'version'], { encoding: 'utf8' }).trim();
+  if (!EXACT_VERSION.test(v)) throw new Error('the registry gave no exact version for hackmyagent');
   const dir = path.join(CACHE, 'released', v);
   const packageRoot = path.join(dir, 'node_modules', 'hackmyagent');
   const cli = path.join(packageRoot, 'dist', 'cli.js');
@@ -374,13 +405,13 @@ export const NO_DEFINITION = '(no entry in a check list of this version)';
 /** A check's name or description in a table cell: its own words, with only the cell separator escaped. */
 export const statedCell = (s) => (s === null || s === undefined ? NO_DEFINITION : String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' '));
 
-/** The head of table (a) and one row of it. README.md holds these lines as the command printed them. */
+/** The head of table (a) and one row of it. */
 export const FIGURE_HEAD = `| Split | In manifest | Scanned | ${FLAGGED_NAME} | Share | 95% interval (Wilson) |`;
 export function figureRow(split, x) {
   return `| ${split} | ${x.inManifest} | ${x.scanned} | ${x.flagged} | ${pct(x.rate)} | ${span95(x.interval95)} |`;
 }
 
-/** The head of table (b) and one row of it. README.md holds these lines as the command printed them. */
+/** The head of table (b) and one row of it. */
 export const SEVERITY_HEAD =
   '| Split | Scanned | At least one finding at critical | Share | 95% interval (Wilson) ' +
   `| At least one finding at high or critical: ${FLAGGED_NAME.toLowerCase()} | Share | 95% interval (Wilson) ` +
