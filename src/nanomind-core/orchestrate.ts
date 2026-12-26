@@ -20,6 +20,7 @@ import { ANALYZER_FAMILY_COUNT } from './analyzers/family-coverage.js';
 import type { AnalystResponse, ArtifactCoverageVerdict } from './inference/security-analyst.js';
 import { routeAnalystVerdict, combineVerdict } from './analyst-coverage.js';
 import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
+import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
 
 export type { ArtifactSummary } from './scanner-bridge.js';
@@ -78,6 +79,16 @@ export interface OrchestrationResult {
    * belongs beside it, and they differ on every non-agent artifact.
    */
   semanticFamilyCoverage: SemanticFamilyCoverage;
+  /**
+   * Where the intent reader and the rules disagreed in this pass: the block
+   * every `secure --json` and `check --json` document written after a scan
+   * carries. It is built here, once, against every rule finding the pass
+   * holds for the tree it read, so no later narrowing of a report (an ignore
+   * entry, a change-scoped run, a filter of a fetched tree) can turn a rule
+   * finding into the absence of one. Five values, no path and no content.
+   * Required, so a return of this function cannot leave it out.
+   */
+  modelRuleDisagreement: ModelRuleDisagreement;
   /** Compact per-artifact summaries (skills / MCPs / SOULs / A2A cards).
    *  Empty when NanoMind is unavailable or only source code was scanned. */
   artifactSummaries: ArtifactSummary[];
@@ -197,6 +208,8 @@ export async function orchestrateNanoMind(
         partial: [],
       },
       artifactSummaries: [],
+      // Nothing was compiled: no label and no downgrade to count.
+      modelRuleDisagreement: modelRuleDisagreement([], []),
       newSemanticFindings: 0,
       integrityStatus: 'SKIPPED',
     };
@@ -251,6 +264,15 @@ export async function orchestrateNanoMind(
       compileSetTruncated: nmResult.compileSetTruncated,
       semanticFamilyCoverage: nmResult.semanticFamilyCoverage,
       artifactSummaries: nmResult.artifactSummaries,
+      // The rule findings are read here, before any caller narrows or
+      // re-grades them: the failing findings that apply to this project type,
+      // the ones the pass was handed and the ones it added.
+      modelRuleDisagreement: modelRuleDisagreement(
+        nmResult.artifactSummaries,
+        nmResult.mergedFindings.filter(f =>
+          countsAgainstScore(f) && (!options.findingVisible || options.findingVisible(f))),
+        nmResult.modelRuleSignals,
+      ),
       newSemanticFindings: newFindings,
       integrityStatus: nmResult.integrityStatus,
     };
@@ -404,6 +426,8 @@ export async function orchestrateNanoMind(
         partial: [],
       },
       artifactSummaries: [],
+      // Nothing was compiled: no label and no downgrade to count.
+      modelRuleDisagreement: modelRuleDisagreement([], []),
       newSemanticFindings: 0,
       integrityStatus: 'UNAVAILABLE',
     };

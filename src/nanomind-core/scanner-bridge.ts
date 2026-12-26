@@ -247,6 +247,23 @@ export interface SemanticFamilyCoverage {
   partial: SemanticFamilyCoverageGroup[];
 }
 
+/**
+ * What the compile loop saw of the intent reader and the rules pulling in
+ * different directions, as counts. No path and no content: the per-artifact
+ * detail stays where it already is, on the findings and the `Artifacts` line.
+ */
+export interface ModelRuleSignals {
+  /** Verdict downgrades the compile results of this run recorded as granted. */
+  downgradesGranted: number;
+  /** Verdict downgrades refused because a rule finding sat underneath them. */
+  downgradesRefused: number;
+  /**
+   * The version of what read the intent: the classifier's when it read at
+   * least one artifact, else the fallback's. Null when nothing compiled.
+   */
+  modelVersion: string | null;
+}
+
 export interface NanoMindScanResult {
   mergedFindings: SecurityFindingDraft[];
   astFindings: ASTFinding[];
@@ -261,6 +278,11 @@ export interface NanoMindScanResult {
    * no finding, no severity and no score depends on it.
    */
   semanticFamilyCoverage: SemanticFamilyCoverage;
+  /**
+   * The downgrade counts and the reader's version, for the local `--json`
+   * block. Disclosure only: no finding, severity, score or exit code reads it.
+   */
+  modelRuleSignals: ModelRuleSignals;
   /**
    * True when the compile set hit `MAX_FILES_PER_SCAN` (200), so the semantic
    * layer saw the first 200 files in walk order and nothing after them.
@@ -307,6 +329,7 @@ export async function runNanoMindScan(
       nanomindAvailable: false,
       coverageCandidates: [],
       semanticFamilyCoverage: emptyFamilyCoverage(),
+      modelRuleSignals: { downgradesGranted: 0, downgradesRefused: 0, modelVersion: null },
       compileSetTruncated: false,
     };
   }
@@ -395,6 +418,13 @@ export async function runNanoMindScan(
   }> = [];
   let compiledCount = 0;
   let nanomindUsedAtLeastOnce = false;
+  // The compile result records each verdict downgrade it granted and each one
+  // it refused. They are counted here, where the result is consumed, and kept
+  // as counts only.
+  let downgradesGranted = 0;
+  let downgradesRefused = 0;
+  let classifierVersion: string | null = null;
+  let fallbackVersion: string | null = null;
 
   for (const filePath of files) {
     try {
@@ -416,6 +446,10 @@ export async function runNanoMindScan(
       if (result.nanomindUsed) {
         nanomindUsedAtLeastOnce = true;
       }
+      downgradesGranted += result.verdictAdjustments?.length ?? 0;
+      downgradesRefused += result.refusedAdjustments?.length ?? 0;
+      if (result.nanomindUsed) classifierVersion ??= result.ast.modelVersion;
+      else fallbackVersion ??= result.ast.modelVersion;
 
       // Queue classification telemetry (anonymous, opt-in via contribute.enabled)
       queueClassificationStat(
@@ -561,6 +595,11 @@ export async function runNanoMindScan(
     nanomindAvailable: nanomindUsedAtLeastOnce || useNanoMind,
     coverageCandidates,
     semanticFamilyCoverage: rollUpFamilyCoverage(familyCoverageRows),
+    modelRuleSignals: {
+      downgradesGranted,
+      downgradesRefused,
+      modelVersion: classifierVersion ?? fallbackVersion,
+    },
     compileSetTruncated,
     rereadArtifact: readArtifact,
   };

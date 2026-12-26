@@ -468,7 +468,7 @@ import {
   OBSERVATION_LABEL_WIDTH,
 } from './ui/quick-scan-labels';
 import { checkGroupTally, scanDepthDisclosure } from './ui/scan-depth-disclosure';
-import { reconcileArtifactIntents, reconcileFindingIntents, rawIntentDisclosureLines } from './ui/artifact-intent';
+import { reconcileArtifactIntents, reconcileFindingIntents, rawIntentDisclosureLines, modelRuleDisagreement, withModelRuleDisagreement } from './ui/artifact-intent';
 import { describeSemanticFamilyCoverage } from './ui/semantic-coverage-labels';
 import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
@@ -1145,7 +1145,10 @@ Examples:
             ...result.findings.filter((f: any) => countsAgainstScore(f)),
             ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
           ]);
-          writeJsonStdout({
+          // Built through the helper every scan document goes through: it adds
+          // where the intent reader and the rules disagreed in this scan, as
+          // counts, on the key `secure --json` uses. Written here, sent nowhere.
+          writeJsonStdout(withModelRuleDisagreement({
             path: resolved,
             type: 'local-scan',
             projectType: result.projectType,
@@ -1181,7 +1184,7 @@ Examples:
             // Presence keyed on the FILE, not on the rules: an empty or
             // all-error `.hmaignore` still discloses itself and its errors.
             ...(result.hmaignore ? { hmaignore: result.hmaignore } : {}),
-          });
+          }, nmResult.modelRuleDisagreement));
           return;
         }
 
@@ -6490,7 +6493,10 @@ Backups (--fix):
         ].join(', ');
 
         if (format === 'json') {
-          const compositePayload = {
+          // The composite is a document of this scan like the plain one, so it
+          // is built through the same helper and carries the same block:
+          // where the intent reader and the rules disagreed, as counts.
+          const compositePayload = withModelRuleDisagreement({
             benchmark: 'OASB',
             infraScore,
             govScore,
@@ -6516,7 +6522,7 @@ Backups (--fix):
             ...(result.backupPath ? { backupPath: result.backupPath } : {}),
             // The `--deep` simulation, on the key `secure --json` uses.
             ...(simulationReport ? { simulation: simulationReport } : {}),
-          };
+          }, nmResult.modelRuleDisagreement);
           // This arm bypasses writeJsonStdout (writeFileSync(1, ...) below),
           // so it carries its own boundary read.
           assertRedactionProvenance(compositePayload, 'benchmark-composite-json');
@@ -6676,8 +6682,12 @@ Backups (--fix):
           case 'json':
             // #514 — the record that explains an exit-2 run rides beside the
             // rating, in the same shape `secure --json` carries.
+            //
+            // A document of this scan like the plain one, so it is built
+            // through the same helper and carries the same block: where the
+            // intent reader and the rules disagreed, as counts.
             output = stringifyJsonOutput(
-              {
+              withModelRuleDisagreement({
                 ...benchmarkResult,
                 ...(result.coverage?.unreadableInputs
                   ? { unreadableInputs: result.coverage.unreadableInputs }
@@ -6694,7 +6704,7 @@ Backups (--fix):
                 ...(result.backupPath ? { backupPath: result.backupPath } : {}),
                 // The `--deep` simulation, on the key `secure --json` uses.
                 ...(simulationReport ? { simulation: simulationReport } : {}),
-              },
+              }, nmResult.modelRuleDisagreement),
               2,
             );
             break;
@@ -6889,7 +6899,17 @@ Backups (--fix):
           // above moves with it. Absent without `--deep`.
           ...(simulationReport ? { simulation: simulationReport } : {}),
         };
-        const jsonOutput = publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase;
+        // Where the intent reader and the rules disagreed in this scan, as
+        // five values: two label counts, two downgrade counts and the
+        // reader's version. Built by the semantic pass over the tree this
+        // run scanned, so a change-scoped run counts against the head
+        // tree's rule findings, not only the ones the change introduced.
+        // Added by the helper every document of a scan goes through, and
+        // written to this document only.
+        const jsonOutput = withModelRuleDisagreement(
+          publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase,
+          nmResult.modelRuleDisagreement,
+        );
         // The --output arm below bypasses writeJsonStdout, so the boundary
         // read runs here, covering both arms (the stdout arm re-reads inside
         // buildJsonStdoutDocument — a read is idempotent).
@@ -15540,6 +15560,9 @@ async function checkGitHubRepo(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(repoDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -15554,6 +15577,7 @@ async function checkGitHubRepo(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable — surface this in the CLI output instead of going
       // silent when --nanomind was requested. Keeps the render path honest.
@@ -15583,7 +15607,7 @@ async function checkGitHubRepo(
     settled = verdict;
 
     if (options.json) {
-      writeJsonStdout({
+      writeJsonStdout(withModelRuleDisagreement({
         ...buildCheckOutput({
           name: displayName,
           type: 'github-repo',
@@ -15599,7 +15623,10 @@ async function checkGitHubRepo(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
-      });
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement));
       return;
     }
 
@@ -15908,6 +15935,9 @@ async function checkPyPiPackage(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(extractDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -15922,6 +15952,7 @@ async function checkPyPiPackage(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable -- use base scan results
     }
@@ -15947,7 +15978,7 @@ async function checkPyPiPackage(
     settled = verdict;
 
     if (options.json) {
-      writeJsonStdout({
+      writeJsonStdout(withModelRuleDisagreement({
         ...buildCheckOutput({
           name,
           type: 'pypi-package',
@@ -15964,7 +15995,10 @@ async function checkPyPiPackage(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
-      });
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement));
       return;
     }
 
@@ -16203,6 +16237,9 @@ async function checkRawUrl(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(scanDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -16217,6 +16254,7 @@ async function checkRawUrl(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable — surface this in the CLI output instead of going
       // silent when --nanomind was requested. Keeps the render path honest.
@@ -16242,7 +16280,7 @@ async function checkRawUrl(
     settled = verdict;
 
     if (options.json) {
-      const jsonOut: Record<string, any> = {
+      const jsonOut: Record<string, any> = withModelRuleDisagreement({
         name: displayName,
         url: shownUrl,
         type: 'raw-url',
@@ -16252,7 +16290,10 @@ async function checkRawUrl(
         maxScore: result.maxScore,
         findings: result.findings,
         coverage: coverageJson(verdict),
-      };
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement);
       if (analystFindings?.length) jsonOut.analystFindings = analystFindings;
       if (analystEscalations?.length) jsonOut.analystEscalations = analystEscalations;
       if (coverageSweep !== undefined) jsonOut.coverageSweep = coverageSweep;
@@ -16490,6 +16531,9 @@ async function checkNpmPackage(
     let analystEscalations: any[] | undefined;
     let coverageSweep: Record<string, unknown> | undefined;
     let artifactSummaries: any[] | undefined;
+    // The block of the `--json` document. A pass that could not run compiled
+    // nothing, so it counts nothing.
+    let disagreement = modelRuleDisagreement([], []);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       const nmResult = await orchestrateNanoMind(packageDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
@@ -16504,6 +16548,7 @@ async function checkNpmPackage(
       analystEscalations = nmResult.analystEscalations;
       coverageSweep = nmResult.coverageSweep as Record<string, unknown> | undefined;
       artifactSummaries = nmResult.artifactSummaries;
+      disagreement = nmResult.modelRuleDisagreement;
     } catch {
       // NanoMind unavailable — surface this in the CLI output instead of going
       // silent when --nanomind was requested. Keeps the render path honest.
@@ -16531,7 +16576,7 @@ async function checkNpmPackage(
     settled = verdict;
 
     if (options.json) {
-      writeJsonStdout({
+      writeJsonStdout(withModelRuleDisagreement({
         ...buildCheckOutput({
           name,
           type: 'npm-package',
@@ -16548,7 +16593,10 @@ async function checkNpmPackage(
           registry: registryData,
         }),
         coverage: coverageJson(verdict),
-      });
+        // The helper adds where the intent reader and the rules disagreed in
+        // this scan, on the key every other scan document uses. Written
+        // here, sent nowhere.
+      }, disagreement));
       return;
     }
 

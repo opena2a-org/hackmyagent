@@ -138,6 +138,65 @@ export function reconcileArtifactIntents<T extends { path: string; intent: Artif
 }
 
 /**
+ * The `modelRuleDisagreement` block of the `secure --json` and `check --json`
+ * documents written after a scan: where the intent reader and the rules
+ * pulled in different directions. Counts and a version, never a path and
+ * never content. It is written to the tool's own output and read by nothing:
+ * no score, verdict or exit code depends on it, and no payload carries it.
+ */
+export interface ModelRuleDisagreement {
+  /** Artifacts read `benign` on which this scan raised a HIGH or CRITICAL finding. */
+  benignContradictedByRules: number;
+  /** Artifacts read `malicious` or `suspicious` with no HIGH or CRITICAL finding on them. */
+  concerningWithoutRuleFinding: number;
+  /** Verdict downgrades the compile step granted. */
+  downgradesGranted: number;
+  /** Verdict downgrades the compile step refused because a rule finding sat underneath. */
+  downgradesRefused: number;
+  /** The version of what read the intent. Null when the semantic layer compiled nothing. */
+  modelVersion: string | null;
+}
+
+/**
+ * Build the block. The two label counts are the labels
+ * `reconcileArtifactIntents` withholds over `corroborating`, counted. The
+ * semantic pass calls this once, with every failing finding it holds for the
+ * tree, and each document writes that result: a caller that narrows its
+ * report afterwards does not build a block of its own. A count that is not a
+ * whole number of zero or more reads 0. Pure.
+ */
+export function modelRuleDisagreement(
+  artifacts: readonly { path: string; intent: ArtifactIntent }[],
+  corroborating: readonly { file?: string; severity?: string }[],
+  signals?: { downgradesGranted?: number; downgradesRefused?: number; modelVersion?: string | null },
+): ModelRuleDisagreement {
+  const { suppressed } = reconcileArtifactIntents(artifacts, corroborating);
+  const count = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0);
+  return {
+    benignContradictedByRules: suppressed.filter(s => s.rawIntent === 'benign').length,
+    concerningWithoutRuleFinding: suppressed.filter(s => s.rawIntent !== 'benign').length,
+    downgradesGranted: count(signals?.downgradesGranted),
+    downgradesRefused: count(signals?.downgradesRefused),
+    modelVersion: typeof signals?.modelVersion === 'string' ? signals.modelVersion : null,
+  };
+}
+
+/**
+ * A JSON document of a scan, with the block on it. Every `secure --json` and
+ * `check --json` document written after the semantic pass is built through
+ * here, whatever its shape (the plain report, a benchmark report, the report
+ * of a fetched tree) and wherever it is written (stdout or a report file), so
+ * the key is spelled in one place and a document cannot carry a block other
+ * than the one the pass built. The document handed in is not changed. Pure.
+ */
+export function withModelRuleDisagreement<T extends object>(
+  doc: T,
+  block: ModelRuleDisagreement,
+): T & { modelRuleDisagreement: ModelRuleDisagreement } {
+  return { ...doc, modelRuleDisagreement: block };
+}
+
+/**
  * A finding's `nanomindIntent` as `check --json` writes it (#1024). The same
  * signal the scanner attached, except that a `benign` read this scan
  * contradicts reads `unknown`, as it does on the text `Artifacts` line, and

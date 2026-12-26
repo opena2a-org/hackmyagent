@@ -126,11 +126,32 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
     "high": 3,
     "medium": 1,
     "low": 1
+  },
+  "modelRuleDisagreement": {
+    "benignContradictedByRules": 0,
+    "concerningWithoutRuleFinding": 0,
+    "downgradesGranted": 0,
+    "downgradesRefused": 0,
+    "modelVersion": "nanomind-tme-v0.5.0"
   }
 }
 ```
 
 `exitCode` and `verdict` record the same result as the process exit code.
+
+`modelRuleDisagreement` records where the intent classifier and the rules read the same artifact differently in this scan. Every `secure --json` and `check --json` document written after a scan carries it, on stdout or in the `--output` file: the plain `secure --json` report, the two benchmark reports (`secure -b oasb-1 --json` and `secure -b oasb-2 --json`, where it sits at the top level beside the rating or the composite score), and `check --json` for a local path, an npm package, a PyPI package, a GitHub repository and a URL. A document that reports no scan (a target that was not found or could not be fetched or read, a registry answer under `--no-scan`) has no such block. The other formats (`--format sarif`, `html`, `asp`, `asff`) keep their own shape and do not carry it. It has these five fields and no others:
+
+| Field | What it counts |
+| --- | --- |
+| `benignContradictedByRules` | Artifacts the classifier read as `benign` on which this scan raised a HIGH or CRITICAL finding. |
+| `concerningWithoutRuleFinding` | Artifacts the classifier read as `malicious` or `suspicious` on which this scan raised no HIGH or CRITICAL finding. |
+| `downgradesGranted` | Verdict downgrades the semantic layer applied to its own reading of an artifact. |
+| `downgradesRefused` | Verdict downgrades it refused because a rule finding sat on the same artifact. |
+| `modelVersion` | The version of what read the intent: the classifier's (`nanomind-tme-v0.5.0`), or `heuristic-v1` when the classifier did not run. `null` when the semantic layer compiled nothing, as under `--static-only`. |
+
+The two label counts are taken once, when the classifier and the rules have both read the tree, against every failing HIGH or CRITICAL finding the scan holds at that point for the project type. They do not move with what the report lists afterwards. Under `secure --range` or `--staged` the artifacts are those of the whole head tree, so a finding the base already had still counts as a rule finding here, while `findings` and `changeScope` describe the change alone. A finding set aside by an ignore entry or `--ignore` counts in the same way. On a scan of a local tree with nothing set aside, the two counts are the labels `--verbose` lists as withheld from the `Artifacts` line.
+
+The block holds counts and a version: no path and no file content. It is a record only. The score, the verdict and the exit code do not read it, and it is written to this document alone: no registry publish, report, contribution event or usage telemetry carries it.
 
 ## SARIF output for GitHub Security tab
 
