@@ -200,6 +200,12 @@ export interface BenchmarkControlResult {
    * outside every denominator.
    */
   suppressed?: BenchmarkControlSuppression;
+  /**
+   * The catalogue's framework mappings for this control
+   * (`BenchmarkControl.frameworkMappings`), copied as written. Present on
+   * every status when the catalogue has them; absent when it has none.
+   */
+  frameworkMappings?: NonNullable<BenchmarkControl['frameworkMappings']>;
 }
 
 /**
