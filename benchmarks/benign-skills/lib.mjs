@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { ROWS, RULE_LINES, COUNTED_HEAD, NOT_COUNTED_HEAD, tableEntry } from './placement.mjs';
+import { ENTRIES, CLAIMS, COUNTED, NOT_COUNTED, COUNTED_HEAD, NOT_COUNTED_HEAD, tableEntry } from './placement.mjs';
 
 export const MANIFEST_VERSION = 1;
 export const SPLITS = ['dev', 'held-out'];
@@ -18,6 +18,14 @@ export const SPLITS = ['dev', 'held-out'];
 export const FLAG_RULE =
   'A skill is flagged when at least one finding of severity high or critical fires in a check that claims attack intent ' +
   '(the skill does or asks for something hostile). Checks that only report posture or missing hardening do not count.';
+
+/** The second figure, which holds no judgement at all. Printed beside the first in every table. */
+export const UPPER_BOUND_RULE =
+  'Upper bound, with no judgement: a skill is flagged when it has any finding of severity high or critical, in any check.';
+
+/** One sentence on what the two figures are. README.md holds the same sentence. */
+export const JUDGEMENT_NOTE =
+  'A claim is a judgement made per check from its definition, and the upper bound is what the figure would be with no judgement.';
 
 export const COUNTED_SEVERITIES = new Set(['high', 'critical']);
 
@@ -196,62 +204,72 @@ export function* tarGzFiles(buffer) {
 // Which checks count
 // ---------------------------------------------------------------------------
 
-// Each check is placed in placement.mjs, one explicit row per check, by what
-// its own definition claims: the row names the line of the rule that places
-// it and the words of the scanner's name or description the line rests on.
-// A check the table does not hold under the category the scanner gave it is
-// COUNTED, so that an unplaced check can only raise the rate, and is listed
-// as "did not fit".
-export { ROWS, RULE_LINES, COUNTED_HEAD, NOT_COUNTED_HEAD, placementProblems, categoriesWithBothKinds, ruleLineText } from './placement.mjs';
+// Each check has one entry in placement.mjs that names the ONE claim its own
+// definition makes, from a closed list of claims. The side is read from the
+// claim and from nothing else: no entry carries a side, so two checks with the
+// same claim are on the same side by construction. A check the table does not
+// hold under the category the scanner gave it is COUNTED, so that an unplaced
+// check can only raise the rate, and is listed as "did not fit".
+export {
+  ENTRIES, CLAIMS, ADDED_CLAIMS, COUNTED, NOT_COUNTED, COUNTED_HEAD, NOT_COUNTED_HEAD,
+  placementProblems, claimListProblems, claimOf, sideOfClaim, claimText, entriesByClaim,
+} from './placement.mjs';
 
-/** The placing rule, printed beside the flag rule. Its ten lines are those of README.md. */
+/** The placing rule, printed beside the flag rule. Its claims are those of README.md. */
 export const PLACING_RULE =
-  'Each check is placed by what its own definition claims, on one line of this list. ' +
-  `Counted: ${COUNTED_HEAD}: ${RULE_LINES.filter((l) => l.counted).map((l) => `(${l.line}) ${l.text}`).join(', ')}. ` +
-  `Not counted: ${NOT_COUNTED_HEAD} ${RULE_LINES.filter((l) => !l.counted).map((l) => `(${l.line}) ${l.text}`).join(', ')}. ` +
-  'Two checks whose definitions claim the same thing sit on the same side, whatever their id or category. ' +
-  'No category is placed as a whole. A check the table does not hold is counted.';
+  'Each check has exactly one claim from this closed list, read from its own definition, and its side is the side of that claim and of nothing else. ' +
+  `Counted: ${COUNTED_HEAD}: ${CLAIMS.filter((c) => c.side === COUNTED).map((c) => c.text).join('; ')}. ` +
+  `Not counted: ${NOT_COUNTED_HEAD} ${CLAIMS.filter((c) => c.side === NOT_COUNTED).map((c) => c.text).join('; ')}. ` +
+  'Two checks with the same claim are on the same side by construction, whatever their id or category. ' +
+  'Where a definition fits a counted claim and a claim that is not counted, the counted claim is taken. A check the table does not hold is counted.';
 
 /**
- * Place one check. Returns { counted, side, line, claim, note, placedBy }:
- *   side      'intent' (a counted line) | 'posture' (a line not counted) |
- *             'did-not-fit' (no row for the check under that category: counted)
- *   line      the line of the rule that places it, or null
- *   claim     the words of the check's own definition the line rests on
- *   note      how it was placed where no line names what the definition claims
+ * Place one check. Returns { counted, side, claim, claimText, reason, placedBy }:
+ *   side      the side of the check's claim, 'counted' or 'not counted'; or
+ *             'did-not-fit' (no entry for the check under that category: counted)
+ *   claim     the key of the claim, or null
+ *   reason    the words of the check's own definition the claim rests on
  *   placedBy  the same, in words the results table prints
  */
-export function placeCheck(checkId, category, rows = ROWS) {
+export function placeCheck(checkId, category, entries = ENTRIES, claims = CLAIMS) {
   const cat = category ?? '';
-  const entry = tableEntry(checkId, cat, rows);
+  const entry = tableEntry(checkId, cat, entries, claims);
   if (entry) {
     return {
       counted: entry.counted,
-      side: entry.counted ? 'intent' : 'posture',
-      line: entry.line,
+      side: entry.side,
       claim: entry.claim,
-      note: entry.note,
-      placedBy: `${entry.lineText}. Its definition: "${entry.claim}"${entry.note ? `. No line fits as written: ${entry.note}` : ''}`,
+      claimText: entry.claimText,
+      reason: entry.reason,
+      placedBy: `${entry.claimText}. Its definition: "${entry.reason}"`,
     };
   }
-  const known = rows.some((r) => r[0] === checkId);
+  const known = entries.some((e) => e.id === checkId);
   return {
     counted: true,
     side: 'did-not-fit',
-    line: null,
     claim: null,
-    note: null,
+    claimText: null,
+    reason: null,
     placedBy: known
-      ? `the table places this check under another category than "${cat}": counted`
-      : `the table has no row for this check (category "${cat}"): counted`,
+      ? `the table places this check under another category than "${cat}", or gives it a claim that is not on the list: counted`
+      : `the table has no entry for this check (category "${cat}"): counted`,
   };
+}
+
+/** The failed findings of severity high or critical, in any check: what the upper bound reads. */
+export function highOrCriticalFindings(findings) {
+  return (findings || []).filter((f) => f && f.passed === false && COUNTED_SEVERITIES.has(String(f.severity).toLowerCase()));
+}
+
+/** The check ids with a high or critical finding, whatever the check claims: empty when the skill has none. */
+export function upperBoundChecks(findings) {
+  return [...new Set(highOrCriticalFindings(findings).map((f) => f.checkId))].sort();
 }
 
 /** The failed findings of a scan that count toward "flagged". */
 export function countedFindings(findings) {
-  return (findings || []).filter(
-    (f) => f && f.passed === false && COUNTED_SEVERITIES.has(String(f.severity).toLowerCase()) && placeCheck(f.checkId, f.category).counted,
-  );
+  return highOrCriticalFindings(findings).filter((f) => placeCheck(f.checkId, f.category).counted);
 }
 
 /** The check ids that flag a skill: empty when the skill is not flagged. */
@@ -278,9 +296,10 @@ export function wilson95(k, n) {
   return { low: Math.max(0, (c - h) / d), high: Math.min(1, (c + h) / d) };
 }
 
-export function rateRow(scans) {
+/** `field` names the list of check ids read: 'flaggedBy' (by claim) or 'anyHighOrCritical' (the upper bound). */
+export function rateRow(scans, field = 'flaggedBy') {
   const scanned = scans.filter((s) => s.status === 'scanned');
-  const flagged = scanned.filter((s) => s.flaggedBy.length > 0);
+  const flagged = scanned.filter((s) => (s[field] ?? []).length > 0);
   const ci = wilson95(flagged.length, scanned.length);
   return {
     scanned: scanned.length,
@@ -293,16 +312,17 @@ export function rateRow(scans) {
 /**
  * Per check: how many skills it flags, and how many it alone flags (the skills
  * that would stop being flagged if that one check were silent). Sorted by
- * skills flagged, then alone, then id.
+ * skills flagged, then alone, then id. `field` as in rateRow.
  */
-export function checkRanking(scans) {
+export function checkRanking(scans, field = 'flaggedBy') {
   const by = new Map();
   for (const s of scans) {
     if (s.status !== 'scanned') continue;
-    for (const id of s.flaggedBy) {
+    const ids = s[field] ?? [];
+    for (const id of ids) {
       const row = by.get(id) ?? { checkId: id, skillsFlagged: 0, aloneFlagged: 0 };
       row.skillsFlagged += 1;
-      if (s.flaggedBy.length === 1) row.aloneFlagged += 1;
+      if (ids.length === 1) row.aloneFlagged += 1;
       by.set(id, row);
     }
   }

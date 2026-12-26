@@ -25,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 import {
   readManifest, verifyEntryFiles, tarGzFiles, placeCheck, flaggingChecks, rateRow, checkRanking,
   memoryWriteMatch, groupMemoryMatches, FLAG_RULE, COUNTED_SEVERITIES, SPLITS, MEM_OPERATIONS, MEM_OBJECTS, CLOSE_PAIR,
-  PLACING_RULE, ROWS, RULE_LINES, placementProblems, categoriesWithBothKinds, ruleLineText, readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE,
+  PLACING_RULE, UPPER_BOUND_RULE, JUDGEMENT_NOTE, ENTRIES, CLAIMS, ADDED_CLAIMS, COUNTED, placementProblems, entriesByClaim, claimText,
+  readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE,
 } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -201,12 +202,12 @@ async function runReading(scanner, manifest, state, opts) {
     const base = { source: e.source, path: e.path, name: e.name, split: e.split, entrySha256: e.entrySha256 };
     const st = state.get(e);
     if (st.status !== 'verified') {
-      scans[i] = { ...base, status: st.status, detail: st.detail, flaggedBy: [] };
+      scans[i] = { ...base, status: st.status, detail: st.detail, flaggedBy: [], anyHighOrCritical: [] };
       return;
     }
     const r = await scanOne(scanner.cli, skillDir(e), opts.timeoutMs);
     if (r.status !== 'scanned') {
-      scans[i] = { ...base, status: r.status, detail: r.detail, flaggedBy: [] };
+      scans[i] = { ...base, status: r.status, detail: r.detail, flaggedBy: [], anyHighOrCritical: [] };
       return;
     }
     version ??= r.doc.hackmyagentVersion ?? null;
@@ -238,6 +239,7 @@ async function runReading(scanner, manifest, state, opts) {
       failedFindings: failed.length,
       highOrCritical: Object.fromEntries([...perCheck.entries()].sort()),
       flaggedBy: flaggingChecks(failed),
+      anyHighOrCritical: [...perCheck.keys()].sort(),
     };
   };
 
@@ -274,9 +276,9 @@ async function runReading(scanner, manifest, state, opts) {
   try {
     const require = createRequire(import.meta.url);
     const defs = require(path.join(scanner.packageRoot, 'dist', 'hardening', 'check-definitions.js')).CHECK_DEFINITIONS;
-    const problems = placementProblems(ROWS, defs);
+    const problems = placementProblems(ENTRIES, defs);
     tableAgainstDefinitions = problems.length === 0
-      ? `this scanner version defines ${Object.keys(defs).length} checks; the table has exactly one row for each, under the scanner's category, and every row's claim is found word for word in the scanner's name or description of the check`
+      ? `this scanner version defines ${Object.keys(defs).length} checks; the table has exactly one entry for each, under the scanner's category, with a claim from the closed list, and every entry's reason is found word for word in the scanner's name or description of the check`
       : `this scanner version defines ${Object.keys(defs).length} checks; the table differs from its definitions in ${problems.length} place(s): ${problems.slice(0, 20).join('; ')}`;
     const seen = new Set(mapping.map((m) => m.checkId));
     for (const [id, d] of Object.entries(defs)) {
@@ -298,6 +300,7 @@ async function runReading(scanner, manifest, state, opts) {
       ...rateRow(own),
       topChecks: checkRanking(own).slice(0, 20),
       checksThatFlag: checkRanking(own).length,
+      upperBound: { ...rateRow(own, 'anyHighOrCritical'), topChecks: checkRanking(own, 'anyHighOrCritical').slice(0, 20), checksThatFlag: checkRanking(own, 'anyHighOrCritical').length },
       memoryWrite: { findings: memMatches[split].length, groups: groupMemoryMatches(memMatches[split]) },
       notScanned: {
         failed: notScanned.failed ?? 0,
@@ -317,8 +320,11 @@ async function runReading(scanner, manifest, state, opts) {
     command: 'hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own',
     flagRule: FLAG_RULE,
     placingRule: PLACING_RULE,
-    ruleLines: RULE_LINES.map((l) => ({ line: l.line, counted: l.counted, text: ruleLineText(l.line), rows: ROWS.filter((row) => row[2] === l.line).length })),
-    tableRows: ROWS.length,
+    upperBoundRule: UPPER_BOUND_RULE,
+    judgementNote: JUDGEMENT_NOTE,
+    claims: CLAIMS.map((c) => ({ claim: c.key, side: c.side, text: c.text, printedAs: claimText(c.key), added: ADDED_CLAIMS.includes(c.key), checks: ENTRIES.filter((e) => e.claim === c.key).length })),
+    tableEntries: ENTRIES.length,
+    tableByClaim: entriesByClaim(),
     assumption: manifest.rule.assumption,
     manifest: {
       fetchDay: manifest.fetch?.day ?? null,
@@ -336,7 +342,6 @@ async function runReading(scanner, manifest, state, opts) {
       `a pair within ${CLOSE_PAIR} characters reads as one phrase, such as "update the form state".`,
     mappingCovers,
     tableAgainstDefinitions,
-    categoriesWithBothKinds: categoriesWithBothKinds(),
     mapping,
     memoryWriteMatches: memMatches,
     skills: scans,
@@ -356,20 +361,25 @@ export function renderMarkdown(r) {
   L.push(`${r.assumption} A flagged skill is counted as a false positive under that assumption only.`, '');
   L.push(`Manifest: ${r.manifest.entries} entries from ${r.manifest.sources} sources, fetched ${r.manifest.fetchDay}; ${r.manifest.excludedBeforeAnyScan} kept with a reason and not scanned.`, '');
   L.push(`${r.manifest.tokenShapedNamesRule} In this manifest: ${r.manifest.tokenShapedNamesLeftOut} left out.`, '');
-  L.push('## (a) Flagged skills, counted as false positives by assumption', '', `Rule: ${r.flagRule}`, '', 'Which checks claim attack intent is decided check by check, by the list under "Which checks count" below.', '');
-  L.push('| Split | In manifest | Scanned | Flagged | Flagged, counted as false positives by assumption | 95% interval (Wilson) |', '|---|---|---|---|---|---|');
+  L.push('## (a) Flagged skills, counted as false positives by assumption', '', `Rule: ${r.flagRule}`, '', `${r.upperBoundRule}`, '', `${r.judgementNote} Which claim each check makes is listed under "Which checks count" below.`, '');
+  L.push('| Split | In manifest | Scanned | Flagged | Flagged, counted as false positives by assumption | 95% interval (Wilson) | Upper bound: any high or critical finding | Upper bound, counted as false positives by assumption | Upper bound 95% interval (Wilson) |', '|---|---|---|---|---|---|---|---|---|');
+  const span = (x) => (x.interval95 ? `${pct(x.interval95.low)} to ${pct(x.interval95.high)}` : 'n/a');
   for (const s of SPLITS) {
     const x = r.splits[s];
-    const ci = x.interval95 ? `${pct(x.interval95.low)} to ${pct(x.interval95.high)}` : 'n/a';
-    L.push(`| ${s} | ${x.inManifest} | ${x.scanned} | ${x.flagged} | ${pct(x.rate)} | ${ci} |`);
+    L.push(`| ${s} | ${x.inManifest} | ${x.scanned} | ${x.flagged} | ${pct(x.rate)} | ${span(x)} | ${x.upperBound.flagged} | ${pct(x.upperBound.rate)} | ${span(x.upperBound)} |`);
   }
   L.push('');
   for (const s of SPLITS) {
     const x = r.splits[s];
     L.push(`## (b) Checks that flag the most skills: ${s}`, '');
-    L.push(`"Alone" is the count of skills that would stop being flagged if that one check were silent. ${x.checksThatFlag} check(s) flag at least one skill; the first 20 are shown.`, '');
-    L.push('| Rank | Check | Skills flagged | Alone |', '|---|---|---|---|');
-    x.topChecks.forEach((c, i) => L.push(`| ${i + 1} | ${c.checkId} | ${c.skillsFlagged} | ${c.aloneFlagged} |`));
+    L.push(`"Alone" is the count of skills that would stop being flagged if that one check were silent. By claim, ${x.checksThatFlag} check(s) flag at least one skill; under the upper bound, ${x.upperBound.checksThatFlag} check(s) have a high or critical finding in at least one skill. The first 20 of each are shown, side by side.`, '');
+    L.push('| Rank | By claim: check | Skills flagged | Alone | Upper bound: check | Skills with a high or critical finding | Alone |', '|---|---|---|---|---|---|---|');
+    const n = Math.max(x.topChecks.length, x.upperBound.topChecks.length);
+    for (let i = 0; i < n; i += 1) {
+      const c = x.topChecks[i];
+      const u = x.upperBound.topChecks[i];
+      L.push(`| ${i + 1} | ${c ? c.checkId : ''} | ${c ? c.skillsFlagged : ''} | ${c ? c.aloneFlagged : ''} | ${u ? u.checkId : ''} | ${u ? u.skillsFlagged : ''} | ${u ? u.aloneFlagged : ''} |`);
+    }
     L.push('');
   }
   L.push(`## (c) ${MEM_CHECK}: the text that matched`, '', r.memoryWriteNote, '');
@@ -384,7 +394,7 @@ export function renderMarkdown(r) {
     }
     L.push('');
   }
-  L.push('## (d) Skills not scanned', '', '| Split | Scan failed | Timed out | Changed upstream | Not fetched |', '|---|---|---|---|---|');
+  L.push('## (d) Skills not scanned', '', 'A skill that was not scanned is in neither figure: not in the figure by claim and not in the upper bound.', '', '| Split | Scan failed | Timed out | Changed upstream | Not fetched |', '|---|---|---|---|---|');
   for (const s of SPLITS) {
     const n = r.splits[s].notScanned;
     L.push(`| ${s} | ${n.failed} | ${n.timeout} | ${n.changedUpstream} | ${n.notFetched} |`);
@@ -395,34 +405,27 @@ export function renderMarkdown(r) {
   if (listed.length > 0) L.push('');
   L.push('## Which checks count', '');
   L.push(r.placingRule, '');
-  L.push('| Line | Counted | What the check\'s own definition claims | Rows of the table on this line | Of them, with a high or critical finding in this reading |', '|---|---|---|---|---|');
-  for (const l of r.ruleLines) {
-    const fired = r.mapping.filter((m) => m.line === l.line).filter((m) => m.severitiesSeen.some((v) => COUNTED_SEVERITIES.has(v)));
-    L.push(`| ${l.line} | ${l.counted ? 'yes' : 'no'} | ${clean(l.text.split(': ').slice(1).join(': '))} | ${l.rows} | ${fired.length} |`);
+  const fired = (m) => m.severitiesSeen.some((v) => COUNTED_SEVERITIES.has(v));
+  const byId = new Map(r.mapping.map((m) => [m.checkId, m]));
+  L.push('| Claim | Side | Checks with this claim | Of them, with a high or critical finding in this reading |', '|---|---|---|---|');
+  for (const c of r.claims) {
+    L.push(`| ${clean(c.text)}${c.added ? ' (added: some checks fit no other claim)' : ''} | ${c.side} | ${c.checks} | ${r.mapping.filter((m) => m.claim === c.claim).filter(fired).length} |`);
   }
-  L.push('', `The table has ${r.tableRows} rows, one per check; ${r.ruleLines.filter((l) => l.counted).reduce((n, l) => n + l.rows, 0)} are on a counted line.`);
+  L.push('', `The table has ${r.tableEntries} entries, one per check; ${r.claims.filter((c) => c.side === COUNTED).reduce((n, c) => n + c.checks, 0)} have a counted claim. No entry holds a side: the side printed below is the side of the entry's claim.`);
   L.push('', `The table against the scanner's own definitions: ${r.tableAgainstDefinitions}.`, '');
-  L.push(`Shown below: every check that produced a high or critical finding in this reading. The JSON beside this file lists ${r.mappingCovers}, each with its line and the words of its definition the line rests on.`, '');
-  L.push('| Check | Category | Counted | Line | Words of the check\'s own definition | Skills with a finding |', '|---|---|---|---|---|---|');
-  for (const m of r.mapping) {
-    if (!m.observed || !m.severitiesSeen.some((v) => COUNTED_SEVERITIES.has(v))) continue;
-    L.push(`| ${m.checkId} | ${code(m.category)} | ${m.counted ? 'yes' : 'no'} | ${m.line ?? 'none'} | ${clean(m.claim ?? m.placedBy)} | ${m.skillsWithFinding} |`);
-  }
   const noRow = r.mapping.filter((m) => m.side === 'did-not-fit');
-  L.push('', `Checks with no row in the table: ${noRow.length}. Such a check is counted, so an unplaced check can raise the rate and cannot lower it.`, '');
+  L.push(`Checks with no entry in the table: ${noRow.length}. Such a check is counted, so an unplaced check can raise the rate and cannot lower it.`, '');
   for (const m of noRow) L.push(`- ${m.checkId} (${code(m.category)}): ${clean(m.placedBy)}`);
   if (noRow.length > 0) L.push('');
-  const unfit = r.mapping.filter((m) => m.note);
-  L.push('## Checks that no line fits as written', '');
-  L.push(`${unfit.length} check(s) claim something no line of the rule names in those words. Each is placed on the nearest line, with how it was placed; ${unfit.filter((m) => m.counted).length} of them are counted.`, '');
-  L.push('| Check | Category | Counted | Line | Words of the check\'s own definition | How it was placed |', '|---|---|---|---|---|---|');
-  for (const m of unfit) L.push(`| ${m.checkId} | ${code(m.category)} | ${m.counted ? 'yes' : 'no'} | ${m.line} | ${clean(m.claim)} | ${clean(m.note)} |`);
-  L.push('');
-  L.push('## Categories with checks on both sides', '');
-  L.push(`${r.categoriesWithBothKinds.length} categories of the scanner hold checks on both sides. No category is placed as a whole: each check has its own row.`, '');
-  for (const c of r.categoriesWithBothKinds) {
-    L.push(`### ${code(c.category)}: ${c.counted} counted, ${c.notCounted} not counted`, '', '| Check | Counted | Line | Words of the check\'s own definition |', '|---|---|---|---|');
-    for (const k of c.checks) L.push(`| ${k.checkId} | ${k.counted ? 'yes' : 'no'} | ${k.line} | ${clean(k.claim)} |`);
+  L.push('## The table, grouped by claim', '');
+  L.push(`Every check of a claim is listed together, with the words of its own definition the claim rests on. The JSON beside this file lists ${r.mappingCovers}.`, '');
+  for (const g of r.tableByClaim) {
+    L.push(`### ${clean(g.text)}: ${g.side}, ${g.checks.length} check(s)`, '');
+    L.push('| Check | Category | Side | Words of the check\'s own definition | High or critical seen | Skills with a finding |', '|---|---|---|---|---|---|');
+    for (const k of g.checks) {
+      const m = byId.get(k.checkId);
+      L.push(`| ${k.checkId} | ${code(k.category)} | ${g.side} | ${clean(k.reason)} | ${m && fired(m) ? 'yes' : 'no'} | ${m ? m.skillsWithFinding : 0} |`);
+    }
     L.push('');
   }
   return `${L.join('\n')}`;
@@ -430,7 +433,7 @@ export function renderMarkdown(r) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const problems = placementProblems(ROWS);
+  const problems = placementProblems(ENTRIES);
   if (problems.length > 0) throw new Error(`the placement table is refused: ${problems.join('; ')}`);
   const whole = readManifest(path.join(HERE, 'manifest.json'));
   // Before any fetch or scan: a skill whose repository name, path or name has
