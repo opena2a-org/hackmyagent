@@ -216,6 +216,26 @@ describe('the placement table', () => {
     }
   });
 
+  it('finds in each results file the placement this table gives, the categories that hold both kinds, and the count left out by name', () => {
+    for (const { file, doc } of results) {
+      const moved = doc.mapping
+        .filter((m: any) => {
+          const now = placeCheck(m.checkId, m.category);
+          return now.side !== m.side || now.counted !== m.counted || now.placedBy !== m.placedBy;
+        })
+        .map((m: any) => m.checkId);
+      expect(moved, `${file}: checks whose written placement is not the table's`).toEqual([]);
+      expect(doc.categoriesWithBothKinds, file).toEqual(categoriesWithBothKinds());
+      expect(doc.placingRule, file).toBe(PLACING_RULE);
+      expect(doc.manifest.tokenShapedNamesLeftOut, file).toBe(0);
+      for (const s of doc.skills) {
+        const high = Object.keys(s.highOrCritical ?? {});
+        const byId = new Map(doc.mapping.map((m: any) => [m.checkId, m]));
+        expect(s.flaggedBy, `${file}: ${s.entrySha256}`).toEqual(high.filter((id) => (byId.get(id) as any).counted).sort());
+      }
+    }
+  });
+
   it('fails a table that places whole a category with checks of both kinds', () => {
     const reason = 'made up';
     const mixedPlacedWhole = {
