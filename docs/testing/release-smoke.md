@@ -20,6 +20,21 @@ npm run build                       # zero output, zero errors
 npm test                            # all green
 ```
 
+In the change that cuts the release, after the version in `package.json` is
+raised, record the release's check IDs. `npm test` fails on the release's dated
+`CHANGELOG.md` heading until the entry is there
+(`__tests__/hardening/published-check-ids.test.ts`):
+
+```bash
+npm run build && node scripts/record-check-ids.mjs
+# Expected: <version>: <n> ids recorded in __tests__/fixtures/published-check-ids.json
+git add __tests__/fixtures/published-check-ids.json
+```
+
+The script reads the built tree and writes one entry; it fetches nothing. An ID
+the previous release carried that this one does not must be in
+`src/hardening/retired-check-ids.ts`, with this release as `removedIn`.
+
 Then run the benign FPR regression suite separately. This is the most critical
 gate and must pass with zero high/critical findings across all 10 oracle fixtures:
 
