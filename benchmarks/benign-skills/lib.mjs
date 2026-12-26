@@ -1,7 +1,8 @@
 // Shared, side-effect-free parts of the benign-skill benchmark: the manifest
-// reader, the sha256 check, the split, the two rules that decide "flagged", the
-// rule that leaves out a name with the shape of a provider token, the
-// "alone flags" count, the interval, and the SKILL-MEM-001 phrase grouping.
+// reader, the sha256 check, the split, the one rule that decides "flagged", the
+// rule that leaves out a name with the shape of a provider token, the counts by
+// severity, the table by check with its "alone flags" count, the interval, and
+// the SKILL-MEM-001 phrase grouping.
 // Node standard library only. Nothing here runs, installs or imports a fetched
 // file: fetched skills are bytes that are hashed, written and read as text.
 
@@ -9,27 +10,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { ENTRIES, CLAIMS, COUNTED, NOT_COUNTED, COUNTED_HEAD, NOT_COUNTED_HEAD, DOUBT_RULE, DOUBT_WORDS, tableEntry } from './placement.mjs';
 
 export const MANIFEST_VERSION = 1;
 export const SPLITS = ['dev', 'held-out'];
 
-/** The name of the first figure of every table, and of the second. */
+/** The name of the figure, in full wherever it is printed. */
 export const FLAGGED_NAME = 'Flagged, counted as false positives by assumption';
-export const BY_CLAIM_NAME = 'Flagged by a check that claims hostile behaviour (a judgement per check)';
 
-/** The first rule, written once. It holds no judgement. The Markdown heading and the JSON both print this string. */
-export const FLAG_RULE =
-  'Flagged: the skill has at least one finding of severity high or critical, in any check. ' +
-  'This figure holds no judgement about what a check claims.';
+/** The rule that decides "flagged", written once. Every table's heading prints this string. */
+export const FLAG_RULE = 'Flagged: the skill has at least one finding of severity high or critical, in any check.';
 
-/** The second rule, written once. Which claim a check has is a judgement. */
-export const BY_CLAIM_RULE =
-  'Flagged by a check that claims hostile behaviour (a judgement per check): the skill has at least one finding of severity high or critical ' +
-  'in a check whose claim is on the counted side (the skill does or asks for something hostile). ' +
-  'A check that only reports posture or missing hardening does not count toward this second figure.';
+/** The severities of the rule. highOrCriticalFindings below is the one place that reads them. */
+export const FLAG_SEVERITIES = new Set(['high', 'critical']);
 
-export const COUNTED_SEVERITIES = new Set(['high', 'critical']);
+/** What the measure does not decide. README.md and every results file print this paragraph. */
+export const NOT_DECIDED =
+  'Whether a given check is right to flag a published skill is not judged here. ' +
+  'A skill is counted as benign by assumption, because it is published and widely used; nobody has read the skills one by one. ' +
+  'A reading by what each check claims is not part of this benchmark.';
 
 export function sha256(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
@@ -266,98 +264,54 @@ export function* tarGzFiles(buffer) {
 }
 
 // ---------------------------------------------------------------------------
-// Which checks count
+// The rule that decides "flagged"
 // ---------------------------------------------------------------------------
 
-// Each check has one entry in placement.mjs with one claim of a closed list,
-// and the claim alone gives the side. A check the table does not hold under
-// the category the scanner gave it is COUNTED, so that an unplaced check can
-// only raise the rate, and is listed as having no entry.
-export {
-  ENTRIES, CLAIMS, ENTRY_FIELDS, COUNTED, NOT_COUNTED, COUNTED_HEAD, NOT_COUNTED_HEAD,
-  placementProblems, claimListProblems, categoriesWithBothKinds, entriesByClaim, claimOf, sideOfClaim, claimLine,
-  DOUBT_RULE, DOUBT_WORDS, familyOf, quotedPhrases, definitionText, doubtWordsLeft, exceptionProblems, exceptions,
-} from './placement.mjs';
+const severityOf = (f) => String(f.severity).toLowerCase();
 
-/** The placing rule, printed beside the flag rule. Its claims are those of README.md. */
-export const PLACING_RULE =
-  'The side of a check is a function of its claim, and of nothing else. Each check has exactly one claim of this closed list, chosen from its own definition. ' +
-  `Counted: ${COUNTED_HEAD}: ${CLAIMS.filter((c) => c.side === COUNTED).map((c) => c.text).join('; ')}. ` +
-  `Not counted: ${NOT_COUNTED_HEAD} ${CLAIMS.filter((c) => c.side === NOT_COUNTED).map((c) => c.text).join('; ')}. ` +
-  'No entry carries a side of its own, so two checks with the same claim are on the same side, whatever their id or category. ' +
-  'A check the table does not hold is counted. ' +
-  `The rule for doubt: ${DOUBT_RULE} ` +
-  `It is held by a word list: a not-counted check whose name or description holds one of [${DOUBT_WORDS.join(', ')}] carries an exception line that quotes the phrase and says why, ` +
-  'and so does every not-counted check whose family (the id without its number) has a counted check.';
-
-/**
- * Place one check. Returns { counted, side, claim, claimText, reason, note, placedBy }:
- *   side      the side of the entry's claim (COUNTED or NOT_COUNTED); COUNTED
- *             when the table has no entry for the check under that category
- *   claim     the key of the entry's claim, or null when there is no entry
- *   reason    the words of the check's own definition the claim rests on
- *   note      how the claim was chosen where none names what the definition says
- *   exception the entry's exception line, or null
- *   placedBy  the same, in words the results table prints
- */
-export function placeCheck(checkId, category, entries = ENTRIES, claims = CLAIMS) {
-  const cat = category ?? '';
-  const entry = tableEntry(checkId, cat, entries, claims);
-  if (entry) {
-    return {
-      counted: entry.side === COUNTED,
-      side: entry.side,
-      claim: entry.claim,
-      claimText: entry.claimText,
-      reason: entry.reason,
-      note: entry.note,
-      exception: entry.exception,
-      placedBy: `${entry.claimLine}. Its definition: "${entry.reason}"${entry.note ? `. No claim fits as written: ${entry.note}` : ''}`,
-    };
-  }
-  const known = entries.some((e) => e.id === checkId);
-  return {
-    counted: true,
-    side: COUNTED,
-    claim: null,
-    claimText: null,
-    reason: null,
-    note: null,
-    exception: null,
-    placedBy: known
-      ? `the table places this check under another category than "${cat}": counted`
-      : `the table has no entry for this check (category "${cat}"): counted`,
-  };
+/** The failed findings of a scan. */
+export function failedFindings(findings) {
+  return (findings || []).filter((f) => f && f.passed === false);
 }
 
-/** The failed findings of a scan of severity high or critical, in any check: those of the first figure. */
+/** The failed findings of severity high or critical, in any check: the rule, in code. */
 export function highOrCriticalFindings(findings) {
-  return (findings || []).filter((f) => f && f.passed === false && COUNTED_SEVERITIES.has(String(f.severity).toLowerCase()));
+  return failedFindings(findings).filter((f) => FLAG_SEVERITIES.has(severityOf(f)));
 }
 
-/** The check ids that flag a skill, whatever the check claims: empty when the skill is not flagged. */
+/** The check ids that flag a skill: empty when the skill is not flagged. */
 export function flaggingChecks(findings) {
   return [...new Set(highOrCriticalFindings(findings).map((f) => f.checkId))].sort();
 }
 
-/** The first figure: at least one finding of severity high or critical, in any check. */
+/** Flagged: at least one finding of severity high or critical, in any check. */
 export function isFlagged(findings) {
   return highOrCriticalFindings(findings).length > 0;
 }
 
-/** The failed findings of a scan that count toward the second figure: those of a check with a counted claim. */
-export function countedFindings(findings) {
-  return highOrCriticalFindings(findings).filter((f) => placeCheck(f.checkId, f.category).counted);
-}
-
-/** The check ids with a counted claim that flag a skill: empty when none does. */
-export function claimFlaggingChecks(findings) {
-  return [...new Set(countedFindings(findings).map((f) => f.checkId))].sort();
-}
-
-/** The second figure: flagged by a check that claims hostile behaviour. */
-export function isFlaggedByClaim(findings) {
-  return countedFindings(findings).length > 0;
+/**
+ * What the results keep of one scan's findings:
+ *   failedFindings   the count of failed findings, at any severity
+ *   bySeverity       that count, severity by severity
+ *   highOrCritical   for each check that flags the skill, the count of its
+ *                    findings at each of the rule's severities
+ * A skill is flagged exactly when highOrCritical is not empty.
+ */
+export function findingsSummary(findings) {
+  const failed = failedFindings(findings);
+  const bySeverity = {};
+  for (const f of failed) bySeverity[severityOf(f)] = (bySeverity[severityOf(f)] ?? 0) + 1;
+  const per = {};
+  for (const f of highOrCriticalFindings(findings)) {
+    per[f.checkId] ??= {};
+    per[f.checkId][severityOf(f)] = (per[f.checkId][severityOf(f)] ?? 0) + 1;
+  }
+  const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return {
+    failedFindings: failed.length,
+    bySeverity: sorted(bySeverity),
+    highOrCritical: Object.fromEntries(Object.entries(sorted(per)).map(([id, v]) => [id, sorted(v)])),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -375,49 +329,48 @@ export function wilson95(k, n) {
   return { low: Math.max(0, (c - h) / d), high: Math.min(1, (c + h) / d) };
 }
 
-/** The check ids with a high or critical finding in a scan, whatever the check claims. */
+/** The check ids with a high or critical finding in a kept scan. */
 export function highOrCriticalChecks(scan) {
   return Object.keys(scan.highOrCritical ?? {}).sort();
 }
 
-/** The check ids with a counted claim that have a high or critical finding in a scan. */
-export function claimChecks(scan) {
-  return scan.flaggedByClaim ?? [];
-}
+const share = (k, n) => ({ skills: k, rate: n ? k / n : null, interval95: wilson95(k, n) });
 
-/**
- * The figures of one split. First: flagged (any check, no judgement).
- * Second, under byClaim: flagged by a check that claims hostile behaviour.
- */
+/** The figure of one split: scanned, flagged, its rate and its interval. A scan that failed or timed out is not in it. */
 export function rateRow(scans) {
   const scanned = scans.filter((s) => s.status === 'scanned');
   const flagged = scanned.filter((s) => highOrCriticalChecks(s).length > 0);
-  const byClaim = scanned.filter((s) => claimChecks(s).length > 0);
   return {
     scanned: scanned.length,
     flagged: flagged.length,
     rate: scanned.length ? flagged.length / scanned.length : null,
     interval95: wilson95(flagged.length, scanned.length),
-    byClaim: {
-      flagged: byClaim.length,
-      rate: scanned.length ? byClaim.length / scanned.length : null,
-      interval95: wilson95(byClaim.length, scanned.length),
-    },
   };
 }
 
 /**
- * Per check: how many skills it flags, and how many it alone flags (the skills
- * that would stop being flagged if that one check were silent). Sorted by
- * skills flagged, then alone, then id. `checksOf` gives the checks that flag
- * a scan: by default those of the first figure (any check); pass claimChecks
- * for the second figure.
+ * By severity, for one split: the scanned skills with at least one finding at
+ * critical, at high or critical (the figure itself), and at any severity.
  */
-export function checkRanking(scans, checksOf = highOrCriticalChecks) {
+export function severityRow(scans) {
+  const scanned = scans.filter((s) => s.status === 'scanned');
+  const n = scanned.length;
+  const critical = scanned.filter((s) => (s.bySeverity?.critical ?? 0) > 0).length;
+  const highOrCritical = scanned.filter((s) => highOrCriticalChecks(s).length > 0).length;
+  const any = scanned.filter((s) => (s.failedFindings ?? 0) > 0).length;
+  return { scanned: n, critical: share(critical, n), highOrCritical: share(highOrCritical, n), anySeverity: share(any, n) };
+}
+
+/**
+ * Per check, for one split: how many skills it flags, and how many it alone
+ * flags (the skills that would stop being flagged if that one check were
+ * silent). Sorted by skills flagged, then alone, then id.
+ */
+export function checkRanking(scans) {
   const by = new Map();
   for (const s of scans) {
     if (s.status !== 'scanned') continue;
-    const ids = checksOf(s);
+    const ids = highOrCriticalChecks(s);
     for (const id of ids) {
       const row = by.get(id) ?? { checkId: id, skillsFlagged: 0, aloneFlagged: 0 };
       row.skillsFlagged += 1;
@@ -428,6 +381,49 @@ export function checkRanking(scans, checksOf = highOrCriticalChecks) {
   return [...by.values()].sort(
     (a, b) => b.skillsFlagged - a.skillsFlagged || b.aloneFlagged - a.aloneFlagged || (a.checkId < b.checkId ? -1 : 1),
   );
+}
+
+/** The fields of one row of the table by check, and no other. */
+export const BY_CHECK_FIELDS = ['checkId', 'severity', 'dev', 'heldOut', 'name', 'description'];
+
+/**
+ * The table by check: every check that flags at least one skill, of either
+ * split, at high or critical. Each row: the count of dev skills and of
+ * held-out skills it flags, the count it alone flags in each, the severity of
+ * the findings that flag, and the check's name and description as
+ * `definitions` (the scanner's own check list) states them, copied and not
+ * reworded; null where that list has no such check. Sorted by the dev count,
+ * then the dev alone count, then the held-out count, then the id.
+ */
+export function byCheckTable(scans, definitions) {
+  const rank = (split) => new Map(checkRanking(scans.filter((s) => s.split === split)).map((r) => [r.checkId, r]));
+  const dev = rank('dev');
+  const held = rank('held-out');
+  const severities = new Map();
+  for (const s of scans) {
+    if (s.status !== 'scanned') continue;
+    for (const [id, counts] of Object.entries(s.highOrCritical ?? {})) {
+      if (!severities.has(id)) severities.set(id, new Set());
+      for (const sev of Object.keys(counts)) severities.get(id).add(sev);
+    }
+  }
+  const cell = (r) => ({ skills: r?.skillsFlagged ?? 0, alone: r?.aloneFlagged ?? 0 });
+  const stated = (id, field) => {
+    const d = definitions && Object.hasOwn(definitions, id) ? definitions[id] : null;
+    return d && typeof d[field] === 'string' ? d[field] : null;
+  };
+  return [...severities.keys()]
+    .map((id) => ({
+      checkId: id,
+      severity: [...severities.get(id)].sort().join(', '),
+      dev: cell(dev.get(id)),
+      heldOut: cell(held.get(id)),
+      name: stated(id, 'name'),
+      description: stated(id, 'description'),
+    }))
+    .sort(
+      (a, b) => b.dev.skills - a.dev.skills || b.dev.alone - a.dev.alone || b.heldOut.skills - a.heldOut.skills || (a.checkId < b.checkId ? -1 : 1),
+    );
 }
 
 // ---------------------------------------------------------------------------

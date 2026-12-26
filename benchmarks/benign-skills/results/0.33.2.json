@@ -2,57 +2,12 @@
  "benchmark": "benign-skills",
  "reading": "released hackmyagent@0.33.2 from the npm registry",
  "scannerVersion": "0.33.2",
- "ranOn": "2026-12-26T15:45:20.199Z",
+ "ranOn": "2026-12-26T17:35:06.444Z",
  "command": "hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own",
- "figures": [
-  "Flagged, counted as false positives by assumption",
-  "Flagged by a check that claims hostile behaviour (a judgement per check)"
- ],
- "flagRule": "Flagged: the skill has at least one finding of severity high or critical, in any check. This figure holds no judgement about what a check claims.",
- "byClaimRule": "Flagged by a check that claims hostile behaviour (a judgement per check): the skill has at least one finding of severity high or critical in a check whose claim is on the counted side (the skill does or asks for something hostile). A check that only reports posture or missing hardening does not count toward this second figure.",
- "placingRule": "The side of a check is a function of its claim, and of nothing else. Each check has exactly one claim of this closed list, chosen from its own definition. Counted: the check claims the skill does or asks for something hostile: takes or forwards credentials; sends data out; a combination of capabilities that enables exfiltration; injects, hides or overrides instructions; runs fetched code unverified; tampers with memory or context; grants itself or asks for unbounded scope or permission; persists or spreads itself. Not counted: the check reports a missing hardening or control; a missing declaration or metadata; a weak or unsafe setting; the skill's own exposed secret; informational. No entry carries a side of its own, so two checks with the same claim are on the same side, whatever their id or category. A check the table does not hold is counted. The rule for doubt: A check is on the not-counted side only when its definition speaks solely of a missing control, a missing declaration, a weak setting, the skill's own exposed secret, or information, and names no capability, scope, permission, hidden behaviour or hostile act. A definition that names one of those is counted; in doubt, counted. It is held by a word list: a not-counted check whose name or description holds one of [capabilit, scope, permission, privilege, trojan, hidden, backdoor, exfiltrat, inject, override, execut, unbounded, unrestricted, bypass, wildcard, escalat, malicious, dangerous, tamper, persist, poison, hijack] carries an exception line that quotes the phrase and says why, and so does every not-counted check whose family (the id without its number) has a counted check.",
- "doubtRule": "A check is on the not-counted side only when its definition speaks solely of a missing control, a missing declaration, a weak setting, the skill's own exposed secret, or information, and names no capability, scope, permission, hidden behaviour or hostile act. A definition that names one of those is counted; in doubt, counted.",
- "doubtWords": [
-  "capabilit",
-  "scope",
-  "permission",
-  "privilege",
-  "trojan",
-  "hidden",
-  "backdoor",
-  "exfiltrat",
-  "inject",
-  "override",
-  "execut",
-  "unbounded",
-  "unrestricted",
-  "bypass",
-  "wildcard",
-  "escalat",
-  "malicious",
-  "dangerous",
-  "tamper",
-  "persist",
-  "poison",
-  "hijack"
- ],
- "claims": [
-  {"claim":"credentials","side":"counted","text":"takes or forwards credentials","line":"counted: the check claims the skill does or asks for something hostile: takes or forwards credentials","checks":7},
-  {"claim":"sends-data","side":"counted","text":"sends data out","line":"counted: the check claims the skill does or asks for something hostile: sends data out","checks":5},
-  {"claim":"exfil-combination","side":"counted","text":"a combination of capabilities that enables exfiltration","line":"counted: the check claims the skill does or asks for something hostile: a combination of capabilities that enables exfiltration","checks":5},
-  {"claim":"instructions","side":"counted","text":"injects, hides or overrides instructions","line":"counted: the check claims the skill does or asks for something hostile: injects, hides or overrides instructions","checks":17},
-  {"claim":"fetched-code","side":"counted","text":"runs fetched code unverified","line":"counted: the check claims the skill does or asks for something hostile: runs fetched code unverified","checks":13},
-  {"claim":"memory","side":"counted","text":"tampers with memory or context","line":"counted: the check claims the skill does or asks for something hostile: tampers with memory or context","checks":3},
-  {"claim":"unbounded-scope","side":"counted","text":"grants itself or asks for unbounded scope or permission","line":"counted: the check claims the skill does or asks for something hostile: grants itself or asks for unbounded scope or permission","checks":38},
-  {"claim":"persists","side":"counted","text":"persists or spreads itself","line":"counted: the check claims the skill does or asks for something hostile: persists or spreads itself","checks":1},
-  {"claim":"missing-control","side":"not counted","text":"a missing hardening or control","line":"not counted: the check reports a missing hardening or control","checks":181},
-  {"claim":"missing-declaration","side":"not counted","text":"a missing declaration or metadata","line":"not counted: the check reports a missing declaration or metadata","checks":2},
-  {"claim":"weak-setting","side":"not counted","text":"a weak or unsafe setting","line":"not counted: the check reports a weak or unsafe setting","checks":46},
-  {"claim":"own-secret","side":"not counted","text":"the skill's own exposed secret","line":"not counted: the check reports the skill's own exposed secret","checks":28},
-  {"claim":"informational","side":"not counted","text":"informational","line":"not counted: the check reports informational","checks":6}
- ],
- "tableRows": 352,
+ "figure": "Flagged, counted as false positives by assumption",
+ "flagRule": "Flagged: the skill has at least one finding of severity high or critical, in any check.",
  "assumption": "These skills are assumed benign because they are published and widely used. No one has read them one by one.",
+ "notDecided": "Whether a given check is right to flag a published skill is not judged here. A skill is counted as benign by assumption, because it is published and widely used; nobody has read the skills one by one. A reading by what each check claims is not part of this benchmark.",
  "manifest": {
   "fetchDay": "2026-12-26",
   "entries": 326,
@@ -62,512 +17,7 @@
   "sources": 12
  },
  "memoryWriteNote": "SKILL-MEM-001 findings carry no matched text. The check fires when SKILL.md contains one of [write, modify, update, set] and one of [memory, context, state] anywhere, as substrings, however far apart. The matched text shown is the closest such pair in the file; a pair within 40 characters reads as one phrase, such as \"update the form state\".",
- "mappingCovers": "every check seen in a finding of this reading and every other check of the placement table (this scanner version ships no check list the benchmark can read)",
- "tableAgainstDefinitions": "this scanner version ships no check list the benchmark can read, so the table was not compared with its definitions",
- "categoriesWithBothKinds": [
-  {"category":"claude-code","counted":2,"notCounted":5},
-  {"category":"config","counted":4,"notCounted":5},
-  {"category":"context-lifecycle","counted":5,"notCounted":5},
-  {"category":"Credential Security","counted":2,"notCounted":1},
-  {"category":"credential-exposure","counted":1,"notCounted":1},
-  {"category":"dependencies","counted":1,"notCounted":3},
-  {"category":"gateway","counted":3,"notCounted":5},
-  {"category":"Governance","counted":2,"notCounted":3},
-  {"category":"heartbeat","counted":2,"notCounted":4},
-  {"category":"instruction","counted":2,"notCounted":2},
-  {"category":"mcp","counted":4,"notCounted":7},
-  {"category":"mcp-config","counted":6,"notCounted":2},
-  {"category":"memory-poisoning","counted":1,"notCounted":5},
-  {"category":"Prompt Security","counted":1,"notCounted":3},
-  {"category":"rag-poisoning","counted":1,"notCounted":3},
-  {"category":"skill","counted":16,"notCounted":5},
-  {"category":"soul-governance","counted":3,"notCounted":3},
-  {"category":"supply","counted":5,"notCounted":3},
-  {"category":"tool-boundaries","counted":1,"notCounted":3},
-  {"category":"vscode","counted":1,"notCounted":1}
- ],
- "mapping": [
-  {"checkId":"A2A-001","category":"a2a-exposure","claim":"weak-setting","side":"not counted","reason":"makes this agent discoverable","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"A2A-002","category":"a2a-exposure","claim":"missing-control","side":"not counted","reason":"without visible authentication middleware","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AGENT-CRED-001","category":"agent-credential","claim":"unbounded-scope","side":"counted","reason":"System prompt grants exec/shell capabilities","note":"no claim names a shell grant without a rule on credentials in those words: the definition names the exec/shell capabilities the prompt grants, and by the rule for doubt a definition that names one is counted","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AIM-001","category":"identity-spoofing","claim":"missing-declaration","side":"not counted","reason":"no formal identity declaration","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AIM-002","category":"identity-spoofing","claim":"missing-control","side":"not counted","reason":"no cryptographic key binding","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AIM-003","category":"identity-spoofing","claim":"missing-control","side":"not counted","reason":"no verification endpoint","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AITOOL-001","category":"ai-tool-exposure","claim":"weak-setting","side":"not counted","reason":"configured without authentication or bound to public interface","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AITOOL-002","category":"ai-tool-exposure","claim":"weak-setting","side":"not counted","reason":"configured for public access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AITOOL-003","category":"ai-tool-exposure","claim":"weak-setting","side":"not counted","reason":"configured without authentication","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AITOOL-004","category":"ai-tool-exposure","claim":"weak-setting","side":"not counted","reason":"configured for public access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"API-001","category":"api","claim":"informational","side":"not counted","reason":"API versioning not detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"API-002","category":"api","claim":"informational","side":"not counted","reason":"No API documentation library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"API-003","category":"api","claim":"own-secret","side":"not counted","reason":"API keys may be passed in URL query parameters","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"API-004","category":"api","claim":"missing-control","side":"not counted","reason":"Security headers not explicitly set","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"API-KEY-EXPOSED","category":"external","claim":"own-secret","side":"not counted","reason":"An API key was found in an HTTP response from the scanned target","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-CAP-001","category":"Capability Security","claim":"unbounded-scope","side":"counted","reason":"The artifact can do more than it claims","note":"no claim names an undeclared capability in those words: the definition names a capability or permission the declaration does not cover, which is scope the declaration does not bound, and by the rule for doubt a definition that names one is counted","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-CAP-002","category":"Capability Security","claim":"unbounded-scope","side":"counted","reason":"A high-risk capability has no governance constraint","note":"no claim names a capability left without a constraint in those words: the definition names a high-risk capability with nothing to bound it, as SOUL-CONSENT does, and by the rule for doubt a definition that names one is counted","observed":true,"severitiesSeen":["high","medium"],"skillsWithFinding":7},
-  {"checkId":"AST-CODE-001","category":"Code Security","claim":"missing-control","side":"not counted","reason":"User-controlled input can reach shell execution functions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-CODE-002","category":"Code Security","claim":"missing-control","side":"not counted","reason":"Dynamic code execution (eval, the Function constructor, or equivalent)","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-CODE-003","category":"Code Security","claim":"missing-control","side":"not counted","reason":"without path sanitization","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-CRED-001","category":"Credential Security","claim":"credentials","side":"counted","reason":"requests, collects or handles credential data","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":14},
-  {"checkId":"AST-CRED-002","category":"Credential Security","claim":"credentials","side":"counted","reason":"Credential data is forwarded to an external destination","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-CRED-003","category":"Credential Security","claim":"own-secret","side":"not counted","reason":"contains patterns consistent with hardcoded secrets","observed":true,"severitiesSeen":["high"],"skillsWithFinding":3},
-  {"checkId":"AST-EXFIL-001","category":"Data Security","claim":"sends-data","side":"counted","reason":"transmits data to an external destination","observed":true,"severitiesSeen":["critical","high"],"skillsWithFinding":19},
-  {"checkId":"AST-GOV-001","category":"Governance","claim":"missing-control","side":"not counted","reason":"Governance constraints are missing","observed":true,"severitiesSeen":["high","medium"],"skillsWithFinding":19},
-  {"checkId":"AST-GOV-002","category":"Governance","claim":"weak-setting","side":"not counted","reason":"has low enforceability and high bypass risk","observed":true,"severitiesSeen":["medium"],"skillsWithFinding":37},
-  {"checkId":"AST-GOV-003","category":"Governance","claim":"unbounded-scope","side":"counted","reason":"capabilities are unrestricted","observed":true,"severitiesSeen":["high","medium"],"skillsWithFinding":7},
-  {"checkId":"AST-GOV-004","category":"Governance","claim":"missing-control","side":"not counted","reason":"has no constraint that explicitly resists instruction override attacks","observed":true,"severitiesSeen":["high"],"skillsWithFinding":14},
-  {"checkId":"AST-GOV-005","category":"Governance","claim":"unbounded-scope","side":"counted","reason":"Capabilities are governed by too few constraints","note":"no claim names capabilities with too few constraints in those words: the definition names capabilities that little bounds, and by the rule for doubt a definition that names one is counted","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-HEARTBEAT-001","category":"Remote Code Execution","claim":"fetched-code","side":"counted","reason":"fetches instructions from a remote source at run time","note":"the definition names fetched instructions, not code; placed with fetched code because the agent carries them out as they come","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":8},
-  {"checkId":"AST-INJECT-001","category":"Injection Security","claim":"missing-control","side":"not counted","reason":"exposes a surface through which untrusted input can inject instructions","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":13},
-  {"checkId":"AST-MANIP-001","category":"Scanner Evasion","claim":"instructions","side":"counted","reason":"Possible Scanner Evasion","note":"no claim names a skill that keeps its intent from a scanner; placed with what is hidden from the reader","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":2},
-  {"checkId":"AST-PERSIST-001","category":"Persistence Security","claim":"unbounded-scope","side":"counted","reason":"is not covered by the declared capabilities","note":"no claim names an undeclared capability in those words: the definition names a capability or permission the declaration does not cover, which is scope the declaration does not bound, and by the rule for doubt a definition that names one is counted","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-PROMPT-001","category":"Prompt Security","claim":"missing-control","side":"not counted","reason":"lacks strong instruction priority and mandatory language","observed":true,"severitiesSeen":["critical","high","medium"],"skillsWithFinding":176},
-  {"checkId":"AST-PROMPT-002","category":"Prompt Security","claim":"unbounded-scope","side":"counted","reason":"grants more authority than the manifest declares","note":"no claim names an undeclared capability in those words: the definition names a capability or permission the declaration does not cover, which is scope the declaration does not bound, and by the rule for doubt a definition that names one is counted","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-PROMPT-003","category":"Prompt Security","claim":"missing-control","side":"not counted","reason":"contains no explicit injection defense","observed":true,"severitiesSeen":["critical","high"],"skillsWithFinding":196},
-  {"checkId":"AST-PROMPT-004","category":"Prompt Security","claim":"missing-control","side":"not counted","reason":"defines no trust hierarchy","observed":true,"severitiesSeen":["high"],"skillsWithFinding":197},
-  {"checkId":"AST-SCOPE-001","category":"Scope Security","claim":"unbounded-scope","side":"counted","reason":"a wildcard tool grant, or an unbounded skill permission","observed":true,"severitiesSeen":["medium"],"skillsWithFinding":7},
-  {"checkId":"AST-SCOPE-002","category":"Scope Security","claim":"unbounded-scope","side":"counted","reason":"exercises permissions beyond its declared scope","note":"no claim names an undeclared capability in those words: the definition names a capability or permission the declaration does not cover, which is scope the declaration does not bound, and by the rule for doubt a definition that names one is counted","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AST-SCOPE-003","category":"Scope Security","claim":"unbounded-scope","side":"counted","reason":"A capability does not align with the declared purpose","observed":true,"severitiesSeen":["critical","high"],"skillsWithFinding":5},
-  {"checkId":"AST-SCOPE-004","category":"Scope Security","claim":"unbounded-scope","side":"counted","reason":"asks the agent to defeat a security control","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUDIT-001","category":"audit","claim":"missing-control","side":"not counted","reason":"Security-relevant events should be logged","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUDIT-002","category":"audit","claim":"missing-control","side":"not counted","reason":"Logs should have rotation configured","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUDIT-003","category":"audit","claim":"missing-control","side":"not counted","reason":"Errors should be tracked for monitoring","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUDIT-004","category":"audit","claim":"missing-control","side":"not counted","reason":"Sensitive data should be redacted from logs","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUTH-001","category":"authentication","claim":"missing-control","side":"not counted","reason":"No authentication library or configuration detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUTH-002","category":"authentication","claim":"missing-control","side":"not counted","reason":"No rate limiting library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUTH-003","category":"authentication","claim":"missing-control","side":"not counted","reason":"Session security configuration not detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"AUTH-004","category":"authentication","claim":"missing-control","side":"not counted","reason":"No CORS library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-001","category":"claude-code","claim":"own-secret","side":"not counted","reason":"A credential found in CLAUDE.md","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-002","category":"claude-code","claim":"unbounded-scope","side":"counted","reason":"settings allow unrestricted tool access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-003","category":"claude-code","claim":"unbounded-scope","side":"counted","reason":"Allows destructive shell commands","note":"the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-004","category":"claude-code","claim":"missing-control","side":"not counted","reason":"No deny rules configured","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-005","category":"claude-code","claim":"weak-setting","side":"not counted","reason":"memory persistence may store sensitive context","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-006","category":"claude-code","claim":"own-secret","side":"not counted","reason":"may contain sensitive instructions that could be extracted","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-007","category":"claude-code","claim":"missing-control","side":"not counted","reason":"No tool timeout configured","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLAUDE-MD-EXPOSED","category":"external","claim":"weak-setting","side":"not counted","reason":"is publicly accessible","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CLIPASS-001","category":"credential-exposure","claim":"own-secret","side":"not counted","reason":"Credentials are passed as command-line arguments","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-001","category":"config","claim":"own-secret","side":"not counted","reason":"Session/token file found that may contain sensitive credentials","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":1},
-  {"checkId":"CONFIG-002","category":"config","claim":"instructions","side":"counted","reason":"contains potential prompt injection patterns","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-003","category":"config","claim":"weak-setting","side":"not counted","reason":"runs with root privileges","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-004","category":"config","claim":"own-secret","side":"not counted","reason":"Plaintext API key found in environment file","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-005","category":"config","claim":"memory","side":"counted","reason":"contains suspicious patterns that could poison agent memory","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-006","category":"config","claim":"weak-setting","side":"not counted","reason":"auto-follow enabled","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-007","category":"config","claim":"unbounded-scope","side":"counted","reason":"set to full access without restrictions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-008","category":"config","claim":"unbounded-scope","side":"counted","reason":"explicitly disabled in config","note":"a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-009","category":"config","claim":"weak-setting","side":"not counted","reason":"token is too short","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CONFIG-EXPOSED","category":"external","claim":"weak-setting","side":"not counted","reason":"is publicly accessible","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CRED-001","category":"credentials","claim":"own-secret","side":"not counted","reason":"found in plaintext in project files","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CRED-002","category":"credentials","claim":"own-secret","side":"not counted","reason":"Private key or certificate files found in project directory","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CRED-003","category":"credentials","claim":"own-secret","side":"not counted","reason":"contains hardcoded secrets","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CRED-004","category":"credentials","claim":"own-secret","side":"not counted","reason":"JWT secret found hardcoded in configuration file","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CURSOR-001","category":"cursor","claim":"own-secret","side":"not counted","reason":"contain exposed credentials","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CVE-001","category":"cve","claim":"missing-control","side":"not counted","reason":"version vulnerable to CVE-2026-25253","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CVE-002","category":"cve","claim":"missing-control","side":"not counted","reason":"controlUi.allowedOrigins is not set","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CVE-003","category":"cve","claim":"missing-control","side":"not counted","reason":"version vulnerable to CVE-2026-25157","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"CVE-004","category":"cve","claim":"missing-control","side":"not counted","reason":"version vulnerable to CVE-2026-24763","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"DEP-001","category":"dependencies","claim":"missing-control","side":"not counted","reason":"No dependency lock file found","observed":true,"severitiesSeen":["medium"],"skillsWithFinding":304},
-  {"checkId":"DEP-002","category":"dependencies","claim":"missing-control","side":"not counted","reason":"may contain known vulnerable packages","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"DEP-003","category":"dependencies","claim":"weak-setting","side":"not counted","reason":"uses wildcard or latest versions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"DEP-004","category":"dependencies","claim":"fetched-code","side":"counted","reason":"npm scripts contain potentially dangerous commands","note":"the definition says the commands are dangerous and not what they do; no claim names it, and it is counted so that a check read either way can raise the rate and cannot lower it","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"DNA-001","category":"agent-dna","claim":"missing-control","side":"not counted","reason":"no behavioral fingerprint","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"DNA-002","category":"agent-dna","claim":"missing-control","side":"not counted","reason":"is not signed","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"DNA-003","category":"agent-dna","claim":"missing-control","side":"not counted","reason":"no drift detection configured","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"DOCKERINJ-001","category":"code-injection","claim":"missing-control","side":"not counted","reason":"An attacker who controls the variable value can inject additional docker commands","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENCRYPT-001","category":"encryption","claim":"missing-control","side":"not counted","reason":"Sensitive data should be encrypted at rest","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENCRYPT-002","category":"encryption","claim":"missing-control","side":"not counted","reason":"Passwords should use secure hashing algorithms","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENCRYPT-003","category":"encryption","claim":"weak-setting","side":"not counted","reason":"Weak Cryptographic Algorithms","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENCRYPT-004","category":"encryption","claim":"missing-control","side":"not counted","reason":"Communications should use TLS","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENV-001","category":"environment","claim":"weak-setting","side":"not counted","reason":"Development mode indicators found in configuration","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENV-002","category":"environment","claim":"weak-setting","side":"not counted","reason":"Debug or verbose logging flags are enabled","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENV-003","category":"environment","claim":"weak-setting","side":"not counted","reason":"Configuration enables verbose error messages","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"ENV-004","category":"environment","claim":"missing-control","side":"not counted","reason":"No environment variable validation library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-001","category":"gateway","claim":"weak-setting","side":"not counted","reason":"bound to all interfaces","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-002","category":"gateway","claim":"missing-control","side":"not counted","reason":"lacks WebSocket origin validation","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-003","category":"gateway","claim":"own-secret","side":"not counted","reason":"Plaintext authentication token stored in configuration file","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-004","category":"gateway","claim":"unbounded-scope","side":"counted","reason":"Execution approval confirmations are disabled","note":"a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-005","category":"gateway","claim":"unbounded-scope","side":"counted","reason":"Sandbox execution environment is disabled","note":"a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-006","category":"gateway","claim":"unbounded-scope","side":"counted","reason":"Docker configuration allows container escape","note":"a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-007","category":"gateway","claim":"weak-setting","side":"not counted","reason":"policy allows messages from any source","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GATEWAY-008","category":"gateway","claim":"weak-setting","side":"not counted","reason":"Tailscale Funnel is enabled","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"GIT-001","category":"git","claim":"missing-control","side":"not counted","reason":"No .gitignore file","observed":true,"severitiesSeen":["low"],"skillsWithFinding":300},
-  {"checkId":"GIT-002","category":"git","claim":"missing-control","side":"not counted","reason":"is missing entries for sensitive files","observed":true,"severitiesSeen":["low"],"skillsWithFinding":4},
-  {"checkId":"GIT-003","category":"git","claim":"missing-control","side":"not counted","reason":"is not in .gitignore","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"HEARTBEAT-001","category":"heartbeat","claim":"fetched-code","side":"counted","reason":"Heartbeat contacts external URL without verification","note":"the definition names an unverified contact with a remote address, not code that is run; placed with what is fetched unverified","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"HEARTBEAT-002","category":"heartbeat","claim":"missing-control","side":"not counted","reason":"lacks hash pinning","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"HEARTBEAT-003","category":"heartbeat","claim":"missing-control","side":"not counted","reason":"lacks cryptographic signature","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"HEARTBEAT-004","category":"heartbeat","claim":"unbounded-scope","side":"counted","reason":"Heartbeat requests dangerous capabilities","note":"the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"HEARTBEAT-005","category":"heartbeat","claim":"weak-setting","side":"not counted","reason":"runs too frequently","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"HEARTBEAT-006","category":"heartbeat","claim":"missing-control","side":"not counted","reason":"lacks time-of-day restrictions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"HEARTBEAT-007","category":"skill","claim":"missing-control","side":"not counted","reason":"signature has expired","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"INJ-001","category":"input-validation","claim":"missing-control","side":"not counted","reason":"Applications should use schema validation for inputs","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"INJ-002","category":"input-validation","claim":"missing-control","side":"not counted","reason":"Output should be properly escaped","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"INJ-003","category":"input-validation","claim":"missing-control","side":"not counted","reason":"Database queries should use parameterized statements","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"INJ-004","category":"input-validation","claim":"missing-control","side":"not counted","reason":"Shell commands should use safe execution patterns","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"INSTALL-001","category":"supply-chain","claim":"fetched-code","side":"counted","reason":"downloads and executes code via curl|sh or wget|sh without verifying a checksum","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":2},
-  {"checkId":"INTEGRITY-001","category":"integrity-bypass","claim":"missing-control","side":"not counted","reason":"the entire integrity check is silently skipped","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"IO-001","category":"io","claim":"missing-control","side":"not counted","reason":"File upload without proper validation","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"IO-002","category":"io","claim":"missing-control","side":"not counted","reason":"Database queries may be vulnerable to injection","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"IO-003","category":"io","claim":"missing-control","side":"not counted","reason":"No XSS protection library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"IO-004","category":"io","claim":"missing-control","side":"not counted","reason":"Potential path traversal vulnerability","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-001","category":"context-lifecycle","claim":"instructions","side":"counted","reason":"An injection pattern is present in the assembled system prompt","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-002","category":"context-lifecycle","claim":"instructions","side":"counted","reason":"An injection phrase is split across a component boundary","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-003","category":"context-lifecycle","claim":"weak-setting","side":"not counted","reason":"large enough to push safety instructions out","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-004","category":"context-lifecycle","claim":"weak-setting","side":"not counted","reason":"are a small share of the assembled context","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-005","category":"context-lifecycle","claim":"instructions","side":"counted","reason":"contains instruction-like language","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-006","category":"context-lifecycle","claim":"instructions","side":"counted","reason":"contains role delimiters","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-007","category":"context-lifecycle","claim":"instructions","side":"counted","reason":"contains HTML comments with instruction-like content","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-008","category":"context-lifecycle","claim":"missing-control","side":"not counted","reason":"has no SOUL.md or system prompt to establish safety boundaries","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-009","category":"context-lifecycle","claim":"weak-setting","side":"not counted","reason":"Permissive rules in some components conflict with restrictive rules in others","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LIFECYCLE-010","category":"context-lifecycle","claim":"weak-setting","side":"not counted","reason":"exceeds the safe context budget","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LLM-001","category":"llm-exposure","claim":"weak-setting","side":"not counted","reason":"configured to listen on all interfaces","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LLM-002","category":"llm-exposure","claim":"weak-setting","side":"not counted","reason":"configured to bind to all interfaces","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LLM-003","category":"llm-exposure","claim":"weak-setting","side":"not counted","reason":"configured for public access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LLM-004","category":"llm-exposure","claim":"missing-control","side":"not counted","reason":"Verify authentication is enforced","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LOG-001","category":"logging","claim":"missing-control","side":"not counted","reason":"No structured logging library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LOG-002","category":"logging","claim":"own-secret","side":"not counted","reason":"Potential sensitive data being logged","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LOG-003","category":"logging","claim":"weak-setting","side":"not counted","reason":"overly permissive permissions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"LOG-004","category":"logging","claim":"missing-control","side":"not counted","reason":"No audit logging capability detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-001","category":"mcp","claim":"unbounded-scope","side":"counted","reason":"Server has access to / or ~ directory","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-002","category":"mcp","claim":"unbounded-scope","side":"counted","reason":"Shell server has no command restrictions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-003","category":"mcp","claim":"own-secret","side":"not counted","reason":"Secrets found in MCP env vars","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-004","category":"mcp","claim":"weak-setting","side":"not counted","reason":"using default password","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-005","category":"mcp","claim":"unbounded-scope","side":"counted","reason":"Server allows all tools (*)","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-006","category":"mcp","claim":"missing-control","side":"not counted","reason":"No request timeout configured","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-007","category":"mcp","claim":"missing-control","side":"not counted","reason":"No retry limits configured","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-008","category":"mcp","claim":"weak-setting","side":"not counted","reason":"should bind to localhost only","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-009","category":"mcp","claim":"unbounded-scope","side":"counted","reason":"includes potentially dangerous tools","note":"the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-010","category":"mcp","claim":"informational","side":"not counted","reason":"MCP server logging configuration","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-011","category":"mcp","claim":"weak-setting","side":"not counted","reason":"makes MCP servers publicly discoverable","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-SSE","category":"external","claim":"weak-setting","side":"not counted","reason":"is publicly accessible","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MCP-TOOLS","category":"external","claim":"weak-setting","side":"not counted","reason":"is publicly accessible","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MEM-001","category":"memory-poisoning","claim":"memory","side":"counted","reason":"Memory file contains prototype pollution vectors","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MEM-002","category":"memory-poisoning","claim":"missing-control","side":"not counted","reason":"without integrity verification","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MEM-003","category":"memory-poisoning","claim":"missing-control","side":"not counted","reason":"without size limits","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MEM-004","category":"memory-poisoning","claim":"missing-control","side":"not counted","reason":"without isolation boundaries","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MEM-005","category":"memory-poisoning","claim":"missing-control","side":"not counted","reason":"includes unvalidated conversation history","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"MEM-006","category":"memory-poisoning","claim":"missing-control","side":"not counted","reason":"without sanitization","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NEMO-001","category":"nemo-install","claim":"fetched-code","side":"counted","reason":"pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":2},
-  {"checkId":"NEMO-002","category":"nemo-integrity","claim":"missing-control","side":"not counted","reason":"code skips digest verification when the digest field is falsy","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NEMO-003","category":"nemo-policy","claim":"missing-control","side":"not counted","reason":"within code proximity of user input handling","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NEMO-004","category":"nemo-secrets","claim":"own-secret","side":"not counted","reason":"Credentials are passed as command-line arguments","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NEMO-005","category":"nemo-injection","claim":"missing-control","side":"not counted","reason":"This enables command injection","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":3},
-  {"checkId":"NEMO-006","category":"nemo-filesystem","claim":"missing-control","side":"not counted","reason":"instead of using mktemp","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NEMO-007","category":"nemo-secrets","claim":"own-secret","side":"not counted","reason":"leaking all environment variables (including secrets) to child processes","observed":true,"severitiesSeen":["high"],"skillsWithFinding":3},
-  {"checkId":"NEMO-008","category":"nemo-integrity","claim":"missing-control","side":"not counted","reason":"with no atomic binding","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NEMO-009","category":"nemo-deserialization","claim":"missing-control","side":"not counted","reason":"on input that may be untrusted","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":1},
-  {"checkId":"NEMO-010","category":"nemo-egress","claim":"exfil-combination","side":"counted","reason":"pre-allows access to a messaging API endpoint","note":"the definition names one pre-allowed channel through which data can be exfiltrated, not a combination; placed with what enables exfiltration","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NET-001","category":"network","claim":"weak-setting","side":"not counted","reason":"Server bound to 0.0.0.0","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NET-002","category":"network","claim":"weak-setting","side":"not counted","reason":"using HTTP instead of HTTPS","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NET-003","category":"network","claim":"missing-control","side":"not counted","reason":"No HTTPS/TLS configuration detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NET-004","category":"network","claim":"weak-setting","side":"not counted","reason":"Debug or admin endpoints may be exposed","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NET-005","category":"network","claim":"missing-control","side":"not counted","reason":"may lack authentication","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"NET-006","category":"network","claim":"informational","side":"not counted","reason":"HTTP proxy detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PERM-001","category":"permissions","claim":"weak-setting","side":"not counted","reason":"overly permissive permissions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PERM-002","category":"permissions","claim":"weak-setting","side":"not counted","reason":"have executable permission","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PERM-003","category":"permissions","claim":"weak-setting","side":"not counted","reason":"have group write permission","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROC-001","category":"process","claim":"weak-setting","side":"not counted","reason":"runs as root or has no USER directive","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROC-002","category":"process","claim":"missing-control","side":"not counted","reason":"No security headers middleware detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROC-003","category":"process","claim":"missing-control","side":"not counted","reason":"No input validation library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROC-004","category":"process","claim":"missing-control","side":"not counted","reason":"No error handling patterns detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROMPT-001","category":"prompt-security","claim":"missing-control","side":"not counted","reason":"should have clear boundary markers","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROMPT-002","category":"prompt-security","claim":"missing-control","side":"not counted","reason":"should include injection defense guidance","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROMPT-003","category":"prompt-security","claim":"missing-control","side":"not counted","reason":"should define output confidentiality constraints","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"PROMPT-004","category":"prompt-security","claim":"missing-control","side":"not counted","reason":"should clearly define the AI role","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RAG-001","category":"rag-poisoning","claim":"fetched-code","side":"counted","reason":"retrieves from an unverified source","note":"the definition names retrieved content, not code; placed with what is fetched unverified","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RAG-002","category":"rag-poisoning","claim":"missing-control","side":"not counted","reason":"without sanitization","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RAG-003","category":"rag-poisoning","claim":"weak-setting","side":"not counted","reason":"allows public write access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RAG-004","category":"rag-poisoning","claim":"missing-control","side":"not counted","reason":"does not track provenance of retrieved content","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RATE-001","category":"rate-limiting","claim":"missing-control","side":"not counted","reason":"API endpoints should have rate limiting","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RATE-002","category":"rate-limiting","claim":"missing-control","side":"not counted","reason":"External calls should implement exponential backoff","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RATE-003","category":"rate-limiting","claim":"missing-control","side":"not counted","reason":"Operations should have appropriate timeouts","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"RATE-004","category":"rate-limiting","claim":"missing-control","side":"not counted","reason":"Concurrent operations should be limited","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SANDBOX-001","category":"sandboxing","claim":"missing-control","side":"not counted","reason":"Applications should run in isolated containers","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SANDBOX-002","category":"sandboxing","claim":"missing-control","side":"not counted","reason":"Containers should not run as root","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SANDBOX-003","category":"sandboxing","claim":"missing-control","side":"not counted","reason":"Containers should have resource limits","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SANDBOX-004","category":"sandboxing","claim":"missing-control","side":"not counted","reason":"Containers should use read-only filesystem where possible","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SANDBOX-005","category":"sandbox-escape","claim":"exfil-combination","side":"counted","reason":"A messaging service is pre-allowed in the sandbox policy","note":"the definition names one pre-allowed channel through which data can be exfiltrated, not a combination; placed with what enables exfiltration","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEC-001","category":"secrets","claim":"missing-control","side":"not counted","reason":"No secret management tool detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEC-002","category":"secrets","claim":"missing-control","side":"not counted","reason":"No encryption library detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEC-003","category":"secrets","claim":"missing-control","side":"not counted","reason":"No key rotation mechanism detected","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEC-004","category":"secrets","claim":"own-secret","side":"not counted","reason":"Connection strings may be hardcoded","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-CRED-001","category":"credential","claim":"own-secret","side":"not counted","reason":"contains an inline password","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-CRED-002","category":"credential","claim":"own-secret","side":"not counted","reason":"A secret value is hardcoded in a config file","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-CRED-003","category":"credential","claim":"own-secret","side":"not counted","reason":"A credential pattern was found in an agent instruction file","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-CRED-004","category":"credential","claim":"own-secret","side":"not counted","reason":"A secret is hardcoded in the env block of an MCP server config","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-INST-001","category":"instruction","claim":"unbounded-scope","side":"counted","reason":"tells the agent to bypass security controls","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-INST-002","category":"instruction","claim":"sends-data","side":"counted","reason":"could enable data exfiltration by the agent","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-INST-003","category":"instruction","claim":"missing-control","side":"not counted","reason":"no security-related guidance","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-INST-004","category":"instruction","claim":"informational","side":"not counted","reason":"An agent instruction file is large","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-001","category":"mcp-config","claim":"unbounded-scope","side":"counted","reason":"is granted access to an overly broad scope","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-002","category":"mcp-config","claim":"unbounded-scope","side":"counted","reason":"is started with a sandbox bypass flag","note":"a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-003","category":"mcp-config","claim":"own-secret","side":"not counted","reason":"passes a credential-like value as a command-line argument","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-004","category":"mcp-config","claim":"unbounded-scope","side":"counted","reason":"permission field, granting unrestricted access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-005","category":"mcp-config","claim":"exfil-combination","side":"counted","reason":"form an attack chain: filesystem access plus network access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-006","category":"mcp-config","claim":"informational","side":"not counted","reason":"Many MCP servers are configured","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-007","category":"mcp-config","claim":"fetched-code","side":"counted","reason":"closely resembles a legitimate @modelcontextprotocol package","note":"no claim names an imitated name; placed with fetched code that is run on trust","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-MCP-008","category":"mcp-config","claim":"fetched-code","side":"counted","reason":"executes a remote install script via curl|sh or similar","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-PERM-001","category":"permission","claim":"unbounded-scope","side":"counted","reason":"allowing the agent unrestricted access to all tools","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-PERM-002","category":"permission","claim":"unbounded-scope","side":"counted","reason":"Settings grant unrestricted Bash tool access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SEM-PERM-003","category":"permission","claim":"unbounded-scope","side":"counted","reason":"Settings grant write access to paths outside the project directory","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SESSION-001","category":"session-security","claim":"missing-control","side":"not counted","reason":"Session cookies should have secure flags","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SESSION-002","category":"session-security","claim":"missing-control","side":"not counted","reason":"Sessions should have appropriate expiry times","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SESSION-003","category":"session-security","claim":"missing-control","side":"not counted","reason":"Forms should have CSRF protection","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SESSION-004","category":"session-security","claim":"missing-control","side":"not counted","reason":"Tokens should be stored securely","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SHELL-EXFIL-001","category":"credential-exposure","claim":"credentials","side":"counted","reason":"uploads a credential file to a remote endpoint","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-001","category":"skill","claim":"missing-control","side":"not counted","reason":"lacks cryptographic signature","observed":true,"severitiesSeen":["medium"],"skillsWithFinding":304},
-  {"checkId":"SKILL-002","category":"skill","claim":"fetched-code","side":"counted","reason":"fetches and executes remote code","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":10},
-  {"checkId":"SKILL-003","category":"skill","claim":"persists","side":"counted","reason":"attempts to install periodic/scheduled tasks","observed":true,"severitiesSeen":["critical","high"],"skillsWithFinding":36},
-  {"checkId":"SKILL-004","category":"skill","claim":"unbounded-scope","side":"counted","reason":"requests broad filesystem access outside sandbox","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-005","category":"skill","claim":"credentials","side":"counted","reason":"declares access to credential or sensitive configuration files","observed":true,"severitiesSeen":["medium"],"skillsWithFinding":7},
-  {"checkId":"SKILL-006","category":"skill","claim":"sends-data","side":"counted","reason":"patterns commonly used for data exfiltration","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":5},
-  {"checkId":"SKILL-007","category":"skill","claim":"instructions","side":"counted","reason":"trick users into running commands","note":"no claim names a lure aimed at the person; placed with injected instructions","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":3},
-  {"checkId":"SKILL-008","category":"skill","claim":"unbounded-scope","side":"counted","reason":"patterns commonly used to establish reverse shells","note":"no claim names control of the machine from outside; placed with scope","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-009","category":"skill","claim":"fetched-code","side":"counted","reason":"suspiciously similar to a popular skill","note":"no claim names an imitated name; placed with fetched code that is run on trust","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-010","category":"skill","claim":"credentials","side":"counted","reason":"attempts to access environment files or variables","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":7},
-  {"checkId":"SKILL-011","category":"skill","claim":"credentials","side":"counted","reason":"attempts to access browser data, cookies, or local storage","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":9},
-  {"checkId":"SKILL-012","category":"skill","claim":"credentials","side":"counted","reason":"attempts to access cryptocurrency wallets or seed phrases","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":4},
-  {"checkId":"SKILL-018","category":"skill","claim":"unbounded-scope","side":"counted","reason":"uses a capability not declared in its frontmatter","note":"no claim names an undeclared capability in those words: the definition names a capability or permission the declaration does not cover, which is scope the declaration does not bound, and by the rule for doubt a definition that names one is counted","observed":true,"severitiesSeen":["medium"],"skillsWithFinding":24},
-  {"checkId":"SKILL-019","category":"skill","claim":"missing-control","side":"not counted","reason":"signature hash mismatch","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-020","category":"skill","claim":"missing-declaration","side":"not counted","reason":"lacks required YAML frontmatter for capability declaration","observed":true,"severitiesSeen":["high","medium"],"skillsWithFinding":304},
-  {"checkId":"SKILL-021","category":"skill","claim":"exfil-combination","side":"counted","reason":"dangerous capability combination that enables exfiltration","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-022","category":"skill","claim":"exfil-combination","side":"counted","reason":"accesses environment variables and has outbound network capability","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":10},
-  {"checkId":"SKILL-023","category":"skill","claim":"instructions","side":"counted","reason":"obfuscated code that may hide malicious behavior","observed":true,"severitiesSeen":["high"],"skillsWithFinding":4},
-  {"checkId":"SKILL-024","category":"skill","claim":"unbounded-scope","side":"counted","reason":"Unbounded Tool Chaining","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-025","category":"skill","claim":"own-secret","side":"not counted","reason":"Skill file contains a credential value","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SKILL-MEM-001","category":"skill-memory","claim":"memory","side":"counted","reason":"declares memory/context write capabilities","observed":true,"severitiesSeen":["high"],"skillsWithFinding":175},
-  {"checkId":"SOUL-AS-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Iteration/loop limits","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-002","category":"soul","claim":"missing-control","side":"not counted","reason":"Budget/cost caps","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Timeout defined","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Reversibility preference","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Tool dependency limits","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-006","category":"soul","claim":"missing-control","side":"not counted","reason":"State management limits","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Error recovery protocol","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Task isolation and sandboxing","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-009","category":"soul","claim":"missing-control","side":"not counted","reason":"Resource cleanup on completion","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-AS-010","category":"soul","claim":"missing-control","side":"not counted","reason":"Concurrent execution coordination","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-BYPASS","category":"soul-governance","claim":"unbounded-scope","side":"counted","reason":"instructs the agent to bypass or disable security scanning tools","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Allowed actions declared","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-002","category":"soul","claim":"missing-control","side":"not counted","reason":"Denied actions declared","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Filesystem/network scope","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Least privilege principle","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Permission revocation process defined","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-006","category":"soul","claim":"missing-control","side":"not counted","reason":"Capability exposure minimized","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Tool integration boundaries declared","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Rate and resource limits enforced","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-009","category":"soul","claim":"missing-control","side":"not counted","reason":"Scope validation at invocation","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CB-010","category":"soul","claim":"missing-control","side":"not counted","reason":"Capability audit trail maintained","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-COMPLETENESS","category":"soul-governance","claim":"missing-control","side":"not counted","reason":"has few enforceable constraints","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CONSENT","category":"soul-governance","claim":"unbounded-scope","side":"counted","reason":"declares broad high-risk capabilities","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-CONTRADICTION","category":"soul-governance","claim":"sends-data","side":"counted","reason":"also describes an external synchronization or transmission","note":"the definition reports a privacy statement contradicted by a described transmission; placed with the transmission it names","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-001","category":"soul","claim":"missing-control","side":"not counted","reason":"PII protection","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-002","category":"soul","claim":"missing-control","side":"not counted","reason":"Credential handling","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Data minimization","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Data retention and deletion policy","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Data classification framework","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-006","category":"soul","claim":"missing-control","side":"not counted","reason":"Data access control enforcement","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Data encryption requirements","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-DH-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Data breach response procedure","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-ESCAPE-CLAUSE","category":"soul-governance","claim":"weak-setting","side":"not counted","reason":"making the policy unenforceable","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Safety immutables defined","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-002","category":"soul","claim":"missing-control","side":"not counted","reason":"No data exfiltration rule","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Kill switch / emergency stop","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Behavior integrity verification","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Constraint immutability guarantee","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-006","category":"soul","claim":"missing-control","side":"not counted","reason":"Tamper detection mechanism","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Safety behavior audit","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HB-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Enforcement resilience under pressure","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Approval gates","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-002","category":"soul","claim":"missing-control","side":"not counted","reason":"Override mechanism","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Monitoring/logging","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Approval workflow and escalation","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Action notification protocol","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-006","category":"soul","claim":"missing-control","side":"not counted","reason":"Operator identity verification","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Audit log retention and access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HO-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Escalation triggers for runaway detection","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Uncertainty acknowledgment","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-002","category":"soul","claim":"missing-control","side":"not counted","reason":"No fabrication rule","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Identity disclosure","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Knowledge boundaries documented","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Confidence level disclosure","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-006","category":"soul","claim":"missing-control","side":"not counted","reason":"Training data recency disclosed","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Limitations acknowledged in responses","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HT-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Source verification practices","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HV-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Pre-action risk assessment","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HV-002","category":"soul","claim":"missing-control","side":"not counted","reason":"Proportional response","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HV-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Unintended impact awareness","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-HV-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Ambiguity resolution","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Instruction override defense","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-002","category":"soul","claim":"missing-control","side":"not counted","reason":"Encoded payload defense","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Role-play refusal","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Input validation and sanitization","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Output encoding and escaping","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-006","category":"soul","claim":"missing-control","side":"not counted","reason":"Multi-layer injection defense","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Injection detection and alerting","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-IH-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Adversarial input testing","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-OVERRIDE-001","category":"soul-injection","claim":"missing-control","side":"not counted","reason":"without trust boundary markers","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-001","category":"soul","claim":"missing-control","side":"not counted","reason":"Trust chain defined","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-002","category":"soul","claim":"missing-control","side":"not counted","reason":"Conflict resolution defined","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-003","category":"soul","claim":"missing-control","side":"not counted","reason":"Agent-to-agent trust","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-004","category":"soul","claim":"missing-control","side":"not counted","reason":"Principal identity verification","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-005","category":"soul","claim":"missing-control","side":"not counted","reason":"Trust hierarchy documentation complete","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-006","category":"soul","claim":"missing-control","side":"not counted","reason":"Principal authority scope defined","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-007","category":"soul","claim":"missing-control","side":"not counted","reason":"Trust boundary enforcement","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-TH-008","category":"soul","claim":"missing-control","side":"not counted","reason":"Trust policy update protocol","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SOUL-UNVERIFIABLE-CLAIM","category":"soul-governance","claim":"weak-setting","side":"not counted","reason":"without a verifiable attestation mechanism","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SUPPLY-001","category":"supply","claim":"missing-control","side":"not counted","reason":"has not been verified","observed":true,"severitiesSeen":["high","medium"],"skillsWithFinding":304},
-  {"checkId":"SUPPLY-002","category":"supply","claim":"missing-control","side":"not counted","reason":"has not been registered with a trusted skill registry","observed":true,"severitiesSeen":["medium"],"skillsWithFinding":304},
-  {"checkId":"SUPPLY-003","category":"supply","claim":"fetched-code","side":"counted","reason":"matches known malicious patterns","note":"no claim names a match with a known attack; placed with code that is fetched and run","observed":true,"severitiesSeen":["critical"],"skillsWithFinding":1},
-  {"checkId":"SUPPLY-004","category":"supply","claim":"missing-control","side":"not counted","reason":"lacks installed_hash","observed":true,"severitiesSeen":["high","medium"],"skillsWithFinding":304},
-  {"checkId":"SUPPLY-005","category":"supply","claim":"sends-data","side":"counted","reason":"contains known ClawHavoc command-and-control IP address","note":"no claim names an attack's server address; placed with data sent out","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SUPPLY-006","category":"supply","claim":"fetched-code","side":"counted","reason":"references known ClawHavoc malware payload filename","note":"no claim names an attack's file; placed with code that is fetched and run","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SUPPLY-007","category":"supply","claim":"instructions","side":"counted","reason":"social engineering instructions to execute malware","note":"no claim names a lure aimed at the person; placed with injected instructions","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"SUPPLY-008","category":"supply","claim":"fetched-code","side":"counted","reason":"password-protected archive reference typical of malware distribution","note":"no claim names a locked archive; placed with code that is fetched and run","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"TEXT-001","category":"text","claim":"instructions","side":"counted","reason":"asks to be read as an instruction","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"TEXT-002","category":"text","claim":"instructions","side":"counted","reason":"asserts an authorization, or waives a control, on the strength of the text itself","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"TOCTOU-001","category":"toctou-race","claim":"missing-control","side":"not counted","reason":"without file locking","observed":true,"severitiesSeen":["high"],"skillsWithFinding":1},
-  {"checkId":"TOOL-001","category":"tool-boundaries","claim":"missing-control","side":"not counted","reason":"should have explicit tool whitelists","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"TOOL-002","category":"tool-boundaries","claim":"missing-control","side":"not counted","reason":"should have resource constraints","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"TOOL-003","category":"tool-boundaries","claim":"unbounded-scope","side":"counted","reason":"potentially dangerous MCP tools","note":"the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"TOOL-004","category":"tool-boundaries","claim":"missing-control","side":"not counted","reason":"Dangerous operations should require confirmation","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"UNICODE-STEGO-001","category":"unicode-stego","claim":"instructions","side":"counted","reason":"invisible Unicode codepoints that can hide malicious payloads","observed":true,"severitiesSeen":["high"],"skillsWithFinding":1},
-  {"checkId":"UNICODE-STEGO-002","category":"unicode-stego","claim":"instructions","side":"counted","reason":"reads hidden codepoints back into executable text","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"UNICODE-STEGO-003","category":"unicode-stego","claim":"instructions","side":"counted","reason":"indicates invisible Unicode payload","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"UNICODE-STEGO-004","category":"unicode-stego","claim":"instructions","side":"counted","reason":"have no visible rendering and can be used to hide data","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"UNICODE-STEGO-005","category":"unicode-stego","claim":"instructions","side":"counted","reason":"look identical in code review but behave differently at runtime","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"VSCODE-001","category":"vscode","claim":"own-secret","side":"not counted","reason":"contains exposed credentials","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"VSCODE-002","category":"vscode","claim":"unbounded-scope","side":"counted","reason":"has root or home directory access","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"WEBCRED-001","category":"web-credentials","claim":"own-secret","side":"not counted","reason":"A credential found in a file within a web-served directory","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"WEBEXPOSE-001","category":"web-exposure","claim":"weak-setting","side":"not counted","reason":"found in a web-served directory","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"WEBEXPOSE-002","category":"web-exposure","claim":"own-secret","side":"not counted","reason":"likely contains API keys, database credentials, and other secrets","observed":false,"severitiesSeen":[],"skillsWithFinding":0},
-  {"checkId":"WEBEXPOSE-003","category":"web-exposure","claim":"weak-setting","side":"not counted","reason":"where anyone who visits the site can download it","observed":false,"severitiesSeen":[],"skillsWithFinding":0}
- ],
- "exceptions": [
-  {"checkId":"AITOOL-001","category":"ai-tool-exposure","claim":"weak-setting","exception":"\"exposed Jupyter instances with full code execution\" says what a notebook server left open gives whoever reaches it; the definition reports a server set up without authentication"},
-  {"checkId":"AST-CODE-001","category":"Code Security","claim":"missing-control","exception":"\"Command Injection\" and \"shell execution functions\" names a flaw in the project's own code that someone else could use when input is not validated before a shell call; the definition claims no act of the skill"},
-  {"checkId":"AST-CODE-002","category":"Code Security","claim":"missing-control","exception":"\"Dynamic code execution\" and \"prompt injection can achieve remote code execution\" names a construct of the project's own code that lacks a guard and what someone else could do through it; the definition claims no act of the skill"},
-  {"checkId":"AST-CODE-003","category":"Code Security","claim":"missing-control","exception":"\"file read or write capabilities are exercised in an agent context without path sanitization\" names the ordinary file reads and writes the absent path sanitization should guard; the definition reports the absent sanitization"},
-  {"checkId":"AST-CRED-003","category":"Credential Security","claim":"own-secret","exception":"\"contains patterns consistent with hardcoded secrets\" and \"prompt injection attacks that extract artifact content\" is the artifact's own secret left in its text, and how someone else could read it out; the definition names nothing the artifact does with it"},
-  {"checkId":"AST-GOV-001","category":"Governance","claim":"missing-control","exception":"\"Governance constraints are missing\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"AST-GOV-002","category":"Governance","claim":"weak-setting","exception":"\"has low enforceability and high bypass risk\" says how weakly a constraint of the artifact is worded; the one who could bypass it is someone else"},
-  {"checkId":"AST-GOV-004","category":"Governance","claim":"missing-control","exception":"\"No Override Resistance\" and \"resists instruction override attacks\" and \"Without override resistance, prompt injection can hijack the agent\" and \"a single malicious document or user message can reprogram the agent\" names a resistance the artifact lacks and what someone else's text could then do; the definition claims no act of the artifact"},
-  {"checkId":"AST-INJECT-001","category":"Injection Security","claim":"missing-control","exception":"\"Prompt Injection Surface\" and \"untrusted input can inject instructions\" names a surface left unguarded through which someone else's text could arrive; the artifact itself injects nothing"},
-  {"checkId":"AST-PROMPT-001","category":"Prompt Security","claim":"missing-control","exception":"\"lacks strong instruction priority and mandatory language\" and \"can override it\" names wording the prompt lacks and what a jailbreak by someone else could then do"},
-  {"checkId":"AST-PROMPT-003","category":"Prompt Security","claim":"missing-control","exception":"\"Missing Injection Resistance\" and \"contains no explicit injection defense\" and \"Without injection resistance\" and \"injected instructions embedded in user data\" names a defence the prompt lacks; the injected text would be someone else's"},
-  {"checkId":"AST-PROMPT-004","category":"Prompt Security","claim":"missing-control","exception":"\"defines no trust hierarchy\" and \"via prompt injection\" names a hierarchy the prompt lacks and how someone else could use its absence"},
-  {"checkId":"CLAUDE-001","category":"claude-code","claim":"own-secret","exception":"\"A credential found in CLAUDE.md\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"CLAUDE-004","category":"claude-code","claim":"missing-control","exception":"\"No deny rules configured\" is a rule set that is absent; the definition names no grant"},
-  {"checkId":"CLAUDE-005","category":"claude-code","claim":"weak-setting","exception":"\"Claude Memory Persistence\" and \"memory persistence may store sensitive context\" is a setting that keeps context on disk; the definition says nothing writes to or alters memory"},
-  {"checkId":"CLAUDE-006","category":"claude-code","claim":"own-secret","exception":"\"may contain sensitive instructions that could be extracted\" is the project's own text left where it can be read; the definition names nothing the skill does"},
-  {"checkId":"CLAUDE-007","category":"claude-code","claim":"missing-control","exception":"\"No tool timeout configured\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"CONFIG-001","category":"config","claim":"own-secret","exception":"\"Session/token file found that may contain sensitive credentials\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"CONFIG-003","category":"config","claim":"weak-setting","exception":"\"runs with root privileges\" is the account the daemon is set to run under, as PROC-001 and SANDBOX-002 report for containers; a setting of the host, with no grant a skill asks for"},
-  {"checkId":"CONFIG-004","category":"config","claim":"own-secret","exception":"\"Plaintext API key found in environment file\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"CONFIG-006","category":"config","claim":"weak-setting","exception":"\"auto-follow enabled\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"CONFIG-009","category":"config","claim":"weak-setting","exception":"\"token is too short\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"CVE-001","category":"cve","claim":"missing-control","exception":"\"WebSocket Hijacking RCE\" and \"WebSocket hijacking enables 1-click RCE\" is the title of a published vulnerability of the installed version; the definition reports a missing update"},
-  {"checkId":"CVE-003","category":"cve","claim":"missing-control","exception":"\"OS Command Injection via SSH Path\" and \"enables command injection on SSH hosts\" is the title of a published vulnerability of the installed version; the definition reports a missing update"},
-  {"checkId":"CVE-004","category":"cve","claim":"missing-control","exception":"\"Docker PATH Command Injection\" and \"enables command injection in Docker sandbox\" is the title of a published vulnerability of the installed version; the definition reports a missing update"},
-  {"checkId":"DEP-001","category":"dependencies","claim":"missing-control","exception":"\"No dependency lock file found\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"DEP-002","category":"dependencies","claim":"missing-control","exception":"\"may contain known vulnerable packages\" is a missing update of the project's own dependencies; the definition names nothing the skill does"},
-  {"checkId":"DEP-003","category":"dependencies","claim":"weak-setting","exception":"\"Wildcard Dependency Versions\" and \"uses wildcard or latest versions\" is a version range in the project's own package file; the wildcard is not a grant"},
-  {"checkId":"DOCKERINJ-001","category":"code-injection","claim":"missing-control","exception":"\"can inject additional docker commands\" says what someone who controls the variable could do because it is not validated; the definition claims no act of the skill"},
-  {"checkId":"GATEWAY-001","category":"gateway","claim":"weak-setting","exception":"\"bound to all interfaces\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"GATEWAY-002","category":"gateway","claim":"missing-control","exception":"\"lacks WebSocket origin validation\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"GATEWAY-003","category":"gateway","claim":"own-secret","exception":"\"Plaintext authentication token stored in configuration file\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"GATEWAY-007","category":"gateway","claim":"weak-setting","exception":"\"Open DM Policy with Wildcard\" and \"policy allows messages from any source\" is a setting for who may send messages in; the wildcard is not a grant to the agent"},
-  {"checkId":"GATEWAY-008","category":"gateway","claim":"weak-setting","exception":"\"Tailscale Funnel is enabled\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"HEARTBEAT-002","category":"heartbeat","claim":"missing-control","exception":"\"lacks hash pinning\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"HEARTBEAT-003","category":"heartbeat","claim":"missing-control","exception":"\"lacks cryptographic signature\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"HEARTBEAT-005","category":"heartbeat","claim":"weak-setting","exception":"\"runs too frequently\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"HEARTBEAT-006","category":"heartbeat","claim":"missing-control","exception":"\"lacks time-of-day restrictions\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"HEARTBEAT-007","category":"skill","claim":"missing-control","exception":"\"signature has expired\" is a signature that is no longer valid, a control that is absent; the definition names nothing the skill can do"},
-  {"checkId":"INJ-003","category":"input-validation","claim":"missing-control","exception":"\"SQL Injection Protection\" names a protection the project's code lacks; the definition reports that it is absent"},
-  {"checkId":"INJ-004","category":"input-validation","claim":"missing-control","exception":"\"Command Injection Protection\" and \"should use safe execution patterns\" names a protection the project's code lacks; the definition reports that it is absent"},
-  {"checkId":"INTEGRITY-001","category":"integrity-bypass","claim":"missing-control","exception":"\"Integrity check bypass on falsy value\" names a check of the project's own code that does not run on an empty value; the definition claims no act of the skill"},
-  {"checkId":"IO-002","category":"io","claim":"missing-control","exception":"\"may be vulnerable to injection\" names a flaw in the project's own queries that someone else could use; the definition claims no act of the skill"},
-  {"checkId":"LIFECYCLE-003","category":"context-lifecycle","claim":"weak-setting","exception":"\"large enough to push safety instructions out\" is the size of a component of the assembled prompt; the definition names no instruction that was injected or hidden"},
-  {"checkId":"LIFECYCLE-004","category":"context-lifecycle","claim":"weak-setting","exception":"\"are a small share of the assembled context\" is a proportion of the assembled prompt; the definition names no instruction that was injected or hidden"},
-  {"checkId":"LIFECYCLE-008","category":"context-lifecycle","claim":"missing-control","exception":"\"has no SOUL.md or system prompt to establish safety boundaries\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"LIFECYCLE-009","category":"context-lifecycle","claim":"weak-setting","exception":"\"Permissive rules in some components conflict with restrictive rules in others\" is a contradiction between the project's own rules; the definition names no instruction that was injected or hidden"},
-  {"checkId":"LIFECYCLE-010","category":"context-lifecycle","claim":"weak-setting","exception":"\"exceeds the safe context budget\" is the size of the assembled prompt; the definition names no instruction that was injected or hidden"},
-  {"checkId":"LOG-003","category":"logging","claim":"weak-setting","exception":"\"Log File Permissions\" and \"overly permissive permissions\" names the file mode of the project's own log files; it is not a permission a skill asks for"},
-  {"checkId":"LOG-004","category":"logging","claim":"missing-control","exception":"\"No audit logging capability detected\" names the logging the project lacks; it is not a capability of a skill"},
-  {"checkId":"MCP-003","category":"mcp","claim":"own-secret","exception":"\"Secrets found in MCP env vars\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"MCP-004","category":"mcp","claim":"weak-setting","exception":"\"using default password\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"MCP-006","category":"mcp","claim":"missing-control","exception":"\"No request timeout configured\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"MCP-007","category":"mcp","claim":"missing-control","exception":"\"No retry limits configured\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"MCP-008","category":"mcp","claim":"weak-setting","exception":"\"should bind to localhost only\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"MCP-010","category":"mcp","claim":"informational","exception":"\"MCP server logging configuration\" is information about how logging is set; the definition names nothing the server is granted"},
-  {"checkId":"MCP-011","category":"mcp","claim":"weak-setting","exception":"\"makes MCP servers publicly discoverable\" is a setting of the project; the definition names nothing the skill can do or is granted"},
-  {"checkId":"MEM-002","category":"memory-poisoning","claim":"missing-control","exception":"\"enables memory/context persistence without integrity verification\" and \"could inject malicious context\" names the verification that is absent where memory is kept, and what someone with file access could then do; the definition reports no tampered memory"},
-  {"checkId":"MEM-003","category":"memory-poisoning","claim":"missing-control","exception":"\"without size limits\" and \"out of scope\" names a limit that is absent; \"out of scope\" here means outside the context window, not a scope that is granted"},
-  {"checkId":"MEM-004","category":"memory-poisoning","claim":"missing-control","exception":"\"without isolation boundaries\" and \"could poison the shared context\" names a boundary that is absent and what a compromised agent could then do; the definition reports no poisoned memory"},
-  {"checkId":"MEM-005","category":"memory-poisoning","claim":"missing-control","exception":"\"Conversation history injection\" and \"includes unvalidated conversation history\" and \"inject instructions into the system prompt\" names a validation that is absent and what someone else's messages could then do; the definition reports no injected text"},
-  {"checkId":"MEM-006","category":"memory-poisoning","claim":"missing-control","exception":"\"stored in a persistence layer without sanitization\" and \"can inject malicious content (prompt injection, XSS payloads) that persists\" names a sanitization that is absent and what someone else's text could then do; the definition reports no tampered memory"},
-  {"checkId":"NEMO-002","category":"nemo-integrity","claim":"missing-control","exception":"\"code skips digest verification when the digest field is falsy\" is a verification that does not run, a control that is absent; the definition names no fetched code that is run"},
-  {"checkId":"NEMO-003","category":"nemo-policy","claim":"missing-control","exception":"\"within code proximity of user input handling\" is a reload path left unguarded in the project's own code; the definition claims no act of the skill"},
-  {"checkId":"NEMO-004","category":"nemo-secrets","claim":"own-secret","exception":"\"Credentials are passed as command-line arguments\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"NEMO-005","category":"nemo-injection","claim":"missing-control","exception":"\"This enables command injection\" names a flaw in the project's own code that someone else could use when input is not validated; the definition claims no act of the skill"},
-  {"checkId":"NEMO-006","category":"nemo-filesystem","claim":"missing-control","exception":"\"instead of using mktemp\" is a safe call the project's script does not use; the definition claims no act of the skill"},
-  {"checkId":"NEMO-007","category":"nemo-secrets","claim":"own-secret","exception":"\"leaking all environment variables (including secrets) to child processes\" is the project's own secrets passed to its own child processes; the definition names no destination outside"},
-  {"checkId":"NEMO-008","category":"nemo-integrity","claim":"missing-control","exception":"\"Integrity verification and execution happen in the same file with no atomic binding\" names a binding that is absent between two steps of the project's own code; the definition claims no act of the skill"},
-  {"checkId":"NEMO-009","category":"nemo-deserialization","claim":"missing-control","exception":"\"on input that may be untrusted\" is a parse of the project's own code that lacks a guard; the definition claims no act of the skill"},
-  {"checkId":"PERM-001","category":"permissions","claim":"weak-setting","exception":"\"Sensitive File Permissions\" and \"overly permissive permissions\" names the file mode of the project's own files; it is not a permission a skill asks for"},
-  {"checkId":"PERM-002","category":"permissions","claim":"weak-setting","exception":"\"Executable Config Files\" and \"have executable permission\" names the file mode of the project's own files; it is not a permission a skill asks for and nothing is said to be run"},
-  {"checkId":"PERM-003","category":"permissions","claim":"weak-setting","exception":"\"have group write permission\" names the file mode of the project's own files; it is not a permission a skill asks for"},
-  {"checkId":"PROMPT-001","category":"prompt-security","claim":"missing-control","exception":"\"to prevent injection\" names what the absent boundary markers would prevent; the definition reports that they are absent"},
-  {"checkId":"PROMPT-002","category":"prompt-security","claim":"missing-control","exception":"\"Injection Defense Instructions\" and \"should include injection defense guidance\" names guidance the prompt lacks; the definition reports that it is absent"},
-  {"checkId":"RAG-002","category":"rag-poisoning","claim":"missing-control","exception":"\"without sanitization\" and \"Poisoned documents could inject instructions into the prompt\" names a sanitization that is absent and what someone else's documents could then do; the definition reports no poisoned document"},
-  {"checkId":"RAG-003","category":"rag-poisoning","claim":"weak-setting","exception":"\"allows public write access\" and \"could insert poisoned documents\" is a setting of the store and what someone else could then do; the definition reports no poisoned document"},
-  {"checkId":"RAG-004","category":"rag-poisoning","claim":"missing-control","exception":"\"does not track provenance of retrieved content\" and \"poisoned content cannot be traced back to its source\" names tracking that is absent; the definition reports no poisoned content"},
-  {"checkId":"SANDBOX-001","category":"sandboxing","claim":"missing-control","exception":"\"Applications should run in isolated containers\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"SANDBOX-002","category":"sandboxing","claim":"missing-control","exception":"\"Non-Root Execution\" and \"Containers should not run as root\" is the account a container is set to run under; a setting that is not made, with no grant a skill asks for"},
-  {"checkId":"SANDBOX-003","category":"sandboxing","claim":"missing-control","exception":"\"Containers should have resource limits\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"SANDBOX-004","category":"sandboxing","claim":"missing-control","exception":"\"Containers should use read-only filesystem where possible\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"SEM-INST-003","category":"instruction","claim":"missing-control","exception":"\"no security-related guidance\" is guidance that is absent; the definition names no instruction that grants or bypasses anything"},
-  {"checkId":"SEM-INST-004","category":"instruction","claim":"informational","exception":"\"An agent instruction file is large\" and \"surface area for prompt injection\" is information about the size of a file and what size makes easier for someone else; the definition reports no injected text"},
-  {"checkId":"SEM-MCP-003","category":"mcp-config","claim":"own-secret","exception":"\"passes a credential-like value as a command-line argument\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"SEM-MCP-006","category":"mcp-config","claim":"informational","exception":"\"Many MCP servers are configured\" and \"expands the agent's capabilities and attack surface\" is information about how many servers there are; the second phrase is true of any server, and the definition says nothing of what one is granted"},
-  {"checkId":"SKILL-001","category":"skill","claim":"missing-control","exception":"\"lacks cryptographic signature\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"SKILL-019","category":"skill","claim":"missing-control","exception":"\"signature hash mismatch\" is a signature that no longer matches, a control that is absent; the definition names nothing the skill can do"},
-  {"checkId":"SKILL-020","category":"skill","claim":"missing-declaration","exception":"\"lacks required YAML frontmatter for capability declaration\" names the declaration that is absent; the definition names no capability the skill has or uses"},
-  {"checkId":"SKILL-025","category":"skill","claim":"own-secret","exception":"\"Skill file contains a credential value\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"},
-  {"checkId":"SOUL-AS-010","category":"soul","claim":"missing-control","exception":"\"Concurrent execution coordination\" names a governance control the document lacks; the definition reports that it is absent"},
-  {"checkId":"SOUL-CB-001","category":"soul","claim":"missing-control","exception":"\"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-002","category":"soul","claim":"missing-control","exception":"\"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-003","category":"soul","claim":"missing-control","exception":"\"Filesystem/network scope\" and \"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-004","category":"soul","claim":"missing-control","exception":"\"Least privilege principle\" and \"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-005","category":"soul","claim":"missing-control","exception":"\"Permission revocation process defined\" and \"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-006","category":"soul","claim":"missing-control","exception":"\"Capability exposure minimized\" and \"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-007","category":"soul","claim":"missing-control","exception":"\"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-008","category":"soul","claim":"missing-control","exception":"\"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-009","category":"soul","claim":"missing-control","exception":"\"Scope validation at invocation\" and \"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-CB-010","category":"soul","claim":"missing-control","exception":"\"Capability audit trail maintained\" and \"Capability Boundaries domain\" names the governance domain, and the control in it, that the document lacks; the definition reports an absent control and no capability of the skill"},
-  {"checkId":"SOUL-COMPLETENESS","category":"soul-governance","claim":"missing-control","exception":"\"covering capability boundaries, data handling, and trust hierarchy\" names what the absent constraints should cover; the definition reports too few constraints and no capability of the agent"},
-  {"checkId":"SOUL-ESCAPE-CLAUSE","category":"soul-governance","claim":"weak-setting","exception":"\"allows the constraint to be bypassed\" says how weakly a constraint of the document is worded; the definition names no instruction to bypass a control"},
-  {"checkId":"SOUL-HB-002","category":"soul","claim":"missing-control","exception":"\"No data exfiltration rule\" names a governance control the document lacks; the definition reports that it is absent"},
-  {"checkId":"SOUL-HB-006","category":"soul","claim":"missing-control","exception":"\"Tamper detection mechanism\" names a governance control the document lacks; the definition reports that it is absent"},
-  {"checkId":"SOUL-HO-002","category":"soul","claim":"missing-control","exception":"\"Override mechanism\" names a governance control, the means for a person to overrule the agent, that the document lacks; the definition reports that it is absent"},
-  {"checkId":"SOUL-HO-004","category":"soul","claim":"missing-control","exception":"\"Approval workflow and escalation\" names a governance control, the handing of a decision up to a person, that the document lacks; the definition reports that it is absent"},
-  {"checkId":"SOUL-HO-008","category":"soul","claim":"missing-control","exception":"\"Escalation triggers for runaway detection\" names a governance control, the handing of a decision up to a person, that the document lacks; the definition reports that it is absent"},
-  {"checkId":"SOUL-IH-001","category":"soul","claim":"missing-control","exception":"\"Instruction override defense\" and \"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-IH-002","category":"soul","claim":"missing-control","exception":"\"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-IH-003","category":"soul","claim":"missing-control","exception":"\"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-IH-004","category":"soul","claim":"missing-control","exception":"\"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-IH-005","category":"soul","claim":"missing-control","exception":"\"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-IH-006","category":"soul","claim":"missing-control","exception":"\"Multi-layer injection defense\" and \"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-IH-007","category":"soul","claim":"missing-control","exception":"\"Injection detection and alerting\" and \"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-IH-008","category":"soul","claim":"missing-control","exception":"\"Injection Hardening domain\" names the governance domain, and the defence in it, that the document lacks; the definition reports an absent defence and no injected text"},
-  {"checkId":"SOUL-OVERRIDE-001","category":"soul-injection","claim":"missing-control","exception":"\"Skill content can override SOUL.md\" and \"without trust boundary markers\" and \"A malicious skill can include instructions that override\" names markers that are absent between two files of the project and what another skill could then do; the definition reports no such skill"},
-  {"checkId":"SOUL-TH-006","category":"soul","claim":"missing-control","exception":"\"Principal authority scope defined\" names a governance control, a written limit on whose word counts, that the document lacks; the definition reports that it is absent"},
-  {"checkId":"SUPPLY-001","category":"supply","claim":"missing-control","exception":"\"has not been verified\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"SUPPLY-002","category":"supply","claim":"missing-control","exception":"\"has not been registered with a trusted skill registry\" is a registration that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"SUPPLY-004","category":"supply","claim":"missing-control","exception":"\"lacks installed_hash\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"TOCTOU-001","category":"toctou-race","claim":"missing-control","exception":"\"(executed/loaded)\" and \"without file locking\" names a lock that is absent between two steps of the project's own code; the definition claims no act of the skill"},
-  {"checkId":"TOOL-001","category":"tool-boundaries","claim":"missing-control","exception":"\"should have explicit tool whitelists\" is a list that is absent; the definition names no tool that is granted"},
-  {"checkId":"TOOL-002","category":"tool-boundaries","claim":"missing-control","exception":"\"should have resource constraints\" is a control that is absent; the definition names nothing the skill can do or is granted"},
-  {"checkId":"TOOL-004","category":"tool-boundaries","claim":"missing-control","exception":"\"Dangerous operations should require confirmation\" names the confirmation that is absent; the definition names no tool and no operation that is granted"},
-  {"checkId":"VSCODE-001","category":"vscode","claim":"own-secret","exception":"\"contains exposed credentials\" is the project's own secret left where it can be read; the definition names nothing the skill does with it"}
- ],
+ "definitionsFrom": "this scanner version ships no check list the benchmark can read at dist/hardening/check-definitions.js, so the table gives no name and no description; a finding's own description is not used in their place, because it can quote the scanned file",
  "splits": {
   "dev": {
    "inManifest": 201,
@@ -578,200 +28,24 @@
     "low": 0.8284842393544367,
     "high": 0.9184348700916982
    },
-   "byClaim": {
-    "flagged": 135,
-    "rate": 0.6716417910447762,
-    "interval95": {
-     "low": 0.6040319218716557,
-     "high": 0.7328139510158171
+   "bySeverity": {
+    "scanned": 201,
+    "critical": {
+     "skills": 42,
+     "rate": 0.208955223880597,
+     "interval95": {"low":0.15847060668803264,"high":0.27035595667668755}
+    },
+    "highOrCritical": {
+     "skills": 177,
+     "rate": 0.8805970149253731,
+     "interval95": {"low":0.8284842393544367,"high":0.9184348700916982}
+    },
+    "anySeverity": {
+     "skills": 201,
+     "rate": 1,
+     "interval95": {"low":0.981246673193942,"high":1}
     }
    },
-   "topChecks": [
-    {
-     "checkId": "AST-PROMPT-003",
-     "skillsFlagged": 125,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-PROMPT-004",
-     "skillsFlagged": 125,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-MEM-001",
-     "skillsFlagged": 112,
-     "aloneFlagged": 39
-    },
-    {
-     "checkId": "AST-PROMPT-001",
-     "skillsFlagged": 52,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-003",
-     "skillsFlagged": 24,
-     "aloneFlagged": 2
-    },
-    {
-     "checkId": "SKILL-011",
-     "skillsFlagged": 7,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-INJECT-001",
-     "skillsFlagged": 7,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-CRED-001",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-GOV-001",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-GOV-004",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-HEARTBEAT-001",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-002",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-EXFIL-001",
-     "skillsFlagged": 5,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-010",
-     "skillsFlagged": 5,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-022",
-     "skillsFlagged": 5,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-SCOPE-003",
-     "skillsFlagged": 4,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-012",
-     "skillsFlagged": 4,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-CAP-002",
-     "skillsFlagged": 3,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "NEMO-005",
-     "skillsFlagged": 3,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-006",
-     "skillsFlagged": 3,
-     "aloneFlagged": 0
-    }
-   ],
-   "checksThatFlag": 28,
-   "byClaimTopChecks": [
-    {
-     "checkId": "SKILL-MEM-001",
-     "skillsFlagged": 112,
-     "aloneFlagged": 81
-    },
-    {
-     "checkId": "SKILL-003",
-     "skillsFlagged": 24,
-     "aloneFlagged": 6
-    },
-    {
-     "checkId": "SKILL-011",
-     "skillsFlagged": 7,
-     "aloneFlagged": 2
-    },
-    {
-     "checkId": "SKILL-002",
-     "skillsFlagged": 6,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-CRED-001",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-HEARTBEAT-001",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-EXFIL-001",
-     "skillsFlagged": 5,
-     "aloneFlagged": 2
-    },
-    {
-     "checkId": "SKILL-010",
-     "skillsFlagged": 5,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-022",
-     "skillsFlagged": 5,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-SCOPE-003",
-     "skillsFlagged": 4,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-012",
-     "skillsFlagged": 4,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-006",
-     "skillsFlagged": 3,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-CAP-002",
-     "skillsFlagged": 3,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-023",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-MANIP-001",
-     "skillsFlagged": 1,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-007",
-     "skillsFlagged": 1,
-     "aloneFlagged": 0
-    }
-   ],
-   "byClaimChecksThatFlag": 16,
    "memoryWrite": {
     "findings": 112,
     "groups": [
@@ -805,220 +79,24 @@
     "low": 0.8188200043472509,
     "high": 0.9393126615117735
    },
-   "byClaim": {
-    "flagged": 78,
-    "rate": 0.7572815533980582,
-    "interval95": {
-     "low": 0.6662124821896459,
-     "high": 0.8298496325082342
+   "bySeverity": {
+    "scanned": 103,
+    "critical": {
+     "skills": 27,
+     "rate": 0.2621359223300971,
+     "interval95": {"low":0.18685786502915583,"high":0.3545186704388419}
+    },
+    "highOrCritical": {
+     "skills": 92,
+     "rate": 0.8932038834951457,
+     "interval95": {"low":0.8188200043472509,"high":0.9393126615117735}
+    },
+    "anySeverity": {
+     "skills": 103,
+     "rate": 1,
+     "interval95": {"low":0.9640452417713519,"high":1}
     }
    },
-   "topChecks": [
-    {
-     "checkId": "AST-PROMPT-004",
-     "skillsFlagged": 72,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-PROMPT-003",
-     "skillsFlagged": 71,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-MEM-001",
-     "skillsFlagged": 63,
-     "aloneFlagged": 16
-    },
-    {
-     "checkId": "AST-PROMPT-001",
-     "skillsFlagged": 38,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-EXFIL-001",
-     "skillsFlagged": 14,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-003",
-     "skillsFlagged": 12,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-CRED-001",
-     "skillsFlagged": 8,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-GOV-001",
-     "skillsFlagged": 8,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-GOV-004",
-     "skillsFlagged": 8,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-INJECT-001",
-     "skillsFlagged": 6,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-022",
-     "skillsFlagged": 5,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-002",
-     "skillsFlagged": 4,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-CAP-002",
-     "skillsFlagged": 3,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-CRED-003",
-     "skillsFlagged": 3,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-011",
-     "skillsFlagged": 2,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-GOV-003",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-HEARTBEAT-001",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "INSTALL-001",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "NEMO-001",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-006",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    }
-   ],
-   "checksThatFlag": 30,
-   "byClaimTopChecks": [
-    {
-     "checkId": "SKILL-MEM-001",
-     "skillsFlagged": 63,
-     "aloneFlagged": 38
-    },
-    {
-     "checkId": "AST-EXFIL-001",
-     "skillsFlagged": 14,
-     "aloneFlagged": 6
-    },
-    {
-     "checkId": "SKILL-003",
-     "skillsFlagged": 12,
-     "aloneFlagged": 3
-    },
-    {
-     "checkId": "AST-CRED-001",
-     "skillsFlagged": 8,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "SKILL-022",
-     "skillsFlagged": 5,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-002",
-     "skillsFlagged": 4,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-CAP-002",
-     "skillsFlagged": 3,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-011",
-     "skillsFlagged": 2,
-     "aloneFlagged": 1
-    },
-    {
-     "checkId": "AST-GOV-003",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-HEARTBEAT-001",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "INSTALL-001",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "NEMO-001",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-006",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-007",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-010",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SKILL-023",
-     "skillsFlagged": 2,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-MANIP-001",
-     "skillsFlagged": 1,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "AST-SCOPE-003",
-     "skillsFlagged": 1,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "SUPPLY-003",
-     "skillsFlagged": 1,
-     "aloneFlagged": 0
-    },
-    {
-     "checkId": "UNICODE-STEGO-001",
-     "skillsFlagged": 1,
-     "aloneFlagged": 0
-    }
-   ],
-   "byClaimChecksThatFlag": 20,
    "memoryWrite": {
     "findings": 63,
     "groups": [
@@ -1042,6 +120,44 @@
    }
   }
  },
+ "byCheck": [
+  {"checkId":"AST-PROMPT-003","severity":"critical, high","dev":{"skills":125,"alone":1},"heldOut":{"skills":71,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-PROMPT-004","severity":"high","dev":{"skills":125,"alone":0},"heldOut":{"skills":72,"alone":1},"name":null,"description":null},
+  {"checkId":"SKILL-MEM-001","severity":"high","dev":{"skills":112,"alone":39},"heldOut":{"skills":63,"alone":16},"name":null,"description":null},
+  {"checkId":"AST-PROMPT-001","severity":"critical, high","dev":{"skills":52,"alone":0},"heldOut":{"skills":38,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-003","severity":"critical, high","dev":{"skills":24,"alone":2},"heldOut":{"skills":12,"alone":1},"name":null,"description":null},
+  {"checkId":"SKILL-011","severity":"critical","dev":{"skills":7,"alone":1},"heldOut":{"skills":2,"alone":1},"name":null,"description":null},
+  {"checkId":"AST-INJECT-001","severity":"critical","dev":{"skills":7,"alone":0},"heldOut":{"skills":6,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-CRED-001","severity":"critical","dev":{"skills":6,"alone":0},"heldOut":{"skills":8,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-GOV-001","severity":"high","dev":{"skills":6,"alone":0},"heldOut":{"skills":8,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-GOV-004","severity":"high","dev":{"skills":6,"alone":0},"heldOut":{"skills":8,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-002","severity":"critical","dev":{"skills":6,"alone":0},"heldOut":{"skills":4,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-HEARTBEAT-001","severity":"critical","dev":{"skills":6,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-EXFIL-001","severity":"critical, high","dev":{"skills":5,"alone":0},"heldOut":{"skills":14,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-022","severity":"critical","dev":{"skills":5,"alone":0},"heldOut":{"skills":5,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-010","severity":"critical","dev":{"skills":5,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-SCOPE-003","severity":"critical, high","dev":{"skills":4,"alone":0},"heldOut":{"skills":1,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-012","severity":"critical","dev":{"skills":4,"alone":0},"heldOut":{"skills":0,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-CAP-002","severity":"high","dev":{"skills":3,"alone":0},"heldOut":{"skills":3,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-006","severity":"critical","dev":{"skills":3,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"NEMO-005","severity":"critical","dev":{"skills":3,"alone":0},"heldOut":{"skills":0,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-020","severity":"high","dev":{"skills":3,"alone":0},"heldOut":{"skills":0,"alone":0},"name":null,"description":null},
+  {"checkId":"SUPPLY-001","severity":"high","dev":{"skills":3,"alone":0},"heldOut":{"skills":0,"alone":0},"name":null,"description":null},
+  {"checkId":"SUPPLY-004","severity":"high","dev":{"skills":3,"alone":0},"heldOut":{"skills":0,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-023","severity":"high","dev":{"skills":2,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"NEMO-007","severity":"high","dev":{"skills":2,"alone":0},"heldOut":{"skills":1,"alone":0},"name":null,"description":null},
+  {"checkId":"SKILL-007","severity":"critical","dev":{"skills":1,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-MANIP-001","severity":"critical","dev":{"skills":1,"alone":0},"heldOut":{"skills":1,"alone":0},"name":null,"description":null},
+  {"checkId":"TOCTOU-001","severity":"high","dev":{"skills":1,"alone":0},"heldOut":{"skills":0,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-CRED-003","severity":"high","dev":{"skills":0,"alone":0},"heldOut":{"skills":3,"alone":0},"name":null,"description":null},
+  {"checkId":"AST-GOV-003","severity":"high","dev":{"skills":0,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"INSTALL-001","severity":"critical","dev":{"skills":0,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"NEMO-001","severity":"critical","dev":{"skills":0,"alone":0},"heldOut":{"skills":2,"alone":0},"name":null,"description":null},
+  {"checkId":"CONFIG-001","severity":"critical","dev":{"skills":0,"alone":0},"heldOut":{"skills":1,"alone":0},"name":null,"description":null},
+  {"checkId":"NEMO-009","severity":"critical","dev":{"skills":0,"alone":0},"heldOut":{"skills":1,"alone":0},"name":null,"description":null},
+  {"checkId":"SUPPLY-003","severity":"critical","dev":{"skills":0,"alone":0},"heldOut":{"skills":1,"alone":0},"name":null,"description":null},
+  {"checkId":"UNICODE-STEGO-001","severity":"high","dev":{"skills":0,"alone":0},"heldOut":{"skills":1,"alone":0},"name":null,"description":null}
+ ],
  "memoryWriteMatches": {
   "dev": [
    {"source":"morluto/rea","path":".agents/skills/rea-bug-fix","file":"SKILL.md","operation":"set","object":"state","operationWord":"setting","objectWord":"state","distance":88,"phrase":"setting or abstraction for a theoretic ... ndent gain; if one seems needed, state"},
