@@ -16,14 +16,24 @@
  *     (standard or url-safe, padded or not) or hex (optionally `0x`-prefixed).
  *     32 bytes is an Ed25519 / X25519 seed or a secp256k1 scalar; 64 is the
  *     seed-plus-public-key form that NaCl-family libraries call `secretKey`.
- * A decoded value with fewer than `MIN_DISTINCT_BYTES` distinct bytes is a
- * placeholder (`0x000…0`, a repeated pattern), not a key. A PEM block inside
- * JSON is out of scope here: the credential checks already report it in the
- * files they examine, and one key should not be reported twice.
+ *     A decoded value with fewer than `MIN_DISTINCT_BYTES` distinct bytes is
+ *     a placeholder (`0x000…0`, a repeated pattern), not a key;
+ *   - or the VALUE holds a PEM private key: at least one armored block whose
+ *     opening label contains `PRIVATE KEY` and whose body carries
+ *     `MIN_PEM_BODY_CHARS` or more base64 characters, line breaks not counted
+ *     whether real or written as the two characters `\n`. This is the form a
+ *     service-account file and an identity file written from a PEM export
+ *     hold. Every block in the value is examined, so a short or placeholder
+ *     block before or after a real one does not decide the answer; a value
+ *     whose blocks are all placeholders, public keys or certificates is not a
+ *     key. The read is one forward pass over the value, which is itself no
+ *     longer than the caller's cap on the file.
  *
  * The file is identified by content, never by name, so the same detection
  * covers every tool that serialises a keypair to JSON.
  */
+
+import { CREDENTIAL_SHAPES } from '../types/credential-format';
 
 const PRIVATE_KEY_FIELD_NAMES = new Set(['privatekey', 'secretkey']);
 const KEY_BYTE_LENGTHS = new Set([32, 64]);
@@ -59,11 +69,92 @@ function decodeKeyBytes(value: string): Buffer | null {
   return null;
 }
 
+// The PEM armor marker that opens a block, taken from the registry of
+// credential shapes rather than written here a second time. This module reads
+// every label that contains `PRIVATE KEY`, so it takes the bare marker from the
+// registry entry's guard token and reads the label itself.
+const PEM_OPEN_MARKER =
+  CREDENTIAL_SHAPES.find((s) => s.id === 'pem-private-key')?.guards[0] ?? '';
+if (!PEM_OPEN_MARKER) {
+  // Fail at load: without the marker no PEM key in a JSON field would ever be
+  // reported, and nothing would say so.
+  throw new Error('embedded-private-key: pem-private-key guard token missing from CREDENTIAL_SHAPES');
+}
+const PEM_DASHES = '-----';
+const PEM_PRIVATE_LABEL = 'PRIVATE KEY';
+/** A body shorter than this is a placeholder or an example, not a key. */
+const MIN_PEM_BODY_CHARS = 40;
+
+function isBase64Char(code: number): boolean {
+  return (
+    (code >= 0x30 && code <= 0x39) // 0-9
+    || (code >= 0x41 && code <= 0x5a) // A-Z
+    || (code >= 0x61 && code <= 0x7a) // a-z
+    || code === 0x2b // +
+    || code === 0x2f // /
+    || code === 0x3d // =
+  );
+}
+
+/**
+ * True when `value` holds at least one PEM block that is a private key by the
+ * rule in the header comment.
+ *
+ * One forward pass. A block opens at the marker; its label runs to the next
+ * five dashes on the same line; its body runs from the end of that run of
+ * dashes to the next five dashes (its own closing line, the next block, or
+ * the end of the value). The search for the next block resumes at the dashes
+ * that ended the label or the body, never after them, because those dashes
+ * can themselves open the next block. So every opening marker in the value is
+ * visited in order, and each character is read a constant number of times.
+ */
+function holdsPemPrivateKey(value: string): boolean {
+  let from = 0;
+  for (;;) {
+    const open = value.indexOf(PEM_OPEN_MARKER, from);
+    if (open < 0) return false;
+    const labelStart = open + PEM_OPEN_MARKER.length;
+    const labelEnd = value.indexOf(PEM_DASHES, labelStart);
+    if (labelEnd < 0) return false;
+    from = labelEnd;
+    const label = value.slice(labelStart, labelEnd);
+    // A label sits on the header line: text that runs over a line break, real
+    // or written, before the next dashes is not one.
+    if (!label.includes(PEM_PRIVATE_LABEL) || /[\r\n\\]/.test(label)) continue;
+    let at = labelEnd;
+    while (at < value.length && value.charCodeAt(at) === 0x2d) at++;
+    // The run of dashes ends in the next block's opening marker: this block
+    // has no body, and the next one is read from its own marker.
+    if (value.startsWith(PEM_OPEN_MARKER, at - PEM_DASHES.length)) {
+      from = at - PEM_DASHES.length;
+      continue;
+    }
+    let bodyChars = 0;
+    while (at < value.length) {
+      const code = value.charCodeAt(at);
+      if (code === 0x2d && value.startsWith(PEM_DASHES, at)) break;
+      if (code === 0x5c) {
+        // A line break written as two characters, `\n` or `\r`: skipped whole,
+        // so its letter is not counted as a base64 character.
+        const next = value.charCodeAt(at + 1);
+        if (next === 0x6e || next === 0x72) {
+          at += 2;
+          continue;
+        }
+      } else if (isBase64Char(code) && ++bodyChars >= MIN_PEM_BODY_CHARS) {
+        return true;
+      }
+      at++;
+    }
+    from = at;
+  }
+}
+
 /** True when a JSON string value is private-key material by the rules above. */
 export function isPrivateKeyValue(value: string): boolean {
   const bytes = decodeKeyBytes(value.trim());
-  if (!bytes) return false;
-  return new Set(bytes).size >= MIN_DISTINCT_BYTES;
+  if (bytes) return new Set(bytes).size >= MIN_DISTINCT_BYTES;
+  return holdsPemPrivateKey(value);
 }
 
 /**

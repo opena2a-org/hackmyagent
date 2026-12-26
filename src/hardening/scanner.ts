@@ -10419,13 +10419,20 @@ dist/
         guidance: 'Private key files (.pem, .key) in a project directory are easily committed to git. Once pushed, the keys are compromised and must be rotated.'
           + (hasEmbeddedKey ? ' A private key stored as a JSON field value carries the same exposure as a key file.' : ''),
       });
-    } else if (keyScanBounded) {
-      // No key found, but a BOUND stopped the walk (tree too deep/large, or
-      // an un-ignored node_modules). Do NOT report clean — a key could hide
-      // in the unscanned portion. Fail-safe HIGH so the scan does not award a
-      // false clean bill (adversarial-review finding, #250). A directory the
-      // walk could not list is not a bound: SCAN-UNREAD-001 discloses it at
-      // the exit-2 floor, and this finding takes the passed branch (#588).
+    }
+    if (keyScanBounded) {
+      // A BOUND stopped the walk (tree too deep/large, or an un-ignored
+      // node_modules). Do NOT report clean — a key could hide in the
+      // unscanned portion. Fail-safe HIGH so the scan does not award a false
+      // clean bill (adversarial-review finding, #250). A directory the walk
+      // could not list is not a bound: SCAN-UNREAD-001 discloses it at the
+      // exit-2 floor, and this finding takes the passed branch (#588).
+      //
+      // Reported whatever the walk did find. It is a statement about the part
+      // of the tree that was not read, so a key found in the part that was
+      // read is reported beside it, naming its file, and never in its place:
+      // an ignore entry for that file then sets aside the key finding alone,
+      // and the unread part stays in the findings and the score.
       findings.push({
         checkId: 'CRED-002',
         name: 'Private Key Files',
@@ -10439,7 +10446,7 @@ dist/
         fix: `List candidate key files yourself: find . -type f \\( -name '*.pem' -o -name '*.key' \\) -not -path '*/node_modules/*'`,
         guidance: 'The project tree is too large or deep, or contains an un-ignored node_modules — so the scanner could not confirm no private keys are committed. Verify manually and ensure keys are outside the repo or in a secrets manager.',
       });
-    } else if (this.coverage.unreadableInputs.directories === 0) {
+    } else if (foundKeys.length === 0 && this.coverage.unreadableInputs.directories === 0) {
       // #458 — "no private key files" is measured only over what the walk
       // listed. A directory it could not list makes that absence unmeasurable:
       // no verdict, rather than a pass with a caveat. SCAN-UNREAD-001 names
