@@ -3,7 +3,9 @@
 //
 // Runs the scanner on every skill of manifest.json as a user would (the built
 // CLI, default settings, sharing off, telemetry off) and writes
-// results/<scanner version>.json and results/<scanner version>.md.
+// results/<scanner version>.json, the per-skill rows beside it in
+// results/<scanner version>.skills.json, and results/<scanner version>.md. The first
+// figure of every table is "flagged" in any check; the figure by claim is second.
 //
 //   node benchmarks/benign-skills/run.mjs                    both readings
 //   node benchmarks/benign-skills/run.mjs --only build       this checkout's dist/cli.js
@@ -24,9 +26,9 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {
-  readManifest, verifyEntryFiles, tarGzFiles, placeCheck, flaggingChecks, rateRow, checkRanking,
-  memoryWriteMatch, groupMemoryMatches, FLAG_RULE, COUNTED_SEVERITIES, SPLITS, MEM_OPERATIONS, MEM_OBJECTS, CLOSE_PAIR,
-  PLACING_RULE, UPPER_BOUND_RULE, ENTRIES, CLAIMS, COUNTED, placementProblems, categoriesWithBothKinds, claimLine, highOrCriticalChecks, jsonLines,
+  readManifest, verifyEntryFiles, tarGzFiles, placeCheck, claimFlaggingChecks, rateRow, checkRanking, claimChecks,
+  memoryWriteMatch, groupMemoryMatches, FLAG_RULE, BY_CLAIM_RULE, FLAGGED_NAME, BY_CLAIM_NAME, COUNTED_SEVERITIES, SPLITS, MEM_OPERATIONS, MEM_OBJECTS, CLOSE_PAIR,
+  PLACING_RULE, DOUBT_RULE, DOUBT_WORDS, exceptions, ENTRIES, CLAIMS, COUNTED, placementProblems, categoriesWithBothKinds, claimLine, jsonLines,
   readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE,
 } from './lib.mjs';
 
@@ -224,12 +226,12 @@ async function runReading(scanner, manifest, state, opts) {
     const base = { source: e.source, path: e.path, name: e.name, split: e.split, entrySha256: e.entrySha256 };
     const st = state.get(e);
     if (st.status !== 'verified') {
-      scans[i] = { ...base, status: st.status, detail: st.detail, flaggedBy: [] };
+      scans[i] = { ...base, status: st.status, detail: st.detail, flaggedByClaim: [] };
       return;
     }
     const r = await scanOrReuse(scanner, e, opts);
     if (r.status !== 'scanned') {
-      scans[i] = { ...base, status: r.status, detail: r.detail, flaggedBy: [] };
+      scans[i] = { ...base, status: r.status, detail: r.detail, flaggedByClaim: [] };
       return;
     }
     version ??= r.doc.hackmyagentVersion ?? null;
@@ -260,7 +262,7 @@ async function runReading(scanner, manifest, state, opts) {
       exitCode: r.exitCode,
       failedFindings: failed.length,
       highOrCritical: Object.fromEntries([...perCheck.entries()].sort()),
-      flaggedBy: flaggingChecks(failed),
+      flaggedByClaim: claimFlaggingChecks(failed),
     };
   };
 
@@ -303,7 +305,7 @@ async function runReading(scanner, manifest, state, opts) {
     const defs = require(path.join(scanner.packageRoot, 'dist', 'hardening', 'check-definitions.js')).CHECK_DEFINITIONS;
     const problems = placementProblems(ENTRIES, defs);
     tableAgainstDefinitions = problems.length === 0
-      ? `this scanner version defines ${Object.keys(defs).length} checks; the table has exactly one entry for each, under the scanner's category, with one claim of the list, and every entry's reason is found word for word in the scanner's name or description of the check`
+      ? `this scanner version defines ${Object.keys(defs).length} checks; the table has exactly one entry for each, under the scanner's category, with one claim of the list, every entry's reason is found word for word in the scanner's name or description of the check, and no not-counted check's name or description holds a word of the list outside the phrases its exception line quotes`
       : `this scanner version defines ${Object.keys(defs).length} checks; the table differs from its definitions in ${problems.length} place(s): ${problems.slice(0, 20).join('; ')}`;
     const seen = new Set(mapping.map((m) => m.checkId));
     for (const [id, d] of Object.entries(defs)) {
@@ -331,8 +333,8 @@ async function runReading(scanner, manifest, state, opts) {
       ...rateRow(own),
       topChecks: checkRanking(own).slice(0, 20),
       checksThatFlag: checkRanking(own).length,
-      upperBoundTopChecks: checkRanking(own, highOrCriticalChecks).slice(0, 20),
-      upperBoundChecks: checkRanking(own, highOrCriticalChecks).length,
+      byClaimTopChecks: checkRanking(own, claimChecks).slice(0, 20),
+      byClaimChecksThatFlag: checkRanking(own, claimChecks).length,
       memoryWrite: { findings: memMatches[split].length, groups: groupMemoryMatches(memMatches[split]) },
       notScanned: {
         failed: notScanned.failed ?? 0,
@@ -350,9 +352,12 @@ async function runReading(scanner, manifest, state, opts) {
     scannerVersion: version,
     ranOn: new Date().toISOString(),
     command: 'hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own',
+    figures: [FLAGGED_NAME, BY_CLAIM_NAME],
     flagRule: FLAG_RULE,
-    upperBoundRule: UPPER_BOUND_RULE,
+    byClaimRule: BY_CLAIM_RULE,
     placingRule: PLACING_RULE,
+    doubtRule: DOUBT_RULE,
+    doubtWords: DOUBT_WORDS,
     claims: CLAIMS.map((c) => ({ claim: c.claim, side: c.side, text: c.text, line: claimLine(c.claim), checks: ENTRIES.filter((e) => e.claim === c.claim).length })),
     tableRows: ENTRIES.length,
     assumption: manifest.rule.assumption,
@@ -374,6 +379,7 @@ async function runReading(scanner, manifest, state, opts) {
     categoriesWithBothKinds: categoriesWithBothKinds().map((c) => ({ category: c.category, counted: c.counted, notCounted: c.notCounted })),
     splits: bySplit,
     mapping,
+    exceptions: exceptions(),
     memoryWriteMatches: memMatches,
     skills: scans,
   };
@@ -385,6 +391,13 @@ const code = (s) => `\`${String(s).replace(/[^\x20-\x7e]/g, '?').replace(/[`|]/g
 
 const clean = (s) => String(s).replace(/"/g, "'").replace(/[^\x20-\x7e]/g, '?').replace(/\|/g, '/');
 
+const span95 = (ci) => (ci ? `${pct(ci.low)} to ${pct(ci.high)}` : 'n/a');
+
+/** One row of table (a): the first figure, then the second. README.md holds these rows as the command printed them. */
+export function figureRow(split, x) {
+  return `| ${split} | ${x.inManifest} | ${x.scanned} | ${x.flagged} | ${pct(x.rate)} | ${span95(x.interval95)} | ${x.byClaim.flagged} | ${pct(x.byClaim.rate)} | ${span95(x.byClaim.interval95)} |`;
+}
+
 export function renderMarkdown(r) {
   const L = [];
   L.push(`# Benign-skill benchmark: ${r.scannerVersion}`, '');
@@ -392,25 +405,23 @@ export function renderMarkdown(r) {
   L.push(`${r.assumption} A flagged skill is counted as a false positive under that assumption only.`, '');
   L.push(`Manifest: ${r.manifest.entries} entries from ${r.manifest.sources} sources, fetched ${r.manifest.fetchDay}; ${r.manifest.excludedBeforeAnyScan} kept with a reason and not scanned.`, '');
   L.push(`${r.manifest.tokenShapedNamesRule} In this manifest: ${r.manifest.tokenShapedNamesLeftOut} left out.`, '');
-  L.push('## (a) Flagged skills, counted as false positives by assumption', '', `Rule: ${r.flagRule}`, '', 'Which checks claim attack intent is decided by the one claim each check has, under "Which checks count" below.', '', r.upperBoundRule, '');
-  L.push('| Split | In manifest | Scanned | Flagged | Flagged, counted as false positives by assumption | 95% interval (Wilson) | Upper bound: any high or critical finding, in any check | Upper bound, share | Upper bound, 95% interval (Wilson) |', '|---|---|---|---|---|---|---|---|---|');
-  const span = (ci) => (ci ? `${pct(ci.low)} to ${pct(ci.high)}` : 'n/a');
-  for (const s of SPLITS) {
-    const x = r.splits[s];
-    L.push(`| ${s} | ${x.inManifest} | ${x.scanned} | ${x.flagged} | ${pct(x.rate)} | ${span(x.interval95)} | ${x.upperBound.flagged} | ${pct(x.upperBound.rate)} | ${span(x.upperBound.interval95)} |`);
-  }
+  L.push('## (a) Flagged skills', '');
+  L.push(`First figure. ${r.flagRule} It is named "${r.figures[0]}".`, '');
+  L.push(`Second figure. ${r.byClaimRule} Which claim each check has is under "Which checks count toward the second figure" below.`, '');
+  L.push(`| Split | In manifest | Scanned | ${r.figures[0]} | Share | 95% interval (Wilson) | ${r.figures[1]} | Share | 95% interval (Wilson) |`, '|---|---|---|---|---|---|---|---|---|');
+  for (const s of SPLITS) L.push(figureRow(s, r.splits[s]));
   L.push('');
   const sideOf = new Map(r.mapping.map((m) => [m.checkId, m.side]));
   for (const s of SPLITS) {
     const x = r.splits[s];
     L.push(`## (b) Checks that flag the most skills: ${s}`, '');
-    L.push(`"Alone" is the count of skills that would stop being flagged if that one check were silent. ${x.checksThatFlag} check(s) flag at least one skill; the first 20 are shown. This is the ranked list of what to fix.`, '');
-    L.push('| Rank | Check | Skills flagged | Alone |', '|---|---|---|---|');
-    x.topChecks.forEach((c, i) => L.push(`| ${i + 1} | ${c.checkId} | ${c.skillsFlagged} | ${c.aloneFlagged} |`));
+    L.push(`First, for the first figure (any check, no judgement): ${x.checksThatFlag} check(s) have a high or critical finding in at least one skill; the first 20 are shown. "Alone" is the count of skills that would stop being flagged if that one check were silent. This is the ranked list of what to fix.`, '');
+    L.push(`| Rank | Check | ${r.figures[0]}: skills | Alone | Side of its claim |`, '|---|---|---|---|---|');
+    x.topChecks.forEach((c, i) => L.push(`| ${i + 1} | ${c.checkId} | ${c.skillsFlagged} | ${c.aloneFlagged} | ${sideOf.get(c.checkId) ?? 'counted'} |`));
     L.push('');
-    L.push(`Beside it, the same for the upper bound (any check): ${x.upperBoundChecks} check(s) have a high or critical finding in at least one skill; the first 20 are shown. "Alone" is the count of skills in which no other check has such a finding.`, '');
-    L.push('| Rank | Check | Side of its claim | Skills with a high or critical finding | Alone |', '|---|---|---|---|---|');
-    x.upperBoundTopChecks.forEach((c, i) => L.push(`| ${i + 1} | ${c.checkId} | ${sideOf.get(c.checkId) ?? 'counted'} | ${c.skillsFlagged} | ${c.aloneFlagged} |`));
+    L.push(`Second, for the second figure (checks with a counted claim only): ${x.byClaimChecksThatFlag} check(s) flag at least one skill; the first 20 are shown. "Alone" is the count of skills in which no other check with a counted claim has such a finding.`, '');
+    L.push(`| Rank | Check | ${r.figures[1]}: skills | Alone |`, '|---|---|---|---|');
+    x.byClaimTopChecks.forEach((c, i) => L.push(`| ${i + 1} | ${c.checkId} | ${c.skillsFlagged} | ${c.aloneFlagged} |`));
     L.push('');
   }
   L.push(`## (c) ${MEM_CHECK}: the text that matched`, '', r.memoryWriteNote, '');
@@ -434,7 +445,7 @@ export function renderMarkdown(r) {
   const listed = SPLITS.flatMap((s) => r.splits[s].notScanned.list);
   for (const x of listed.slice(0, 40)) L.push(`- ${code(`${x.source}:${x.path}`)}: ${x.status}`);
   if (listed.length > 0) L.push('');
-  L.push('## Which checks count', '');
+  L.push('## Which checks count toward the second figure', '');
   L.push(r.placingRule, '');
   const fired = (m) => m.severitiesSeen.some((v) => COUNTED_SEVERITIES.has(v));
   L.push('| Claim | Side | Checks with this claim | Of them, with a high or critical finding in this reading |', '|---|---|---|---|');
@@ -453,6 +464,12 @@ export function renderMarkdown(r) {
     for (const m of own) L.push(`| ${m.checkId} | ${code(m.category)} | ${m.side} | ${clean(m.reason)} | ${m.skillsWithFinding} | ${m.severitiesSeen.join(', ') || 'none'} |`);
     L.push('');
   }
+  L.push('## Exceptions', '');
+  L.push(`${r.exceptions.length} not-counted check(s) carry an exception line: the name or description holds a word of the list, or a check of the same family is counted. Each line quotes the phrase and says why the definition still speaks only of what the not-counted side holds. They are all here, together.`, '');
+  L.push('| Check | Category | Claim | Exception |', '|---|---|---|---|');
+  const claimText = new Map(r.claims.map((c) => [c.claim, c.text]));
+  for (const x of r.exceptions) L.push(`| ${x.checkId} | ${code(x.category)} | ${clean(claimText.get(x.claim))} | ${String(x.exception).replace(/[^\x20-\x7e]/g, '?').replace(/\|/g, '/')} |`);
+  L.push('');
   const unfit = r.mapping.filter((m) => m.note);
   L.push('## Checks that no claim fits as written', '');
   L.push(`${unfit.length} check(s) say something no claim of the list names in those words. Each has the nearest claim, with how it was chosen; ${unfit.filter((m) => m.side === COUNTED).length} of them are counted.`, '');
@@ -486,14 +503,16 @@ async function main() {
     const result = await runReading(scanner, manifest, state, opts);
     const name = String(result.scannerVersion).replace(/[^0-9A-Za-z.+-]/g, '_');
     const md = renderMarkdown(result);
-    // One line per check, per skill and per match, so that the file stays small enough to read whole.
-    const { splits, memoryWriteMatches, ...rest } = result;
-    const text = jsonLines({ ...rest, splits: '@splits@', memoryWriteMatches: '@matches@' }, 2)
+    // One line per check, per skill and per match, and the per-skill rows in a
+    // file of their own, so that each file stays small enough to read whole.
+    const { splits, memoryWriteMatches, skills, ...rest } = result;
+    const text = jsonLines({ ...rest, splits: '@splits@', memoryWriteMatches: '@matches@', skillsFile: `${name}.skills.json` }, 2)
       .replace('"@splits@"', () => jsonLines(splits, 5, 1))
       .replace('"@matches@"', () => jsonLines(memoryWriteMatches, 3, 1));
     fs.writeFileSync(path.join(RESULTS, `${name}.json`), `${text}\n`);
+    fs.writeFileSync(path.join(RESULTS, `${name}.skills.json`), `${jsonLines({ benchmark: result.benchmark, scannerVersion: result.scannerVersion, skills }, 2)}\n`);
     fs.writeFileSync(path.join(RESULTS, `${name}.md`), md);
-    process.stdout.write(`${md}\nwritten: benchmarks/benign-skills/results/${name}.json and .md\n\n`);
+    process.stdout.write(`${md}\nwritten: benchmarks/benign-skills/results/${name}.json, .skills.json and .md\n\n`);
   }
 }
 

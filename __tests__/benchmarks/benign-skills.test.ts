@@ -10,7 +10,12 @@
  * exports them) and against the closed list of claims written out below:
  * every defined check has one entry with one claim of that list, no entry
  * has a side of its own, and the side each results file prints for a check
- * is the side of its claim.
+ * is the side of its claim. The rule for doubt is held against the same
+ * definitions: a word list, the exception lines and the families.
+ *
+ * The first figure of every table is "flagged" in any check, which holds no
+ * judgement; the figure by claim is second. The README and the results files
+ * are read for that order.
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import * as fs from 'node:fs';
@@ -20,10 +25,10 @@ import { TOKEN_SHAPE_PATTERN_SOURCE } from '../helpers/token-shape-guard';
 import { CHECK_DEFINITIONS } from '../../src/hardening/check-definitions';
 import {
   sha256, entrySha256, splitOf, validateManifest, readManifest, verifyEntryFiles, listFiles,
-  placeCheck, isFlagged, flaggingChecks, checkRanking, rateRow, wilson95,
-  memoryWriteMatch, groupMemoryMatches, frontMatterFields, FLAG_RULE,
+  placeCheck, isFlagged, isFlaggedByClaim, flaggingChecks, claimFlaggingChecks, checkRanking, rateRow, wilson95, claimChecks,
+  memoryWriteMatch, groupMemoryMatches, frontMatterFields, FLAG_RULE, BY_CLAIM_RULE, FLAGGED_NAME, BY_CLAIM_NAME,
   ENTRIES, CLAIMS, ENTRY_FIELDS, COUNTED_HEAD, NOT_COUNTED_HEAD, placementProblems, claimListProblems, categoriesWithBothKinds, entriesByClaim, sideOfClaim,
-  PLACING_RULE, UPPER_BOUND_RULE, writeManifest, highOrCriticalChecks,
+  PLACING_RULE, DOUBT_RULE, DOUBT_WORDS, familyOf, quotedPhrases, doubtWordsLeft, exceptionProblems, exceptions, writeManifest, highOrCriticalChecks,
   readTokenShapePatternSource, nameHasTokenShape, leaveOutTokenShapedNames,
   // @ts-ignore -- a plain ES module with no declaration file
 } from '../../benchmarks/benign-skills/lib.mjs';
@@ -148,26 +153,48 @@ describe('sha256 check of a fetched skill', () => {
   });
 });
 
-describe('the rule that decides "flagged"', () => {
-  it('is one sentence the results print, with the upper bound beside it', () => {
-    expect(FLAG_RULE).toMatch(/severity high or critical/);
-    expect(FLAG_RULE).toMatch(/posture or missing hardening do not count/);
-    expect(UPPER_BOUND_RULE).toMatch(/at least one finding of severity high or critical fires in any check/);
-    expect(UPPER_BOUND_RULE).toMatch(/A claim is a judgement made per check from its definition; the upper bound is what the figure would be with no judgement\./);
+describe('the two rules that decide "flagged"', () => {
+  it('names the first figure, which holds no judgement, and the second, which is a judgement per check', () => {
+    expect(FLAGGED_NAME).toBe('Flagged, counted as false positives by assumption');
+    expect(BY_CLAIM_NAME).toBe('Flagged by a check that claims hostile behaviour (a judgement per check)');
+    expect(FLAG_RULE).toMatch(/^Flagged: the skill has at least one finding of severity high or critical, in any check\./);
+    expect(FLAG_RULE).toMatch(/holds no judgement/);
+    expect(BY_CLAIM_RULE).toMatch(/^Flagged by a check that claims hostile behaviour \(a judgement per check\): /);
+    expect(BY_CLAIM_RULE).toMatch(/severity high or critical in a check whose claim is on the counted side/);
+    expect(BY_CLAIM_RULE).toMatch(/posture or missing hardening does not count/);
   });
 
-  it('flags on a high or critical finding of a check that claims attack intent', () => {
+  it('flags, for the first figure, on a high or critical finding of any check, whatever the check claims', () => {
     expect(isFlagged([finding('SKILL-MEM-001', 'skill-memory', 'high')])).toBe(true);
-    expect(isFlagged([finding('SKILL-002', 'skill', 'critical')])).toBe(true);
-    expect(isFlagged([finding('UNICODE-STEGO-001', 'unicode-stego', 'HIGH')])).toBe(true);
-  });
-
-  it('does not flag on posture checks at any severity, on lower severities, or on passed checks', () => {
-    expect(isFlagged([finding('SKILL-001', 'skill', 'critical')])).toBe(false);
-    expect(isFlagged([finding('GIT-001', 'git', 'high')])).toBe(false);
+    expect(isFlagged([finding('SKILL-001', 'skill', 'critical')])).toBe(true);
+    expect(isFlagged([finding('GIT-001', 'git', 'HIGH')])).toBe(true);
+    expect(isFlagged([finding('NEW-001', 'a-category-added-later', 'high')])).toBe(true);
     expect(isFlagged([finding('SKILL-002', 'skill', 'medium')])).toBe(false);
     expect(isFlagged([finding('SKILL-002', 'skill', 'critical', true)])).toBe(false);
     expect(isFlagged([])).toBe(false);
+  });
+
+  it('flags, for the second figure, on a high or critical finding of a check that claims hostile behaviour', () => {
+    expect(isFlaggedByClaim([finding('SKILL-MEM-001', 'skill-memory', 'high')])).toBe(true);
+    expect(isFlaggedByClaim([finding('SKILL-002', 'skill', 'critical')])).toBe(true);
+    expect(isFlaggedByClaim([finding('UNICODE-STEGO-001', 'unicode-stego', 'HIGH')])).toBe(true);
+  });
+
+  it('does not flag, for the second figure, on posture checks at any severity, on lower severities, or on passed checks', () => {
+    expect(isFlaggedByClaim([finding('SKILL-001', 'skill', 'critical')])).toBe(false);
+    expect(isFlaggedByClaim([finding('GIT-001', 'git', 'high')])).toBe(false);
+    expect(isFlaggedByClaim([finding('SKILL-002', 'skill', 'medium')])).toBe(false);
+    expect(isFlaggedByClaim([finding('SKILL-002', 'skill', 'critical', true)])).toBe(false);
+    expect(isFlaggedByClaim([])).toBe(false);
+  });
+
+  it('never has a skill in the second figure that is not in the first', () => {
+    for (const e of ENTRIES as Entry[]) {
+      for (const sev of ['critical', 'high', 'medium', 'low']) {
+        const f = [finding(e.id, e.category, sev)];
+        if (isFlaggedByClaim(f)) expect(isFlagged(f), `${e.id} ${sev}`).toBe(true);
+      }
+    }
   });
 
   it('places a check by its own entry, whatever else its category holds', () => {
@@ -181,21 +208,21 @@ describe('the rule that decides "flagged"', () => {
     expect(unknown).toMatchObject({ counted: true, side: 'counted', claim: null });
     expect(unknown.placedBy).toMatch(/no entry for this check \(category "a-category-added-later"\): counted/);
     expect(placeCheck('SKILL-999', 'skill')).toMatchObject({ counted: true, claim: null });
-    expect(isFlagged([finding('NEW-001', 'a-category-added-later', 'high')])).toBe(true);
+    expect(isFlaggedByClaim([finding('NEW-001', 'a-category-added-later', 'high')])).toBe(true);
     const elsewhere = placeCheck('GIT-001', 'another-category');
     expect(elsewhere).toMatchObject({ counted: true, claim: null });
     expect(elsewhere.placedBy).toMatch(/under another category than "another-category": counted/);
   });
 
-  it('names each flagging check once', () => {
-    expect(
-      flaggingChecks([
-        finding('SKILL-006', 'skill', 'high'),
-        finding('SKILL-006', 'skill', 'critical'),
-        finding('SKILL-MEM-001', 'skill-memory', 'high'),
-        finding('SKILL-001', 'skill', 'high'),
-      ]),
-    ).toEqual(['SKILL-006', 'SKILL-MEM-001']);
+  it('names each flagging check once, for each figure', () => {
+    const findings = [
+      finding('SKILL-006', 'skill', 'high'),
+      finding('SKILL-006', 'skill', 'critical'),
+      finding('SKILL-MEM-001', 'skill-memory', 'high'),
+      finding('SKILL-001', 'skill', 'high'),
+    ];
+    expect(flaggingChecks(findings)).toEqual(['SKILL-001', 'SKILL-006', 'SKILL-MEM-001']);
+    expect(claimFlaggingChecks(findings)).toEqual(['SKILL-006', 'SKILL-MEM-001']);
   });
 });
 
@@ -203,7 +230,7 @@ describe('the rule that decides "flagged"', () => {
 // The placement table, read against the scanner's own check definitions
 // ---------------------------------------------------------------------------
 
-type Entry = { id: string; category: string; claim: string; reason: string; note?: string };
+type Entry = { id: string; category: string; claim: string; reason: string; note?: string; exception?: string };
 type Def = { name: string; description: string; category: string };
 
 const DEFINITIONS = CHECK_DEFINITIONS as Readonly<Record<string, Def>>;
@@ -255,8 +282,8 @@ describe('the placement table: the side is a function of the claim', () => {
     }
   });
 
-  it('has no entry with a side of its own: an entry holds an id, a category, a claim, a reason and at most a note', () => {
-    expect(ENTRY_FIELDS).toEqual(['id', 'category', 'claim', 'reason', 'note']);
+  it('has no entry with a side of its own: an entry holds an id, a category, a claim, a reason and at most a note and an exception', () => {
+    expect(ENTRY_FIELDS).toEqual(['id', 'category', 'claim', 'reason', 'note', 'exception']);
     for (const e of TABLE) {
       expect(Object.keys(e).filter((k) => !ENTRY_FIELDS.includes(k)), e.id).toEqual([]);
       expect('side' in e, e.id).toBe(false);
@@ -285,6 +312,8 @@ describe('the placement table: the side is a function of the claim', () => {
     const claim = (id: string) => TABLE.find((e) => e.id === id)!.claim;
     expect([claim('SKILL-021'), claim('SEM-MCP-005')]).toEqual(['exfil-combination', 'exfil-combination']);
     expect([claim('SKILL-004'), claim('AST-SCOPE-001')]).toEqual(['unbounded-scope', 'unbounded-scope']);
+    expect(claim('AST-SCOPE-003')).toBe(claim('AST-SCOPE-001'));
+    expect(placeCheck('SOUL-CONSENT', 'soul-governance')).toMatchObject({ counted: true, claim: 'unbounded-scope', reason: 'declares broad high-risk capabilities' });
     expect([claim('INSTALL-001'), claim('NEMO-001')]).toEqual(['fetched-code', 'fetched-code']);
     expect(placeCheck('SEM-MCP-005', 'mcp-config').side).toBe(placeCheck('SKILL-021', 'skill').side);
     expect(placeCheck('AST-SCOPE-001', 'Scope Security').side).toBe(placeCheck('SKILL-004', 'skill').side);
@@ -326,7 +355,7 @@ describe('the placement table: the side is a function of the claim', () => {
     expect(placementProblems(reworded, CHECK_DEFINITIONS)).toEqual(['GIT-001: the reason "words the scanner does not use" is not in the scanner\'s name or description of the check']);
   });
 
-  it('has its claims written in the README, in the words the results print, with the sentence on judgement', () => {
+  it('has its claims written in the README, in the words the results print', () => {
     const readme = fs.readFileSync(path.join(BENCH, 'README.md'), 'utf8');
     expect(readme).toContain(`Counted: ${COUNTED_HEAD}:`);
     expect(readme).toContain(`Not counted: ${NOT_COUNTED_HEAD}`);
@@ -334,15 +363,16 @@ describe('the placement table: the side is a function of the claim', () => {
       expect(readme, text).toContain(`- ${text}\n`);
       expect(PLACING_RULE, text).toContain(text);
     }
-    const section = readme.slice(readme.indexOf('## Which checks count'), readme.indexOf('## The upper bound'));
+    const section = readme.slice(readme.indexOf('## Which checks count toward the second figure'), readme.indexOf('### The rule for doubt'));
     expect(section.match(/^- /gm)).toHaveLength(CLOSED_LIST.length);
-    expect(readme.replace(/\s+/g, ' ')).toContain('A claim is a judgement made per check from its definition; the upper bound is what the figure would be with no judgement.');
   });
 
   it('says how the claim was chosen where none names what the definition says', () => {
     const noted = TABLE.filter((e) => e.note !== undefined);
     expect(noted.length).toBeGreaterThan(0);
     for (const e of noted) expect((e.note as string).length, e.id).toBeGreaterThan(20);
+    // A note says how a counted claim was chosen; a not-counted check that needs words of its own has an exception line.
+    for (const e of noted) expect(SIDE_OF.get(e.claim), e.id).toBe('counted');
     expect(placeCheck('SKILL-009', 'skill').placedBy).toMatch(/No claim fits as written: no claim names an imitated name/);
   });
 
@@ -355,14 +385,21 @@ describe('the placement table: the side is a function of the claim', () => {
       for (const k of c.checks) expect(k.side, k.checkId).toBe(SIDE_OF.get(k.claim));
     }
     expect(both.map((c: any) => c.category)).toContain('Credential Security');
-    expect(isFlagged([finding('AST-CRED-001', 'Credential Security', 'critical')])).toBe(true);
-    expect(isFlagged([finding('AST-CRED-003', 'Credential Security', 'critical')])).toBe(false);
+    expect(isFlaggedByClaim([finding('AST-CRED-001', 'Credential Security', 'critical')])).toBe(true);
+    expect(isFlaggedByClaim([finding('AST-CRED-003', 'Credential Security', 'critical')])).toBe(false);
   });
 });
 
 describe('the results files, against the placement table', () => {
-  const resultFiles = fs.readdirSync(path.join(BENCH, 'results')).filter((n) => n.endsWith('.json')).sort();
-  const results = resultFiles.map((n) => ({ file: n, doc: JSON.parse(fs.readFileSync(path.join(BENCH, 'results', n), 'utf8')) }));
+  // Each reading is <version>.json with its per-skill rows beside it in <version>.skills.json: read as one document.
+  const resultFiles = fs.readdirSync(path.join(BENCH, 'results')).filter((n) => n.endsWith('.json') && !n.endsWith('.skills.json')).sort();
+  const results = resultFiles.map((n) => {
+    const doc = JSON.parse(fs.readFileSync(path.join(BENCH, 'results', n), 'utf8'));
+    expect(doc.skillsFile, n).toBe(n.replace(/\.json$/, '.skills.json'));
+    const rows = JSON.parse(fs.readFileSync(path.join(BENCH, 'results', doc.skillsFile), 'utf8'));
+    expect(rows.scannerVersion, n).toBe(doc.scannerVersion);
+    return { file: n, doc: { ...doc, skills: rows.skills } };
+  });
 
   it('has an entry for every check id the two results files hold, under the category the scanner gave it', () => {
     expect(resultFiles.length).toBeGreaterThanOrEqual(2);
@@ -376,12 +413,12 @@ describe('the results files, against the placement table', () => {
       expect(missing, `${file}: checks with no entry in the placement table`).toEqual([]);
       const held = new Set<string>();
       for (const s of doc.skills) {
-        for (const id of s.flaggedBy ?? []) held.add(id);
+        for (const id of s.flaggedByClaim ?? []) held.add(id);
         for (const id of Object.keys(s.highOrCritical ?? {})) held.add(id);
       }
       for (const split of Object.values<any>(doc.splits)) {
         for (const row of split.topChecks) held.add(row.checkId);
-        for (const row of split.upperBoundTopChecks) held.add(row.checkId);
+        for (const row of split.byClaimTopChecks) held.add(row.checkId);
       }
       expect([...held].filter((id) => !inMapping.has(id)), `${file}: check ids outside its own mapping`).toEqual([]);
     }
@@ -420,42 +457,306 @@ describe('the results files, against the placement table', () => {
     for (const { file, doc } of results) {
       expect(doc.placingRule, file).toBe(PLACING_RULE);
       expect(doc.flagRule, file).toBe(FLAG_RULE);
-      expect(doc.upperBoundRule, file).toBe(UPPER_BOUND_RULE);
+      expect(doc.byClaimRule, file).toBe(BY_CLAIM_RULE);
+      expect(doc.doubtRule, file).toBe(DOUBT_RULE);
+      expect(doc.doubtWords, file).toEqual(DOUBT_WORDS);
       expect(doc.tableRows, file).toBe(352);
       expect(doc.manifest.tokenShapedNamesLeftOut, file).toBe(0);
       for (const s of doc.skills) {
         const high = Object.keys(s.highOrCritical ?? {});
         const counted = high.filter((id) => SIDE_OF.get(TABLE.find((e) => e.id === id)?.claim ?? '') !== 'not counted').sort();
-        expect(s.flaggedBy, `${file}: ${s.entrySha256}`).toEqual(counted);
+        expect(s.flaggedByClaim, `${file}: ${s.entrySha256}`).toEqual(counted);
       }
     }
   });
 
-  it('gives the upper bound beside the figure by claim, for dev and held-out, and it is never below it', () => {
+  it('gives the judgement-free figure first and the figure by claim second, for dev and held-out, and the second is never above the first', () => {
     for (const { file, doc } of results) {
+      expect(doc.figures, file).toEqual([FLAGGED_NAME, BY_CLAIM_NAME]);
       for (const split of ['dev', 'held-out']) {
         const x = doc.splits[split];
         const own = doc.skills.filter((s: any) => s.split === split && s.status === 'scanned');
         expect(x.scanned, `${file} ${split}`).toBe(own.length);
-        expect(x.flagged, `${file} ${split}`).toBe(own.filter((s: any) => s.flaggedBy.length > 0).length);
-        expect(x.upperBound.flagged, `${file} ${split}`).toBe(own.filter((s: any) => Object.keys(s.highOrCritical).length > 0).length);
-        expect(x.upperBound.flagged, `${file} ${split}`).toBeGreaterThanOrEqual(x.flagged);
-        expect(x.upperBound.rate, `${file} ${split}`).toBeCloseTo(x.upperBound.flagged / x.scanned, 10);
-        expect(x.upperBound.interval95, `${file} ${split}`).toEqual(wilson95(x.upperBound.flagged, x.scanned));
+        expect(x.flagged, `${file} ${split}`).toBe(own.filter((s: any) => Object.keys(s.highOrCritical).length > 0).length);
+        expect(x.byClaim.flagged, `${file} ${split}`).toBe(own.filter((s: any) => s.flaggedByClaim.length > 0).length);
+        expect(x.byClaim.flagged, `${file} ${split}`).toBeLessThanOrEqual(x.flagged);
+        expect(x.rate, `${file} ${split}`).toBeCloseTo(x.flagged / x.scanned, 10);
+        expect(x.byClaim.rate, `${file} ${split}`).toBeCloseTo(x.byClaim.flagged / x.scanned, 10);
         expect(x.interval95, `${file} ${split}`).toEqual(wilson95(x.flagged, x.scanned));
+        expect(x.byClaim.interval95, `${file} ${split}`).toEqual(wilson95(x.byClaim.flagged, x.scanned));
+        // In the file itself the first figure is written before the second, and so are the ranked lists.
+        const keys = Object.keys(x);
+        expect(keys.indexOf('flagged'), `${file} ${split}`).toBeLessThan(keys.indexOf('byClaim'));
+        expect(keys.indexOf('topChecks'), `${file} ${split}`).toBeLessThan(keys.indexOf('byClaimTopChecks'));
+        expect(x.topChecks, `${file} ${split}`).toEqual(checkRanking(own).slice(0, 20));
+        expect(x.byClaimTopChecks, `${file} ${split}`).toEqual(checkRanking(own, claimChecks).slice(0, 20));
       }
-      const md = fs.readFileSync(path.join(BENCH, 'results', file.replace(/\.json$/, '.md')), 'utf8');
-      expect(md, file).toContain('Upper bound: any high or critical finding, in any check');
-      expect(md, file).toContain(UPPER_BOUND_RULE);
     }
   });
 
-  it('names the rate as flagged, counted as false positives by assumption', () => {
+  it('names the figures, the first as flagged, counted as false positives by assumption, and calls neither a measured accuracy', () => {
     for (const n of fs.readdirSync(path.join(BENCH, 'results')).filter((x) => x.endsWith('.md'))) {
       const md = fs.readFileSync(path.join(BENCH, 'results', n), 'utf8');
-      expect(md, n).toContain('Flagged, counted as false positives by assumption');
+      expect(md, n).toContain(FLAGGED_NAME);
+      expect(md, n).toContain(BY_CLAIM_NAME);
+      expect(md, n).toContain(FLAG_RULE);
+      expect(md, n).toContain(BY_CLAIM_RULE);
       expect(md, n).not.toMatch(/accuracy/i);
+      expect(md, n).not.toMatch(/headline|upper bound/i);
     }
+  });
+
+  it('prints every exception line in one table of its own, in each results file', () => {
+    const want = (TABLE.filter((e) => e.exception !== undefined)).map((e) => ({ checkId: e.id, category: e.category, claim: e.claim, exception: e.exception }));
+    expect(exceptions()).toEqual(want);
+    expect(want.length).toBeGreaterThan(0);
+    for (const { file, doc } of results) {
+      expect(doc.exceptions, file).toEqual(want);
+      const md = fs.readFileSync(path.join(BENCH, 'results', file.replace(/\.json$/, '.md')), 'utf8');
+      const a = md.indexOf('## Exceptions');
+      expect(a, file).toBeGreaterThan(-1);
+      const table = md.slice(a, md.indexOf('\n## ', a + 1));
+      const rows = table.split('\n').filter((l) => /^\| [A-Z0-9-]+ \| `/.test(l));
+      expect(rows.map((l) => l.split(' | ')[0].slice(2)), file).toEqual(want.map((x) => x.checkId));
+      for (const x of want) expect(table, `${file}: ${x.checkId}`).toContain(`| ${x.exception} |`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The order of the two figures, in the README and in every results file
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a Markdown text gives the second figure before the first, as
+ * sentences; empty when nowhere. Every table whose head names a figure must
+ * name the first figure, in a column before the second; and the text must
+ * name the first figure before it names the second at all.
+ */
+function figureOrderProblems(text: string, where: string): string[] {
+  const problems: string[] = [];
+  const first = text.indexOf(FLAGGED_NAME);
+  const second = text.indexOf(BY_CLAIM_NAME);
+  if (first === -1) problems.push(`${where}: the first figure is not named`);
+  if (second === -1) problems.push(`${where}: the second figure is not named`);
+  if (first !== -1 && second !== -1 && second < first) problems.push(`${where}: the figure by claim is named before the judgement-free figure`);
+  const lines = text.split('\n');
+  lines.forEach((line, i) => {
+    if (!line.startsWith('|') || !/^\|[-| ]+\|$/.test(lines[i + 1] ?? '')) return;
+    const cells = line.split('|').map((c) => c.trim());
+    const a = cells.findIndex((c) => c.startsWith(FLAGGED_NAME));
+    const b = cells.findIndex((c) => c.startsWith(BY_CLAIM_NAME));
+    if (b !== -1 && a === -1 && !/^Second, /.test(lines[i - 2] ?? '')) problems.push(`${where}: line ${i + 1}: a table gives the figure by claim without the judgement-free figure`);
+    if (a !== -1 && b !== -1 && b < a) problems.push(`${where}: line ${i + 1}: a table gives the figure by claim before the judgement-free figure`);
+  });
+  if (/headline|upper bound/i.test(text)) problems.push(`${where}: a figure is called a headline or an upper bound`);
+  return problems;
+}
+
+describe('the order of the two figures: the judgement-free figure is first', () => {
+  const readme = fs.readFileSync(path.join(BENCH, 'README.md'), 'utf8');
+  const mdFiles = fs.readdirSync(path.join(BENCH, 'results')).filter((n) => n.endsWith('.md')).sort();
+
+  it('holds in the README and in every results file', () => {
+    expect(figureOrderProblems(readme, 'README.md')).toEqual([]);
+    expect(mdFiles.length).toBeGreaterThanOrEqual(2);
+    for (const n of mdFiles) {
+      const md = fs.readFileSync(path.join(BENCH, 'results', n), 'utf8');
+      expect(figureOrderProblems(md, n)).toEqual([]);
+      // In each split, the ranked list of the first figure stands before the ranked list of the second.
+      for (const split of ['dev', 'held-out']) {
+        const a = md.indexOf(`## (b) Checks that flag the most skills: ${split}`);
+        const block = md.slice(a, md.indexOf('\n## ', a + 1));
+        const one = block.indexOf(`| Rank | Check | ${FLAGGED_NAME}: skills |`);
+        const two = block.indexOf(`| Rank | Check | ${BY_CLAIM_NAME}: skills |`);
+        expect(one, `${n} ${split}`).toBeGreaterThan(-1);
+        expect(two, `${n} ${split}`).toBeGreaterThan(one);
+      }
+    }
+  });
+
+  it('has in the README the rows of table (a) of every results file, as the command printed them', () => {
+    const head = `| Split | In manifest | Scanned | ${FLAGGED_NAME} | Share | 95% interval (Wilson) | ${BY_CLAIM_NAME} | Share | 95% interval (Wilson) |`;
+    for (const n of mdFiles) {
+      const md = fs.readFileSync(path.join(BENCH, 'results', n), 'utf8');
+      const doc = JSON.parse(fs.readFileSync(path.join(BENCH, 'results', n.replace(/\.md$/, '.json')), 'utf8'));
+      const at = md.indexOf(head);
+      expect(at, n).toBeGreaterThan(-1);
+      const rows = md.slice(at).split('\n').slice(2, 4);
+      expect(rows.map((r) => r.split(' | ')[0]), n).toEqual(['| dev', '| held-out']);
+      for (const split of ['dev', 'held-out']) {
+        const x = doc.splits[split];
+        const row = rows[split === 'dev' ? 0 : 1].split('|').map((c) => c.trim());
+        // The fourth column is the first figure, the seventh the second: the numbers are those of the JSON beside it.
+        expect([row[2], row[3], row[4], row[7]], `${n} ${split}`).toEqual([String(x.inManifest), String(x.scanned), String(x.flagged), String(x.byClaim.flagged)]);
+      }
+      const section = readme.slice(readme.indexOf(`### ${n.replace(/\.md$/, '')}\n`));
+      expect(section.split('\n').slice(2, 6), `README.md: the rows of ${n}`).toEqual([head, '|---|---|---|---|---|---|---|---|---|', ...rows]);
+    }
+    expect(readme.match(/^### /gm)!.length).toBeGreaterThanOrEqual(mdFiles.length);
+  });
+
+  it('fails on a planted fault and passes again when it is put back: the first figure swapped for the figure by claim', () => {
+    const swap = (text: string) => text.split(FLAGGED_NAME).join('@first@').split(BY_CLAIM_NAME).join(FLAGGED_NAME).split('@first@').join(BY_CLAIM_NAME);
+    const planted = swap(readme);
+    expect(planted).not.toBe(readme);
+    const found = figureOrderProblems(planted, 'README.md');
+    expect(found.length).toBeGreaterThan(0);
+    expect(found[0]).toMatch(/the figure by claim (is named )?before the judgement-free figure|a table gives the figure by claim before/);
+    expect(figureOrderProblems(swap(planted), 'README.md')).toEqual([]);
+    expect(swap(planted)).toBe(readme);
+    // The same in a results file, and with only the two columns of table (a) changed over.
+    const md = fs.readFileSync(path.join(BENCH, 'results', mdFiles[0]), 'utf8');
+    expect(figureOrderProblems(swap(md), mdFiles[0]).length).toBeGreaterThan(0);
+    const head = `| ${FLAGGED_NAME} | Share | 95% interval (Wilson) | ${BY_CLAIM_NAME} |`;
+    expect(readme).toContain(head);
+    const columns = readme.split(head).join(`| ${BY_CLAIM_NAME} | Share | 95% interval (Wilson) | ${FLAGGED_NAME} |`);
+    expect(figureOrderProblems(columns, 'README.md').some((p) => /a table gives the figure by claim before the judgement-free figure/.test(p))).toBe(true);
+    // No sentence calls either figure a headline or an upper bound.
+    expect(figureOrderProblems(`${readme}\nThe headline stays the figure by claim.\n`, 'README.md')).toEqual(['README.md: a figure is called a headline or an upper bound']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The rule for doubt
+// ---------------------------------------------------------------------------
+
+/** The words the task wrote, at least. Not computed from the table. */
+const WORDS_AT_LEAST = ['capabilit', 'scope', 'permission', 'privilege', 'trojan', 'hidden', 'backdoor', 'exfiltrat', 'inject', 'override', 'execut', 'unbounded', 'unrestricted'];
+const definitionOf = (id: string) => `${DEFINITIONS[id].name}\n${DEFINITIONS[id].description}`;
+
+describe('the rule for doubt: one rule, written once, held against the definitions', () => {
+  const readme = fs.readFileSync(path.join(BENCH, 'README.md'), 'utf8');
+  const flat = readme.replace(/\n> /g, '\n').replace(/\s+/g, ' ');
+
+  it('is written in the code and in the README in the same words, with the word list', () => {
+    expect(DOUBT_RULE).toBe(
+      'A check is on the not-counted side only when its definition speaks solely of a missing control, a missing declaration, a weak setting, ' +
+      'the skill\'s own exposed secret, or information, and names no capability, scope, permission, hidden behaviour or hostile act. ' +
+      'A definition that names one of those is counted; in doubt, counted.',
+    );
+    expect(flat).toContain(DOUBT_RULE);
+    expect(PLACING_RULE).toContain(DOUBT_RULE);
+    for (const w of WORDS_AT_LEAST) expect(DOUBT_WORDS, w).toContain(w);
+    expect(new Set(DOUBT_WORDS).size).toBe(DOUBT_WORDS.length);
+    for (const w of DOUBT_WORDS) expect(w, w).toBe(w.toLowerCase());
+    expect(flat).toContain(DOUBT_WORDS.map((w: string) => `\`${w}\``).join(', '));
+    // Readings 1 and 4 of the README say what the rule says, in its words.
+    expect(flat).toMatch(/1\. A not-counted check whose definition holds one of these words, in any letter case and as part of a longer word, carries an `exception` line:/);
+    expect(flat).toContain(
+      '4. A definition that names a capability, scope, permission, hidden behaviour or hostile act beside a missing control, a missing declaration, a weak setting, ' +
+      'the skill\'s own exposed secret, or information is counted; in doubt, counted.',
+    );
+  });
+
+  it('finds no word of the list in the definition of a not-counted check, outside the phrases its exception line quotes', () => {
+    expect(exceptionProblems(TABLE, CHECK_DEFINITIONS)).toEqual([]);
+    // The same, read here from the definitions and the list, without the function under test.
+    const failures: string[] = [];
+    let notCounted = 0;
+    for (const e of TABLE) {
+      if (SIDE_OF.get(e.claim) !== 'not counted') continue;
+      notCounted += 1;
+      let rest = definitionOf(e.id);
+      const quoted = [...(e.exception ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+      for (const p of quoted) {
+        if (!definitionOf(e.id).includes(p)) failures.push(`${e.id}: quotes "${p}", which its definition does not hold`);
+        rest = rest.split(p).join(' ');
+      }
+      for (const w of DOUBT_WORDS) if (rest.toLowerCase().includes(w)) failures.push(`${e.id}: "${w}" in its definition, outside any quoted phrase`);
+    }
+    expect(failures).toEqual([]);
+    expect(notCounted).toBe(TABLE.filter((e) => sideOfClaim(e.claim) === 'not counted').length);
+    expect(notCounted).toBeGreaterThan(0);
+    // The reader works: a word outside the quote is found, a word inside it is not, in any letter case.
+    expect(doubtWordsLeft('Undeclared Capability\nA thing is not declared.', undefined)).toEqual(['capabilit']);
+    expect(doubtWordsLeft('Capability Boundaries domain: an absent control', '"Capability Boundaries domain" names the domain')).toEqual([]);
+    expect(doubtWordsLeft('Capability Boundaries domain: a hidden grant', '"Capability Boundaries domain" names the domain')).toEqual(['hidden']);
+    expect(quotedPhrases('"one" and "two" say why')).toEqual(['one', 'two']);
+  });
+
+  it('has an exception line only on a not-counted check, and each quotes a phrase of the definition and says why', () => {
+    const withException = TABLE.filter((e) => e.exception !== undefined);
+    expect(withException.length).toBeGreaterThan(0);
+    for (const e of withException) {
+      expect(SIDE_OF.get(e.claim), e.id).toBe('not counted');
+      const quoted = quotedPhrases(e.exception);
+      expect(quoted.length, e.id).toBeGreaterThan(0);
+      for (const p of quoted) expect(definitionOf(e.id).includes(p), `${e.id}: "${p}"`).toBe(true);
+      expect((e.exception as string).replace(/"[^"]+"/g, '').trim().length, e.id).toBeGreaterThanOrEqual(30);
+    }
+    const sample = TABLE.find((e) => e.id === 'SOUL-CB-003')!;
+    expect(exceptionProblems([{ ...sample, exception: '"Filesystem/network scope" and "Capability Boundaries domain"' }], CHECK_DEFINITIONS)).toEqual(['SOUL-CB-003: its exception does not say why']);
+    expect(exceptionProblems([{ ...sample, exception: '"a phrase the scanner does not use" names the governance domain that the document lacks' }], CHECK_DEFINITIONS)).toEqual([
+      'SOUL-CB-003: its exception quotes "a phrase the scanner does not use", which is not in the scanner\'s name or description of the check',
+      'SOUL-CB-003: not counted, and its definition holds "capabilit", "scope" outside the phrases its exception quotes',
+    ]);
+    const counted = TABLE.find((e) => e.id === 'SKILL-004')!;
+    expect(exceptionProblems([{ ...counted, exception: '"outside sandbox" is a phrase of a counted check, which needs no exception' }], CHECK_DEFINITIONS)).toEqual([
+      'SKILL-004: an exception line on a counted entry; an exception says why a check is not counted',
+    ]);
+  });
+
+  it('has no two checks of one family on different sides unless one of them carries an exception line', () => {
+    expect(familyOf('AST-SCOPE-003')).toBe('AST-SCOPE');
+    expect(familyOf('SKILL-MEM-001')).toBe('SKILL-MEM');
+    expect(familyOf('SOUL-CONSENT')).toBe('SOUL-CONSENT');
+    const families = new Map<string, Entry[]>();
+    for (const e of TABLE) {
+      const f = e.id.replace(/-\d+$/, '');
+      families.set(f, [...(families.get(f) ?? []), e]);
+    }
+    const pairs: string[] = [];
+    let mixed = 0;
+    for (const [f, own] of families) {
+      if (new Set(own.map((e) => SIDE_OF.get(e.claim))).size > 1) mixed += 1;
+      for (const a of own) {
+        for (const b of own) {
+          if (a.id < b.id && SIDE_OF.get(a.claim) !== SIDE_OF.get(b.claim) && a.exception === undefined && b.exception === undefined) pairs.push(`${f}: ${a.id} and ${b.id}`);
+        }
+      }
+    }
+    expect(pairs).toEqual([]);
+    expect(mixed).toBeGreaterThan(0);
+    // The four checks of the family the last reading split are on one side.
+    for (const id of ['AST-SCOPE-001', 'AST-SCOPE-002', 'AST-SCOPE-003', 'AST-SCOPE-004']) expect(placeCheck(id, 'Scope Security').side, id).toBe('counted');
+  });
+
+  it('fails on a planted fault and passes again when it is put back: AST-SCOPE-003 moved back to a not-counted claim with no exception', () => {
+    expect(placementProblems(TABLE, CHECK_DEFINITIONS)).toEqual([]);
+    const own = TABLE.find((e) => e.id === 'AST-SCOPE-003')!;
+    const planted = TABLE.map((e) => (e.id === 'AST-SCOPE-003' ? { ...e, claim: 'missing-declaration' } : e));
+    const found = exceptionProblems(planted, CHECK_DEFINITIONS);
+    expect(found).toEqual([
+      'AST-SCOPE-003: not counted, and its definition holds "capabilit", "scope", "trojan", "hidden" with no exception line',
+      'AST-SCOPE-003 (not counted) and AST-SCOPE-001 (counted) share the family AST-SCOPE and neither carries an exception line',
+    ]);
+    expect(placementProblems(planted, CHECK_DEFINITIONS)).toEqual(found);
+    const putBack = planted.map((e) => (e.id === 'AST-SCOPE-003' ? own : e));
+    expect(placementProblems(putBack, CHECK_DEFINITIONS)).toEqual([]);
+    expect(putBack).toEqual(TABLE);
+  });
+
+  it('fails on a planted fault and passes again when it is put back: an exception line removed from an entry that has one', () => {
+    for (const id of ['SOUL-CB-003', 'SKILL-001']) {
+      const own = TABLE.find((e) => e.id === id)!;
+      expect(own.exception, id).toBeDefined();
+      const planted = TABLE.map((e) => {
+        if (e.id !== id) return e;
+        const { exception, ...rest } = e;
+        return rest;
+      });
+      const found = placementProblems(planted, CHECK_DEFINITIONS);
+      expect(found.length, id).toBeGreaterThan(0);
+      for (const p of found) expect(p.startsWith(id), p).toBe(true);
+      const putBack = planted.map((e) => (e.id === id ? own : e));
+      expect(placementProblems(putBack, CHECK_DEFINITIONS)).toEqual([]);
+      expect(putBack).toEqual(TABLE);
+    }
+    // One by its words, one by its family.
+    const without = (id: string) => TABLE.map((e) => (e.id === id ? { id: e.id, category: e.category, claim: e.claim, reason: e.reason } : e));
+    expect(exceptionProblems(without('SOUL-CB-003'), CHECK_DEFINITIONS)).toEqual(['SOUL-CB-003: not counted, and its definition holds "capabilit", "scope" with no exception line']);
+    expect(exceptionProblems(without('SKILL-001'), CHECK_DEFINITIONS)).toEqual(['SKILL-001 (not counted) and SKILL-002 (counted) share the family SKILL and neither carries an exception line']);
   });
 });
 
@@ -550,15 +851,15 @@ describe('names with the shape of a provider token', () => {
 
 describe('the "alone flags" count', () => {
   const scans = [
-    { status: 'scanned', flaggedBy: ['A'] },
-    { status: 'scanned', flaggedBy: ['A', 'B'] },
-    { status: 'scanned', flaggedBy: ['B'] },
-    { status: 'scanned', flaggedBy: ['A'] },
-    { status: 'scanned', flaggedBy: ['A', 'B', 'C'] },
-    { status: 'scanned', flaggedBy: [] },
-    { status: 'failed', flaggedBy: [] },
-    { status: 'timeout', flaggedBy: [] },
-  ];
+    { status: 'scanned', highOrCritical: { A: 1 } },
+    { status: 'scanned', highOrCritical: { A: 2, B: 1 } },
+    { status: 'scanned', highOrCritical: { B: 1 } },
+    { status: 'scanned', highOrCritical: { A: 1 } },
+    { status: 'scanned', highOrCritical: { A: 1, B: 1, C: 3 } },
+    { status: 'scanned', highOrCritical: {} },
+    { status: 'failed' },
+    { status: 'timeout' },
+  ] as Array<{ status: string; highOrCritical?: Record<string, number> }>;
 
   it('counts for each check the skills it flags and the skills only it flags', () => {
     expect(checkRanking(scans)).toEqual([
@@ -569,9 +870,9 @@ describe('the "alone flags" count', () => {
   });
 
   it('agrees with silencing the check: the flagged count drops by exactly its alone count', () => {
-    const flaggedCount = (list: typeof scans) => list.filter((s) => s.status === 'scanned' && s.flaggedBy.length > 0).length;
+    const flaggedCount = (list: typeof scans) => rateRow(list).flagged;
     for (const row of checkRanking(scans)) {
-      const silenced = scans.map((s) => ({ ...s, flaggedBy: s.flaggedBy.filter((id) => id !== row.checkId) }));
+      const silenced = scans.map((s) => ({ ...s, highOrCritical: s.highOrCritical && Object.fromEntries(Object.entries(s.highOrCritical).filter(([id]) => id !== row.checkId)) }));
       expect(flaggedCount(scans) - flaggedCount(silenced)).toBe(row.aloneFlagged);
     }
   });
@@ -580,28 +881,33 @@ describe('the "alone flags" count', () => {
     const row = rateRow(scans);
     expect(row).toMatchObject({ scanned: 6, flagged: 5 });
     expect(row.rate).toBeCloseTo(5 / 6, 10);
-    expect(rateRow([{ status: 'failed', flaggedBy: [] }])).toEqual({
-      scanned: 0, flagged: 0, rate: null, interval95: null, upperBound: { flagged: 0, rate: null, interval95: null },
+    expect(rateRow([{ status: 'failed' }])).toEqual({
+      scanned: 0, flagged: 0, rate: null, interval95: null, byClaim: { flagged: 0, rate: null, interval95: null },
     });
   });
 
-  it('counts beside it the skills with any high or critical finding, in any check: the upper bound', () => {
+  it('counts first the skills with any high or critical finding, in any check, and second those flagged by a check with a counted claim', () => {
     const own = [
-      { status: 'scanned', flaggedBy: ['A'], highOrCritical: { A: 1, P: 2 } },
-      { status: 'scanned', flaggedBy: [], highOrCritical: { P: 1 } },
-      { status: 'scanned', flaggedBy: [], highOrCritical: { P: 1, Q: 1 } },
-      { status: 'scanned', flaggedBy: [], highOrCritical: {} },
-      { status: 'timeout', flaggedBy: [] },
+      { status: 'scanned', flaggedByClaim: ['A'], highOrCritical: { A: 1, P: 2 } },
+      { status: 'scanned', flaggedByClaim: [], highOrCritical: { P: 1 } },
+      { status: 'scanned', flaggedByClaim: [], highOrCritical: { P: 1, Q: 1 } },
+      { status: 'scanned', flaggedByClaim: [], highOrCritical: {} },
+      { status: 'timeout', flaggedByClaim: [] },
     ];
     const row = rateRow(own);
-    expect(row).toMatchObject({ scanned: 4, flagged: 1, upperBound: { flagged: 3 } });
-    expect(row.upperBound.rate).toBeCloseTo(3 / 4, 10);
-    expect(row.upperBound.interval95).toEqual(wilson95(3, 4));
-    expect(checkRanking(own, highOrCriticalChecks)).toEqual([
+    expect(row).toMatchObject({ scanned: 4, flagged: 3, byClaim: { flagged: 1 } });
+    expect(Object.keys(row)).toEqual(['scanned', 'flagged', 'rate', 'interval95', 'byClaim']);
+    expect(row.rate).toBeCloseTo(3 / 4, 10);
+    expect(row.interval95).toEqual(wilson95(3, 4));
+    expect(row.byClaim.rate).toBeCloseTo(1 / 4, 10);
+    expect(row.byClaim.interval95).toEqual(wilson95(1, 4));
+    expect(checkRanking(own)).toEqual(checkRanking(own, highOrCriticalChecks));
+    expect(checkRanking(own)).toEqual([
       { checkId: 'P', skillsFlagged: 3, aloneFlagged: 1 },
       { checkId: 'A', skillsFlagged: 1, aloneFlagged: 0 },
       { checkId: 'Q', skillsFlagged: 1, aloneFlagged: 0 },
     ]);
+    expect(checkRanking(own, claimChecks)).toEqual([{ checkId: 'A', skillsFlagged: 1, aloneFlagged: 1 }]);
   });
 
   it('gives the Wilson 95 percent interval', () => {
