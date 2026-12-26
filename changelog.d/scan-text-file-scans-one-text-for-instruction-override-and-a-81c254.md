@@ -39,8 +39,8 @@ type: added
   `findings` array is the whole of it.
 - **The exit rule is `secure`'s, on both channels.** 1 when a finding is critical or high,
   0 when none is, 2 when the operand does not exist or cannot be read — and on that last
-  one NOTHING is written to stdout, because an empty `findings` array there would read to
-  a consumer exactly like a clean text. `--json` never changes the code; neither does
+  one the `--json` document carries no `findings` key, because an empty array there would
+  read to a consumer exactly like a clean text. `--json` never changes the code; neither does
   `--ci`. `secure` gains no `--stdin` and no `--text`, and the text is never written into
   a `SKILL.md`-, `CLAUDE.md`- or `SOUL.md`-named file: `scanTextForPayloads` takes the
   string and reaches no filesystem.
