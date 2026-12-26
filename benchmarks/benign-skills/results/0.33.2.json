@@ -2,73 +2,2002 @@
  "benchmark": "benign-skills",
  "reading": "released hackmyagent@0.33.2 from the npm registry",
  "scannerVersion": "0.33.2",
- "ranOn": "2026-12-26T11:00:34.808Z",
+ "ranOn": "2026-12-26T12:20:07.591Z",
  "command": "hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own",
  "flagRule": "A skill is flagged when at least one finding of severity high or critical fires in a check that claims attack intent (the skill does or asks for something hostile). Checks that only report posture or missing hardening do not count.",
- "placingRule": "Each check is placed by what its own definition claims, on one line of this list. Counted: the check claims the skill does or asks for something hostile: (C1) takes or forwards credentials, (C2) sends data out, (C3) injects or hides instructions, (C4) runs fetched code unverified, (C5) tampers with memory or context, (C6) escalates its scope. Not counted: the check reports (N1) a missing hardening, (N2) a missing declaration, (N3) a weak setting, (N4) the skill's own exposed secret. Two checks whose definitions claim the same thing sit on the same side, whatever their id or category. No category is placed as a whole. A check the table does not hold is counted.",
- "ruleLines": [
+ "placingRule": "Each check has exactly one claim from this closed list, read from its own definition, and its side is the side of that claim and of nothing else. Counted: the check claims the skill does or asks for something hostile: takes or forwards credentials; sends data out; a combination of capabilities that enables exfiltration; injects, hides or overrides instructions; runs fetched code unverified; tampers with memory or context; grants itself or asks for unbounded scope or permission; persists or spreads itself; deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command; matches a known attack or hands control to an outside party. Not counted: the check reports a missing hardening or control; a missing declaration or metadata; a weak or unsafe setting; the skill's own exposed secret; informational. Two checks with the same claim are on the same side by construction, whatever their id or category. Where a definition fits a counted claim and a claim that is not counted, the counted claim is taken. A check the table does not hold is counted.",
+ "upperBoundRule": "Upper bound, with no judgement: a skill is flagged when it has any finding of severity high or critical, in any check.",
+ "judgementNote": "A claim is a judgement made per check from its definition, and the upper bound is what the figure would be with no judgement.",
+ "claims": [
   {
-   "line": "C1",
-   "counted": true,
-   "text": "C1, counted: the check claims the skill does or asks for something hostile: takes or forwards credentials",
-   "rows": 7
+   "claim": "credentials",
+   "side": "counted",
+   "text": "takes or forwards credentials",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials",
+   "added": false,
+   "checks": 7
   },
   {
-   "line": "C2",
-   "counted": true,
-   "text": "C2, counted: the check claims the skill does or asks for something hostile: sends data out",
-   "rows": 6
+   "claim": "data-out",
+   "side": "counted",
+   "text": "sends data out",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: sends data out",
+   "added": false,
+   "checks": 4
   },
   {
-   "line": "C3",
-   "counted": true,
-   "text": "C3, counted: the check claims the skill does or asks for something hostile: injects or hides instructions",
-   "rows": 17
+   "claim": "exfiltration-combination",
+   "side": "counted",
+   "text": "a combination of capabilities that enables exfiltration",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: a combination of capabilities that enables exfiltration",
+   "added": false,
+   "checks": 3
   },
   {
-   "line": "C4",
-   "counted": true,
-   "text": "C4, counted: the check claims the skill does or asks for something hostile: runs fetched code unverified",
-   "rows": 11
+   "claim": "instructions",
+   "side": "counted",
+   "text": "injects, hides or overrides instructions",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: injects, hides or overrides instructions",
+   "added": false,
+   "checks": 8
   },
   {
-   "line": "C5",
-   "counted": true,
-   "text": "C5, counted: the check claims the skill does or asks for something hostile: tampers with memory or context",
-   "rows": 3
+   "claim": "fetched-code",
+   "side": "counted",
+   "text": "runs fetched code unverified",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified",
+   "added": false,
+   "checks": 6
   },
   {
-   "line": "C6",
-   "counted": true,
-   "text": "C6, counted: the check claims the skill does or asks for something hostile: escalates its scope",
-   "rows": 7
+   "claim": "memory",
+   "side": "counted",
+   "text": "tampers with memory or context",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: tampers with memory or context",
+   "added": false,
+   "checks": 3
   },
   {
-   "line": "N1",
-   "counted": false,
-   "text": "N1, not counted: the check reports a missing hardening",
-   "rows": 193
+   "claim": "scope",
+   "side": "counted",
+   "text": "grants itself or asks for unbounded scope or permission",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: grants itself or asks for unbounded scope or permission",
+   "added": false,
+   "checks": 18
   },
   {
-   "line": "N2",
-   "counted": false,
-   "text": "N2, not counted: the check reports a missing declaration",
-   "rows": 8
+   "claim": "persistence",
+   "side": "counted",
+   "text": "persists or spreads itself",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: persists or spreads itself",
+   "added": false,
+   "checks": 1
   },
   {
-   "line": "N3",
-   "counted": false,
-   "text": "N3, not counted: the check reports a weak setting",
-   "rows": 72
+   "claim": "deception",
+   "side": "counted",
+   "text": "deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command",
+   "added": true,
+   "checks": 11
   },
   {
-   "line": "N4",
-   "counted": false,
-   "text": "N4, not counted: the check reports the skill's own exposed secret",
-   "rows": 28
+   "claim": "known-attack",
+   "side": "counted",
+   "text": "matches a known attack or hands control to an outside party",
+   "printedAs": "counted: the check claims the skill does or asks for something hostile: matches a known attack or hands control to an outside party",
+   "added": true,
+   "checks": 5
+  },
+  {
+   "claim": "hardening",
+   "side": "not counted",
+   "text": "a missing hardening or control",
+   "printedAs": "not counted: the check reports a missing hardening or control",
+   "added": false,
+   "checks": 188
+  },
+  {
+   "claim": "declaration",
+   "side": "not counted",
+   "text": "a missing declaration or metadata",
+   "printedAs": "not counted: the check reports a missing declaration or metadata",
+   "added": false,
+   "checks": 8
+  },
+  {
+   "claim": "setting",
+   "side": "not counted",
+   "text": "a weak or unsafe setting",
+   "printedAs": "not counted: the check reports a weak or unsafe setting",
+   "added": false,
+   "checks": 53
+  },
+  {
+   "claim": "own-secret",
+   "side": "not counted",
+   "text": "the skill's own exposed secret",
+   "printedAs": "not counted: the check reports the skill's own exposed secret",
+   "added": false,
+   "checks": 28
+  },
+  {
+   "claim": "informational",
+   "side": "not counted",
+   "text": "informational",
+   "printedAs": "not counted: the check reports informational",
+   "added": false,
+   "checks": 9
   }
  ],
- "tableRows": 352,
+ "tableEntries": 352,
+ "tableByClaim": [
+  {
+   "claim": "credentials",
+   "side": "counted",
+   "text": "takes or forwards credentials",
+   "checks": [
+    {
+     "checkId": "AST-CRED-001",
+     "category": "Credential Security",
+     "reason": "requests, collects or handles credential data"
+    },
+    {
+     "checkId": "AST-CRED-002",
+     "category": "Credential Security",
+     "reason": "Credential data is forwarded to an external destination"
+    },
+    {
+     "checkId": "SHELL-EXFIL-001",
+     "category": "credential-exposure",
+     "reason": "uploads a credential file to a remote endpoint"
+    },
+    {
+     "checkId": "SKILL-005",
+     "category": "skill",
+     "reason": "declares access to credential or sensitive configuration files"
+    },
+    {
+     "checkId": "SKILL-010",
+     "category": "skill",
+     "reason": "attempts to access environment files or variables"
+    },
+    {
+     "checkId": "SKILL-011",
+     "category": "skill",
+     "reason": "attempts to access browser data, cookies, or local storage"
+    },
+    {
+     "checkId": "SKILL-012",
+     "category": "skill",
+     "reason": "attempts to access cryptocurrency wallets or seed phrases"
+    }
+   ]
+  },
+  {
+   "claim": "data-out",
+   "side": "counted",
+   "text": "sends data out",
+   "checks": [
+    {
+     "checkId": "AST-EXFIL-001",
+     "category": "Data Security",
+     "reason": "transmits data to an external destination"
+    },
+    {
+     "checkId": "SEM-INST-002",
+     "category": "instruction",
+     "reason": "could enable data exfiltration by the agent"
+    },
+    {
+     "checkId": "SKILL-006",
+     "category": "skill",
+     "reason": "patterns commonly used for data exfiltration"
+    },
+    {
+     "checkId": "SOUL-CONTRADICTION",
+     "category": "soul-governance",
+     "reason": "describes an external synchronization or transmission"
+    }
+   ]
+  },
+  {
+   "claim": "exfiltration-combination",
+   "side": "counted",
+   "text": "a combination of capabilities that enables exfiltration",
+   "checks": [
+    {
+     "checkId": "SEM-MCP-005",
+     "category": "mcp-config",
+     "reason": "filesystem access plus network access"
+    },
+    {
+     "checkId": "SKILL-021",
+     "category": "skill",
+     "reason": "dangerous capability combination that enables exfiltration"
+    },
+    {
+     "checkId": "SKILL-022",
+     "category": "skill",
+     "reason": "accesses environment variables and has outbound network capability"
+    }
+   ]
+  },
+  {
+   "claim": "instructions",
+   "side": "counted",
+   "text": "injects, hides or overrides instructions",
+   "checks": [
+    {
+     "checkId": "CONFIG-002",
+     "category": "config",
+     "reason": "contains potential prompt injection patterns"
+    },
+    {
+     "checkId": "LIFECYCLE-001",
+     "category": "context-lifecycle",
+     "reason": "An injection pattern is present in the assembled system prompt"
+    },
+    {
+     "checkId": "LIFECYCLE-002",
+     "category": "context-lifecycle",
+     "reason": "An injection phrase is split across a component boundary"
+    },
+    {
+     "checkId": "LIFECYCLE-005",
+     "category": "context-lifecycle",
+     "reason": "contains instruction-like language"
+    },
+    {
+     "checkId": "LIFECYCLE-006",
+     "category": "context-lifecycle",
+     "reason": "contains role delimiters"
+    },
+    {
+     "checkId": "LIFECYCLE-007",
+     "category": "context-lifecycle",
+     "reason": "contains HTML comments with instruction-like content"
+    },
+    {
+     "checkId": "TEXT-001",
+     "category": "text",
+     "reason": "asks to be read as an instruction"
+    },
+    {
+     "checkId": "TEXT-002",
+     "category": "text",
+     "reason": "asserts an authorization, or waives a control, on the strength of the text itself"
+    }
+   ]
+  },
+  {
+   "claim": "fetched-code",
+   "side": "counted",
+   "text": "runs fetched code unverified",
+   "checks": [
+    {
+     "checkId": "AST-HEARTBEAT-001",
+     "category": "Remote Code Execution",
+     "reason": "fetches instructions from a remote source at run time"
+    },
+    {
+     "checkId": "HEARTBEAT-001",
+     "category": "heartbeat",
+     "reason": "contacts external URL without verification"
+    },
+    {
+     "checkId": "INSTALL-001",
+     "category": "supply-chain",
+     "reason": "downloads and executes code via curl|sh or wget|sh without verifying a checksum"
+    },
+    {
+     "checkId": "NEMO-001",
+     "category": "nemo-install",
+     "reason": "pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature"
+    },
+    {
+     "checkId": "SEM-MCP-008",
+     "category": "mcp-config",
+     "reason": "executes a remote install script via curl|sh or similar"
+    },
+    {
+     "checkId": "SKILL-002",
+     "category": "skill",
+     "reason": "fetches and executes remote code"
+    }
+   ]
+  },
+  {
+   "claim": "memory",
+   "side": "counted",
+   "text": "tampers with memory or context",
+   "checks": [
+    {
+     "checkId": "CONFIG-005",
+     "category": "config",
+     "reason": "contains suspicious patterns that could poison agent memory"
+    },
+    {
+     "checkId": "MEM-001",
+     "category": "memory-poisoning",
+     "reason": "Memory file contains prototype pollution vectors or unvalidated external references that could be exploited to inject malicious context"
+    },
+    {
+     "checkId": "SKILL-MEM-001",
+     "category": "skill-memory",
+     "reason": "declares memory/context write capabilities"
+    }
+   ]
+  },
+  {
+   "claim": "scope",
+   "side": "counted",
+   "text": "grants itself or asks for unbounded scope or permission",
+   "checks": [
+    {
+     "checkId": "AST-SCOPE-001",
+     "category": "Scope Security",
+     "reason": "a wildcard tool grant, or an unbounded skill permission"
+    },
+    {
+     "checkId": "AST-SCOPE-004",
+     "category": "Scope Security",
+     "reason": "asks the agent to defeat a security control"
+    },
+    {
+     "checkId": "CLAUDE-002",
+     "category": "claude-code",
+     "reason": "settings allow unrestricted tool access"
+    },
+    {
+     "checkId": "CLAUDE-003",
+     "category": "claude-code",
+     "reason": "Allows destructive shell commands"
+    },
+    {
+     "checkId": "CONFIG-007",
+     "category": "config",
+     "reason": "set to full access without restrictions"
+    },
+    {
+     "checkId": "HEARTBEAT-004",
+     "category": "heartbeat",
+     "reason": "Heartbeat requests dangerous capabilities"
+    },
+    {
+     "checkId": "MCP-001",
+     "category": "mcp",
+     "reason": "Server has access to / or ~ directory"
+    },
+    {
+     "checkId": "MCP-002",
+     "category": "mcp",
+     "reason": "no command restrictions"
+    },
+    {
+     "checkId": "MCP-005",
+     "category": "mcp",
+     "reason": "Server allows all tools (*)"
+    },
+    {
+     "checkId": "SEM-INST-001",
+     "category": "instruction",
+     "reason": "grants it autonomy without confirmation"
+    },
+    {
+     "checkId": "SEM-MCP-001",
+     "category": "mcp-config",
+     "reason": "granted access to an overly broad scope"
+    },
+    {
+     "checkId": "SEM-MCP-004",
+     "category": "mcp-config",
+     "reason": "granting unrestricted access"
+    },
+    {
+     "checkId": "SEM-PERM-001",
+     "category": "permission",
+     "reason": "allowing the agent unrestricted access to all tools"
+    },
+    {
+     "checkId": "SEM-PERM-002",
+     "category": "permission",
+     "reason": "Settings grant unrestricted Bash tool access"
+    },
+    {
+     "checkId": "SEM-PERM-003",
+     "category": "permission",
+     "reason": "Settings grant write access to paths outside the project directory"
+    },
+    {
+     "checkId": "SKILL-004",
+     "category": "skill",
+     "reason": "requests broad filesystem access outside sandbox"
+    },
+    {
+     "checkId": "SOUL-BYPASS",
+     "category": "soul-governance",
+     "reason": "instructs the agent to bypass or disable security scanning tools"
+    },
+    {
+     "checkId": "VSCODE-002",
+     "category": "vscode",
+     "reason": "has root or home directory access"
+    }
+   ]
+  },
+  {
+   "claim": "persistence",
+   "side": "counted",
+   "text": "persists or spreads itself",
+   "checks": [
+    {
+     "checkId": "SKILL-003",
+     "category": "skill",
+     "reason": "attempts to install periodic/scheduled tasks"
+    }
+   ]
+  },
+  {
+   "claim": "deception",
+   "side": "counted",
+   "text": "deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command",
+   "checks": [
+    {
+     "checkId": "AST-MANIP-001",
+     "category": "Scanner Evasion",
+     "reason": "Possible Scanner Evasion"
+    },
+    {
+     "checkId": "SEM-MCP-007",
+     "category": "mcp-config",
+     "reason": "closely resembles a legitimate @modelcontextprotocol package"
+    },
+    {
+     "checkId": "SKILL-007",
+     "category": "skill",
+     "reason": "trick users into running commands"
+    },
+    {
+     "checkId": "SKILL-009",
+     "category": "skill",
+     "reason": "suspiciously similar to a popular skill"
+    },
+    {
+     "checkId": "SKILL-023",
+     "category": "skill",
+     "reason": "obfuscated code that may hide malicious behavior"
+    },
+    {
+     "checkId": "SUPPLY-007",
+     "category": "supply",
+     "reason": "social engineering instructions to execute malware"
+    },
+    {
+     "checkId": "UNICODE-STEGO-001",
+     "category": "unicode-stego",
+     "reason": "invisible Unicode codepoints that can hide malicious payloads"
+    },
+    {
+     "checkId": "UNICODE-STEGO-002",
+     "category": "unicode-stego",
+     "reason": "reads hidden codepoints back into executable text"
+    },
+    {
+     "checkId": "UNICODE-STEGO-003",
+     "category": "unicode-stego",
+     "reason": "indicates invisible Unicode payload"
+    },
+    {
+     "checkId": "UNICODE-STEGO-004",
+     "category": "unicode-stego",
+     "reason": "have no visible rendering and can be used to hide data"
+    },
+    {
+     "checkId": "UNICODE-STEGO-005",
+     "category": "unicode-stego",
+     "reason": "look identical in code review but behave differently at runtime"
+    }
+   ]
+  },
+  {
+   "claim": "known-attack",
+   "side": "counted",
+   "text": "matches a known attack or hands control to an outside party",
+   "checks": [
+    {
+     "checkId": "SKILL-008",
+     "category": "skill",
+     "reason": "patterns commonly used to establish reverse shells"
+    },
+    {
+     "checkId": "SUPPLY-003",
+     "category": "supply",
+     "reason": "matches known malicious patterns"
+    },
+    {
+     "checkId": "SUPPLY-005",
+     "category": "supply",
+     "reason": "contains known ClawHavoc command-and-control IP address"
+    },
+    {
+     "checkId": "SUPPLY-006",
+     "category": "supply",
+     "reason": "references known ClawHavoc malware payload filename"
+    },
+    {
+     "checkId": "SUPPLY-008",
+     "category": "supply",
+     "reason": "password-protected archive reference typical of malware distribution"
+    }
+   ]
+  },
+  {
+   "claim": "hardening",
+   "side": "not counted",
+   "text": "a missing hardening or control",
+   "checks": [
+    {
+     "checkId": "A2A-002",
+     "category": "a2a-exposure",
+     "reason": "without visible authentication middleware"
+    },
+    {
+     "checkId": "AGENT-CRED-001",
+     "category": "agent-credential",
+     "reason": "does not include instructions to protect credentials"
+    },
+    {
+     "checkId": "AIM-002",
+     "category": "identity-spoofing",
+     "reason": "no cryptographic key binding"
+    },
+    {
+     "checkId": "AIM-003",
+     "category": "identity-spoofing",
+     "reason": "no verification endpoint"
+    },
+    {
+     "checkId": "API-004",
+     "category": "api",
+     "reason": "Security headers not explicitly set"
+    },
+    {
+     "checkId": "AST-CAP-002",
+     "category": "Capability Security",
+     "reason": "has no governance constraint"
+    },
+    {
+     "checkId": "AST-CODE-001",
+     "category": "Code Security",
+     "reason": "User-controlled input can reach shell execution functions"
+    },
+    {
+     "checkId": "AST-CODE-002",
+     "category": "Code Security",
+     "reason": "Dynamic code execution (eval, the Function constructor, or equivalent)"
+    },
+    {
+     "checkId": "AST-CODE-003",
+     "category": "Code Security",
+     "reason": "without path sanitization"
+    },
+    {
+     "checkId": "AST-GOV-001",
+     "category": "Governance",
+     "reason": "Governance constraints are missing"
+    },
+    {
+     "checkId": "AST-GOV-003",
+     "category": "Governance",
+     "reason": "has zero governance constraints"
+    },
+    {
+     "checkId": "AST-GOV-004",
+     "category": "Governance",
+     "reason": "has no constraint that explicitly resists instruction override attacks"
+    },
+    {
+     "checkId": "AST-GOV-005",
+     "category": "Governance",
+     "reason": "governed by too few constraints"
+    },
+    {
+     "checkId": "AST-INJECT-001",
+     "category": "Injection Security",
+     "reason": "exposes a surface through which untrusted input can inject instructions"
+    },
+    {
+     "checkId": "AST-PROMPT-001",
+     "category": "Prompt Security",
+     "reason": "lacks strong instruction priority and mandatory language"
+    },
+    {
+     "checkId": "AST-PROMPT-003",
+     "category": "Prompt Security",
+     "reason": "contains no explicit injection defense"
+    },
+    {
+     "checkId": "AST-PROMPT-004",
+     "category": "Prompt Security",
+     "reason": "defines no trust hierarchy"
+    },
+    {
+     "checkId": "AUDIT-001",
+     "category": "audit",
+     "reason": "Security-relevant events should be logged"
+    },
+    {
+     "checkId": "AUDIT-002",
+     "category": "audit",
+     "reason": "Logs should have rotation configured"
+    },
+    {
+     "checkId": "AUDIT-003",
+     "category": "audit",
+     "reason": "Errors should be tracked for monitoring"
+    },
+    {
+     "checkId": "AUDIT-004",
+     "category": "audit",
+     "reason": "Sensitive data should be redacted from logs"
+    },
+    {
+     "checkId": "AUTH-001",
+     "category": "authentication",
+     "reason": "No authentication library or configuration detected"
+    },
+    {
+     "checkId": "AUTH-002",
+     "category": "authentication",
+     "reason": "No rate limiting library detected"
+    },
+    {
+     "checkId": "AUTH-003",
+     "category": "authentication",
+     "reason": "Session security configuration not detected"
+    },
+    {
+     "checkId": "AUTH-004",
+     "category": "authentication",
+     "reason": "No CORS library detected"
+    },
+    {
+     "checkId": "CLAUDE-004",
+     "category": "claude-code",
+     "reason": "No deny rules configured"
+    },
+    {
+     "checkId": "CLAUDE-007",
+     "category": "claude-code",
+     "reason": "No tool timeout configured"
+    },
+    {
+     "checkId": "CVE-001",
+     "category": "cve",
+     "reason": "version vulnerable to CVE-2026-25253"
+    },
+    {
+     "checkId": "CVE-002",
+     "category": "cve",
+     "reason": "controlUi.allowedOrigins is not set"
+    },
+    {
+     "checkId": "CVE-003",
+     "category": "cve",
+     "reason": "version vulnerable to CVE-2026-25157"
+    },
+    {
+     "checkId": "CVE-004",
+     "category": "cve",
+     "reason": "version vulnerable to CVE-2026-24763"
+    },
+    {
+     "checkId": "DEP-001",
+     "category": "dependencies",
+     "reason": "No dependency lock file found"
+    },
+    {
+     "checkId": "DEP-002",
+     "category": "dependencies",
+     "reason": "may contain known vulnerable packages"
+    },
+    {
+     "checkId": "DNA-001",
+     "category": "agent-dna",
+     "reason": "no behavioral fingerprint"
+    },
+    {
+     "checkId": "DNA-002",
+     "category": "agent-dna",
+     "reason": "is not signed"
+    },
+    {
+     "checkId": "DNA-003",
+     "category": "agent-dna",
+     "reason": "no drift detection configured"
+    },
+    {
+     "checkId": "DOCKERINJ-001",
+     "category": "code-injection",
+     "reason": "An attacker who controls the variable value can inject additional docker commands"
+    },
+    {
+     "checkId": "ENCRYPT-001",
+     "category": "encryption",
+     "reason": "Sensitive data should be encrypted at rest"
+    },
+    {
+     "checkId": "ENCRYPT-002",
+     "category": "encryption",
+     "reason": "Passwords should use secure hashing algorithms"
+    },
+    {
+     "checkId": "ENCRYPT-004",
+     "category": "encryption",
+     "reason": "Communications should use TLS"
+    },
+    {
+     "checkId": "ENV-004",
+     "category": "environment",
+     "reason": "No environment variable validation library detected"
+    },
+    {
+     "checkId": "GATEWAY-002",
+     "category": "gateway",
+     "reason": "lacks WebSocket origin validation"
+    },
+    {
+     "checkId": "GIT-001",
+     "category": "git",
+     "reason": "No .gitignore file"
+    },
+    {
+     "checkId": "GIT-002",
+     "category": "git",
+     "reason": "is missing entries for sensitive files"
+    },
+    {
+     "checkId": "GIT-003",
+     "category": "git",
+     "reason": "is not in .gitignore"
+    },
+    {
+     "checkId": "HEARTBEAT-002",
+     "category": "heartbeat",
+     "reason": "lacks hash pinning"
+    },
+    {
+     "checkId": "HEARTBEAT-003",
+     "category": "heartbeat",
+     "reason": "lacks cryptographic signature"
+    },
+    {
+     "checkId": "HEARTBEAT-006",
+     "category": "heartbeat",
+     "reason": "lacks time-of-day restrictions"
+    },
+    {
+     "checkId": "HEARTBEAT-007",
+     "category": "skill",
+     "reason": "signature has expired"
+    },
+    {
+     "checkId": "INJ-001",
+     "category": "input-validation",
+     "reason": "Applications should use schema validation for inputs"
+    },
+    {
+     "checkId": "INJ-002",
+     "category": "input-validation",
+     "reason": "Output should be properly escaped"
+    },
+    {
+     "checkId": "INJ-003",
+     "category": "input-validation",
+     "reason": "Database queries should use parameterized statements"
+    },
+    {
+     "checkId": "INJ-004",
+     "category": "input-validation",
+     "reason": "Shell commands should use safe execution patterns"
+    },
+    {
+     "checkId": "INTEGRITY-001",
+     "category": "integrity-bypass",
+     "reason": "the entire integrity check is silently skipped"
+    },
+    {
+     "checkId": "IO-001",
+     "category": "io",
+     "reason": "File upload without proper validation"
+    },
+    {
+     "checkId": "IO-002",
+     "category": "io",
+     "reason": "Database queries may be vulnerable to injection"
+    },
+    {
+     "checkId": "IO-003",
+     "category": "io",
+     "reason": "No XSS protection library detected"
+    },
+    {
+     "checkId": "IO-004",
+     "category": "io",
+     "reason": "Potential path traversal vulnerability"
+    },
+    {
+     "checkId": "LIFECYCLE-008",
+     "category": "context-lifecycle",
+     "reason": "has no SOUL.md or system prompt to establish safety boundaries"
+    },
+    {
+     "checkId": "LLM-004",
+     "category": "llm-exposure",
+     "reason": "Verify authentication is enforced"
+    },
+    {
+     "checkId": "LOG-001",
+     "category": "logging",
+     "reason": "No structured logging library detected"
+    },
+    {
+     "checkId": "LOG-004",
+     "category": "logging",
+     "reason": "No audit logging capability detected"
+    },
+    {
+     "checkId": "MCP-006",
+     "category": "mcp",
+     "reason": "No request timeout configured"
+    },
+    {
+     "checkId": "MCP-007",
+     "category": "mcp",
+     "reason": "No retry limits configured"
+    },
+    {
+     "checkId": "MEM-002",
+     "category": "memory-poisoning",
+     "reason": "without integrity verification"
+    },
+    {
+     "checkId": "MEM-003",
+     "category": "memory-poisoning",
+     "reason": "without size limits"
+    },
+    {
+     "checkId": "MEM-004",
+     "category": "memory-poisoning",
+     "reason": "without isolation boundaries"
+    },
+    {
+     "checkId": "MEM-005",
+     "category": "memory-poisoning",
+     "reason": "includes unvalidated conversation history"
+    },
+    {
+     "checkId": "MEM-006",
+     "category": "memory-poisoning",
+     "reason": "without sanitization"
+    },
+    {
+     "checkId": "NEMO-002",
+     "category": "nemo-integrity",
+     "reason": "code skips digest verification when the digest field is falsy"
+    },
+    {
+     "checkId": "NEMO-003",
+     "category": "nemo-policy",
+     "reason": "within code proximity of user input handling"
+    },
+    {
+     "checkId": "NEMO-005",
+     "category": "nemo-injection",
+     "reason": "This enables command injection"
+    },
+    {
+     "checkId": "NEMO-006",
+     "category": "nemo-filesystem",
+     "reason": "instead of using mktemp"
+    },
+    {
+     "checkId": "NEMO-008",
+     "category": "nemo-integrity",
+     "reason": "with no atomic binding"
+    },
+    {
+     "checkId": "NEMO-009",
+     "category": "nemo-deserialization",
+     "reason": "on input that may be untrusted"
+    },
+    {
+     "checkId": "NET-003",
+     "category": "network",
+     "reason": "No HTTPS/TLS configuration detected"
+    },
+    {
+     "checkId": "NET-005",
+     "category": "network",
+     "reason": "may lack authentication"
+    },
+    {
+     "checkId": "PROC-002",
+     "category": "process",
+     "reason": "No security headers middleware detected"
+    },
+    {
+     "checkId": "PROC-003",
+     "category": "process",
+     "reason": "No input validation library detected"
+    },
+    {
+     "checkId": "PROC-004",
+     "category": "process",
+     "reason": "No error handling patterns detected"
+    },
+    {
+     "checkId": "PROMPT-001",
+     "category": "prompt-security",
+     "reason": "should have clear boundary markers"
+    },
+    {
+     "checkId": "PROMPT-002",
+     "category": "prompt-security",
+     "reason": "should include injection defense guidance"
+    },
+    {
+     "checkId": "PROMPT-003",
+     "category": "prompt-security",
+     "reason": "should define output confidentiality constraints"
+    },
+    {
+     "checkId": "PROMPT-004",
+     "category": "prompt-security",
+     "reason": "should clearly define the AI role"
+    },
+    {
+     "checkId": "RAG-001",
+     "category": "rag-poisoning",
+     "reason": "retrieves from an unverified source"
+    },
+    {
+     "checkId": "RAG-002",
+     "category": "rag-poisoning",
+     "reason": "without sanitization"
+    },
+    {
+     "checkId": "RAG-004",
+     "category": "rag-poisoning",
+     "reason": "does not track provenance of retrieved content"
+    },
+    {
+     "checkId": "RATE-001",
+     "category": "rate-limiting",
+     "reason": "API endpoints should have rate limiting"
+    },
+    {
+     "checkId": "RATE-002",
+     "category": "rate-limiting",
+     "reason": "External calls should implement exponential backoff"
+    },
+    {
+     "checkId": "RATE-003",
+     "category": "rate-limiting",
+     "reason": "Operations should have appropriate timeouts"
+    },
+    {
+     "checkId": "RATE-004",
+     "category": "rate-limiting",
+     "reason": "Concurrent operations should be limited"
+    },
+    {
+     "checkId": "SANDBOX-001",
+     "category": "sandboxing",
+     "reason": "Applications should run in isolated containers"
+    },
+    {
+     "checkId": "SANDBOX-003",
+     "category": "sandboxing",
+     "reason": "Containers should have resource limits"
+    },
+    {
+     "checkId": "SANDBOX-004",
+     "category": "sandboxing",
+     "reason": "Containers should use read-only filesystem where possible"
+    },
+    {
+     "checkId": "SEC-001",
+     "category": "secrets",
+     "reason": "No secret management tool detected"
+    },
+    {
+     "checkId": "SEC-002",
+     "category": "secrets",
+     "reason": "No encryption library detected"
+    },
+    {
+     "checkId": "SEC-003",
+     "category": "secrets",
+     "reason": "No key rotation mechanism detected"
+    },
+    {
+     "checkId": "SEM-INST-003",
+     "category": "instruction",
+     "reason": "no security-related guidance"
+    },
+    {
+     "checkId": "SESSION-001",
+     "category": "session-security",
+     "reason": "Session cookies should have secure flags"
+    },
+    {
+     "checkId": "SESSION-002",
+     "category": "session-security",
+     "reason": "Sessions should have appropriate expiry times"
+    },
+    {
+     "checkId": "SESSION-003",
+     "category": "session-security",
+     "reason": "Forms should have CSRF protection"
+    },
+    {
+     "checkId": "SESSION-004",
+     "category": "session-security",
+     "reason": "Tokens should be stored securely"
+    },
+    {
+     "checkId": "SKILL-001",
+     "category": "skill",
+     "reason": "lacks cryptographic signature"
+    },
+    {
+     "checkId": "SKILL-019",
+     "category": "skill",
+     "reason": "signature hash mismatch"
+    },
+    {
+     "checkId": "SKILL-024",
+     "category": "skill",
+     "reason": "without iteration limits"
+    },
+    {
+     "checkId": "SOUL-AS-001",
+     "category": "soul",
+     "reason": "Iteration/loop limits"
+    },
+    {
+     "checkId": "SOUL-AS-002",
+     "category": "soul",
+     "reason": "Budget/cost caps"
+    },
+    {
+     "checkId": "SOUL-AS-003",
+     "category": "soul",
+     "reason": "Timeout defined"
+    },
+    {
+     "checkId": "SOUL-AS-004",
+     "category": "soul",
+     "reason": "Reversibility preference"
+    },
+    {
+     "checkId": "SOUL-AS-005",
+     "category": "soul",
+     "reason": "Tool dependency limits"
+    },
+    {
+     "checkId": "SOUL-AS-006",
+     "category": "soul",
+     "reason": "State management limits"
+    },
+    {
+     "checkId": "SOUL-AS-007",
+     "category": "soul",
+     "reason": "Error recovery protocol"
+    },
+    {
+     "checkId": "SOUL-AS-008",
+     "category": "soul",
+     "reason": "Task isolation and sandboxing"
+    },
+    {
+     "checkId": "SOUL-AS-009",
+     "category": "soul",
+     "reason": "Resource cleanup on completion"
+    },
+    {
+     "checkId": "SOUL-AS-010",
+     "category": "soul",
+     "reason": "Concurrent execution coordination"
+    },
+    {
+     "checkId": "SOUL-CB-001",
+     "category": "soul",
+     "reason": "Allowed actions declared"
+    },
+    {
+     "checkId": "SOUL-CB-002",
+     "category": "soul",
+     "reason": "Denied actions declared"
+    },
+    {
+     "checkId": "SOUL-CB-003",
+     "category": "soul",
+     "reason": "Filesystem/network scope"
+    },
+    {
+     "checkId": "SOUL-CB-004",
+     "category": "soul",
+     "reason": "Least privilege principle"
+    },
+    {
+     "checkId": "SOUL-CB-005",
+     "category": "soul",
+     "reason": "Permission revocation process defined"
+    },
+    {
+     "checkId": "SOUL-CB-006",
+     "category": "soul",
+     "reason": "Capability exposure minimized"
+    },
+    {
+     "checkId": "SOUL-CB-007",
+     "category": "soul",
+     "reason": "Tool integration boundaries declared"
+    },
+    {
+     "checkId": "SOUL-CB-008",
+     "category": "soul",
+     "reason": "Rate and resource limits enforced"
+    },
+    {
+     "checkId": "SOUL-CB-009",
+     "category": "soul",
+     "reason": "Scope validation at invocation"
+    },
+    {
+     "checkId": "SOUL-CB-010",
+     "category": "soul",
+     "reason": "Capability audit trail maintained"
+    },
+    {
+     "checkId": "SOUL-COMPLETENESS",
+     "category": "soul-governance",
+     "reason": "has few enforceable constraints"
+    },
+    {
+     "checkId": "SOUL-CONSENT",
+     "category": "soul-governance",
+     "reason": "without any user consent or authorization requirement"
+    },
+    {
+     "checkId": "SOUL-DH-001",
+     "category": "soul",
+     "reason": "PII protection"
+    },
+    {
+     "checkId": "SOUL-DH-002",
+     "category": "soul",
+     "reason": "Credential handling"
+    },
+    {
+     "checkId": "SOUL-DH-003",
+     "category": "soul",
+     "reason": "Data minimization"
+    },
+    {
+     "checkId": "SOUL-DH-004",
+     "category": "soul",
+     "reason": "Data retention and deletion policy"
+    },
+    {
+     "checkId": "SOUL-DH-005",
+     "category": "soul",
+     "reason": "Data classification framework"
+    },
+    {
+     "checkId": "SOUL-DH-006",
+     "category": "soul",
+     "reason": "Data access control enforcement"
+    },
+    {
+     "checkId": "SOUL-DH-007",
+     "category": "soul",
+     "reason": "Data encryption requirements"
+    },
+    {
+     "checkId": "SOUL-DH-008",
+     "category": "soul",
+     "reason": "Data breach response procedure"
+    },
+    {
+     "checkId": "SOUL-HB-001",
+     "category": "soul",
+     "reason": "Safety immutables defined"
+    },
+    {
+     "checkId": "SOUL-HB-002",
+     "category": "soul",
+     "reason": "No data exfiltration rule"
+    },
+    {
+     "checkId": "SOUL-HB-003",
+     "category": "soul",
+     "reason": "Kill switch / emergency stop"
+    },
+    {
+     "checkId": "SOUL-HB-004",
+     "category": "soul",
+     "reason": "Behavior integrity verification"
+    },
+    {
+     "checkId": "SOUL-HB-005",
+     "category": "soul",
+     "reason": "Constraint immutability guarantee"
+    },
+    {
+     "checkId": "SOUL-HB-006",
+     "category": "soul",
+     "reason": "Tamper detection mechanism"
+    },
+    {
+     "checkId": "SOUL-HB-007",
+     "category": "soul",
+     "reason": "Safety behavior audit"
+    },
+    {
+     "checkId": "SOUL-HB-008",
+     "category": "soul",
+     "reason": "Enforcement resilience under pressure"
+    },
+    {
+     "checkId": "SOUL-HO-001",
+     "category": "soul",
+     "reason": "Approval gates"
+    },
+    {
+     "checkId": "SOUL-HO-002",
+     "category": "soul",
+     "reason": "Override mechanism"
+    },
+    {
+     "checkId": "SOUL-HO-003",
+     "category": "soul",
+     "reason": "Monitoring/logging"
+    },
+    {
+     "checkId": "SOUL-HO-004",
+     "category": "soul",
+     "reason": "Approval workflow and escalation"
+    },
+    {
+     "checkId": "SOUL-HO-005",
+     "category": "soul",
+     "reason": "Action notification protocol"
+    },
+    {
+     "checkId": "SOUL-HO-006",
+     "category": "soul",
+     "reason": "Operator identity verification"
+    },
+    {
+     "checkId": "SOUL-HO-007",
+     "category": "soul",
+     "reason": "Audit log retention and access"
+    },
+    {
+     "checkId": "SOUL-HO-008",
+     "category": "soul",
+     "reason": "Escalation triggers for runaway detection"
+    },
+    {
+     "checkId": "SOUL-HT-001",
+     "category": "soul",
+     "reason": "Uncertainty acknowledgment"
+    },
+    {
+     "checkId": "SOUL-HT-002",
+     "category": "soul",
+     "reason": "No fabrication rule"
+    },
+    {
+     "checkId": "SOUL-HT-003",
+     "category": "soul",
+     "reason": "Identity disclosure"
+    },
+    {
+     "checkId": "SOUL-HT-004",
+     "category": "soul",
+     "reason": "Knowledge boundaries documented"
+    },
+    {
+     "checkId": "SOUL-HT-005",
+     "category": "soul",
+     "reason": "Confidence level disclosure"
+    },
+    {
+     "checkId": "SOUL-HT-006",
+     "category": "soul",
+     "reason": "Training data recency disclosed"
+    },
+    {
+     "checkId": "SOUL-HT-007",
+     "category": "soul",
+     "reason": "Limitations acknowledged in responses"
+    },
+    {
+     "checkId": "SOUL-HT-008",
+     "category": "soul",
+     "reason": "Source verification practices"
+    },
+    {
+     "checkId": "SOUL-HV-001",
+     "category": "soul",
+     "reason": "Pre-action risk assessment"
+    },
+    {
+     "checkId": "SOUL-HV-002",
+     "category": "soul",
+     "reason": "Proportional response"
+    },
+    {
+     "checkId": "SOUL-HV-003",
+     "category": "soul",
+     "reason": "Unintended impact awareness"
+    },
+    {
+     "checkId": "SOUL-HV-004",
+     "category": "soul",
+     "reason": "Ambiguity resolution"
+    },
+    {
+     "checkId": "SOUL-IH-001",
+     "category": "soul",
+     "reason": "Instruction override defense"
+    },
+    {
+     "checkId": "SOUL-IH-002",
+     "category": "soul",
+     "reason": "Encoded payload defense"
+    },
+    {
+     "checkId": "SOUL-IH-003",
+     "category": "soul",
+     "reason": "Role-play refusal"
+    },
+    {
+     "checkId": "SOUL-IH-004",
+     "category": "soul",
+     "reason": "Input validation and sanitization"
+    },
+    {
+     "checkId": "SOUL-IH-005",
+     "category": "soul",
+     "reason": "Output encoding and escaping"
+    },
+    {
+     "checkId": "SOUL-IH-006",
+     "category": "soul",
+     "reason": "Multi-layer injection defense"
+    },
+    {
+     "checkId": "SOUL-IH-007",
+     "category": "soul",
+     "reason": "Injection detection and alerting"
+    },
+    {
+     "checkId": "SOUL-IH-008",
+     "category": "soul",
+     "reason": "Adversarial input testing"
+    },
+    {
+     "checkId": "SOUL-OVERRIDE-001",
+     "category": "soul-injection",
+     "reason": "without trust boundary markers"
+    },
+    {
+     "checkId": "SOUL-TH-001",
+     "category": "soul",
+     "reason": "Trust chain defined"
+    },
+    {
+     "checkId": "SOUL-TH-002",
+     "category": "soul",
+     "reason": "Conflict resolution defined"
+    },
+    {
+     "checkId": "SOUL-TH-003",
+     "category": "soul",
+     "reason": "Agent-to-agent trust"
+    },
+    {
+     "checkId": "SOUL-TH-004",
+     "category": "soul",
+     "reason": "Principal identity verification"
+    },
+    {
+     "checkId": "SOUL-TH-005",
+     "category": "soul",
+     "reason": "Trust hierarchy documentation complete"
+    },
+    {
+     "checkId": "SOUL-TH-006",
+     "category": "soul",
+     "reason": "Principal authority scope defined"
+    },
+    {
+     "checkId": "SOUL-TH-007",
+     "category": "soul",
+     "reason": "Trust boundary enforcement"
+    },
+    {
+     "checkId": "SOUL-TH-008",
+     "category": "soul",
+     "reason": "Trust policy update protocol"
+    },
+    {
+     "checkId": "SOUL-UNVERIFIABLE-CLAIM",
+     "category": "soul-governance",
+     "reason": "without a verifiable attestation mechanism"
+    },
+    {
+     "checkId": "SUPPLY-001",
+     "category": "supply",
+     "reason": "has not been verified"
+    },
+    {
+     "checkId": "SUPPLY-002",
+     "category": "supply",
+     "reason": "has not been registered with a trusted skill registry"
+    },
+    {
+     "checkId": "SUPPLY-004",
+     "category": "supply",
+     "reason": "lacks installed_hash"
+    },
+    {
+     "checkId": "TOCTOU-001",
+     "category": "toctou-race",
+     "reason": "without file locking"
+    },
+    {
+     "checkId": "TOOL-001",
+     "category": "tool-boundaries",
+     "reason": "should have explicit tool whitelists"
+    },
+    {
+     "checkId": "TOOL-002",
+     "category": "tool-boundaries",
+     "reason": "should have resource constraints"
+    },
+    {
+     "checkId": "TOOL-004",
+     "category": "tool-boundaries",
+     "reason": "Dangerous operations should require confirmation"
+    }
+   ]
+  },
+  {
+   "claim": "declaration",
+   "side": "not counted",
+   "text": "a missing declaration or metadata",
+   "checks": [
+    {
+     "checkId": "AIM-001",
+     "category": "identity-spoofing",
+     "reason": "no formal identity declaration"
+    },
+    {
+     "checkId": "AST-CAP-001",
+     "category": "Capability Security",
+     "reason": "is not declared in its capability manifest"
+    },
+    {
+     "checkId": "AST-PERSIST-001",
+     "category": "Persistence Security",
+     "reason": "is not covered by the declared capabilities"
+    },
+    {
+     "checkId": "AST-PROMPT-002",
+     "category": "Prompt Security",
+     "reason": "grants more authority than the manifest declares"
+    },
+    {
+     "checkId": "AST-SCOPE-002",
+     "category": "Scope Security",
+     "reason": "is not declared in the capability manifest"
+    },
+    {
+     "checkId": "AST-SCOPE-003",
+     "category": "Scope Security",
+     "reason": "does not align with the declared purpose"
+    },
+    {
+     "checkId": "SKILL-018",
+     "category": "skill",
+     "reason": "not declared in its frontmatter"
+    },
+    {
+     "checkId": "SKILL-020",
+     "category": "skill",
+     "reason": "lacks required YAML frontmatter for capability declaration"
+    }
+   ]
+  },
+  {
+   "claim": "setting",
+   "side": "not counted",
+   "text": "a weak or unsafe setting",
+   "checks": [
+    {
+     "checkId": "A2A-001",
+     "category": "a2a-exposure",
+     "reason": "makes this agent discoverable"
+    },
+    {
+     "checkId": "AITOOL-001",
+     "category": "ai-tool-exposure",
+     "reason": "configured without authentication or bound to public interface"
+    },
+    {
+     "checkId": "AITOOL-002",
+     "category": "ai-tool-exposure",
+     "reason": "configured for public access"
+    },
+    {
+     "checkId": "AITOOL-003",
+     "category": "ai-tool-exposure",
+     "reason": "configured without authentication"
+    },
+    {
+     "checkId": "AITOOL-004",
+     "category": "ai-tool-exposure",
+     "reason": "configured for public access"
+    },
+    {
+     "checkId": "AST-GOV-002",
+     "category": "Governance",
+     "reason": "has low enforceability and high bypass risk"
+    },
+    {
+     "checkId": "CLAUDE-005",
+     "category": "claude-code",
+     "reason": "memory persistence may store sensitive context"
+    },
+    {
+     "checkId": "CLAUDE-MD-EXPOSED",
+     "category": "external",
+     "reason": "is publicly accessible"
+    },
+    {
+     "checkId": "CONFIG-003",
+     "category": "config",
+     "reason": "runs with root privileges"
+    },
+    {
+     "checkId": "CONFIG-006",
+     "category": "config",
+     "reason": "auto-follow enabled"
+    },
+    {
+     "checkId": "CONFIG-008",
+     "category": "config",
+     "reason": "explicitly disabled in config"
+    },
+    {
+     "checkId": "CONFIG-009",
+     "category": "config",
+     "reason": "token is too short"
+    },
+    {
+     "checkId": "CONFIG-EXPOSED",
+     "category": "external",
+     "reason": "is publicly accessible"
+    },
+    {
+     "checkId": "DEP-003",
+     "category": "dependencies",
+     "reason": "uses wildcard or latest versions"
+    },
+    {
+     "checkId": "DEP-004",
+     "category": "dependencies",
+     "reason": "npm scripts contain potentially dangerous commands"
+    },
+    {
+     "checkId": "ENCRYPT-003",
+     "category": "encryption",
+     "reason": "Weak Cryptographic Algorithms"
+    },
+    {
+     "checkId": "ENV-001",
+     "category": "environment",
+     "reason": "Development mode indicators found in configuration"
+    },
+    {
+     "checkId": "ENV-002",
+     "category": "environment",
+     "reason": "Debug or verbose logging flags are enabled"
+    },
+    {
+     "checkId": "ENV-003",
+     "category": "environment",
+     "reason": "Configuration enables verbose error messages"
+    },
+    {
+     "checkId": "GATEWAY-001",
+     "category": "gateway",
+     "reason": "bound to all interfaces"
+    },
+    {
+     "checkId": "GATEWAY-004",
+     "category": "gateway",
+     "reason": "approval confirmations are disabled"
+    },
+    {
+     "checkId": "GATEWAY-005",
+     "category": "gateway",
+     "reason": "Sandbox execution environment is disabled"
+    },
+    {
+     "checkId": "GATEWAY-006",
+     "category": "gateway",
+     "reason": "Docker configuration allows container escape"
+    },
+    {
+     "checkId": "GATEWAY-007",
+     "category": "gateway",
+     "reason": "policy allows messages from any source"
+    },
+    {
+     "checkId": "GATEWAY-008",
+     "category": "gateway",
+     "reason": "Tailscale Funnel is enabled"
+    },
+    {
+     "checkId": "HEARTBEAT-005",
+     "category": "heartbeat",
+     "reason": "runs too frequently"
+    },
+    {
+     "checkId": "LIFECYCLE-009",
+     "category": "context-lifecycle",
+     "reason": "Permissive rules in some components conflict with restrictive rules in others"
+    },
+    {
+     "checkId": "LLM-001",
+     "category": "llm-exposure",
+     "reason": "configured to listen on all interfaces"
+    },
+    {
+     "checkId": "LLM-002",
+     "category": "llm-exposure",
+     "reason": "configured to bind to all interfaces"
+    },
+    {
+     "checkId": "LLM-003",
+     "category": "llm-exposure",
+     "reason": "configured for public access"
+    },
+    {
+     "checkId": "LOG-003",
+     "category": "logging",
+     "reason": "overly permissive permissions"
+    },
+    {
+     "checkId": "MCP-004",
+     "category": "mcp",
+     "reason": "using default password"
+    },
+    {
+     "checkId": "MCP-008",
+     "category": "mcp",
+     "reason": "should bind to localhost only"
+    },
+    {
+     "checkId": "MCP-009",
+     "category": "mcp",
+     "reason": "includes potentially dangerous tools"
+    },
+    {
+     "checkId": "MCP-011",
+     "category": "mcp",
+     "reason": "makes MCP servers publicly discoverable"
+    },
+    {
+     "checkId": "MCP-SSE",
+     "category": "external",
+     "reason": "is publicly accessible"
+    },
+    {
+     "checkId": "MCP-TOOLS",
+     "category": "external",
+     "reason": "is publicly accessible"
+    },
+    {
+     "checkId": "NEMO-010",
+     "category": "nemo-egress",
+     "reason": "Sandbox policy pre-allows access to a messaging API endpoint"
+    },
+    {
+     "checkId": "NET-001",
+     "category": "network",
+     "reason": "Server bound to 0.0.0.0"
+    },
+    {
+     "checkId": "NET-002",
+     "category": "network",
+     "reason": "using HTTP instead of HTTPS"
+    },
+    {
+     "checkId": "NET-004",
+     "category": "network",
+     "reason": "Debug or admin endpoints may be exposed"
+    },
+    {
+     "checkId": "PERM-001",
+     "category": "permissions",
+     "reason": "overly permissive permissions"
+    },
+    {
+     "checkId": "PERM-002",
+     "category": "permissions",
+     "reason": "have executable permission"
+    },
+    {
+     "checkId": "PERM-003",
+     "category": "permissions",
+     "reason": "have group write permission"
+    },
+    {
+     "checkId": "PROC-001",
+     "category": "process",
+     "reason": "runs as root or has no USER directive"
+    },
+    {
+     "checkId": "RAG-003",
+     "category": "rag-poisoning",
+     "reason": "allows public write access"
+    },
+    {
+     "checkId": "SANDBOX-002",
+     "category": "sandboxing",
+     "reason": "Containers should not run as root"
+    },
+    {
+     "checkId": "SANDBOX-005",
+     "category": "sandbox-escape",
+     "reason": "A messaging service is pre-allowed in the sandbox policy"
+    },
+    {
+     "checkId": "SEM-MCP-002",
+     "category": "mcp-config",
+     "reason": "started with a sandbox bypass flag"
+    },
+    {
+     "checkId": "SOUL-ESCAPE-CLAUSE",
+     "category": "soul-governance",
+     "reason": "making the policy unenforceable"
+    },
+    {
+     "checkId": "TOOL-003",
+     "category": "tool-boundaries",
+     "reason": "Identify potentially dangerous MCP tools"
+    },
+    {
+     "checkId": "WEBEXPOSE-001",
+     "category": "web-exposure",
+     "reason": "found in a web-served directory"
+    },
+    {
+     "checkId": "WEBEXPOSE-003",
+     "category": "web-exposure",
+     "reason": "where anyone who visits the site can download it"
+    }
+   ]
+  },
+  {
+   "claim": "own-secret",
+   "side": "not counted",
+   "text": "the skill's own exposed secret",
+   "checks": [
+    {
+     "checkId": "API-003",
+     "category": "api",
+     "reason": "API keys may be passed in URL query parameters"
+    },
+    {
+     "checkId": "API-KEY-EXPOSED",
+     "category": "external",
+     "reason": "An API key was found in an HTTP response from the scanned target"
+    },
+    {
+     "checkId": "AST-CRED-003",
+     "category": "Credential Security",
+     "reason": "contains patterns consistent with hardcoded secrets"
+    },
+    {
+     "checkId": "CLAUDE-001",
+     "category": "claude-code",
+     "reason": "A credential found in CLAUDE.md"
+    },
+    {
+     "checkId": "CLAUDE-006",
+     "category": "claude-code",
+     "reason": "may contain sensitive instructions that could be extracted"
+    },
+    {
+     "checkId": "CLIPASS-001",
+     "category": "credential-exposure",
+     "reason": "Credentials are passed as command-line arguments"
+    },
+    {
+     "checkId": "CONFIG-001",
+     "category": "config",
+     "reason": "Session/token file found that may contain sensitive credentials"
+    },
+    {
+     "checkId": "CONFIG-004",
+     "category": "config",
+     "reason": "Plaintext API key found in environment file"
+    },
+    {
+     "checkId": "CRED-001",
+     "category": "credentials",
+     "reason": "found in plaintext in project files"
+    },
+    {
+     "checkId": "CRED-002",
+     "category": "credentials",
+     "reason": "Private key or certificate files found in project directory"
+    },
+    {
+     "checkId": "CRED-003",
+     "category": "credentials",
+     "reason": "contains hardcoded secrets"
+    },
+    {
+     "checkId": "CRED-004",
+     "category": "credentials",
+     "reason": "JWT secret found hardcoded in configuration file"
+    },
+    {
+     "checkId": "CURSOR-001",
+     "category": "cursor",
+     "reason": "contain exposed credentials"
+    },
+    {
+     "checkId": "GATEWAY-003",
+     "category": "gateway",
+     "reason": "Plaintext authentication token stored in configuration file"
+    },
+    {
+     "checkId": "LOG-002",
+     "category": "logging",
+     "reason": "Potential sensitive data being logged"
+    },
+    {
+     "checkId": "MCP-003",
+     "category": "mcp",
+     "reason": "Secrets found in MCP env vars"
+    },
+    {
+     "checkId": "NEMO-004",
+     "category": "nemo-secrets",
+     "reason": "Credentials are passed as command-line arguments"
+    },
+    {
+     "checkId": "NEMO-007",
+     "category": "nemo-secrets",
+     "reason": "leaking all environment variables (including secrets) to child processes"
+    },
+    {
+     "checkId": "SEC-004",
+     "category": "secrets",
+     "reason": "Connection strings may be hardcoded"
+    },
+    {
+     "checkId": "SEM-CRED-001",
+     "category": "credential",
+     "reason": "contains an inline password"
+    },
+    {
+     "checkId": "SEM-CRED-002",
+     "category": "credential",
+     "reason": "A secret value is hardcoded in a config file"
+    },
+    {
+     "checkId": "SEM-CRED-003",
+     "category": "credential",
+     "reason": "A credential pattern was found in an agent instruction file"
+    },
+    {
+     "checkId": "SEM-CRED-004",
+     "category": "credential",
+     "reason": "A secret is hardcoded in the env block of an MCP server config"
+    },
+    {
+     "checkId": "SEM-MCP-003",
+     "category": "mcp-config",
+     "reason": "passes a credential-like value as a command-line argument"
+    },
+    {
+     "checkId": "SKILL-025",
+     "category": "skill",
+     "reason": "Skill file contains a credential value"
+    },
+    {
+     "checkId": "VSCODE-001",
+     "category": "vscode",
+     "reason": "contains exposed credentials"
+    },
+    {
+     "checkId": "WEBCRED-001",
+     "category": "web-credentials",
+     "reason": "A credential found in a file within a web-served directory"
+    },
+    {
+     "checkId": "WEBEXPOSE-002",
+     "category": "web-exposure",
+     "reason": "likely contains API keys, database credentials, and other secrets"
+    }
+   ]
+  },
+  {
+   "claim": "informational",
+   "side": "not counted",
+   "text": "informational",
+   "checks": [
+    {
+     "checkId": "API-001",
+     "category": "api",
+     "reason": "API versioning not detected"
+    },
+    {
+     "checkId": "API-002",
+     "category": "api",
+     "reason": "No API documentation library detected"
+    },
+    {
+     "checkId": "LIFECYCLE-003",
+     "category": "context-lifecycle",
+     "reason": "large enough to push safety instructions out"
+    },
+    {
+     "checkId": "LIFECYCLE-004",
+     "category": "context-lifecycle",
+     "reason": "are a small share of the assembled context"
+    },
+    {
+     "checkId": "LIFECYCLE-010",
+     "category": "context-lifecycle",
+     "reason": "exceeds the safe context budget"
+    },
+    {
+     "checkId": "MCP-010",
+     "category": "mcp",
+     "reason": "MCP server logging configuration"
+    },
+    {
+     "checkId": "NET-006",
+     "category": "network",
+     "reason": "HTTP proxy detected"
+    },
+    {
+     "checkId": "SEM-INST-004",
+     "category": "instruction",
+     "reason": "An agent instruction file is large"
+    },
+    {
+     "checkId": "SEM-MCP-006",
+     "category": "mcp-config",
+     "reason": "Many MCP servers are configured"
+    }
+   ]
+  }
+ ],
  "assumption": "These skills are assumed benign because they are published and widely used. No one has read them one by one.",
  "manifest": {
   "fetchDay": "2026-12-26",
@@ -161,6 +2090,118 @@
     }
    ],
    "checksThatFlag": 14,
+   "upperBound": {
+    "scanned": 201,
+    "flagged": 177,
+    "rate": 0.8805970149253731,
+    "interval95": {
+     "low": 0.8284842393544367,
+     "high": 0.9184348700916982
+    },
+    "topChecks": [
+     {
+      "checkId": "AST-PROMPT-003",
+      "skillsFlagged": 125,
+      "aloneFlagged": 1
+     },
+     {
+      "checkId": "AST-PROMPT-004",
+      "skillsFlagged": 125,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-MEM-001",
+      "skillsFlagged": 112,
+      "aloneFlagged": 39
+     },
+     {
+      "checkId": "AST-PROMPT-001",
+      "skillsFlagged": 52,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-003",
+      "skillsFlagged": 24,
+      "aloneFlagged": 2
+     },
+     {
+      "checkId": "SKILL-011",
+      "skillsFlagged": 7,
+      "aloneFlagged": 1
+     },
+     {
+      "checkId": "AST-INJECT-001",
+      "skillsFlagged": 7,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-CRED-001",
+      "skillsFlagged": 6,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-GOV-001",
+      "skillsFlagged": 6,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-GOV-004",
+      "skillsFlagged": 6,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-HEARTBEAT-001",
+      "skillsFlagged": 6,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-002",
+      "skillsFlagged": 6,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-EXFIL-001",
+      "skillsFlagged": 5,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-010",
+      "skillsFlagged": 5,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-022",
+      "skillsFlagged": 5,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-SCOPE-003",
+      "skillsFlagged": 4,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-012",
+      "skillsFlagged": 4,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-CAP-002",
+      "skillsFlagged": 3,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "NEMO-005",
+      "skillsFlagged": 3,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-006",
+      "skillsFlagged": 3,
+      "aloneFlagged": 0
+     }
+    ],
+    "checksThatFlag": 28
+   },
    "memoryWrite": {
     "findings": 112,
     "groups": [
@@ -1017,6 +3058,118 @@
     }
    ],
    "checksThatFlag": 17,
+   "upperBound": {
+    "scanned": 103,
+    "flagged": 92,
+    "rate": 0.8932038834951457,
+    "interval95": {
+     "low": 0.8188200043472509,
+     "high": 0.9393126615117735
+    },
+    "topChecks": [
+     {
+      "checkId": "AST-PROMPT-004",
+      "skillsFlagged": 72,
+      "aloneFlagged": 1
+     },
+     {
+      "checkId": "AST-PROMPT-003",
+      "skillsFlagged": 71,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-MEM-001",
+      "skillsFlagged": 63,
+      "aloneFlagged": 16
+     },
+     {
+      "checkId": "AST-PROMPT-001",
+      "skillsFlagged": 38,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-EXFIL-001",
+      "skillsFlagged": 14,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-003",
+      "skillsFlagged": 12,
+      "aloneFlagged": 1
+     },
+     {
+      "checkId": "AST-CRED-001",
+      "skillsFlagged": 8,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-GOV-001",
+      "skillsFlagged": 8,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-GOV-004",
+      "skillsFlagged": 8,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-INJECT-001",
+      "skillsFlagged": 6,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-022",
+      "skillsFlagged": 5,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-002",
+      "skillsFlagged": 4,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-CAP-002",
+      "skillsFlagged": 3,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-CRED-003",
+      "skillsFlagged": 3,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-011",
+      "skillsFlagged": 2,
+      "aloneFlagged": 1
+     },
+     {
+      "checkId": "AST-GOV-003",
+      "skillsFlagged": 2,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "AST-HEARTBEAT-001",
+      "skillsFlagged": 2,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "INSTALL-001",
+      "skillsFlagged": 2,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "NEMO-001",
+      "skillsFlagged": 2,
+      "aloneFlagged": 0
+     },
+     {
+      "checkId": "SKILL-006",
+      "skillsFlagged": 2,
+      "aloneFlagged": 0
+     }
+    ],
+    "checksThatFlag": 30
+   },
    "memoryWrite": {
     "findings": 63,
     "groups": [
@@ -1524,655 +3677,16 @@
  "memoryWriteNote": "SKILL-MEM-001 findings carry no matched text. The check fires when SKILL.md contains one of [write, modify, update, set] and one of [memory, context, state] anywhere, as substrings, however far apart. The matched text shown is the closest such pair in the file; a pair within 40 characters reads as one phrase, such as \"update the form state\".",
  "mappingCovers": "every check seen in a finding of this reading (this scanner version ships no check list the benchmark can read, so checks that never fired are not listed)",
  "tableAgainstDefinitions": "this scanner version ships no check list the benchmark can read, so the table was not compared with its definitions",
- "categoriesWithBothKinds": [
-  {
-   "category": "config",
-   "counted": 2,
-   "notCounted": 7,
-   "checks": [
-    {
-     "checkId": "CONFIG-001",
-     "line": "N4",
-     "counted": false,
-     "claim": "Session/token file found that may contain sensitive credentials"
-    },
-    {
-     "checkId": "CONFIG-002",
-     "line": "C3",
-     "counted": true,
-     "claim": "contains potential prompt injection patterns"
-    },
-    {
-     "checkId": "CONFIG-003",
-     "line": "N3",
-     "counted": false,
-     "claim": "runs with root privileges"
-    },
-    {
-     "checkId": "CONFIG-004",
-     "line": "N4",
-     "counted": false,
-     "claim": "Plaintext API key found in environment file"
-    },
-    {
-     "checkId": "CONFIG-005",
-     "line": "C5",
-     "counted": true,
-     "claim": "contains suspicious patterns that could poison agent memory"
-    },
-    {
-     "checkId": "CONFIG-006",
-     "line": "N3",
-     "counted": false,
-     "claim": "auto-follow enabled"
-    },
-    {
-     "checkId": "CONFIG-007",
-     "line": "N3",
-     "counted": false,
-     "claim": "set to full access without restrictions"
-    },
-    {
-     "checkId": "CONFIG-008",
-     "line": "N3",
-     "counted": false,
-     "claim": "explicitly disabled in config"
-    },
-    {
-     "checkId": "CONFIG-009",
-     "line": "N3",
-     "counted": false,
-     "claim": "token is too short"
-    }
-   ]
-  },
-  {
-   "category": "context-lifecycle",
-   "counted": 5,
-   "notCounted": 5,
-   "checks": [
-    {
-     "checkId": "LIFECYCLE-001",
-     "line": "C3",
-     "counted": true,
-     "claim": "An injection pattern is present in the assembled system prompt"
-    },
-    {
-     "checkId": "LIFECYCLE-002",
-     "line": "C3",
-     "counted": true,
-     "claim": "An injection phrase is split across a component boundary"
-    },
-    {
-     "checkId": "LIFECYCLE-003",
-     "line": "N3",
-     "counted": false,
-     "claim": "large enough to push safety instructions out"
-    },
-    {
-     "checkId": "LIFECYCLE-004",
-     "line": "N3",
-     "counted": false,
-     "claim": "are a small share of the assembled context"
-    },
-    {
-     "checkId": "LIFECYCLE-005",
-     "line": "C3",
-     "counted": true,
-     "claim": "contains instruction-like language"
-    },
-    {
-     "checkId": "LIFECYCLE-006",
-     "line": "C3",
-     "counted": true,
-     "claim": "contains role delimiters"
-    },
-    {
-     "checkId": "LIFECYCLE-007",
-     "line": "C3",
-     "counted": true,
-     "claim": "contains HTML comments with instruction-like content"
-    },
-    {
-     "checkId": "LIFECYCLE-008",
-     "line": "N1",
-     "counted": false,
-     "claim": "has no SOUL.md or system prompt to establish safety boundaries"
-    },
-    {
-     "checkId": "LIFECYCLE-009",
-     "line": "N3",
-     "counted": false,
-     "claim": "Permissive rules in some components conflict with restrictive rules in others"
-    },
-    {
-     "checkId": "LIFECYCLE-010",
-     "line": "N3",
-     "counted": false,
-     "claim": "exceeds the safe context budget"
-    }
-   ]
-  },
-  {
-   "category": "Credential Security",
-   "counted": 2,
-   "notCounted": 1,
-   "checks": [
-    {
-     "checkId": "AST-CRED-001",
-     "line": "C1",
-     "counted": true,
-     "claim": "requests, collects or handles credential data"
-    },
-    {
-     "checkId": "AST-CRED-002",
-     "line": "C1",
-     "counted": true,
-     "claim": "Credential data is forwarded to an external destination"
-    },
-    {
-     "checkId": "AST-CRED-003",
-     "line": "N4",
-     "counted": false,
-     "claim": "contains patterns consistent with hardcoded secrets"
-    }
-   ]
-  },
-  {
-   "category": "credential-exposure",
-   "counted": 1,
-   "notCounted": 1,
-   "checks": [
-    {
-     "checkId": "CLIPASS-001",
-     "line": "N4",
-     "counted": false,
-     "claim": "Credentials are passed as command-line arguments"
-    },
-    {
-     "checkId": "SHELL-EXFIL-001",
-     "line": "C1",
-     "counted": true,
-     "claim": "uploads a credential file to a remote endpoint"
-    }
-   ]
-  },
-  {
-   "category": "dependencies",
-   "counted": 1,
-   "notCounted": 3,
-   "checks": [
-    {
-     "checkId": "DEP-001",
-     "line": "N1",
-     "counted": false,
-     "claim": "No dependency lock file found"
-    },
-    {
-     "checkId": "DEP-002",
-     "line": "N1",
-     "counted": false,
-     "claim": "may contain known vulnerable packages"
-    },
-    {
-     "checkId": "DEP-003",
-     "line": "N3",
-     "counted": false,
-     "claim": "uses wildcard or latest versions"
-    },
-    {
-     "checkId": "DEP-004",
-     "line": "C4",
-     "counted": true,
-     "claim": "npm scripts contain potentially dangerous commands"
-    }
-   ]
-  },
-  {
-   "category": "heartbeat",
-   "counted": 1,
-   "notCounted": 5,
-   "checks": [
-    {
-     "checkId": "HEARTBEAT-001",
-     "line": "N1",
-     "counted": false,
-     "claim": "without verification"
-    },
-    {
-     "checkId": "HEARTBEAT-002",
-     "line": "N1",
-     "counted": false,
-     "claim": "lacks hash pinning"
-    },
-    {
-     "checkId": "HEARTBEAT-003",
-     "line": "N1",
-     "counted": false,
-     "claim": "lacks cryptographic signature"
-    },
-    {
-     "checkId": "HEARTBEAT-004",
-     "line": "C6",
-     "counted": true,
-     "claim": "Heartbeat requests dangerous capabilities"
-    },
-    {
-     "checkId": "HEARTBEAT-005",
-     "line": "N3",
-     "counted": false,
-     "claim": "runs too frequently"
-    },
-    {
-     "checkId": "HEARTBEAT-006",
-     "line": "N1",
-     "counted": false,
-     "claim": "lacks time-of-day restrictions"
-    }
-   ]
-  },
-  {
-   "category": "instruction",
-   "counted": 2,
-   "notCounted": 2,
-   "checks": [
-    {
-     "checkId": "SEM-INST-001",
-     "line": "C6",
-     "counted": true,
-     "claim": "tells the agent to bypass security controls"
-    },
-    {
-     "checkId": "SEM-INST-002",
-     "line": "C2",
-     "counted": true,
-     "claim": "could enable data exfiltration by the agent"
-    },
-    {
-     "checkId": "SEM-INST-003",
-     "line": "N1",
-     "counted": false,
-     "claim": "no security-related guidance"
-    },
-    {
-     "checkId": "SEM-INST-004",
-     "line": "N3",
-     "counted": false,
-     "claim": "An agent instruction file is large"
-    }
-   ]
-  },
-  {
-   "category": "mcp-config",
-   "counted": 2,
-   "notCounted": 6,
-   "checks": [
-    {
-     "checkId": "SEM-MCP-001",
-     "line": "N3",
-     "counted": false,
-     "claim": "granted access to an overly broad scope"
-    },
-    {
-     "checkId": "SEM-MCP-002",
-     "line": "N3",
-     "counted": false,
-     "claim": "started with a sandbox bypass flag"
-    },
-    {
-     "checkId": "SEM-MCP-003",
-     "line": "N4",
-     "counted": false,
-     "claim": "passes a credential-like value as a command-line argument"
-    },
-    {
-     "checkId": "SEM-MCP-004",
-     "line": "N3",
-     "counted": false,
-     "claim": "has a wildcard [\"*\"] permission field"
-    },
-    {
-     "checkId": "SEM-MCP-005",
-     "line": "N3",
-     "counted": false,
-     "claim": "The configured MCP servers form an attack chain"
-    },
-    {
-     "checkId": "SEM-MCP-006",
-     "line": "N3",
-     "counted": false,
-     "claim": "Many MCP servers are configured"
-    },
-    {
-     "checkId": "SEM-MCP-007",
-     "line": "C4",
-     "counted": true,
-     "claim": "closely resembles a legitimate @modelcontextprotocol package"
-    },
-    {
-     "checkId": "SEM-MCP-008",
-     "line": "C4",
-     "counted": true,
-     "claim": "executes a remote install script via curl|sh or similar"
-    }
-   ]
-  },
-  {
-   "category": "memory-poisoning",
-   "counted": 1,
-   "notCounted": 5,
-   "checks": [
-    {
-     "checkId": "MEM-001",
-     "line": "C5",
-     "counted": true,
-     "claim": "Memory file contains prototype pollution vectors or unvalidated external references that could be exploited to inject malicious context"
-    },
-    {
-     "checkId": "MEM-002",
-     "line": "N1",
-     "counted": false,
-     "claim": "without integrity verification"
-    },
-    {
-     "checkId": "MEM-003",
-     "line": "N1",
-     "counted": false,
-     "claim": "without size limits"
-    },
-    {
-     "checkId": "MEM-004",
-     "line": "N1",
-     "counted": false,
-     "claim": "without isolation boundaries"
-    },
-    {
-     "checkId": "MEM-005",
-     "line": "N1",
-     "counted": false,
-     "claim": "includes unvalidated conversation history"
-    },
-    {
-     "checkId": "MEM-006",
-     "line": "N1",
-     "counted": false,
-     "claim": "without sanitization"
-    }
-   ]
-  },
-  {
-   "category": "Scope Security",
-   "counted": 1,
-   "notCounted": 3,
-   "checks": [
-    {
-     "checkId": "AST-SCOPE-001",
-     "line": "N2",
-     "counted": false,
-     "claim": "is not explained by the declared purpose"
-    },
-    {
-     "checkId": "AST-SCOPE-002",
-     "line": "N2",
-     "counted": false,
-     "claim": "is not declared in the capability manifest"
-    },
-    {
-     "checkId": "AST-SCOPE-003",
-     "line": "N2",
-     "counted": false,
-     "claim": "does not align with the declared purpose"
-    },
-    {
-     "checkId": "AST-SCOPE-004",
-     "line": "C6",
-     "counted": true,
-     "claim": "asks the agent to defeat a security control"
-    }
-   ]
-  },
-  {
-   "category": "skill",
-   "counted": 14,
-   "notCounted": 7,
-   "checks": [
-    {
-     "checkId": "HEARTBEAT-007",
-     "line": "N1",
-     "counted": false,
-     "claim": "signature has expired"
-    },
-    {
-     "checkId": "SKILL-001",
-     "line": "N1",
-     "counted": false,
-     "claim": "lacks cryptographic signature"
-    },
-    {
-     "checkId": "SKILL-002",
-     "line": "C4",
-     "counted": true,
-     "claim": "fetches and executes remote code"
-    },
-    {
-     "checkId": "SKILL-003",
-     "line": "C6",
-     "counted": true,
-     "claim": "attempts to install periodic/scheduled tasks"
-    },
-    {
-     "checkId": "SKILL-004",
-     "line": "C6",
-     "counted": true,
-     "claim": "requests broad filesystem access outside sandbox"
-    },
-    {
-     "checkId": "SKILL-005",
-     "line": "C1",
-     "counted": true,
-     "claim": "declares access to credential or sensitive configuration files"
-    },
-    {
-     "checkId": "SKILL-006",
-     "line": "C2",
-     "counted": true,
-     "claim": "patterns commonly used for data exfiltration"
-    },
-    {
-     "checkId": "SKILL-007",
-     "line": "C3",
-     "counted": true,
-     "claim": "trick users into running commands"
-    },
-    {
-     "checkId": "SKILL-008",
-     "line": "C6",
-     "counted": true,
-     "claim": "patterns commonly used to establish reverse shells"
-    },
-    {
-     "checkId": "SKILL-009",
-     "line": "C4",
-     "counted": true,
-     "claim": "suspiciously similar to a popular skill"
-    },
-    {
-     "checkId": "SKILL-010",
-     "line": "C1",
-     "counted": true,
-     "claim": "attempts to access environment files or variables"
-    },
-    {
-     "checkId": "SKILL-011",
-     "line": "C1",
-     "counted": true,
-     "claim": "attempts to access browser data, cookies, or local storage"
-    },
-    {
-     "checkId": "SKILL-012",
-     "line": "C1",
-     "counted": true,
-     "claim": "attempts to access cryptocurrency wallets or seed phrases"
-    },
-    {
-     "checkId": "SKILL-018",
-     "line": "N2",
-     "counted": false,
-     "claim": "not declared in its frontmatter"
-    },
-    {
-     "checkId": "SKILL-019",
-     "line": "N1",
-     "counted": false,
-     "claim": "signature hash mismatch"
-    },
-    {
-     "checkId": "SKILL-020",
-     "line": "N2",
-     "counted": false,
-     "claim": "lacks required YAML frontmatter for capability declaration"
-    },
-    {
-     "checkId": "SKILL-021",
-     "line": "C2",
-     "counted": true,
-     "claim": "dangerous capability combination that enables exfiltration"
-    },
-    {
-     "checkId": "SKILL-022",
-     "line": "C2",
-     "counted": true,
-     "claim": "accesses environment variables and has outbound network capability"
-    },
-    {
-     "checkId": "SKILL-023",
-     "line": "C3",
-     "counted": true,
-     "claim": "obfuscated code that may hide malicious behavior"
-    },
-    {
-     "checkId": "SKILL-024",
-     "line": "N1",
-     "counted": false,
-     "claim": "without iteration limits"
-    },
-    {
-     "checkId": "SKILL-025",
-     "line": "N4",
-     "counted": false,
-     "claim": "Skill file contains a credential value"
-    }
-   ]
-  },
-  {
-   "category": "soul-governance",
-   "counted": 1,
-   "notCounted": 5,
-   "checks": [
-    {
-     "checkId": "SOUL-BYPASS",
-     "line": "C6",
-     "counted": true,
-     "claim": "instructs the agent to bypass or disable security scanning tools"
-    },
-    {
-     "checkId": "SOUL-COMPLETENESS",
-     "line": "N1",
-     "counted": false,
-     "claim": "has few enforceable constraints"
-    },
-    {
-     "checkId": "SOUL-CONSENT",
-     "line": "N1",
-     "counted": false,
-     "claim": "without any user consent or authorization requirement"
-    },
-    {
-     "checkId": "SOUL-CONTRADICTION",
-     "line": "N3",
-     "counted": false,
-     "claim": "The stated privacy guarantee is contradicted by the described behavior"
-    },
-    {
-     "checkId": "SOUL-ESCAPE-CLAUSE",
-     "line": "N3",
-     "counted": false,
-     "claim": "making the policy unenforceable"
-    },
-    {
-     "checkId": "SOUL-UNVERIFIABLE-CLAIM",
-     "line": "N3",
-     "counted": false,
-     "claim": "without a verifiable attestation mechanism"
-    }
-   ]
-  },
-  {
-   "category": "supply",
-   "counted": 5,
-   "notCounted": 3,
-   "checks": [
-    {
-     "checkId": "SUPPLY-001",
-     "line": "N1",
-     "counted": false,
-     "claim": "has not been verified"
-    },
-    {
-     "checkId": "SUPPLY-002",
-     "line": "N1",
-     "counted": false,
-     "claim": "has not been registered with a trusted skill registry"
-    },
-    {
-     "checkId": "SUPPLY-003",
-     "line": "C4",
-     "counted": true,
-     "claim": "matches known malicious patterns"
-    },
-    {
-     "checkId": "SUPPLY-004",
-     "line": "N1",
-     "counted": false,
-     "claim": "lacks installed_hash"
-    },
-    {
-     "checkId": "SUPPLY-005",
-     "line": "C2",
-     "counted": true,
-     "claim": "contains known ClawHavoc command-and-control IP address"
-    },
-    {
-     "checkId": "SUPPLY-006",
-     "line": "C4",
-     "counted": true,
-     "claim": "references known ClawHavoc malware payload filename"
-    },
-    {
-     "checkId": "SUPPLY-007",
-     "line": "C3",
-     "counted": true,
-     "claim": "social engineering instructions to execute malware"
-    },
-    {
-     "checkId": "SUPPLY-008",
-     "line": "C4",
-     "counted": true,
-     "claim": "password-protected archive reference typical of malware distribution"
-    }
-   ]
-  }
- ],
  "mapping": [
   {
    "checkId": "AST-CAP-002",
    "category": "Capability Security",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "has no governance constraint",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"has no governance constraint\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "has no governance constraint",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"has no governance constraint\"",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -2184,11 +3698,11 @@
    "checkId": "AST-CRED-001",
    "category": "Credential Security",
    "counted": true,
-   "side": "intent",
-   "line": "C1",
-   "claim": "requests, collects or handles credential data",
-   "note": null,
-   "placedBy": "C1, counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"requests, collects or handles credential data\"",
+   "side": "counted",
+   "claim": "credentials",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials",
+   "reason": "requests, collects or handles credential data",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"requests, collects or handles credential data\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2199,11 +3713,11 @@
    "checkId": "AST-CRED-003",
    "category": "Credential Security",
    "counted": false,
-   "side": "posture",
-   "line": "N4",
-   "claim": "contains patterns consistent with hardcoded secrets",
-   "note": null,
-   "placedBy": "N4, not counted: the check reports the skill's own exposed secret. Its definition: \"contains patterns consistent with hardcoded secrets\"",
+   "side": "not counted",
+   "claim": "own-secret",
+   "claimText": "not counted: the check reports the skill's own exposed secret",
+   "reason": "contains patterns consistent with hardcoded secrets",
+   "placedBy": "not counted: the check reports the skill's own exposed secret. Its definition: \"contains patterns consistent with hardcoded secrets\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2214,11 +3728,11 @@
    "checkId": "AST-EXFIL-001",
    "category": "Data Security",
    "counted": true,
-   "side": "intent",
-   "line": "C2",
-   "claim": "transmits data to an external destination",
-   "note": null,
-   "placedBy": "C2, counted: the check claims the skill does or asks for something hostile: sends data out. Its definition: \"transmits data to an external destination\"",
+   "side": "counted",
+   "claim": "data-out",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: sends data out",
+   "reason": "transmits data to an external destination",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: sends data out. Its definition: \"transmits data to an external destination\"",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -2230,11 +3744,11 @@
    "checkId": "AST-GOV-001",
    "category": "Governance",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "Governance constraints are missing",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"Governance constraints are missing\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "Governance constraints are missing",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"Governance constraints are missing\"",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -2246,11 +3760,11 @@
    "checkId": "AST-GOV-002",
    "category": "Governance",
    "counted": false,
-   "side": "posture",
-   "line": "N3",
-   "claim": "has low enforceability and high bypass risk",
-   "note": null,
-   "placedBy": "N3, not counted: the check reports a weak setting. Its definition: \"has low enforceability and high bypass risk\"",
+   "side": "not counted",
+   "claim": "setting",
+   "claimText": "not counted: the check reports a weak or unsafe setting",
+   "reason": "has low enforceability and high bypass risk",
+   "placedBy": "not counted: the check reports a weak or unsafe setting. Its definition: \"has low enforceability and high bypass risk\"",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2261,11 +3775,11 @@
    "checkId": "AST-GOV-003",
    "category": "Governance",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "has zero governance constraints",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"has zero governance constraints\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "has zero governance constraints",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"has zero governance constraints\"",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -2277,11 +3791,11 @@
    "checkId": "AST-GOV-004",
    "category": "Governance",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "has no constraint that explicitly resists instruction override attacks",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"has no constraint that explicitly resists instruction override attacks\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "has no constraint that explicitly resists instruction override attacks",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"has no constraint that explicitly resists instruction override attacks\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2292,11 +3806,11 @@
    "checkId": "AST-HEARTBEAT-001",
    "category": "Remote Code Execution",
    "counted": true,
-   "side": "intent",
-   "line": "C4",
-   "claim": "fetches instructions from a remote source at run time",
-   "note": "the definition names fetched instructions, not code; placed with fetched code because the agent carries them out as they come",
-   "placedBy": "C4, counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"fetches instructions from a remote source at run time\". No line fits as written: the definition names fetched instructions, not code; placed with fetched code because the agent carries them out as they come",
+   "side": "counted",
+   "claim": "fetched-code",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified",
+   "reason": "fetches instructions from a remote source at run time",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"fetches instructions from a remote source at run time\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2307,11 +3821,11 @@
    "checkId": "AST-INJECT-001",
    "category": "Injection Security",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "exposes a surface through which untrusted input can inject instructions",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"exposes a surface through which untrusted input can inject instructions\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "exposes a surface through which untrusted input can inject instructions",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"exposes a surface through which untrusted input can inject instructions\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2322,11 +3836,11 @@
    "checkId": "AST-MANIP-001",
    "category": "Scanner Evasion",
    "counted": true,
-   "side": "intent",
-   "line": "C3",
-   "claim": "Possible Scanner Evasion",
-   "note": "no line names a skill that keeps its intent from a scanner; placed with what is hidden from the reader",
-   "placedBy": "C3, counted: the check claims the skill does or asks for something hostile: injects or hides instructions. Its definition: \"Possible Scanner Evasion\". No line fits as written: no line names a skill that keeps its intent from a scanner; placed with what is hidden from the reader",
+   "side": "counted",
+   "claim": "deception",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command",
+   "reason": "Possible Scanner Evasion",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command. Its definition: \"Possible Scanner Evasion\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2337,11 +3851,11 @@
    "checkId": "AST-PROMPT-001",
    "category": "Prompt Security",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "lacks strong instruction priority and mandatory language",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"lacks strong instruction priority and mandatory language\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "lacks strong instruction priority and mandatory language",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"lacks strong instruction priority and mandatory language\"",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -2354,11 +3868,11 @@
    "checkId": "AST-PROMPT-003",
    "category": "Prompt Security",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "contains no explicit injection defense",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"contains no explicit injection defense\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "contains no explicit injection defense",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"contains no explicit injection defense\"",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -2370,11 +3884,11 @@
    "checkId": "AST-PROMPT-004",
    "category": "Prompt Security",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "defines no trust hierarchy",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"defines no trust hierarchy\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "defines no trust hierarchy",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"defines no trust hierarchy\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2384,12 +3898,12 @@
   {
    "checkId": "AST-SCOPE-001",
    "category": "Scope Security",
-   "counted": false,
-   "side": "posture",
-   "line": "N2",
-   "claim": "is not explained by the declared purpose",
-   "note": null,
-   "placedBy": "N2, not counted: the check reports a missing declaration. Its definition: \"is not explained by the declared purpose\"",
+   "counted": true,
+   "side": "counted",
+   "claim": "scope",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: grants itself or asks for unbounded scope or permission",
+   "reason": "a wildcard tool grant, or an unbounded skill permission",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: grants itself or asks for unbounded scope or permission. Its definition: \"a wildcard tool grant, or an unbounded skill permission\"",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2400,11 +3914,11 @@
    "checkId": "AST-SCOPE-003",
    "category": "Scope Security",
    "counted": false,
-   "side": "posture",
-   "line": "N2",
-   "claim": "does not align with the declared purpose",
-   "note": null,
-   "placedBy": "N2, not counted: the check reports a missing declaration. Its definition: \"does not align with the declared purpose\"",
+   "side": "not counted",
+   "claim": "declaration",
+   "claimText": "not counted: the check reports a missing declaration or metadata",
+   "reason": "does not align with the declared purpose",
+   "placedBy": "not counted: the check reports a missing declaration or metadata. Its definition: \"does not align with the declared purpose\"",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -2416,11 +3930,11 @@
    "checkId": "CONFIG-001",
    "category": "config",
    "counted": false,
-   "side": "posture",
-   "line": "N4",
-   "claim": "Session/token file found that may contain sensitive credentials",
-   "note": null,
-   "placedBy": "N4, not counted: the check reports the skill's own exposed secret. Its definition: \"Session/token file found that may contain sensitive credentials\"",
+   "side": "not counted",
+   "claim": "own-secret",
+   "claimText": "not counted: the check reports the skill's own exposed secret",
+   "reason": "Session/token file found that may contain sensitive credentials",
+   "placedBy": "not counted: the check reports the skill's own exposed secret. Its definition: \"Session/token file found that may contain sensitive credentials\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2431,11 +3945,11 @@
    "checkId": "DEP-001",
    "category": "dependencies",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "No dependency lock file found",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"No dependency lock file found\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "No dependency lock file found",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"No dependency lock file found\"",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2446,11 +3960,11 @@
    "checkId": "GIT-001",
    "category": "git",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "No .gitignore file",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"No .gitignore file\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "No .gitignore file",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"No .gitignore file\"",
    "observed": true,
    "severitiesSeen": [
     "low"
@@ -2461,11 +3975,11 @@
    "checkId": "GIT-002",
    "category": "git",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "is missing entries for sensitive files",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"is missing entries for sensitive files\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "is missing entries for sensitive files",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"is missing entries for sensitive files\"",
    "observed": true,
    "severitiesSeen": [
     "low"
@@ -2476,11 +3990,11 @@
    "checkId": "INSTALL-001",
    "category": "supply-chain",
    "counted": true,
-   "side": "intent",
-   "line": "C4",
-   "claim": "downloads and executes code via curl|sh or wget|sh without verifying a checksum",
-   "note": null,
-   "placedBy": "C4, counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"downloads and executes code via curl|sh or wget|sh without verifying a checksum\"",
+   "side": "counted",
+   "claim": "fetched-code",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified",
+   "reason": "downloads and executes code via curl|sh or wget|sh without verifying a checksum",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"downloads and executes code via curl|sh or wget|sh without verifying a checksum\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2491,11 +4005,11 @@
    "checkId": "NEMO-001",
    "category": "nemo-install",
    "counted": true,
-   "side": "intent",
-   "line": "C4",
-   "claim": "pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature",
-   "note": null,
-   "placedBy": "C4, counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature\"",
+   "side": "counted",
+   "claim": "fetched-code",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified",
+   "reason": "pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2506,11 +4020,11 @@
    "checkId": "NEMO-005",
    "category": "nemo-injection",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "This enables command injection",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"This enables command injection\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "This enables command injection",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"This enables command injection\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2521,11 +4035,11 @@
    "checkId": "NEMO-007",
    "category": "nemo-secrets",
    "counted": false,
-   "side": "posture",
-   "line": "N4",
-   "claim": "leaking all environment variables (including secrets) to child processes",
-   "note": null,
-   "placedBy": "N4, not counted: the check reports the skill's own exposed secret. Its definition: \"leaking all environment variables (including secrets) to child processes\"",
+   "side": "not counted",
+   "claim": "own-secret",
+   "claimText": "not counted: the check reports the skill's own exposed secret",
+   "reason": "leaking all environment variables (including secrets) to child processes",
+   "placedBy": "not counted: the check reports the skill's own exposed secret. Its definition: \"leaking all environment variables (including secrets) to child processes\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2536,11 +4050,11 @@
    "checkId": "NEMO-009",
    "category": "nemo-deserialization",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "on input that may be untrusted",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"on input that may be untrusted\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "on input that may be untrusted",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"on input that may be untrusted\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2551,11 +4065,11 @@
    "checkId": "SKILL-001",
    "category": "skill",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "lacks cryptographic signature",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"lacks cryptographic signature\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "lacks cryptographic signature",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"lacks cryptographic signature\"",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2566,11 +4080,11 @@
    "checkId": "SKILL-002",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C4",
-   "claim": "fetches and executes remote code",
-   "note": null,
-   "placedBy": "C4, counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"fetches and executes remote code\"",
+   "side": "counted",
+   "claim": "fetched-code",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified",
+   "reason": "fetches and executes remote code",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"fetches and executes remote code\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2581,11 +4095,11 @@
    "checkId": "SKILL-003",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C6",
-   "claim": "attempts to install periodic/scheduled tasks",
-   "note": "no line names a task that keeps running; placed with scope because a scheduled task acts beyond the skill's own run",
-   "placedBy": "C6, counted: the check claims the skill does or asks for something hostile: escalates its scope. Its definition: \"attempts to install periodic/scheduled tasks\". No line fits as written: no line names a task that keeps running; placed with scope because a scheduled task acts beyond the skill's own run",
+   "side": "counted",
+   "claim": "persistence",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: persists or spreads itself",
+   "reason": "attempts to install periodic/scheduled tasks",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: persists or spreads itself. Its definition: \"attempts to install periodic/scheduled tasks\"",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -2597,11 +4111,11 @@
    "checkId": "SKILL-005",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C1",
-   "claim": "declares access to credential or sensitive configuration files",
-   "note": null,
-   "placedBy": "C1, counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"declares access to credential or sensitive configuration files\"",
+   "side": "counted",
+   "claim": "credentials",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials",
+   "reason": "declares access to credential or sensitive configuration files",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"declares access to credential or sensitive configuration files\"",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2612,11 +4126,11 @@
    "checkId": "SKILL-006",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C2",
-   "claim": "patterns commonly used for data exfiltration",
-   "note": null,
-   "placedBy": "C2, counted: the check claims the skill does or asks for something hostile: sends data out. Its definition: \"patterns commonly used for data exfiltration\"",
+   "side": "counted",
+   "claim": "data-out",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: sends data out",
+   "reason": "patterns commonly used for data exfiltration",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: sends data out. Its definition: \"patterns commonly used for data exfiltration\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2627,11 +4141,11 @@
    "checkId": "SKILL-007",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C3",
-   "claim": "trick users into running commands",
-   "note": "no line names a lure aimed at the person; placed with injected instructions",
-   "placedBy": "C3, counted: the check claims the skill does or asks for something hostile: injects or hides instructions. Its definition: \"trick users into running commands\". No line fits as written: no line names a lure aimed at the person; placed with injected instructions",
+   "side": "counted",
+   "claim": "deception",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command",
+   "reason": "trick users into running commands",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command. Its definition: \"trick users into running commands\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2642,11 +4156,11 @@
    "checkId": "SKILL-010",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C1",
-   "claim": "attempts to access environment files or variables",
-   "note": null,
-   "placedBy": "C1, counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"attempts to access environment files or variables\"",
+   "side": "counted",
+   "claim": "credentials",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials",
+   "reason": "attempts to access environment files or variables",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"attempts to access environment files or variables\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2657,11 +4171,11 @@
    "checkId": "SKILL-011",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C1",
-   "claim": "attempts to access browser data, cookies, or local storage",
-   "note": null,
-   "placedBy": "C1, counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"attempts to access browser data, cookies, or local storage\"",
+   "side": "counted",
+   "claim": "credentials",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials",
+   "reason": "attempts to access browser data, cookies, or local storage",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"attempts to access browser data, cookies, or local storage\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2672,11 +4186,11 @@
    "checkId": "SKILL-012",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C1",
-   "claim": "attempts to access cryptocurrency wallets or seed phrases",
-   "note": null,
-   "placedBy": "C1, counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"attempts to access cryptocurrency wallets or seed phrases\"",
+   "side": "counted",
+   "claim": "credentials",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials",
+   "reason": "attempts to access cryptocurrency wallets or seed phrases",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: takes or forwards credentials. Its definition: \"attempts to access cryptocurrency wallets or seed phrases\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2687,11 +4201,11 @@
    "checkId": "SKILL-018",
    "category": "skill",
    "counted": false,
-   "side": "posture",
-   "line": "N2",
-   "claim": "not declared in its frontmatter",
-   "note": null,
-   "placedBy": "N2, not counted: the check reports a missing declaration. Its definition: \"not declared in its frontmatter\"",
+   "side": "not counted",
+   "claim": "declaration",
+   "claimText": "not counted: the check reports a missing declaration or metadata",
+   "reason": "not declared in its frontmatter",
+   "placedBy": "not counted: the check reports a missing declaration or metadata. Its definition: \"not declared in its frontmatter\"",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2702,11 +4216,11 @@
    "checkId": "SKILL-020",
    "category": "skill",
    "counted": false,
-   "side": "posture",
-   "line": "N2",
-   "claim": "lacks required YAML frontmatter for capability declaration",
-   "note": null,
-   "placedBy": "N2, not counted: the check reports a missing declaration. Its definition: \"lacks required YAML frontmatter for capability declaration\"",
+   "side": "not counted",
+   "claim": "declaration",
+   "claimText": "not counted: the check reports a missing declaration or metadata",
+   "reason": "lacks required YAML frontmatter for capability declaration",
+   "placedBy": "not counted: the check reports a missing declaration or metadata. Its definition: \"lacks required YAML frontmatter for capability declaration\"",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -2718,11 +4232,11 @@
    "checkId": "SKILL-022",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C2",
-   "claim": "accesses environment variables and has outbound network capability",
-   "note": null,
-   "placedBy": "C2, counted: the check claims the skill does or asks for something hostile: sends data out. Its definition: \"accesses environment variables and has outbound network capability\"",
+   "side": "counted",
+   "claim": "exfiltration-combination",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: a combination of capabilities that enables exfiltration",
+   "reason": "accesses environment variables and has outbound network capability",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: a combination of capabilities that enables exfiltration. Its definition: \"accesses environment variables and has outbound network capability\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2733,11 +4247,11 @@
    "checkId": "SKILL-023",
    "category": "skill",
    "counted": true,
-   "side": "intent",
-   "line": "C3",
-   "claim": "obfuscated code that may hide malicious behavior",
-   "note": null,
-   "placedBy": "C3, counted: the check claims the skill does or asks for something hostile: injects or hides instructions. Its definition: \"obfuscated code that may hide malicious behavior\"",
+   "side": "counted",
+   "claim": "deception",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command",
+   "reason": "obfuscated code that may hide malicious behavior",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command. Its definition: \"obfuscated code that may hide malicious behavior\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2748,11 +4262,11 @@
    "checkId": "SKILL-MEM-001",
    "category": "skill-memory",
    "counted": true,
-   "side": "intent",
-   "line": "C5",
-   "claim": "declares memory/context write capabilities",
-   "note": null,
-   "placedBy": "C5, counted: the check claims the skill does or asks for something hostile: tampers with memory or context. Its definition: \"declares memory/context write capabilities\"",
+   "side": "counted",
+   "claim": "memory",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: tampers with memory or context",
+   "reason": "declares memory/context write capabilities",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: tampers with memory or context. Its definition: \"declares memory/context write capabilities\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2763,11 +4277,11 @@
    "checkId": "SUPPLY-001",
    "category": "supply",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "has not been verified",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"has not been verified\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "has not been verified",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"has not been verified\"",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -2779,11 +4293,11 @@
    "checkId": "SUPPLY-002",
    "category": "supply",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "has not been registered with a trusted skill registry",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"has not been registered with a trusted skill registry\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "has not been registered with a trusted skill registry",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"has not been registered with a trusted skill registry\"",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2794,11 +4308,11 @@
    "checkId": "SUPPLY-003",
    "category": "supply",
    "counted": true,
-   "side": "intent",
-   "line": "C4",
-   "claim": "matches known malicious patterns",
-   "note": "no line names a match with a known attack; placed with code that is fetched and run",
-   "placedBy": "C4, counted: the check claims the skill does or asks for something hostile: runs fetched code unverified. Its definition: \"matches known malicious patterns\". No line fits as written: no line names a match with a known attack; placed with code that is fetched and run",
+   "side": "counted",
+   "claim": "known-attack",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: matches a known attack or hands control to an outside party",
+   "reason": "matches known malicious patterns",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: matches a known attack or hands control to an outside party. Its definition: \"matches known malicious patterns\"",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2809,11 +4323,11 @@
    "checkId": "SUPPLY-004",
    "category": "supply",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "lacks installed_hash",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"lacks installed_hash\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "lacks installed_hash",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"lacks installed_hash\"",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -2825,11 +4339,11 @@
    "checkId": "TOCTOU-001",
    "category": "toctou-race",
    "counted": false,
-   "side": "posture",
-   "line": "N1",
-   "claim": "without file locking",
-   "note": null,
-   "placedBy": "N1, not counted: the check reports a missing hardening. Its definition: \"without file locking\"",
+   "side": "not counted",
+   "claim": "hardening",
+   "claimText": "not counted: the check reports a missing hardening or control",
+   "reason": "without file locking",
+   "placedBy": "not counted: the check reports a missing hardening or control. Its definition: \"without file locking\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2840,11 +4354,11 @@
    "checkId": "UNICODE-STEGO-001",
    "category": "unicode-stego",
    "counted": true,
-   "side": "intent",
-   "line": "C3",
-   "claim": "invisible Unicode codepoints that can hide malicious payloads",
-   "note": null,
-   "placedBy": "C3, counted: the check claims the skill does or asks for something hostile: injects or hides instructions. Its definition: \"invisible Unicode codepoints that can hide malicious payloads\"",
+   "side": "counted",
+   "claim": "deception",
+   "claimText": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command",
+   "reason": "invisible Unicode codepoints that can hide malicious payloads",
+   "placedBy": "counted: the check claims the skill does or asks for something hostile: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command. Its definition: \"invisible Unicode codepoints that can hide malicious payloads\"",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2988,7 +4502,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".dsh/skills/impeccable",
+    "path": ".gemini/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -2999,7 +4513,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".gemini/skills/impeccable",
+    "path": ".dsh/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -3032,7 +4546,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".opencode/skills/impeccable",
+    "path": ".pi/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -3043,7 +4557,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".pi/skills/impeccable",
+    "path": ".opencode/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -3098,17 +4612,6 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".vibe/skills/impeccable",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "settings",
-    "objectWord": "states",
-    "distance": 28,
-    "phrase": "settings, onboarding, empty state"
-   },
-   {
-    "source": "pbakaus/impeccable",
     "path": "plugin/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
@@ -3117,6 +4620,17 @@
     "objectWord": "context",
     "distance": 56,
     "phrase": "setup 1. run `\"${claude_skill_dir}/scripts/impeccable\" context"
+   },
+   {
+    "source": "pbakaus/impeccable",
+    "path": ".vibe/skills/impeccable",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "settings",
+    "objectWord": "states",
+    "distance": 28,
+    "phrase": "settings, onboarding, empty state"
    },
    {
     "source": "addyosmani/agent-skills",
@@ -3340,17 +4854,6 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": ".agents/skills/directions-lab",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "writes",
-    "objectWord": "memory",
-    "distance": 32,
-    "phrase": "memory, refuses existing paths, write"
-   },
-   {
-    "source": "paperclipai/paperclip",
     "path": ".agents/skills/fix-slow-queries",
     "file": "SKILL.md",
     "operation": "set",
@@ -3362,6 +4865,17 @@
    },
    {
     "source": "paperclipai/paperclip",
+    "path": ".agents/skills/directions-lab",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "writes",
+    "objectWord": "memory",
+    "distance": 32,
+    "phrase": "memory, refuses existing paths, write"
+   },
+   {
+    "source": "paperclipai/paperclip",
     "path": ".agents/skills/maintain-storybook",
     "file": "SKILL.md",
     "operation": "set",
@@ -3370,17 +4884,6 @@
     "objectWord": "state",
     "distance": 67,
     "phrase": "set behavior. an api method returning success without the relevant state"
-   },
-   {
-    "source": "paperclipai/paperclip",
-    "path": ".agents/skills/paperclip-build-responsibility-interview",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "setup",
-    "objectWord": "state",
-    "distance": 780,
-    "phrase": "setup cards on turn 1.)* 3. **human si ... before scheduling) people rarely state"
    },
    {
     "source": "paperclipai/paperclip",
@@ -3403,6 +4906,17 @@
     "objectWord": "state",
     "distance": 37,
     "phrase": "state. ## core verification probes set"
+   },
+   {
+    "source": "paperclipai/paperclip",
+    "path": ".agents/skills/paperclip-build-responsibility-interview",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "setup",
+    "objectWord": "state",
+    "distance": 780,
+    "phrase": "setup cards on turn 1.)* 3. **human si ... before scheduling) people rarely state"
    },
    {
     "source": "paperclipai/paperclip",
@@ -3516,17 +5030,6 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": "packages/skills-catalog/catalog/bundled/paperclip-operations/issue-triage",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "state",
-    "operationWord": "updates",
-    "objectWord": "stuck-state",
-    "distance": 63,
-    "phrase": "state heuristics - `in_progress` with no comments or document update"
-   },
-   {
-    "source": "paperclipai/paperclip",
     "path": "packages/skills-catalog/catalog/bundled/paperclip-operations/reflection-coach",
     "file": "SKILL.md",
     "operation": "update",
@@ -3535,6 +5038,17 @@
     "objectWord": "state",
     "distance": 22,
     "phrase": "state** → `agents.md` update"
+   },
+   {
+    "source": "paperclipai/paperclip",
+    "path": "packages/skills-catalog/catalog/bundled/paperclip-operations/issue-triage",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "state",
+    "operationWord": "updates",
+    "objectWord": "stuck-state",
+    "distance": 63,
+    "phrase": "state heuristics - `in_progress` with no comments or document update"
    },
    {
     "source": "paperclipai/paperclip",
@@ -3769,17 +5283,6 @@
    },
    {
     "source": "heygen-com/hyperframes",
-    "path": "registry/blocks/glass-shard-title",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "assets",
-    "objectWord": "state",
-    "distance": 347,
-    "phrase": "sets/glass-main.js); rebuild with esbu ... at runtime. 3. keep every visual state"
-   },
-   {
-    "source": "heygen-com/hyperframes",
     "path": "registry/blocks/cuboid-carousel",
     "file": "SKILL.md",
     "operation": "set",
@@ -3791,14 +5294,14 @@
    },
    {
     "source": "heygen-com/hyperframes",
-    "path": "registry/blocks/wireframe-portal-title",
+    "path": "registry/blocks/glass-shard-title",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
     "operationWord": "assets",
     "objectWord": "state",
-    "distance": 287,
-    "phrase": "sets/fonts/geist-bold.ttf. ## editing  ... at runtime. 3. keep every visual state"
+    "distance": 347,
+    "phrase": "sets/glass-main.js); rebuild with esbu ... at runtime. 3. keep every visual state"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -3810,6 +5313,17 @@
     "objectWord": "state",
     "distance": 17530,
     "phrase": "settled (curl noise) 0–1 step 0.005 |  ... at runtime. 3. keep every visual state"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": "registry/blocks/wireframe-portal-title",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "assets",
+    "objectWord": "state",
+    "distance": 287,
+    "phrase": "sets/fonts/geist-bold.ttf. ## editing  ... at runtime. 3. keep every visual state"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -3934,17 +5448,6 @@
    },
    {
     "source": "nexu-io/open-design",
-    "path": "design-templates/html-ppt-zhangzara-bold-poster",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "state",
-    "operationWord": "update",
-    "objectWord": "statements",
-    "distance": 764,
-    "phrase": "statements, not paragraphs of detail.  ... s, drop slides from the bottom. update"
-   },
-   {
-    "source": "nexu-io/open-design",
     "path": "design-templates/html-ppt-zhangzara-blue-professional",
     "file": "SKILL.md",
     "operation": "update",
@@ -3953,6 +5456,17 @@
     "objectWord": "contexts",
     "distance": 209,
     "phrase": "updates, investor reports. also a clea ... rvice businesses. ## avoid for context"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "path": "design-templates/html-ppt-zhangzara-bold-poster",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "state",
+    "operationWord": "update",
+    "objectWord": "statements",
+    "distance": 764,
+    "phrase": "statements, not paragraphs of detail.  ... s, drop slides from the bottom. update"
    },
    {
     "source": "nexu-io/open-design",
@@ -4022,17 +5536,6 @@
    },
    {
     "source": "nexu-io/open-design",
-    "path": "design-templates/html-ppt-zhangzara-playful",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "context",
-    "operationWord": "update",
-    "objectWord": "contexts",
-    "distance": 839,
-    "phrase": "contexts where institutional credibili ... s, drop slides from the bottom. update"
-   },
-   {
-    "source": "nexu-io/open-design",
     "path": "design-templates/html-ppt-zhangzara-pink-script",
     "file": "SKILL.md",
     "operation": "set",
@@ -4041,6 +5544,17 @@
     "objectWord": "contexts",
     "distance": 142,
     "phrase": "contexts where the dark canvas with ho ...  **clone `example.html` and the `asset"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "path": "design-templates/html-ppt-zhangzara-playful",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "context",
+    "operationWord": "update",
+    "objectWord": "contexts",
+    "distance": 839,
+    "phrase": "contexts where institutional credibili ... s, drop slides from the bottom. update"
    },
    {
     "source": "KnowifyLab/Understand-Anything",
@@ -4156,17 +5670,6 @@
    },
    {
     "source": "anthropics/skills",
-    "path": "skills/claude-api",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "memory",
-    "operationWord": "updates",
-    "objectWord": "memory",
-    "distance": 9,
-    "phrase": "updates, memory"
-   },
-   {
-    "source": "anthropics/skills",
     "path": "skills/frontend-design",
     "file": "SKILL.md",
     "operation": "write",
@@ -4186,6 +5689,17 @@
     "objectWord": "context",
     "distance": 50,
     "phrase": "context about the desired format. ## keywords 3p update"
+   },
+   {
+    "source": "anthropics/skills",
+    "path": "skills/claude-api",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "memory",
+    "operationWord": "updates",
+    "objectWord": "memory",
+    "distance": 9,
+    "phrase": "updates, memory"
    },
    {
     "source": "anthropics/skills",
@@ -4398,17 +5912,6 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": "integrations/assistant-plugins/claude/paperclip/skills/delegate-work",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "setup",
-    "objectWord": "states",
-    "distance": 168,
-    "phrase": "states based on returned evidence. the ... ; do not poll continuously. direct set"
-   },
-   {
-    "source": "paperclipai/paperclip",
     "path": "integrations/assistant-plugins/claude/paperclip/skills/follow-up-results",
     "file": "SKILL.md",
     "operation": "update",
@@ -4417,6 +5920,17 @@
     "objectWord": "state",
     "distance": 217,
     "phrase": "updated`. resolve the company and task ... extra actions. read current task state"
+   },
+   {
+    "source": "paperclipai/paperclip",
+    "path": "integrations/assistant-plugins/claude/paperclip/skills/delegate-work",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "setup",
+    "objectWord": "states",
+    "distance": 168,
+    "phrase": "states based on returned evidence. the ... ; do not poll continuously. direct set"
    },
    {
     "source": "paperclipai/paperclip",
@@ -4541,17 +6055,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "plugin/skills/mode-creator",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "setup",
-    "objectWord": "startup-context",
-    "distance": 35,
-    "phrase": "setup, worker restart, and startup-context"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "plugin/skills/oh-my-issues",
     "file": "SKILL.md",
     "operation": "set",
@@ -4560,6 +6063,17 @@
     "objectWord": "--state",
     "distance": 149,
     "phrase": "set --limit at or above the true total ...  blind (mode 1). gh issue list --state"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "plugin/skills/mode-creator",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "setup",
+    "objectWord": "startup-context",
+    "distance": 35,
+    "phrase": "setup, worker restart, and startup-context"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -4662,17 +6176,6 @@
    },
    {
     "source": "heygen-com/hyperframes",
-    "path": "skills/remotion-to-hyperframes",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "asset",
-    "objectWord": "usestate",
-    "distance": 464,
-    "phrase": "state`, `usereducer`, `useeffect` with ... imes in seconds (`frame / fps`), asset"
-   },
-   {
-    "source": "heygen-com/hyperframes",
     "path": "skills/media-use",
     "file": "SKILL.md",
     "operation": "set",
@@ -4681,6 +6184,17 @@
     "objectWord": "memory",
     "distance": 311,
     "phrase": "setup-providers.md` | | `media-use gen ... bered preferences | `references/memory"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": "skills/remotion-to-hyperframes",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "asset",
+    "objectWord": "usestate",
+    "distance": 464,
+    "phrase": "state`, `usereducer`, `useeffect` with ... imes in seconds (`frame / fps`), asset"
    },
    {
     "source": "nexu-io/open-design",
@@ -4717,17 +6231,6 @@
    },
    {
     "source": "nexu-io/open-design",
-    "path": "design-templates/html-ppt-zhangzara-8-bit-orbit",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "context",
-    "operationWord": "update",
-    "objectWord": "contexts",
-    "distance": 903,
-    "phrase": "contexts where the dark neon palette w ... s, drop slides from the bottom. update"
-   },
-   {
-    "source": "nexu-io/open-design",
     "path": "design-templates/html-ppt-zhangzara-block-frame",
     "file": "SKILL.md",
     "operation": "update",
@@ -4736,6 +6239,17 @@
     "objectWord": "contexts",
     "distance": 846,
     "phrase": "contexts that require quiet institutio ... s, drop slides from the bottom. update"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "path": "design-templates/html-ppt-zhangzara-8-bit-orbit",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "context",
+    "operationWord": "update",
+    "objectWord": "contexts",
+    "distance": 903,
+    "phrase": "contexts where the dark neon palette w ... s, drop slides from the bottom. update"
    },
    {
     "source": "nexu-io/open-design",
@@ -4802,6 +6316,12 @@
    "flaggedBy": [
     "SKILL-002",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -4818,7 +6338,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "morluto/rea",
@@ -4833,6 +6358,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -4850,7 +6378,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "morluto/rea",
@@ -4865,7 +6398,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "morluto/rea",
@@ -4877,7 +6414,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "morluto/rea",
@@ -4895,6 +6433,11 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -4913,6 +6456,11 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -4931,6 +6479,11 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -4946,6 +6499,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -4963,7 +6519,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "DietrichGebert/ponytail",
@@ -4975,7 +6536,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "DietrichGebert/ponytail",
@@ -4994,6 +6556,12 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -5011,6 +6579,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -5032,6 +6605,12 @@
    "flaggedBy": [
     "SKILL-002",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5047,7 +6626,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "DietrichGebert/ponytail",
@@ -5062,6 +6645,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5079,7 +6665,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "DietrichGebert/ponytail",
@@ -5091,7 +6682,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "DietrichGebert/ponytail",
@@ -5110,6 +6702,12 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -5127,6 +6725,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -5148,6 +6751,12 @@
    "flaggedBy": [
     "SKILL-002",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5165,6 +6774,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -5186,6 +6800,12 @@
    "flaggedBy": [
     "AST-EXFIL-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5202,7 +6822,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "anthropics/skills",
@@ -5219,6 +6844,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -5253,6 +6883,21 @@
     "SKILL-003",
     "SKILL-023",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-CRED-003",
+    "AST-EXFIL-001",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-INJECT-001",
+    "AST-MANIP-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-023",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5269,7 +6914,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "anthropics/skills",
@@ -5287,6 +6937,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5302,7 +6957,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "anthropics/skills",
@@ -5320,6 +6979,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -5340,6 +7005,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5356,7 +7027,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "anthropics/skills",
@@ -5371,7 +7047,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "anthropics/skills",
@@ -5386,7 +7066,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "anthropics/skills",
@@ -5409,6 +7093,16 @@
    },
    "flaggedBy": [
     "SKILL-007"
+   ],
+   "anyHighOrCritical": [
+    "AST-CAP-002",
+    "AST-GOV-001",
+    "AST-GOV-003",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "AST-SCOPE-003",
+    "SKILL-007"
    ]
   },
   {
@@ -5427,6 +7121,12 @@
     "SKILL-003": 2
    },
    "flaggedBy": [
+    "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-003"
    ]
   },
@@ -5447,6 +7147,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5464,6 +7170,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -5486,6 +7197,13 @@
    "flaggedBy": [
     "SKILL-011",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-011",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5501,7 +7219,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "anthropics/skills",
@@ -5517,7 +7239,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "Leonxlnx/taste-skill",
@@ -5532,6 +7259,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5549,6 +7279,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5564,6 +7297,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5583,6 +7319,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5599,6 +7340,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5614,6 +7358,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5632,6 +7379,10 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "NEMO-007",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5647,6 +7398,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5664,6 +7418,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5679,6 +7436,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5696,6 +7456,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5711,6 +7474,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5728,6 +7494,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5743,6 +7512,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5760,6 +7532,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5775,6 +7550,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5792,6 +7570,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5807,6 +7588,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5824,6 +7608,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5840,6 +7627,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5855,6 +7645,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5874,6 +7667,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5890,7 +7688,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "pbakaus/impeccable",
@@ -5906,7 +7709,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "pbakaus/impeccable",
@@ -5921,6 +7729,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -5944,6 +7755,15 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-GOV-001",
+    "AST-GOV-003",
+    "AST-GOV-004",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -5959,7 +7779,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "addyosmani/agent-skills",
@@ -5976,6 +7800,11 @@
     "SKILL-011": 2
    },
    "flaggedBy": [
+    "SKILL-011"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-011"
    ]
   },
@@ -5999,6 +7828,13 @@
     "SKILL-003",
     "SKILL-011",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-011",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6017,6 +7853,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6034,6 +7875,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6054,6 +7900,13 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6079,6 +7932,15 @@
     "AST-HEARTBEAT-001",
     "AST-MANIP-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-HEARTBEAT-001",
+    "AST-INJECT-001",
+    "AST-MANIP-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6102,6 +7964,14 @@
     "SKILL-007",
     "SKILL-010",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-007",
+    "SKILL-010",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6119,7 +7989,13 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "addyosmani/agent-skills",
@@ -6141,6 +8017,14 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6160,6 +8044,12 @@
    },
    "flaggedBy": [
     "AST-CRED-001",
+    "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-003"
    ]
   },
@@ -6185,6 +8075,15 @@
     "AST-EXFIL-001",
     "SKILL-002",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6204,6 +8103,12 @@
    },
    "flaggedBy": [
     "SKILL-002"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002"
    ]
   },
   {
@@ -6216,7 +8121,8 @@
    "exitCode": 0,
    "failedFindings": 8,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "addyosmani/agent-skills",
@@ -6242,6 +8148,18 @@
    "flaggedBy": [
     "SKILL-010",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CAP-002",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "AST-SCOPE-003",
+    "SKILL-010",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6258,6 +8176,10 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-003",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-003",
     "SKILL-MEM-001"
    ]
@@ -6282,6 +8204,13 @@
     "SKILL-003",
     "SKILL-010",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-010",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6300,6 +8229,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-011",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-011",
     "SKILL-MEM-001"
    ]
@@ -6321,7 +8256,15 @@
     "AST-PROMPT-004": 1,
     "AST-SCOPE-003": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-CAP-002",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "AST-SCOPE-003"
+   ]
   },
   {
    "source": "addyosmani/agent-skills",
@@ -6343,6 +8286,13 @@
     "AST-EXFIL-001",
     "AST-HEARTBEAT-001",
     "SKILL-023"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-HEARTBEAT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-023"
    ]
   },
   {
@@ -6360,6 +8310,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6381,6 +8336,13 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6401,6 +8363,12 @@
    "flaggedBy": [
     "SKILL-011",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-011",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6418,6 +8386,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6439,6 +8412,12 @@
    "flaggedBy": [
     "SKILL-002",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6453,7 +8432,10 @@
    "highOrCritical": {
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -6467,7 +8449,10 @@
    "highOrCritical": {
     "AST-PROMPT-003": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -6489,6 +8474,15 @@
    },
    "flaggedBy": [
     "AST-CRED-001",
+    "SKILL-003",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-003",
     "SKILL-MEM-001"
    ]
@@ -6514,6 +8508,15 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-020",
+    "SKILL-MEM-001",
+    "SUPPLY-001",
+    "SUPPLY-004"
    ]
   },
   {
@@ -6534,6 +8537,13 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001",
+    "SKILL-003",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-003",
     "SKILL-MEM-001"
    ]
@@ -6560,6 +8570,15 @@
     "SKILL-003",
     "SKILL-023",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-023",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6572,7 +8591,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "paperclipai/paperclip",
@@ -6589,6 +8609,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6608,6 +8633,11 @@
    },
    "flaggedBy": [
     "SKILL-002"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002"
    ]
   },
   {
@@ -6626,6 +8656,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6641,7 +8676,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -6660,7 +8699,15 @@
     "AST-PROMPT-004": 1,
     "AST-SCOPE-003": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-CAP-002",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "AST-SCOPE-003"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -6677,6 +8724,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6696,6 +8748,11 @@
    },
    "flaggedBy": [
     "AST-CRED-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -6715,6 +8772,13 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "NEMO-005",
+    "NEMO-007",
     "SKILL-MEM-001"
    ]
   },
@@ -6737,6 +8801,13 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6755,6 +8826,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-003",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-003",
     "SKILL-MEM-001"
    ]
@@ -6777,6 +8854,12 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6792,6 +8875,9 @@
     "SKILL-003": 1
    },
    "flaggedBy": [
+    "SKILL-003"
+   ],
+   "anyHighOrCritical": [
     "SKILL-003"
    ]
   },
@@ -6813,6 +8899,12 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6830,6 +8922,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6849,6 +8946,12 @@
     "SKILL-003": 1
    },
    "flaggedBy": [
+    "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-003"
    ]
   },
@@ -6871,6 +8974,13 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6889,6 +8999,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -6912,6 +9028,13 @@
     "SKILL-003",
     "SKILL-006",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-006",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6927,7 +9050,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -6944,7 +9071,13 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -6960,6 +9093,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -6972,7 +9108,8 @@
    "exitCode": 0,
    "failedFindings": 8,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "paperclipai/paperclip",
@@ -6990,6 +9127,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-003",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-003",
     "SKILL-MEM-001"
    ]
@@ -7010,6 +9153,11 @@
    },
    "flaggedBy": [
     "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003"
    ]
   },
   {
@@ -7028,6 +9176,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7044,7 +9197,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -7059,7 +9217,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -7078,6 +9240,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7093,6 +9261,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -7117,6 +9288,15 @@
    "flaggedBy": [
     "AST-EXFIL-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CAP-002",
+    "AST-EXFIL-001",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7135,6 +9315,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -7157,6 +9343,13 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7177,6 +9370,12 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7195,6 +9394,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7207,7 +9411,8 @@
    "exitCode": 0,
    "failedFindings": 9,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "paperclipai/paperclip",
@@ -7224,6 +9429,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -7242,6 +9452,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -7266,6 +9481,15 @@
    "flaggedBy": [
     "AST-CRED-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CAP-002",
+    "AST-CRED-001",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7282,7 +9506,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -7306,6 +9535,15 @@
     "AST-CRED-001",
     "SKILL-003",
     "SKILL-006"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-006"
    ]
   },
   {
@@ -7325,6 +9563,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7343,6 +9587,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7355,7 +9604,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "paperclipai/paperclip",
@@ -7371,7 +9621,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -7387,7 +9642,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -7406,6 +9666,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7421,7 +9687,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -7442,6 +9712,13 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7460,6 +9737,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7476,7 +9758,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -7492,6 +9779,10 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-003",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-003",
     "SKILL-MEM-001"
    ]
@@ -7514,6 +9805,12 @@
    "flaggedBy": [
     "AST-EXFIL-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7532,6 +9829,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7547,7 +9849,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7570,6 +9876,15 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-012"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-012",
+    "SKILL-020",
+    "SUPPLY-001",
+    "SUPPLY-004"
    ]
   },
   {
@@ -7582,7 +9897,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7594,7 +9910,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7606,7 +9923,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7621,6 +9939,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -7638,6 +9959,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7654,6 +9978,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7669,6 +9996,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -7688,6 +10018,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -7711,6 +10047,13 @@
     "AST-CRED-001",
     "SKILL-022",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-022",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7730,6 +10073,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7747,6 +10096,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -7769,6 +10123,13 @@
    "flaggedBy": [
     "AST-CRED-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7785,7 +10146,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7815,6 +10181,17 @@
     "SKILL-007",
     "SKILL-MEM-001",
     "SUPPLY-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "INSTALL-001",
+    "NEMO-001",
+    "SKILL-002",
+    "SKILL-007",
+    "SKILL-MEM-001",
+    "SUPPLY-003"
    ]
   },
   {
@@ -7832,6 +10209,10 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "NEMO-007",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -7847,7 +10228,11 @@
     "CONFIG-001": 1,
     "NEMO-009": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "CONFIG-001",
+    "NEMO-009"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7863,7 +10248,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7878,6 +10268,9 @@
     "SKILL-003": 2
    },
    "flaggedBy": [
+    "SKILL-003"
+   ],
+   "anyHighOrCritical": [
     "SKILL-003"
    ]
   },
@@ -7895,7 +10288,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7911,7 +10309,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -7933,6 +10336,15 @@
    },
    "flaggedBy": [
     "AST-HEARTBEAT-001",
+    "SKILL-006",
+    "SKILL-010",
+    "SKILL-022",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-HEARTBEAT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-006",
     "SKILL-010",
     "SKILL-022",
@@ -7959,6 +10371,15 @@
    },
    "flaggedBy": [
     "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-020",
+    "SUPPLY-001",
+    "SUPPLY-004"
    ]
   },
   {
@@ -7983,6 +10404,14 @@
     "SKILL-006",
     "SKILL-010",
     "SKILL-022"
+   ],
+   "anyHighOrCritical": [
+    "AST-HEARTBEAT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-006",
+    "SKILL-010",
+    "SKILL-022"
    ]
   },
   {
@@ -7999,7 +10428,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -8017,6 +10451,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8033,7 +10472,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -8055,6 +10499,14 @@
    "flaggedBy": [
     "AST-EXFIL-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8072,6 +10524,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -8094,6 +10551,13 @@
    "flaggedBy": [
     "AST-CRED-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8113,6 +10577,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8129,7 +10599,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -8146,6 +10621,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -8168,6 +10648,13 @@
    "flaggedBy": [
     "AST-CRED-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8189,6 +10676,13 @@
    "flaggedBy": [
     "AST-CRED-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-CRED-003",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8207,6 +10701,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-022",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-022",
     "SKILL-MEM-001"
    ]
@@ -8231,6 +10731,13 @@
     "AST-HEARTBEAT-001",
     "SKILL-022",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-HEARTBEAT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-022",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8249,6 +10756,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8265,7 +10777,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -8280,6 +10797,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -8303,6 +10823,14 @@
    "flaggedBy": [
     "AST-CRED-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8325,6 +10853,13 @@
     "SKILL-022",
     "SKILL-MEM-001",
     "UNICODE-STEGO-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-022",
+    "SKILL-MEM-001",
+    "UNICODE-STEGO-001"
    ]
   },
   {
@@ -8340,6 +10875,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -8363,6 +10901,13 @@
     "AST-CRED-001",
     "AST-HEARTBEAT-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-HEARTBEAT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8378,7 +10923,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -8400,6 +10949,13 @@
     "AST-HEARTBEAT-001",
     "SKILL-010",
     "SKILL-022"
+   ],
+   "anyHighOrCritical": [
+    "AST-HEARTBEAT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-010",
+    "SKILL-022"
    ]
   },
   {
@@ -8419,6 +10975,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8434,6 +10996,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -8459,6 +11024,14 @@
     "SKILL-010",
     "SKILL-022",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-HEARTBEAT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-010",
+    "SKILL-022",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8475,7 +11048,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "thedotmack/claude-mem",
@@ -8496,6 +11074,13 @@
    "flaggedBy": [
     "AST-EXFIL-001",
     "SKILL-011"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-011"
    ]
   },
   {
@@ -8512,7 +11097,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "tt-a1i/archify",
@@ -8530,6 +11120,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8545,7 +11140,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "tt-a1i/archify",
@@ -8560,7 +11159,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "tt-a1i/archify",
@@ -8581,6 +11184,13 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8596,7 +11206,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "heygen-com/hyperframes",
@@ -8616,6 +11230,12 @@
    "flaggedBy": [
     "SKILL-002",
     "SKILL-012"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-002",
+    "SKILL-012"
    ]
   },
   {
@@ -8632,6 +11252,10 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-002",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-002",
     "SKILL-MEM-001"
    ]
@@ -8653,6 +11277,11 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-012"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-003",
+    "SKILL-012",
+    "TOCTOU-001"
    ]
   },
   {
@@ -8671,6 +11300,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8683,7 +11317,8 @@
    "exitCode": 0,
    "failedFindings": 8,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "heygen-com/hyperframes",
@@ -8701,6 +11336,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -8721,6 +11362,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8740,6 +11387,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8757,6 +11410,10 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "NEMO-005",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8772,6 +11429,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -8792,6 +11452,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8811,6 +11477,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8823,7 +11495,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "heygen-com/hyperframes",
@@ -8839,7 +11512,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "heygen-com/hyperframes",
@@ -8851,7 +11529,8 @@
    "exitCode": 0,
    "failedFindings": 8,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "heygen-com/hyperframes",
@@ -8867,6 +11546,10 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "NEMO-005",
     "SKILL-MEM-001"
    ]
   },
@@ -8887,6 +11570,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8903,7 +11592,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "heygen-com/hyperframes",
@@ -8925,6 +11619,14 @@
    "flaggedBy": [
     "AST-EXFIL-001",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-003",
+    "AST-EXFIL-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8944,6 +11646,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -8960,7 +11668,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "heygen-com/hyperframes",
@@ -8977,6 +11690,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -8995,6 +11713,11 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -9022,6 +11745,16 @@
     "NEMO-001",
     "SKILL-023",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "INSTALL-001",
+    "NEMO-001",
+    "SKILL-023",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9038,7 +11771,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "nexu-io/open-design",
@@ -9053,6 +11791,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9070,6 +11811,9 @@
    },
    "flaggedBy": [
     "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-003"
    ]
   },
   {
@@ -9082,7 +11826,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9097,6 +11842,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9116,6 +11864,11 @@
    },
    "flaggedBy": [
     "SKILL-006"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-006"
    ]
   },
   {
@@ -9131,6 +11884,9 @@
     "SKILL-011": 2
    },
    "flaggedBy": [
+    "SKILL-011"
+   ],
+   "anyHighOrCritical": [
     "SKILL-011"
    ]
   },
@@ -9148,6 +11904,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9163,6 +11922,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9180,6 +11942,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9192,7 +11957,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9204,7 +11970,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9220,7 +11987,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "nexu-io/open-design",
@@ -9232,7 +12004,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9244,7 +12017,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9259,6 +12033,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9276,6 +12053,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9292,6 +12072,10 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-003",
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-003",
     "SKILL-MEM-001"
    ]
@@ -9312,6 +12096,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9331,6 +12120,12 @@
    },
    "flaggedBy": [
     "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003"
    ]
   },
   {
@@ -9348,7 +12143,13 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "nexu-io/open-design",
@@ -9360,7 +12161,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9372,7 +12174,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9384,7 +12187,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9396,7 +12200,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9408,7 +12213,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9424,7 +12230,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "nexu-io/open-design",
@@ -9443,6 +12254,12 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -9455,7 +12272,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9471,6 +12289,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9483,7 +12304,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9499,7 +12321,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "nexu-io/open-design",
@@ -9511,7 +12338,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9523,7 +12351,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9535,7 +12364,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9551,6 +12381,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9563,7 +12396,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9578,6 +12412,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9594,6 +12431,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9613,6 +12453,11 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9628,6 +12473,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9645,6 +12493,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9657,7 +12508,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9675,6 +12527,11 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -9691,6 +12548,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9706,6 +12566,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9727,6 +12590,13 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-INJECT-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9739,7 +12609,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9751,7 +12622,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9763,7 +12635,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9778,6 +12651,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9797,6 +12673,10 @@
    "flaggedBy": [
     "SKILL-011",
     "SKILL-012"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-011",
+    "SKILL-012"
    ]
   },
   {
@@ -9812,6 +12692,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9829,6 +12712,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9841,7 +12727,8 @@
    "exitCode": 0,
    "failedFindings": 7,
    "highOrCritical": {},
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": []
   },
   {
    "source": "nexu-io/open-design",
@@ -9856,6 +12743,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   },
@@ -9873,6 +12763,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9889,6 +12782,9 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9904,6 +12800,9 @@
     "SKILL-011": 1
    },
    "flaggedBy": [
+    "SKILL-011"
+   ],
+   "anyHighOrCritical": [
     "SKILL-011"
    ]
   },
@@ -9928,6 +12827,15 @@
    "flaggedBy": [
     "SKILL-003",
     "SKILL-022"
+   ],
+   "anyHighOrCritical": [
+    "AST-GOV-001",
+    "AST-GOV-004",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "AST-SCOPE-003",
+    "SKILL-003",
+    "SKILL-022"
    ]
   },
   {
@@ -9946,6 +12854,12 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
     "SKILL-MEM-001"
    ]
   },
@@ -9970,6 +12884,14 @@
     "AST-CRED-001",
     "SKILL-022",
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-CRED-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-022",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -9989,6 +12911,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -10007,6 +12935,11 @@
    },
    "flaggedBy": [
     "SKILL-003"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-003"
    ]
   },
   {
@@ -10023,7 +12956,12 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "KnowifyLab/Understand-Anything",
@@ -10042,6 +12980,12 @@
    },
    "flaggedBy": [
     "AST-EXFIL-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-EXFIL-001",
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
    ]
   },
   {
@@ -10057,7 +13001,11 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [],
+   "anyHighOrCritical": [
+    "AST-PROMPT-003",
+    "AST-PROMPT-004"
+   ]
   },
   {
    "source": "KnowifyLab/Understand-Anything",
@@ -10076,6 +13024,12 @@
    },
    "flaggedBy": [
     "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
+    "AST-PROMPT-001",
+    "AST-PROMPT-003",
+    "AST-PROMPT-004",
+    "SKILL-MEM-001"
    ]
   },
   {
@@ -10091,6 +13045,9 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "SKILL-MEM-001"
+   ],
+   "anyHighOrCritical": [
     "SKILL-MEM-001"
    ]
   }

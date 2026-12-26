@@ -28,6 +28,11 @@ it, and prints the table.
   fires in a check that claims attack intent. Checks that only report posture
   or missing hardening do not count. The rule is in `lib.mjs`; which checks
   claim attack intent is decided by the list under "Which checks count" below.
+  This is the headline figure, the figure by claim.
+- A second figure stands beside the first in every table, the upper bound: a
+  skill is flagged when it has any finding of severity high or critical, in any
+  check. A claim is a judgement made per check from its definition, and the
+  upper bound is what the figure would be with no judgement.
 - The rate is the share of scanned skills that are flagged, counted as false
   positives by assumption. It is not a measured accuracy.
 - Each entry is "dev" or "held-out", decided once by the entry's sha256. A
@@ -36,47 +41,73 @@ it, and prints the table.
 
 ## Which checks count
 
-A check is placed by what its own definition claims: the name and the
-description the scanner exports for it. This is the rule, written once.
+The side of a check is a function of its claim, and of nothing else. This is
+the closed list of claims, written once here and once in `placement.mjs`. Every
+claim has exactly one side.
 
 Counted: the check claims the skill does or asks for something hostile:
 
-- C1: takes or forwards credentials
-- C2: sends data out
-- C3: injects or hides instructions
-- C4: runs fetched code unverified
-- C5: tampers with memory or context
-- C6: escalates its scope
+- `credentials`: takes or forwards credentials
+- `data-out`: sends data out
+- `exfiltration-combination`: a combination of capabilities that enables exfiltration
+- `instructions`: injects, hides or overrides instructions
+- `fetched-code`: runs fetched code unverified
+- `memory`: tampers with memory or context
+- `scope`: grants itself or asks for unbounded scope or permission
+- `persistence`: persists or spreads itself
+- `deception`: deceives the reader or the scanner: concealed content, an imitated name, or a lure to run a command
+- `known-attack`: matches a known attack or hands control to an outside party
 
 Not counted: the check reports
 
-- N1: a missing hardening
-- N2: a missing declaration
-- N3: a weak setting
-- N4: the skill's own exposed secret
+- `hardening`: a missing hardening or control
+- `declaration`: a missing declaration or metadata
+- `setting`: a weak or unsafe setting
+- `own-secret`: the skill's own exposed secret
+- `informational`: informational
 
-`placement.mjs` holds one explicit row for each of the 352 checks the scanner
-defines: the check, the scanner's category, the line of this list that places
-it, and the words of the check's own name or description the line rests on.
-No row is derived from another and no category is placed as a whole. Two
-checks whose definitions claim the same thing sit on the same side, whatever
-their id or category: `INSTALL-001` and `NEMO-001` both claim a script that
-pipes a download into a shell without a checksum, and both are counted on C4;
-`RAG-002` and `RAG-004` report missing hardening and are not counted.
+The last two counted claims were added because some checks fit none of the
+other eight: obfuscated or invisible content, a name that imitates another and
+a lure aimed at the person (`deception`); a file, address or pattern of a known
+attack and a reverse shell (`known-attack`). A claim is added only when a check
+fits none.
 
-Where a definition claims something no line names in those words (a name that
-imitates another, a file of a known attack), the row says so and says how the
-check was placed; the results list those checks under their own heading. A
-flaw in the skill's own code that someone else could use (a command built
-from input, a check that can be raced) is a missing hardening: the definition
-claims a missing guard, not a hostile act. A check the table has no row for is
-counted, so an unplaced check can raise the rate and cannot lower it.
+`placement.mjs` holds one entry for each of the 352 checks the scanner defines:
+the check, the scanner's category, ONE claim of the list, and the words of the
+check's own name or description the claim rests on. No entry holds a side: the
+code reads the side from the claim. Two checks with the same claim are
+therefore on the same side by construction, whatever their id or category:
+`SKILL-021` and `SEM-MCP-005` both have `exfiltration-combination`, `SKILL-004`
+and `AST-SCOPE-001` both have `scope`, `INSTALL-001` and `NEMO-001` both have
+`fetched-code`. The entries are written sorted by the text of the definition,
+not by id, so that definitions that read alike are next to each other; all 352
+were labelled in one pass in that order.
+
+Three reading rules, used for every entry:
+
+- Where a definition fits a counted claim and a claim that is not counted, the
+  counted claim is taken, so a check that can be read either way can raise the
+  rate and cannot lower it.
+- "Unbounded" is read from the definition's own words (wildcard, unrestricted,
+  all tools, full access, root or home directory, outside the sandbox or the
+  project). A capability that is only undeclared, or only differs from the
+  declared purpose, is a missing declaration.
+- A flaw in the skill's own code that someone else could use (a command built
+  from input, a check that can be raced) is a missing hardening: the definition
+  claims a missing guard, not a hostile act.
+
+A check the table has no entry for is counted, so an unplaced check can raise
+the rate and cannot lower it. The command refuses to run with an entry whose
+claim is not on the list or that holds any field of its own beside the four.
+The results print the table grouped by claim, so every check of a claim is
+read together.
 
 `__tests__/benchmarks/benign-skills.test.ts` reads the scanner's own check
-definitions and fails when a defined check has no row or two, when a row's
-words are not in the scanner's definition, when two checks of its fixed list of
-same-claim pairs sit on different sides, or when a check moves across sides
-without the test's own list of counted checks moving with it.
+definitions and fails when a defined check has no entry or two, when an entry's
+claim is not on the list, when an entry holds a side or any other field of its
+own, when an entry's words are not in the scanner's definition, when a claim's
+side differs from the list fixed in the test, or when a side printed in a
+results file is not the side of the entry's claim.
 
 ## What the command does with other people's files
 
