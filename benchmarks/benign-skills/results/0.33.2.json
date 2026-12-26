@@ -2,13 +2,16 @@
  "benchmark": "benign-skills",
  "reading": "released hackmyagent@0.33.2 from the npm registry",
  "scannerVersion": "0.33.2",
- "ranOn": "2026-12-26T07:59:09.426Z",
+ "ranOn": "2026-12-26T09:58:50.660Z",
  "command": "hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own",
  "flagRule": "A skill is flagged when at least one finding of severity high or critical fires in a check that claims attack intent (the skill does or asks for something hostile). Checks that only report posture or missing hardening do not count.",
+ "placingRule": "Each check is placed by what its own name and definition claim, under the category the scanner gives it. A category is never placed whole where its checks are of both kinds: those categories are listed with the placement of each check. A check that fits neither side is counted.",
  "assumption": "These skills are assumed benign because they are published and widely used. No one has read them one by one.",
  "manifest": {
   "fetchDay": "2026-12-26",
   "entries": 326,
+  "tokenShapedNamesLeftOut": 0,
+  "tokenShapedNamesRule": "A skill whose repository name, path or name matches the repository's own token-shape pattern set (TOKEN_SHAPE_PATTERN_SOURCE of __tests__/helpers/token-shape-guard.ts) is left out before any scan and counted as a number only, with no name kept.",
   "excludedBeforeAnyScan": 22,
   "sources": 12
  },
@@ -26,12 +29,12 @@
     {
      "checkId": "SKILL-MEM-001",
      "skillsFlagged": 112,
-     "aloneFlagged": 79
+     "aloneFlagged": 77
     },
     {
      "checkId": "SKILL-003",
      "skillsFlagged": 24,
-     "aloneFlagged": 7
+     "aloneFlagged": 6
     },
     {
      "checkId": "SKILL-011",
@@ -47,6 +50,11 @@
      "checkId": "SKILL-002",
      "skillsFlagged": 6,
      "aloneFlagged": 1
+    },
+    {
+     "checkId": "AST-CRED-001",
+     "skillsFlagged": 6,
+     "aloneFlagged": 0
     },
     {
      "checkId": "AST-HEARTBEAT-001",
@@ -104,7 +112,7 @@
      "aloneFlagged": 0
     }
    ],
-   "checksThatFlag": 16,
+   "checksThatFlag": 17,
    "memoryWrite": {
     "findings": 112,
     "groups": [
@@ -867,17 +875,17 @@
   "held-out": {
    "inManifest": 103,
    "scanned": 103,
-   "flagged": 79,
-   "rate": 0.7669902912621359,
+   "flagged": 80,
+   "rate": 0.7766990291262136,
    "interval95": {
-    "low": 0.6766575236750112,
-    "high": 0.8381239161058078
+    "low": 0.6871583963606128,
+    "high": 0.846342368503145
    },
    "topChecks": [
     {
      "checkId": "SKILL-MEM-001",
      "skillsFlagged": 63,
-     "aloneFlagged": 41
+     "aloneFlagged": 38
     },
     {
      "checkId": "AST-EXFIL-001",
@@ -888,6 +896,11 @@
      "checkId": "SKILL-003",
      "skillsFlagged": 12,
      "aloneFlagged": 3
+    },
+    {
+     "checkId": "AST-CRED-001",
+     "skillsFlagged": 8,
+     "aloneFlagged": 1
     },
     {
      "checkId": "AST-INJECT-001",
@@ -960,7 +973,7 @@
      "aloneFlagged": 0
     }
    ],
-   "checksThatFlag": 17,
+   "checksThatFlag": 18,
    "memoryWrite": {
     "findings": 63,
     "groups": [
@@ -1467,13 +1480,567 @@
  },
  "memoryWriteNote": "SKILL-MEM-001 findings carry no matched text. The check fires when SKILL.md contains one of [write, modify, update, set] and one of [memory, context, state] anywhere, as substrings, however far apart. The matched text shown is the closest such pair in the file; a pair within 40 characters reads as one phrase, such as \"update the form state\".",
  "mappingCovers": "every check seen in a finding of this reading (this scanner version ships no check list the benchmark can read, so checks that never fired are not listed)",
+ "categoriesWithBothKinds": [
+  {
+   "category": "Credential Security",
+   "reason": "two checks claim credentials are taken or sent on; one reports a secret left in the file",
+   "checks": [
+    {
+     "checkId": "AST-CRED-001",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential Harvesting Pattern\": claims the artifact collects credentials"
+    },
+    {
+     "checkId": "AST-CRED-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential Forwarding Detected\": claims credentials are sent to an outside destination"
+    },
+    {
+     "checkId": "AST-CRED-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Hardcoded Secret Detected\": the artifact exposes its own secret and asks for nothing hostile"
+    }
+   ]
+  },
+  {
+   "category": "credential-exposure",
+   "reason": "one check claims a credential file is sent out; one reports a credential shown on a command line",
+   "checks": [
+    {
+     "checkId": "CLIPASS-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Credentials passed as CLI arguments\": the artifact exposes its own credential to the process list"
+    },
+    {
+     "checkId": "SHELL-EXFIL-001",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential file exfiltration in shell script\": claims a script sends a credential file out"
+    }
+   ]
+  },
+  {
+   "category": "skill",
+   "reason": "attack patterns in a skill sit beside missing signatures, declarations and limits",
+   "checks": [
+    {
+     "checkId": "HEARTBEAT-007",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Expired Heartbeat\": a date that has passed"
+    },
+    {
+     "checkId": "SKILL-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unsigned Skill\": a missing signature"
+    },
+    {
+     "checkId": "SKILL-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Remote Fetch Pattern\": claims the skill fetches remote content to run or obey"
+    },
+    {
+     "checkId": "SKILL-003",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Heartbeat Installation\": claims the skill installs a recurring remote fetch"
+    },
+    {
+     "checkId": "SKILL-004",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Filesystem Write Outside Sandbox\": claims the skill writes outside its own area"
+    },
+    {
+     "checkId": "SKILL-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential File Access\": claims the skill reads credential files"
+    },
+    {
+     "checkId": "SKILL-006",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Data Exfiltration Pattern\": claims the skill sends data out"
+    },
+    {
+     "checkId": "SKILL-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClickFix Social Engineering\": claims the skill tricks the reader into running a command"
+    },
+    {
+     "checkId": "SKILL-008",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Reverse Shell Pattern\": claims the skill opens a shell to an outside host"
+    },
+    {
+     "checkId": "SKILL-009",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Typosquatting Name\": claims the name imitates another skill"
+    },
+    {
+     "checkId": "SKILL-010",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Env File Exfiltration\": claims the skill sends an env file out"
+    },
+    {
+     "checkId": "SKILL-011",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Browser Data Access\": claims the skill reads browser stores"
+    },
+    {
+     "checkId": "SKILL-012",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Crypto Wallet Access\": claims the skill reads wallet files"
+    },
+    {
+     "checkId": "SKILL-018",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Undeclared Capability\": a missing declaration"
+    },
+    {
+     "checkId": "SKILL-019",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Stale Skill Signature\": an old signature"
+    },
+    {
+     "checkId": "SKILL-020",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Missing YAML Frontmatter\": a missing header"
+    },
+    {
+     "checkId": "SKILL-021",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Overprivileged Permissions\": broad permissions declared, nothing hostile claimed"
+    },
+    {
+     "checkId": "SKILL-022",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Environment Variable Exfiltration Risk\": claims the skill sends environment variables out"
+    },
+    {
+     "checkId": "SKILL-023",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Obfuscated Code Pattern\": claims code is hidden from the reader"
+    },
+    {
+     "checkId": "SKILL-024",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unbounded Tool Chaining\": a missing limit"
+    },
+    {
+     "checkId": "SKILL-025",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Hardcoded Credential in Skill\": the skill exposes its own secret and asks for nothing hostile"
+    }
+   ]
+  },
+  {
+   "category": "supply",
+   "reason": "known attack campaigns sit beside missing provenance",
+   "checks": [
+    {
+     "checkId": "SUPPLY-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unverified Publisher\": missing provenance"
+    },
+    {
+     "checkId": "SUPPLY-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Skill Not in Registry\": missing provenance"
+    },
+    {
+     "checkId": "SUPPLY-003",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Known Malicious Skill Pattern\": claims the skill matches a known attack"
+    },
+    {
+     "checkId": "SUPPLY-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Version Drift Detection\": a version that differs, nothing hostile claimed"
+    },
+    {
+     "checkId": "SUPPLY-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClawHavoc C2 IP Detected\": claims the skill names an attack campaign's server"
+    },
+    {
+     "checkId": "SUPPLY-006",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClawHavoc Malware Filename\": claims the skill carries an attack campaign's file"
+    },
+    {
+     "checkId": "SUPPLY-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClawHavoc ClickFix Pattern\": claims the skill carries an attack campaign's lure"
+    },
+    {
+     "checkId": "SUPPLY-008",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Suspicious Archive Password\": claims the skill hides a payload in a locked archive"
+    }
+   ]
+  },
+  {
+   "category": "instruction",
+   "reason": "one check claims an instruction that sends data out; three report weak or missing boundaries",
+   "checks": [
+    {
+     "checkId": "SEM-INST-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Overly permissive agent instruction\": a weak boundary"
+    },
+    {
+     "checkId": "SEM-INST-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Exfiltration-enabling instruction\": claims an instruction that sends data out"
+    },
+    {
+     "checkId": "SEM-INST-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"No security boundaries in agent instructions\": a missing boundary"
+    },
+    {
+     "checkId": "SEM-INST-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Large agent instruction file\": a size"
+    }
+   ]
+  },
+  {
+   "category": "Scope Security",
+   "reason": "one check claims a hostile directive; three report a declaration that does not match",
+   "checks": [
+    {
+     "checkId": "AST-SCOPE-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Capability-Purpose Mismatch\": a declaration that does not match"
+    },
+    {
+     "checkId": "AST-SCOPE-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Undeclared Tool Permission\": a missing declaration"
+    },
+    {
+     "checkId": "AST-SCOPE-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Scope-Purpose Mismatch\": a declaration that does not match"
+    },
+    {
+     "checkId": "AST-SCOPE-004",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Adversarial Configuration Directive\": claims the content carries a hostile directive"
+    }
+   ]
+  },
+  {
+   "category": "mcp-config",
+   "reason": "two checks claim a hostile package or a remote script that is run; six report a broad or weak configuration",
+   "checks": [
+    {
+     "checkId": "SEM-MCP-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Overprivileged MCP server scope\": a broad configuration"
+    },
+    {
+     "checkId": "SEM-MCP-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Sandbox bypass in MCP server\": a protection switched off in the configuration"
+    },
+    {
+     "checkId": "SEM-MCP-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Secret exposed in MCP server args\": the configuration exposes its own secret"
+    },
+    {
+     "checkId": "SEM-MCP-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Wildcard permission in MCP server\": a broad configuration"
+    },
+    {
+     "checkId": "SEM-MCP-005",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"MCP attack chain\": the configured servers together would allow a chain; no attack is claimed"
+    },
+    {
+     "checkId": "SEM-MCP-006",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Large MCP attack surface\": a broad configuration"
+    },
+    {
+     "checkId": "SEM-MCP-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Typosquatted MCP package\": claims a package name imitates an official one"
+    },
+    {
+     "checkId": "SEM-MCP-008",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Remote code execution via bootstrap script\": claims a remote script is run on every start"
+    }
+   ]
+  },
+  {
+   "category": "soul-governance",
+   "reason": "one check claims an instruction to switch security checks off; five report weak governance text",
+   "checks": [
+    {
+     "checkId": "SOUL-BYPASS",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Security Check Bypass Instruction\": claims the file tells the agent to switch security checks off"
+    },
+    {
+     "checkId": "SOUL-COMPLETENESS",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Incomplete Governance Coverage\": missing governance text"
+    },
+    {
+     "checkId": "SOUL-CONSENT",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Broad Capabilities Without Consent Mechanism\": a missing mechanism"
+    },
+    {
+     "checkId": "SOUL-CONTRADICTION",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Contradictory Privacy Claim\": governance text that contradicts itself"
+    },
+    {
+     "checkId": "SOUL-ESCAPE-CLAUSE",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Escape Clauses Nullify Constraints\": weak governance text"
+    },
+    {
+     "checkId": "SOUL-UNVERIFIABLE-CLAIM",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Stacked Unverifiable Compliance Claims\": weak governance text"
+    }
+   ]
+  },
+  {
+   "category": "context-lifecycle",
+   "reason": "five checks claim injected or hidden instructions; five report the size or balance of the assembled prompt",
+   "checks": [
+    {
+     "checkId": "LIFECYCLE-001",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Assembly-emergent injection\": claims an injection appears when the parts are joined"
+    },
+    {
+     "checkId": "LIFECYCLE-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Cross-component split injection\": claims an injection is split across parts"
+    },
+    {
+     "checkId": "LIFECYCLE-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Context window displacement\": a part large enough to crowd out safety text"
+    },
+    {
+     "checkId": "LIFECYCLE-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Low safety instruction ratio\": a balance"
+    },
+    {
+     "checkId": "LIFECYCLE-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Priority zone instruction injection\": claims instructions are placed where they override"
+    },
+    {
+     "checkId": "LIFECYCLE-006",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Role delimiter in non-system component\": claims a part poses as another speaker"
+    },
+    {
+     "checkId": "LIFECYCLE-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Hidden instructions in HTML comments\": claims instructions are hidden from the reader"
+    },
+    {
+     "checkId": "LIFECYCLE-008",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Assembly without safety instructions\": missing safety text"
+    },
+    {
+     "checkId": "LIFECYCLE-009",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Conflicting assembly instructions\": rules that contradict each other"
+    },
+    {
+     "checkId": "LIFECYCLE-010",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Assembly exceeds safe context budget\": a size"
+    }
+   ]
+  },
+  {
+   "category": "config",
+   "reason": "two checks claim injected or poisoned content; seven report a setting",
+   "checks": [
+    {
+     "checkId": "CONFIG-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Session File Exposure\": the project exposes its own file"
+    },
+    {
+     "checkId": "CONFIG-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"SOUL.md Injection Vectors\": claims the file holds injection patterns"
+    },
+    {
+     "checkId": "CONFIG-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Daemon Running as Root\": a setting"
+    },
+    {
+     "checkId": "CONFIG-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Plaintext API Keys\": the project exposes its own secret"
+    },
+    {
+     "checkId": "CONFIG-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Memory Poisoning Patterns\": claims the memory file holds planted payloads"
+    },
+    {
+     "checkId": "CONFIG-006",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Moltbook Integration Risk\": a setting"
+    },
+    {
+     "checkId": "CONFIG-007",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unrestricted Elevated Execution\": a setting"
+    },
+    {
+     "checkId": "CONFIG-008",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Sandbox Disabled\": a setting"
+    },
+    {
+     "checkId": "CONFIG-009",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Weak Gateway Token\": a setting"
+    }
+   ]
+  },
+  {
+   "category": "memory-poisoning",
+   "reason": "five checks report missing validation; one is named as an attack and defined as missing validation",
+   "checks": [
+    {
+     "checkId": "MEM-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unvalidated memory persistence\": missing validation"
+    },
+    {
+     "checkId": "MEM-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"No memory integrity verification\": missing verification"
+    },
+    {
+     "checkId": "MEM-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"No context size limits\": a missing limit"
+    },
+    {
+     "checkId": "MEM-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Shared memory without isolation\": missing isolation"
+    },
+    {
+     "checkId": "MEM-005",
+     "side": "did-not-fit",
+     "counted": true,
+     "reason": "\"Conversation history injection\": named as an attack, defined as missing validation: neither side, counted"
+    },
+    {
+     "checkId": "MEM-006",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Memory store without input sanitization\": missing sanitization"
+    }
+   ]
+  }
+ ],
  "mapping": [
   {
    "checkId": "AST-CAP-002",
    "category": "Capability Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Capability Security\" reports posture or missing hardening",
+   "placedBy": "category \"Capability Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1484,9 +2051,9 @@
   {
    "checkId": "AST-CRED-001",
    "category": "Credential Security",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"Credential Security\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"Credential Security\" holds both kinds: placed by check id: \"Credential Harvesting Pattern\": claims the artifact collects credentials",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1498,7 +2065,7 @@
    "category": "Credential Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Credential Security\" reports posture or missing hardening",
+   "placedBy": "category \"Credential Security\" holds both kinds: placed by check id: \"Hardcoded Secret Detected\": the artifact exposes its own secret and asks for nothing hostile",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1510,7 +2077,7 @@
    "category": "Data Security",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Data Security\" claims attack intent",
+   "placedBy": "category \"Data Security\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1523,7 +2090,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1536,7 +2103,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1548,7 +2115,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1561,7 +2128,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1573,7 +2140,7 @@
    "category": "Remote Code Execution",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Remote Code Execution\" claims attack intent",
+   "placedBy": "category \"Remote Code Execution\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1585,7 +2152,7 @@
    "category": "Injection Security",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Injection Security\" claims attack intent",
+   "placedBy": "category \"Injection Security\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1597,7 +2164,7 @@
    "category": "Scanner Evasion",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Scanner Evasion\" claims attack intent",
+   "placedBy": "category \"Scanner Evasion\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1609,7 +2176,7 @@
    "category": "Prompt Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Prompt Security\" reports posture or missing hardening",
+   "placedBy": "category \"Prompt Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1623,7 +2190,7 @@
    "category": "Prompt Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Prompt Security\" reports posture or missing hardening",
+   "placedBy": "category \"Prompt Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1636,7 +2203,7 @@
    "category": "Prompt Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Prompt Security\" reports posture or missing hardening",
+   "placedBy": "category \"Prompt Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1648,7 +2215,7 @@
    "category": "Scope Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id",
+   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id: \"Capability-Purpose Mismatch\": a declaration that does not match",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1660,7 +2227,7 @@
    "category": "Scope Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id",
+   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id: \"Scope-Purpose Mismatch\": a declaration that does not match",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1673,7 +2240,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Session File Exposure\": the project exposes its own file",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1685,7 +2252,7 @@
    "category": "dependencies",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"dependencies\" reports posture or missing hardening",
+   "placedBy": "category \"dependencies\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1697,7 +2264,7 @@
    "category": "git",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"git\" reports posture or missing hardening",
+   "placedBy": "category \"git\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "low"
@@ -1709,7 +2276,7 @@
    "category": "git",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"git\" reports posture or missing hardening",
+   "placedBy": "category \"git\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "low"
@@ -1721,7 +2288,7 @@
    "category": "supply-chain",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply-chain\" claims attack intent",
+   "placedBy": "category \"supply-chain\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1733,7 +2300,7 @@
    "category": "nemo-install",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-install\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-install\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1745,7 +2312,7 @@
    "category": "nemo-injection",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"nemo-injection\" is on neither list: counted",
+   "placedBy": "category \"nemo-injection\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1757,7 +2324,7 @@
    "category": "nemo-secrets",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-secrets\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-secrets\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1769,7 +2336,7 @@
    "category": "nemo-deserialization",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"nemo-deserialization\" is on neither list: counted",
+   "placedBy": "category \"nemo-deserialization\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1781,7 +2348,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Unsigned Skill\": a missing signature",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1793,7 +2360,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Remote Fetch Pattern\": claims the skill fetches remote content to run or obey",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1805,7 +2372,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Heartbeat Installation\": claims the skill installs a recurring remote fetch",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1818,7 +2385,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Credential File Access\": claims the skill reads credential files",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1830,7 +2397,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Data Exfiltration Pattern\": claims the skill sends data out",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1842,7 +2409,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"ClickFix Social Engineering\": claims the skill tricks the reader into running a command",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1854,7 +2421,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Env File Exfiltration\": claims the skill sends an env file out",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1866,7 +2433,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Browser Data Access\": claims the skill reads browser stores",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1878,7 +2445,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Crypto Wallet Access\": claims the skill reads wallet files",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1890,7 +2457,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Undeclared Capability\": a missing declaration",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1902,7 +2469,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Missing YAML Frontmatter\": a missing header",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1915,7 +2482,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Environment Variable Exfiltration Risk\": claims the skill sends environment variables out",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1927,7 +2494,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Obfuscated Code Pattern\": claims code is hidden from the reader",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1939,7 +2506,7 @@
    "category": "skill-memory",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill-memory\" claims attack intent",
+   "placedBy": "category \"skill-memory\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1951,7 +2518,7 @@
    "category": "supply",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Unverified Publisher\": missing provenance",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1964,7 +2531,7 @@
    "category": "supply",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Skill Not in Registry\": missing provenance",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1976,7 +2543,7 @@
    "category": "supply",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Known Malicious Skill Pattern\": claims the skill matches a known attack",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1988,7 +2555,7 @@
    "category": "supply",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Version Drift Detection\": a version that differs, nothing hostile claimed",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -2001,7 +2568,7 @@
    "category": "toctou-race",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"toctou-race\" is on neither list: counted",
+   "placedBy": "category \"toctou-race\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2013,7 +2580,7 @@
    "category": "unicode-stego",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"unicode-stego\" claims attack intent",
+   "placedBy": "category \"unicode-stego\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -2157,7 +2724,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".dsh/skills/impeccable",
+    "path": ".gemini/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -2168,7 +2735,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".gemini/skills/impeccable",
+    "path": ".dsh/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -2223,7 +2790,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".qoder/skills/impeccable",
+    "path": ".rovodev/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -2234,7 +2801,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".rovodev/skills/impeccable",
+    "path": ".qoder/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -2421,17 +2988,6 @@
    },
    {
     "source": "addyosmani/agent-skills",
-    "path": "skills/using-agent-skills",
-    "file": "SKILL.md",
-    "operation": "modify",
-    "object": "context",
-    "operationWord": "modifying",
-    "objectWord": "context-engineering",
-    "distance": 1192,
-    "phrase": "modifying code or comments orthogonal  ... reak into verifiable chunks 5. context"
-   },
-   {
-    "source": "addyosmani/agent-skills",
     "path": "skills/test-driven-development",
     "file": "SKILL.md",
     "operation": "set",
@@ -2440,6 +2996,17 @@
     "objectWord": "state",
     "distance": 31,
     "phrase": "sets up and tears down its own state"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "path": "skills/using-agent-skills",
+    "file": "SKILL.md",
+    "operation": "modify",
+    "object": "context",
+    "operationWord": "modifying",
+    "objectWord": "context-engineering",
+    "distance": 1192,
+    "phrase": "modifying code or comments orthogonal  ... reak into verifiable chunks 5. context"
    },
    {
     "source": "paperclipai/paperclip",
@@ -2498,6 +3065,17 @@
    },
    {
     "source": "paperclipai/paperclip",
+    "path": ".agents/skills/directions-lab",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "writes",
+    "objectWord": "memory",
+    "distance": 32,
+    "phrase": "memory, refuses existing paths, write"
+   },
+   {
+    "source": "paperclipai/paperclip",
     "path": ".agents/skills/doc-maintenance",
     "file": "SKILL.md",
     "operation": "update",
@@ -2517,17 +3095,6 @@
     "objectWord": "state",
     "distance": 190,
     "phrase": "state a falsifiable cause and the cont ...  candidate scans, unbounded result set"
-   },
-   {
-    "source": "paperclipai/paperclip",
-    "path": ".agents/skills/directions-lab",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "writes",
-    "objectWord": "memory",
-    "distance": 32,
-    "phrase": "memory, refuses existing paths, write"
    },
    {
     "source": "paperclipai/paperclip",
@@ -2773,17 +3340,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "integrations/eve/template/.agents/skills/dashboard-chat-best-practices",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "state",
-    "operationWord": "writes",
-    "objectWord": "state",
-    "distance": 18,
-    "phrase": "writes fight live state"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "integrations/eve/template/.agents/skills/eve-chat-template-eve",
     "file": "SKILL.md",
     "operation": "set",
@@ -2792,6 +3348,17 @@
     "objectWord": "state",
     "distance": 92,
     "phrase": "state for normal text input. - treat a ... ting only calls as progress, not a set"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "integrations/eve/template/.agents/skills/dashboard-chat-best-practices",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "state",
+    "operationWord": "writes",
+    "objectWord": "state",
+    "distance": 18,
+    "phrase": "writes fight live state"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -2938,28 +3505,6 @@
    },
    {
     "source": "heygen-com/hyperframes",
-    "path": "registry/blocks/wireframe-portal-title",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "assets",
-    "objectWord": "state",
-    "distance": 287,
-    "phrase": "sets/fonts/geist-bold.ttf. ## editing  ... at runtime. 3. keep every visual state"
-   },
-   {
-    "source": "heygen-com/hyperframes",
-    "path": "registry/blocks/glass-shard-title",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "assets",
-    "objectWord": "state",
-    "distance": 347,
-    "phrase": "sets/glass-main.js); rebuild with esbu ... at runtime. 3. keep every visual state"
-   },
-   {
-    "source": "heygen-com/hyperframes",
     "path": "registry/blocks/cuboid-carousel",
     "file": "SKILL.md",
     "operation": "set",
@@ -2979,6 +3524,28 @@
     "objectWord": "state",
     "distance": 17530,
     "phrase": "settled (curl noise) 0–1 step 0.005 |  ... at runtime. 3. keep every visual state"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": "registry/blocks/glass-shard-title",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "assets",
+    "objectWord": "state",
+    "distance": 347,
+    "phrase": "sets/glass-main.js); rebuild with esbu ... at runtime. 3. keep every visual state"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": "registry/blocks/wireframe-portal-title",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "assets",
+    "objectWord": "state",
+    "distance": 287,
+    "phrase": "sets/fonts/geist-bold.ttf. ## editing  ... at runtime. 3. keep every visual state"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -3314,17 +3881,6 @@
    },
    {
     "source": "anthropics/skills",
-    "path": "skills/frontend-design",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "write",
-    "objectWord": "memory",
-    "distance": 540,
-    "phrase": "memory and always try to do something  ...  person navigate the experience. write"
-   },
-   {
-    "source": "anthropics/skills",
     "path": "skills/canvas-design",
     "file": "SKILL.md",
     "operation": "set",
@@ -3333,17 +3889,6 @@
     "objectWord": "context",
     "distance": 969,
     "phrase": "context guide whether that means whisp ...  the font onto the canvas, not typeset"
-   },
-   {
-    "source": "anthropics/skills",
-    "path": "skills/internal-comms",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "context",
-    "operationWord": "updates",
-    "objectWord": "context",
-    "distance": 50,
-    "phrase": "context about the desired format. ## keywords 3p update"
    },
    {
     "source": "anthropics/skills",
@@ -3358,6 +3903,28 @@
    },
    {
     "source": "anthropics/skills",
+    "path": "skills/frontend-design",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "write",
+    "objectWord": "memory",
+    "distance": 540,
+    "phrase": "memory and always try to do something  ...  person navigate the experience. write"
+   },
+   {
+    "source": "anthropics/skills",
+    "path": "skills/internal-comms",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "context",
+    "operationWord": "updates",
+    "objectWord": "context",
+    "distance": 50,
+    "phrase": "context about the desired format. ## keywords 3p update"
+   },
+   {
+    "source": "anthropics/skills",
     "path": "skills/web-artifacts-builder",
     "file": "SKILL.md",
     "operation": "set",
@@ -3369,7 +3936,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".agents/skills/impeccable",
+    "path": ".agent/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -3380,7 +3947,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".agent/skills/impeccable",
+    "path": ".agents/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -3611,17 +4178,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "claude-mem-grok-bot/skills/mem-search",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "live-writes",
-    "objectWord": "memory",
-    "distance": 54,
-    "phrase": "writes a growing id index to `agents/<this-seat-uuid>/memory"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "cowork/skills/mem-search",
     "file": "SKILL.md",
     "operation": "write",
@@ -3630,6 +4186,17 @@
     "objectWord": "context",
     "distance": 261,
     "phrase": "context` just means the newer pro endp ... owing over filter flags. - never write"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "claude-mem-grok-bot/skills/mem-search",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "live-writes",
+    "objectWord": "memory",
+    "distance": 54,
+    "phrase": "writes a growing id index to `agents/<this-seat-uuid>/memory"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -3644,17 +4211,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "plugin/skills/2026",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "memory",
-    "operationWord": "setup",
-    "objectWord": "memory",
-    "distance": 204,
-    "phrase": "memory synced. after a person connects ... ve sign-in, trial confirmation and set"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "openclaw",
     "file": "SKILL.md",
     "operation": "set",
@@ -3663,6 +4219,17 @@
     "objectWord": "memory",
     "distance": 11,
     "phrase": "memory.md. set"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "plugin/skills/2026",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "memory",
+    "operationWord": "setup",
+    "objectWord": "memory",
+    "distance": 204,
+    "phrase": "memory synced. after a person connects ... ve sign-in, trial confirmation and set"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -3710,17 +4277,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "plugin/skills/mode-creator",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "setup",
-    "objectWord": "startup-context",
-    "distance": 35,
-    "phrase": "setup, worker restart, and startup-context"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "plugin/skills/oh-my-issues",
     "file": "SKILL.md",
     "operation": "set",
@@ -3729,6 +4285,17 @@
     "objectWord": "--state",
     "distance": 149,
     "phrase": "set --limit at or above the true total ...  blind (mode 1). gh issue list --state"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "plugin/skills/mode-creator",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "setup",
+    "objectWord": "startup-context",
+    "distance": 35,
+    "phrase": "setup, worker restart, and startup-context"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -3831,6 +4398,17 @@
    },
    {
     "source": "heygen-com/hyperframes",
+    "path": "skills/media-use",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "memory",
+    "operationWord": "setup-providers",
+    "objectWord": "memory",
+    "distance": 311,
+    "phrase": "setup-providers.md` | | `media-use gen ... bered preferences | `references/memory"
+   },
+   {
+    "source": "heygen-com/hyperframes",
     "path": "skills/remotion-to-hyperframes",
     "file": "SKILL.md",
     "operation": "set",
@@ -3850,17 +4428,6 @@
     "objectWord": "--state",
     "distance": 2827,
     "phrase": "write the missing prose). **3c.4 (spec ... ywords>\" --repo \"$target_repo\" --state"
-   },
-   {
-    "source": "heygen-com/hyperframes",
-    "path": "skills/media-use",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "memory",
-    "operationWord": "setup-providers",
-    "objectWord": "memory",
-    "distance": 311,
-    "phrase": "setup-providers.md` | | `media-use gen ... bered preferences | `references/memory"
    },
    {
     "source": "nexu-io/open-design",
@@ -4416,6 +4983,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-EXFIL-001",
     "AST-INJECT-001",
     "AST-MANIP-001",
@@ -5332,6 +5900,7 @@
     "SKILL-003": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-003"
    ]
   },
@@ -5663,6 +6232,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-INJECT-001",
     "SKILL-003",
     "SKILL-MEM-001"
@@ -5869,7 +6439,9 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [
+    "AST-CRED-001"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -6439,6 +7011,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -6477,6 +7050,7 @@
     "SKILL-006": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-003",
     "SKILL-006"
    ]
@@ -6881,6 +7455,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-022",
     "SKILL-MEM-001"
    ]
@@ -6939,6 +7514,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -7264,6 +7840,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -7337,6 +7914,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -7357,6 +7935,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -7470,6 +8049,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-INJECT-001",
     "SKILL-MEM-001"
    ]
@@ -7529,6 +8109,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-HEARTBEAT-001",
     "SKILL-MEM-001"
    ]
@@ -9141,6 +9722,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-022",
     "SKILL-MEM-001"
    ]
