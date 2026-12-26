@@ -30,7 +30,7 @@ const STEGO_RANGES: Array<[number, number]> = [
   [0x202A, 0x202E],   // Bidi overrides (LRE, RLE, PDF, LRO, RLO)
   [0x2066, 0x2069],   // Bidi isolates (LRI, RLI, FSI, PDI)
   [0xFE00, 0xFE0F],   // Variation selectors
-  [0xE0000, 0xE01EF], // Tag characters
+  [0xE0000, 0xE01EF], // Plane 14: Tags block, unassigned U+E0080-E00FF, Variation Selectors Supplement
 ];
 
 // Cyrillic characters commonly used as Latin homoglyphs
@@ -537,21 +537,22 @@ export function analyzeSteganography(
     }
   }
 
-  // ── Tag Characters (almost always malicious) ──
+  // ── Plane-14 invisibles, U+E0000-E01EF: the Tags block, the unassigned
+  //    U+E0080-E00FF and the Variation Selectors Supplement ──
   if (tagChars.length > 0) {
     findings.push({
       checkId: 'UNICODE-STEGO-004',
-      name: 'Tag Character Encoding',
-      description: `Found ${tagChars.length} tag character(s)`,
+      name: 'Invisible Plane-14 Characters Detected',
+      description: `Found ${tagChars.length} Unicode Tags block, Variation Selectors Supplement or unassigned plane-14 character(s) (U+E0000-U+E01EF)`,
       category: 'unicode-stego',
       severity: 'critical',
       passed: false,
-      message: `${tagChars.length} Unicode tag characters detected - these encode hidden ASCII data`,
+      message: `${tagChars.length} invisible plane-14 character(s) detected (Unicode Tags block, Variation Selectors Supplement or unassigned code points, U+E0000-U+E01EF) - these have no visible rendering and can be used to hide data`,
       fixable: false,
       file: ast.artifactPath,
       attackClass: 'UNICODE-STEGO',
       confidence: 0.95,
-      evidence: `Tag chars at lines: ${tagChars.slice(0, 5).map(c => `L${c.line}`).join(', ')}`,
+      evidence: `Plane-14 characters at lines: ${tagChars.slice(0, 5).map(c => `L${c.line}`).join(', ')}`,
     });
   }
 
