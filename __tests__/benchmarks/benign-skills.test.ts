@@ -16,12 +16,13 @@
  * A reading is not committed: the command writes under the ignored .cache/,
  * and neither the benchmark's folder nor its README holds one.
  */
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, beforeAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { tempDir, removeTempDirs } from '../helpers/temp-dir';
+import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { gitFreeEnv } from '../helpers/throwaway-repo';
 import { TOKEN_SHAPE_PATTERN_SOURCE } from '../helpers/token-shape-guard';
 import {
@@ -87,6 +88,9 @@ function keptRows(o: Outcomes): any[] {
 
 const ofSplit = (rows: any[], split: string) => rows.filter((r) => r.split === split);
 
+// This file names dist/cli.js, as the place of a stand-in in a folder of its
+// own; every suite that names it asserts that a build that is present is fresh.
+beforeAll(assertDistFreshIfPresent);
 afterAll(() => removeTempDirs());
 
 describe('manifest reader', () => {
@@ -406,14 +410,20 @@ function writeMadeUpReadings(dir: string): void {
 
 describe('the results files', () => {
   // Each reading is <version>.json with its per-skill rows beside it in <version>.skills.json: read as one document.
-  const dir = path.join(tempDir('bench-benign-results-'), 'results');
-  writeMadeUpReadings(dir);
-  const resultFiles = fs.readdirSync(dir).filter((n) => n.endsWith('.json') && !n.endsWith('.skills.json')).sort();
-  const results = resultFiles.map((n) => {
-    const doc = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
-    const rows = JSON.parse(fs.readFileSync(path.join(dir, doc.skillsFile), 'utf8'));
-    const md = fs.readFileSync(path.join(dir, n.replace(/\.json$/, '.md')), 'utf8');
-    return { file: n, doc, rows, md, skills: rows.skills as any[] };
+  // They are written before the first test, not while the file is collected: collecting leaves no folder behind.
+  let dir: string;
+  let resultFiles: string[];
+  let results: Array<{ file: string; doc: any; rows: any; md: string; skills: any[] }>;
+  beforeAll(() => {
+    dir = path.join(tempDir('bench-benign-results-'), 'results');
+    writeMadeUpReadings(dir);
+    resultFiles = fs.readdirSync(dir).filter((n) => n.endsWith('.json') && !n.endsWith('.skills.json')).sort();
+    results = resultFiles.map((n) => {
+      const doc = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+      const rows = JSON.parse(fs.readFileSync(path.join(dir, doc.skillsFile), 'utf8'));
+      const md = fs.readFileSync(path.join(dir, n.replace(/\.json$/, '.md')), 'utf8');
+      return { file: n, doc, rows, md, skills: rows.skills as any[] };
+    });
   });
   const readme = fs.readFileSync(path.join(BENCH, 'README.md'), 'utf8');
 
