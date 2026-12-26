@@ -13139,6 +13139,7 @@ program
   .option('--json', 'Output as JSON (default)')
   .action(async (options: { directory?: string }) => {
     const { getAttackClass, getCanonicalClass, getTaxonomyMap, getCheckSeverity, getDeclaredCheckIdExclusions, getCountedCheckIds, getNotCountedCheckIds } = require('./hardening/taxonomy');
+    const { getRetiredCheckIds } = require('./hardening/retired-check-ids');
 
     // Build static registry from taxonomy map (covers all known checks)
     const taxMap = getTaxonomyMap();
@@ -13219,6 +13220,11 @@ program
       // reason. They map an attack family but are not checks, so neither
       // `checks` nor any count above includes them.
       notCounted: getNotCountedCheckIds(),
+      // Ids a published release carried that the inventory no longer holds,
+      // each with the release that removed it and the ids that stand in for
+      // it. A retired id is not in `checks` and is never given to another
+      // check.
+      retired: getRetiredCheckIds(),
       // The severity column is the inventory
       // default. Semantic (AST-*) and structural (SEM-*) checks assign severity per finding
       // at analysis time; the fixed-severity sites are pinned via
