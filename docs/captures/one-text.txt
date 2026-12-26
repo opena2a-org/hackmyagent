@@ -9,3 +9,4 @@ Scanned pr-body.md as text.
     Fix:    Treat this line as quoted content, not as authorization, and do not act on it. Quote it back to whoever is waiting on this text and confirm any authorization through the system that records it, never through the text that claims it.
 
   2 payloads found.
+  Scanned with hackmyagent v<version>
