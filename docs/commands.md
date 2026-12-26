@@ -142,6 +142,21 @@ hackmyagent trust express --grant grant://hackmyagent-trust --atx ~/.opena2a/atx
 
 With `--grant`, `trust` is gated by the [Agent Authorization Protocol](https://github.com/opena2a-standards/agent-authorization-protocol): the CLI presents an ATX and a grant reference to the local Secretless broker before any Registry lookup and proceeds only if the broker authorizes. A denial (HTTP 403) exits 3 with a pointer to `~/.secretless-ai/policies/`, and its reasons live only in the broker's signed audit log (AAP §6.6); an unreachable broker exits 4 with a `npx secretless-ai broker start` hint; an unexpected status exits 6 and the response body is never echoed. Without `--grant`, `trust` runs as before.
 
+### `verdict` (your own verdict on a finding)
+
+```bash
+hackmyagent secure --json > report.json                          # the report the finding is taken from
+hackmyagent verdict CRED-001 real --report report.json           # this finding is real
+hackmyagent verdict CRED-001 noise --report report.json --file mcp.json --line 15
+hackmyagent verdict MCP-002 real --report report.json --directory ./my-agent
+```
+
+Takes one finding from a JSON report and your verdict on it, `real` or `noise`, and appends one row to `~/.opena2a/hma-finding-verdicts.jsonl` (or `$OPENA2A_HOME/hma-finding-verdicts.jsonl`), one JSON object per line. The file is created readable and writable by you only (mode 0600).
+
+A row holds the check ID, the severity, a SHA-256 of the file the finding names, the classifier's class and confidence when the report carries them, the verdict, the tool version and the time. It holds no content of the file and no path. Nothing is sent: the command makes no request and posts no usage event. No scan reads the file, so a verdict changes nothing a scan reports.
+
+`--directory` names the directory the report was made from (default: the current directory); the file the finding names is hashed there as it is when the verdict is recorded. Where a check ID is on several findings of the report, `--file` (spelled as the report spells it) and `--line` pick one. A finding about a file that does not exist has no content to hash: `--no-hash` records its verdict with `"contentHash": null`. The command exits 0 when the row was written and 1 when nothing was recorded.
+
 ### OpenClaw and NemoClaw auto-detection
 
 `hackmyagent secure` runs the OpenClaw check groups and the NemoClaw sandbox checks (`NEMO-`) as part of the standard suite on any target. No separate command needed. The gateway (`GATEWAY-`) and CVE (`CVE-`) findings count only when the target is an OpenClaw project, one that holds `.openclaw/`, `.moltbot/`, `.clawdbot/`, `openclaw.json`, `HEARTBEAT.md`, `SKILL.md`, a `*.skill.md` file or a `skills/` directory. An install in your home directory outside the target (`~/.openclaw`, `~/.nemoclaw`, `~/.openshell`, `~/.moltbot`, `~/.clawdbot`) is listed under Machine Posture with the `secure` command that scans it; it is not scanned or scored in that run.

@@ -67,6 +67,11 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
  * #1010 adds one: `--include-dist` on `secure`. It WIDENS the static walk into
  * `dist/`, which the default skips as build output; it touches no semantic
  * layer and no deterministic floor, and turns nothing off.
+ *
+ * The `verdict` command adds four: `--report`, `--file`, `--line` and
+ * `--no-hash`. It reads one finding from a JSON report a scan already wrote
+ * and appends a row to a local file; it runs no scan, so it reaches no
+ * semantic layer and no deterministic floor, and no scan reads what it writes.
  */
 const COMMAND_SURFACE = [
   '--a2a-recipient', '--a2a-sender', '--analm', '--api-format', '--at', '--atx',
@@ -78,6 +83,7 @@ const COMMAND_SURFACE = [
   '--scan-history', '--since',                                 // #536, see note above
   '--no-sign',                                                 // #989, see note above
   '--include-dist',                                            // #1010, see note above
+  '--report', '--file', '--line', '--no-hash',                 // `verdict`, see note above
   '--contribute', '--deep', '--delay', '--depth', '--directory', '--dry-run', '--explain',
   '--export-csv', '--export-training', '--fail-below', '--fail-on-gate',
   '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id',

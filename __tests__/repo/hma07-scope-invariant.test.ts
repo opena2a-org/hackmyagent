@@ -102,6 +102,13 @@ const TRACKED_FS_SHA256 = 'bf6566fa2dfab6877ebed88b67b0d28e518e013d2ca164d5640aa
  * Unlike a `--deep-skills` hatch, the default no longer reports the skipped
  * directory as clean: `coverage.skippedDirectories` names every `dist/` the
  * walk left out, with its file count, and the text report prints it.
+ *
+ * SCOPE DECISION, taken with the `verdict` command, on the same rule: that
+ * change adds three flags, recorded here. `verdict` reads one finding from a
+ * JSON report a scan already wrote and appends a row to a local file; it never
+ * walks a directory and no scan reads what it writes. `--file` and `--line`
+ * pick the finding in the report, and `--no-hash` records the row without a
+ * content hash. None of them is a flag of a command that scans.
  */
 const REGISTERED_LONG_FLAGS = [
   '--a2a-recipient', '--a2a-sender', '--all', '--analm', '--api-format', '--as', '--at',
@@ -109,10 +116,10 @@ const REGISTERED_LONG_FLAGS = [
   '--broker-socket', '--broker-token', '--category', '--check-id', '--ci', '--ci-publish',
   '--contribute', '--deep', '--delay', '--depth', '--directory', '--dry-run', '--explain',
   '--export-csv', '--export-training', '--fail-below', '--fail-on-gate',
-  '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id',
-  '--header', '--ignore', '--include-dist', '--intensity', '--iterations', '--json', '--level',
+  '--fail-on-vulnerable', '--file', '--fix', '--format', '--grant', '--grant-agent-id',
+  '--header', '--ignore', '--include-dist', '--intensity', '--iterations', '--json', '--level', '--line',
   '--local', '--mcp-tool', '--min-trust', '--model', '--name', '--nanomind',
-  '--no-color', '--no-contribute', '--no-machine-posture', '--no-registry',
+  '--no-color', '--no-contribute', '--no-hash', '--no-machine-posture', '--no-registry',
   '--no-scan', '--no-sign', '--offline', '--output', '--payload-file', '--ports', '--profile',
   '--publish', '--range', '--reason', '--registry-key', '--registry-report', '--registry-url',
   '--rescan', '--root', '--scan-depth', '--scan-history', '--scan-only', '--since',
