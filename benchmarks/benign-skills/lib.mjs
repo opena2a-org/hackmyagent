@@ -1,0 +1,440 @@
+// Shared, side-effect-free parts of the benign-skill benchmark: the manifest
+// reader, the sha256 check, the split, the rule that decides "flagged", the
+// "alone flags" count, the interval, and the SKILL-MEM-001 phrase grouping.
+// Node standard library only. Nothing here runs, installs or imports a fetched
+// file: fetched skills are bytes that are hashed, written and read as text.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+
+export const MANIFEST_VERSION = 1;
+export const SPLITS = ['dev', 'held-out'];
+
+/** The rule, written once. The Markdown heading and the JSON both print this string. */
+export const FLAG_RULE =
+  'A skill is flagged when at least one finding of severity high or critical fires in a check that claims attack intent ' +
+  '(the skill does or asks for something hostile). Checks that only report posture or missing hardening do not count.';
+
+export const COUNTED_SEVERITIES = new Set(['high', 'critical']);
+
+export function sha256(data) {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+// ---------------------------------------------------------------------------
+// Manifest
+// ---------------------------------------------------------------------------
+
+/** sha256 of an entry: its identity and every file's path and sha256. The split is read from it. */
+export function entrySha256(entry) {
+  const lines = [entry.source, entry.path, entry.version];
+  for (const f of [...entry.files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+    lines.push(`${f.path}\t${f.sha256}`);
+  }
+  return sha256(lines.join('\n'));
+}
+
+/** Two thirds dev, one third held-out, decided by the entry's sha256 alone. */
+export function splitOf(entrySha) {
+  return parseInt(entrySha.slice(0, 8), 16) % 3 === 0 ? 'held-out' : 'dev';
+}
+
+const SHA_RE = /^[0-9a-f]{64}$/;
+
+function safeRelative(p) {
+  if (typeof p !== 'string' || p.length === 0) return false;
+  if (p.includes('\0') || p.includes('\\')) return false;
+  if (path.posix.isAbsolute(p)) return false;
+  return p.split('/').every((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+}
+
+/**
+ * Validate a parsed manifest and return it. Throws an Error that names the
+ * first entry and field at fault. A manifest is refused, never repaired.
+ */
+export function validateManifest(m) {
+  const fail = (msg) => {
+    throw new Error(`manifest: ${msg}`);
+  };
+  if (!m || typeof m !== 'object' || Array.isArray(m)) fail('not an object');
+  if (m.manifestVersion !== MANIFEST_VERSION) fail(`manifestVersion must be ${MANIFEST_VERSION}`);
+  if (!m.rule || typeof m.rule !== 'object') fail('the selection rule is missing');
+  for (const k of ['writtenBeforeFetch', 'sources', 'ranking', 'split']) {
+    if (m.rule[k] === undefined) fail(`rule.${k} is missing`);
+  }
+  if (!Array.isArray(m.entries)) fail('entries is not an array');
+  const seen = new Set();
+  m.entries.forEach((e, i) => {
+    const at = `entry ${i} (${e && e.source}:${e && e.path})`;
+    for (const k of ['source', 'name', 'path', 'version', 'url', 'license', 'entrySha256', 'split']) {
+      if (typeof e[k] !== 'string' || e[k].length === 0) fail(`${at}: ${k} is missing`);
+    }
+    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(e.source)) fail(`${at}: source is not owner/name`);
+    if (e.path !== '.' && !safeRelative(e.path)) fail(`${at}: path is not a relative path inside the source`);
+    if (typeof e.rankingCount !== 'number' || !Number.isFinite(e.rankingCount)) fail(`${at}: rankingCount is not a number`);
+    if (!Array.isArray(e.files) || e.files.length === 0) fail(`${at}: files is empty`);
+    const paths = new Set();
+    for (const f of e.files) {
+      if (!f || !safeRelative(f.path)) fail(`${at}: a file path is not a relative path inside the skill`);
+      if (!SHA_RE.test(f.sha256 || '')) fail(`${at}: ${f.path}: sha256 is not 64 hex characters`);
+      if (paths.has(f.path)) fail(`${at}: ${f.path} is listed twice`);
+      paths.add(f.path);
+    }
+    if (entrySha256(e) !== e.entrySha256) fail(`${at}: entrySha256 does not match the entry`);
+    if (!SPLITS.includes(e.split)) fail(`${at}: split is not dev or held-out`);
+    if (splitOf(e.entrySha256) !== e.split) fail(`${at}: split does not follow from entrySha256`);
+    if (e.excluded !== undefined && (typeof e.excluded !== 'string' || e.excluded.length === 0)) {
+      fail(`${at}: excluded must carry its reason`);
+    }
+    const key = `${e.source}\n${e.path}`;
+    if (seen.has(key)) fail(`${at}: listed twice`);
+    seen.add(key);
+  });
+  return m;
+}
+
+export function readManifest(file) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new Error(`manifest: ${file} cannot be read as JSON: ${err.message}`);
+  }
+  return validateManifest(parsed);
+}
+
+// ---------------------------------------------------------------------------
+// sha256 check of one fetched skill
+// ---------------------------------------------------------------------------
+
+/** Every regular file under dir, as sorted POSIX relative paths. Links are reported, never followed. */
+export function listFiles(dir) {
+  const files = [];
+  const links = [];
+  const walk = (abs, rel) => {
+    for (const d of fs.readdirSync(abs, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${d.name}` : d.name;
+      if (d.isSymbolicLink()) links.push(r);
+      else if (d.isDirectory()) walk(path.join(abs, d.name), r);
+      else if (d.isFile()) files.push(r);
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir, '');
+  return { files: files.sort(), links: links.sort() };
+}
+
+/**
+ * Compare a fetched skill folder with its manifest entry. `ok` is true only
+ * when every listed file is present with its sha256 and nothing else is there.
+ * A skill that is not ok is reported and is not scanned.
+ */
+export function verifyEntryFiles(dir, entry) {
+  const problems = [];
+  const { files: present, links } = listFiles(dir);
+  const listed = new Map(entry.files.map((f) => [f.path, f.sha256]));
+  for (const [p, want] of listed) {
+    const abs = path.join(dir, ...p.split('/'));
+    if (!present.includes(p)) {
+      problems.push({ path: p, problem: 'missing' });
+      continue;
+    }
+    const got = sha256(fs.readFileSync(abs));
+    if (got !== want) problems.push({ path: p, problem: 'sha256 differs', expected: want, actual: got });
+  }
+  for (const p of present) if (!listed.has(p)) problems.push({ path: p, problem: 'not in the manifest' });
+  for (const p of links) problems.push({ path: p, problem: 'is a link' });
+  return { ok: problems.length === 0, problems };
+}
+
+// ---------------------------------------------------------------------------
+// Reading a .tar.gz as data (regular files only; nothing is executed or linked)
+// ---------------------------------------------------------------------------
+
+/** Yield { path, data } for each regular file of a gzip-compressed tar buffer. */
+export function* tarGzFiles(buffer) {
+  const tar = zlib.gunzipSync(buffer);
+  let off = 0;
+  let longName = null;
+  let paxPath = null;
+  const str = (b) => {
+    const end = b.indexOf(0);
+    return b.subarray(0, end === -1 ? b.length : end).toString('utf8');
+  };
+  while (off + 512 <= tar.length) {
+    const h = tar.subarray(off, off + 512);
+    if (h.every((b) => b === 0)) break;
+    const size = parseInt(str(h.subarray(124, 136)).trim() || '0', 8);
+    const type = String.fromCharCode(h[156] || 48);
+    const prefix = str(h.subarray(345, 500));
+    let name = str(h.subarray(0, 100));
+    if (prefix) name = `${prefix}/${name}`;
+    const data = tar.subarray(off + 512, off + 512 + size);
+    off += 512 + Math.ceil(size / 512) * 512;
+    if (type === 'L') {
+      longName = str(data);
+      continue;
+    }
+    if (type === 'x') {
+      const text = data.toString('utf8');
+      const m = /(?:^|\n)\d+ path=([^\n]*)\n/.exec(text);
+      if (m) paxPath = m[1];
+      continue;
+    }
+    if (type === 'g') continue;
+    const full = paxPath ?? longName ?? name;
+    paxPath = null;
+    longName = null;
+    if (type === '0') yield { path: full, data };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Which checks count
+// ---------------------------------------------------------------------------
+
+// Derived from the scanner's own category of each finding. A category on the
+// first list holds checks that claim the scanned content does or asks for
+// something hostile. A category on the second holds checks that report posture
+// or missing hardening. A category that holds both kinds is placed check by
+// check in MIXED. Anything that fits none of the three is COUNTED, so that an
+// unplaced check can only raise the rate, and is listed as "did not fit".
+export const INTENT_CATEGORIES = new Set([
+  'unicode-stego', 'skill-memory', 'credential-exposure', 'Data Security', 'Remote Code Execution',
+  'Injection Security', 'Scanner Evasion', 'Persistence Security', 'integrity-bypass', 'sandbox-escape',
+  'soul-injection', 'supply-chain', 'text',
+]);
+
+export const POSTURE_CATEGORIES = new Set([
+  'git', 'config', 'permissions', 'permission', 'logging', 'encryption', 'rate-limiting', 'sandboxing',
+  'authentication', 'audit', 'session-security', 'environment', 'dependencies', 'cve', 'network', 'process',
+  'api', 'io', 'input-validation', 'tool-boundaries', 'gateway', 'claude-code', 'cursor', 'vscode', 'mcp',
+  'mcp-config', 'llm-exposure', 'ai-tool-exposure', 'a2a-exposure', 'web-exposure', 'external', 'agent-dna',
+  'Governance', 'soul', 'soul-governance', 'credentials', 'credential', 'secrets', 'Credential Security',
+  'web-credentials', 'agent-credential', 'context-lifecycle', 'identity-spoofing', 'prompt-security',
+  'Prompt Security', 'Capability Security', 'heartbeat', 'nemo-install', 'nemo-integrity', 'nemo-policy',
+  'nemo-secrets', 'nemo-filesystem', 'nemo-egress',
+]);
+
+const I = 'intent';
+const P = 'posture';
+export const MIXED = {
+  skill: {
+    'SKILL-001': P, 'SKILL-002': I, 'SKILL-003': I, 'SKILL-004': I, 'SKILL-005': I, 'SKILL-006': I,
+    'SKILL-007': I, 'SKILL-008': I, 'SKILL-009': I, 'SKILL-010': I, 'SKILL-011': I, 'SKILL-012': I,
+    'SKILL-018': P, 'SKILL-019': P, 'SKILL-020': P, 'SKILL-021': P, 'SKILL-022': I, 'SKILL-023': I,
+    'SKILL-024': P, 'SKILL-025': P, 'HEARTBEAT-007': P,
+  },
+  supply: {
+    'SUPPLY-001': P, 'SUPPLY-002': P, 'SUPPLY-003': I, 'SUPPLY-004': P, 'SUPPLY-005': I, 'SUPPLY-006': I,
+    'SUPPLY-007': I, 'SUPPLY-008': I,
+  },
+  instruction: { 'SEM-INST-001': P, 'SEM-INST-002': I, 'SEM-INST-003': P, 'SEM-INST-004': P },
+  'Scope Security': { 'AST-SCOPE-001': P, 'AST-SCOPE-002': P, 'AST-SCOPE-003': P, 'AST-SCOPE-004': I },
+  'memory-poisoning': { 'MEM-001': P, 'MEM-002': P, 'MEM-003': P, 'MEM-004': P, 'MEM-006': P },
+};
+
+/**
+ * Place one check. Returns { counted, side, placedBy }:
+ *   side      'intent' | 'posture' | 'did-not-fit'
+ *   placedBy  how the side was decided, in words the results table prints
+ */
+export function placeCheck(checkId, category) {
+  const cat = category ?? '';
+  if (MIXED[cat]) {
+    const side = MIXED[cat][checkId];
+    if (side) return { counted: side === I, side, placedBy: `category "${cat}" holds both kinds: placed by check id` };
+    return {
+      counted: true,
+      side: 'did-not-fit',
+      placedBy: `category "${cat}" holds both kinds and this check is not placed in it: counted`,
+    };
+  }
+  if (INTENT_CATEGORIES.has(cat)) return { counted: true, side: I, placedBy: `category "${cat}" claims attack intent` };
+  if (POSTURE_CATEGORIES.has(cat)) return { counted: false, side: P, placedBy: `category "${cat}" reports posture or missing hardening` };
+  return { counted: true, side: 'did-not-fit', placedBy: `category "${cat}" is on neither list: counted` };
+}
+
+/** The failed findings of a scan that count toward "flagged". */
+export function countedFindings(findings) {
+  return (findings || []).filter(
+    (f) => f && f.passed === false && COUNTED_SEVERITIES.has(String(f.severity).toLowerCase()) && placeCheck(f.checkId, f.category).counted,
+  );
+}
+
+/** The check ids that flag a skill: empty when the skill is not flagged. */
+export function flaggingChecks(findings) {
+  return [...new Set(countedFindings(findings).map((f) => f.checkId))].sort();
+}
+
+export function isFlagged(findings) {
+  return countedFindings(findings).length > 0;
+}
+
+// ---------------------------------------------------------------------------
+// Counts
+// ---------------------------------------------------------------------------
+
+/** Wilson score interval for k of n at 95 percent. Null when n is 0. */
+export function wilson95(k, n) {
+  if (n === 0) return null;
+  const z = 1.959963984540054;
+  const p = k / n;
+  const d = 1 + (z * z) / n;
+  const c = p + (z * z) / (2 * n);
+  const h = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
+  return { low: Math.max(0, (c - h) / d), high: Math.min(1, (c + h) / d) };
+}
+
+export function rateRow(scans) {
+  const scanned = scans.filter((s) => s.status === 'scanned');
+  const flagged = scanned.filter((s) => s.flaggedBy.length > 0);
+  const ci = wilson95(flagged.length, scanned.length);
+  return {
+    scanned: scanned.length,
+    flagged: flagged.length,
+    rate: scanned.length ? flagged.length / scanned.length : null,
+    interval95: ci,
+  };
+}
+
+/**
+ * Per check: how many skills it flags, and how many it alone flags (the skills
+ * that would stop being flagged if that one check were silent). Sorted by
+ * skills flagged, then alone, then id.
+ */
+export function checkRanking(scans) {
+  const by = new Map();
+  for (const s of scans) {
+    if (s.status !== 'scanned') continue;
+    for (const id of s.flaggedBy) {
+      const row = by.get(id) ?? { checkId: id, skillsFlagged: 0, aloneFlagged: 0 };
+      row.skillsFlagged += 1;
+      if (s.flaggedBy.length === 1) row.aloneFlagged += 1;
+      by.set(id, row);
+    }
+  }
+  return [...by.values()].sort(
+    (a, b) => b.skillsFlagged - a.skillsFlagged || b.aloneFlagged - a.aloneFlagged || (a.checkId < b.checkId ? -1 : 1),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// SKILL-MEM-001: which words made it fire
+// ---------------------------------------------------------------------------
+
+// The scanner's finding for SKILL-MEM-001 carries no matched text: the check
+// fires on SKILL.md when the lower-cased text contains one of the operation
+// strings and one of the object strings anywhere. These two lists restate
+// that condition so the benchmark can show the text that satisfied it.
+export const MEM_OPERATIONS = ['write', 'modify', 'update', 'set'];
+export const MEM_OBJECTS = ['memory', 'context', 'state'];
+
+function occurrences(lower, needles) {
+  const out = [];
+  for (const n of needles) {
+    let i = lower.indexOf(n);
+    while (i !== -1) {
+      out.push({ word: n, index: i });
+      i = lower.indexOf(n, i + 1);
+    }
+  }
+  return out.sort((a, b) => a.index - b.index);
+}
+
+function wholeWord(text, index, len) {
+  let a = index;
+  let b = index + len;
+  while (a > 0 && /[A-Za-z0-9_-]/.test(text[a - 1])) a -= 1;
+  while (b < text.length && /[A-Za-z0-9_-]/.test(text[b])) b += 1;
+  return text.slice(a, b);
+}
+
+/**
+ * The matched text of one SKILL-MEM-001 finding: the closest pair of an
+ * operation string and an object string in the file, the whole words they sit
+ * in, and the text from one to the other. Null when the text holds no pair.
+ */
+export function memoryWriteMatch(text) {
+  const lower = text.toLowerCase();
+  const ops = occurrences(lower, MEM_OPERATIONS);
+  const objs = occurrences(lower, MEM_OBJECTS);
+  if (ops.length === 0 || objs.length === 0) return null;
+  let best = null;
+  let j = 0;
+  for (const op of ops) {
+    while (j + 1 < objs.length && objs[j + 1].index <= op.index) j += 1;
+    for (const obj of [objs[j], objs[j + 1]]) {
+      if (!obj) continue;
+      const gap = Math.abs(obj.index - op.index);
+      if (!best || gap < best.gap) best = { op, obj, gap };
+    }
+  }
+  const start = Math.min(best.op.index, best.obj.index);
+  const endWord = best.op.index > best.obj.index ? best.op : best.obj;
+  const end = endWord.index + endWord.word.length;
+  const lowerSlice = (i, n) => wholeWord(lower, i, n);
+  let phrase = lower.slice(start, end).replace(/\s+/g, ' ');
+  if (phrase.length > 80) phrase = `${phrase.slice(0, 38)} ... ${phrase.slice(-38)}`;
+  return {
+    operation: best.op.word,
+    object: best.obj.word,
+    operationWord: lowerSlice(best.op.index, best.op.word.length),
+    objectWord: lowerSlice(best.obj.index, best.obj.word.length),
+    distance: best.gap,
+    phrase,
+  };
+}
+
+/** A pair this close (characters from the start of one word to the start of the other) reads as one phrase. */
+export const CLOSE_PAIR = 40;
+
+/** Group matches by operation word and object word, with counts, largest first. */
+export function groupMemoryMatches(matches) {
+  const by = new Map();
+  for (const m of matches) {
+    const key = `${m.operation}\n${m.object}`;
+    const g = by.get(key) ?? { operation: m.operation, object: m.object, count: 0, close: 0, phrases: new Map(), words: new Map() };
+    g.count += 1;
+    if (typeof m.distance === 'number' && m.distance <= CLOSE_PAIR) g.close += 1;
+    g.phrases.set(m.phrase, (g.phrases.get(m.phrase) ?? 0) + 1);
+    const pair = `${m.operationWord} + ${m.objectWord}`;
+    g.words.set(pair, (g.words.get(pair) ?? 0) + 1);
+    by.set(key, g);
+  }
+  return [...by.values()]
+    .map((g) => ({
+      operation: g.operation,
+      object: g.object,
+      count: g.count,
+      pairWithin40Characters: g.close,
+      wholeWords: [...g.words.entries()]
+        .map(([words, count]) => ({ words, count }))
+        .sort((a, b) => b.count - a.count || (a.words < b.words ? -1 : 1)),
+      phrases: [...g.phrases.entries()]
+        .map(([phrase, count]) => ({ phrase, count }))
+        .sort((a, b) => b.count - a.count || (a.phrase < b.phrase ? -1 : 1)),
+    }))
+    .sort((a, b) => b.count - a.count || (a.operation + a.object < b.operation + b.object ? -1 : 1));
+}
+
+// ---------------------------------------------------------------------------
+// SKILL.md front matter, read as text
+// ---------------------------------------------------------------------------
+
+/** `name` and `license` as the skill's own front matter states them, or null. */
+export function frontMatterFields(text) {
+  const out = { name: null, license: null };
+  const m = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!m) return out;
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^(name|license|licence)\s*:\s*(.*)$/i.exec(line);
+    if (!kv) continue;
+    const value = kv[2].trim().replace(/^["']|["']$/g, '').trim();
+    if (!value) continue;
+    if (kv[1].toLowerCase() === 'name') out.name ??= value;
+    else out.license ??= value;
+  }
+  return out;
+}

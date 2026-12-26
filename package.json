@@ -38,7 +38,8 @@
     "guard:token-shapes": "tsx scripts/token-shape-guard.ts",
     "release-smoke:corpus": "tsx scripts/release-smoke-corpus.ts",
     "audit:consumer": "node scripts/audit-consumer-resolution.mjs",
-    "census:source": "node scripts/source-census.mjs"
+    "census:source": "node scripts/source-census.mjs",
+    "bench:benign": "node benchmarks/benign-skills/run.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
