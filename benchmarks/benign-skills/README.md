@@ -1,8 +1,8 @@
 # Benign-skill benchmark
 
 How often does the scanner flag a published, popular skill? This folder holds a
-repeatable measure: a fixed manifest of skills, one command, and one results
-file per scanner version.
+repeatable measure: a fixed manifest of skills and one command that prints its
+tables for a scanner version.
 
 ```sh
 npm run build
@@ -12,9 +12,11 @@ npm run bench:benign -- --released 0.33.2  # that exact released version
 npm run bench:benign -- --reuse-scans      # the tables again from the scans the last run kept
 ```
 
-The command writes `results/<scanner version>.json`, the per-skill rows in
-`results/<scanner version>.skills.json` and the Markdown tables beside them,
-and prints the tables.
+The command prints the tables. A run writes its files under
+`.cache/benign-skills/results/` at the repository root, which git ignores, and
+readings are not committed. The files are `<scanner version>.json`, the
+per-skill rows in `<scanner version>.skills.json` and the tables in
+`<scanner version>.md`.
 
 ## The figure
 
@@ -58,39 +60,6 @@ Each results file holds these tables, for dev and held-out:
 - (e) Skills not scanned: scan failures, timeouts, skills with a file that
   changed upstream and skills that could not be fetched. They are counted
   here and are not part of "scanned".
-
-## The readings
-
-These rows are tables (a) and (b) of each results file, as the command printed
-them. Tables (c), (d) and (e) are in `results/<scanner version>.md`.
-
-### 0.33.2+dev.eee186ea
-
-Reading: this checkout's build (dist/cli.js).
-
-| Split | In manifest | Scanned | Flagged, counted as false positives by assumption | Share | 95% interval (Wilson) |
-|---|---|---|---|---|---|
-| dev | 201 | 201 | 177 | 88.1% | 82.8% to 91.8% |
-| held-out | 103 | 103 | 92 | 89.3% | 81.9% to 93.9% |
-
-| Split | Scanned | At least one finding at critical | Share | 95% interval (Wilson) | At least one finding at high or critical: flagged, counted as false positives by assumption | Share | 95% interval (Wilson) | At least one finding at any severity | Share | 95% interval (Wilson) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| dev | 201 | 43 | 21.4% | 16.3% to 27.6% | 177 | 88.1% | 82.8% to 91.8% | 201 | 100.0% | 98.1% to 100.0% |
-| held-out | 103 | 27 | 26.2% | 18.7% to 35.5% | 92 | 89.3% | 81.9% to 93.9% | 103 | 100.0% | 96.4% to 100.0% |
-
-### 0.33.2
-
-Reading: released hackmyagent@0.33.2 from the npm registry.
-
-| Split | In manifest | Scanned | Flagged, counted as false positives by assumption | Share | 95% interval (Wilson) |
-|---|---|---|---|---|---|
-| dev | 201 | 201 | 177 | 88.1% | 82.8% to 91.8% |
-| held-out | 103 | 103 | 92 | 89.3% | 81.9% to 93.9% |
-
-| Split | Scanned | At least one finding at critical | Share | 95% interval (Wilson) | At least one finding at high or critical: flagged, counted as false positives by assumption | Share | 95% interval (Wilson) | At least one finding at any severity | Share | 95% interval (Wilson) |
-|---|---|---|---|---|---|---|---|---|---|---|
-| dev | 201 | 42 | 20.9% | 15.8% to 27.0% | 177 | 88.1% | 82.8% to 91.8% | 201 | 100.0% | 98.1% to 100.0% |
-| held-out | 103 | 27 | 26.2% | 18.7% to 35.5% | 92 | 89.3% | 81.9% to 93.9% | 103 | 100.0% | 96.4% to 100.0% |
 
 ## The manifest
 
@@ -140,8 +109,10 @@ count in every results file. In the fixed manifest the count is 0.
 
 `__tests__/benchmarks/benign-skills.test.ts` holds the manifest reader, the
 sha256 check, the rule, the counts by severity and the "alone flags" count on
-small made-up skills. It also reads this file and the results files: every
-figure of a Markdown table and of this file is the one in the results file
-beside it, the figures of a results file are the ones its per-skill rows give,
-no results file carries a side, a claim or an exception for any check, and no
-file of this folder is over 300 000 bytes.
+small made-up skills. From the same made-up skills it makes a results set in a
+temporary folder, through the writer the command uses, and reads it back: every
+figure of a Markdown table is the one in the results file beside it, the
+figures of a results file are the ones its per-skill rows give, and no results
+file carries a side, a claim or an exception for any check. It also holds that
+a run writes under the ignored `.cache/`, that this folder and this file carry
+no reading, and that no file of this folder is over 300 000 bytes.

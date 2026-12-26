@@ -7,15 +7,22 @@
  * fetched: scan-outcomes.json beside the made-up skills holds made-up
  * findings.
  *
- * The results files and the README are read too: every figure of a Markdown
- * table and of the README is the one in the results file beside it, the
- * figures of a results file are the ones its per-skill rows give, and no
- * results file carries a side, a claim or an exception for any check.
+ * A results set is made here from those made-up skills, in a temporary folder
+ * and through the writer the command uses, and read back: every figure of a
+ * Markdown table is the one in the results file beside it, the figures of a
+ * results file are the ones its per-skill rows give, and no results file
+ * carries a side, a claim or an exception for any check.
+ *
+ * A reading is not committed: the command writes under the ignored .cache/,
+ * and neither the benchmark's folder nor its README holds one.
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as zlib from 'node:zlib';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tempDir, removeTempDirs } from '../helpers/temp-dir';
+import { gitFreeEnv } from '../helpers/throwaway-repo';
 import { TOKEN_SHAPE_PATTERN_SOURCE } from '../helpers/token-shape-guard';
 import {
   sha256, entrySha256, splitOf, validateManifest, readManifest, verifyEntryFiles, listFiles,
@@ -26,6 +33,7 @@ import {
 } from '../../benchmarks/benign-skills/lib.mjs';
 import {
   FIGURE_HEAD, SEVERITY_HEAD, BY_CHECK_HEAD, NO_DEFINITION, figureRow, severityLine, byCheckLine, statedCell, renderMarkdown,
+  RESULTS, readingDocument, writeReading,
   // @ts-ignore -- a plain ES module with no declaration file
 } from '../../benchmarks/benign-skills/run.mjs';
 
@@ -345,7 +353,7 @@ describe('the table by check and its "alone flags" count', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The results files and the README, read against each other
+// The results files of the made-up skills, and the README
 // ---------------------------------------------------------------------------
 
 const pct = (x: number) => `${(100 * x).toFixed(1)}%`;
@@ -376,9 +384,30 @@ function judgementFields(value: unknown, at: string, found: string[] = []): stri
   return found;
 }
 
+/**
+ * Two readings of the made-up skills, written to `dir` as the command writes
+ * its own: one of a version that ships a check list, one of a version that
+ * ships none.
+ */
+function writeMadeUpReadings(dir: string): void {
+  const o = outcomes();
+  const scans = keptRows(o).map((row) => ({
+    source: 'made-up/skills', path: `skills/${row.name}`, entrySha256: sha256(row.name), ...row,
+    ...(row.status === 'scanned' ? { exitCode: 0 } : { detail: `made-up: ${row.status}` }),
+  }));
+  const manifest = manifestOf(scans.map((s) => ({ source: s.source })));
+  manifest.rule.assumption = 'made up';
+  const text = fs.readFileSync(path.join(FIXTURES, 'form-state', 'SKILL.md'), 'utf8');
+  const memMatches = { dev: [{ source: 'made-up/skills', path: 'skills/form-state', file: 'SKILL.md', ...memoryWriteMatch(text) }], 'held-out': [] };
+  for (const [version, definitions] of [['0.0.1', null], ['0.0.2+dev.made-up', o.definitions]] as const) {
+    writeReading(readingDocument({ reading: `made-up scanner ${version}`, version, scans, memMatches, definitions, manifest, tokenShapedNamesLeftOut: 0 }), dir);
+  }
+}
+
 describe('the results files', () => {
   // Each reading is <version>.json with its per-skill rows beside it in <version>.skills.json: read as one document.
-  const dir = path.join(BENCH, 'results');
+  const dir = path.join(tempDir('bench-benign-results-'), 'results');
+  writeMadeUpReadings(dir);
   const resultFiles = fs.readdirSync(dir).filter((n) => n.endsWith('.json') && !n.endsWith('.skills.json')).sort();
   const results = resultFiles.map((n) => {
     const doc = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
@@ -389,7 +418,7 @@ describe('the results files', () => {
   const readme = fs.readFileSync(path.join(BENCH, 'README.md'), 'utf8');
 
   it('are two readings, each a results file, its per-skill rows and its Markdown, and nothing else', () => {
-    expect(resultFiles.length).toBeGreaterThanOrEqual(2);
+    expect(resultFiles).toEqual(['0.0.1.json', '0.0.2+dev.made-up.json']);
     const want = resultFiles.flatMap((n) => [n, n.replace(/\.json$/, '.md'), n.replace(/\.json$/, '.skills.json')]).sort();
     expect(fs.readdirSync(dir).sort()).toEqual(want);
     for (const { file, doc, rows } of results) {
@@ -485,11 +514,15 @@ describe('the results files', () => {
         expect(row.severity, `${file}: ${row.checkId}`).toMatch(/^(critical|high|critical, high)$/);
       }
       // A reading has the words of its own version's check list for every row, or for none and says so.
+      // (MADE-UP-003 is the one check the made-up list does not define.)
       const withWords = doc.byCheck.filter((r: any) => typeof r.name === 'string' && typeof r.description === 'string').length;
       const without = doc.byCheck.filter((r: any) => r.name === null && r.description === null).length;
       expect(withWords + without, file).toBe(doc.byCheck.length);
       if (/ships no check list/.test(doc.definitionsFrom)) expect(withWords, file).toBe(0);
-      else expect(doc.definitionsFrom, file).toMatch(/^the name and the description of each check are those of CHECK_DEFINITIONS in dist\/hardening\/check-definitions\.js of this scanner version, which defines \d+ checks$/);
+      else {
+        expect(doc.definitionsFrom, file).toMatch(/^the name and the description of each check are those of CHECK_DEFINITIONS in dist\/hardening\/check-definitions\.js of this scanner version, which defines \d+ checks$/);
+        expect(doc.byCheck.filter((r: any) => r.name === null).map((r: any) => r.checkId), file).toEqual(['MADE-UP-003']);
+      }
       const flagging = new Set(skills.flatMap((s) => Object.keys(s.highOrCritical ?? {})));
       expect(new Set(doc.byCheck.map((r: any) => r.checkId)), file).toEqual(flagging);
       const dev = doc.byCheck.map((r: any) => r.dev.skills);
@@ -533,34 +566,6 @@ describe('the results files', () => {
     }
   });
 
-  it('have in the README, for each reading, the figure and the counts by severity of its results file', () => {
-    const sections = readme.split(/^### /m).slice(1);
-    expect(sections.map((s) => s.split('\n')[0]).sort()).toEqual(results.map((r) => r.file.replace(/\.json$/, '')).sort());
-    for (const { file, doc, md } of results) {
-      const section = sections.find((s) => s.split('\n')[0] === file.replace(/\.json$/, ''))!.split(/^## /m)[0];
-      expect(section, file).toContain(`Reading: ${doc.reading}.`);
-      const a = rowsUnder(section, FIGURE_HEAD);
-      const b = rowsUnder(section, SEVERITY_HEAD);
-      // Line for line what the command printed, and number for number what the results file holds.
-      expect(a, `README.md: ${file}`).toEqual(rowsUnder(md, FIGURE_HEAD));
-      expect(b, `README.md: ${file}`).toEqual(rowsUnder(md, SEVERITY_HEAD));
-      for (const [i, split] of ['dev', 'held-out'].entries()) {
-        const x = doc.splits[split];
-        expect(cells(a[i]), `README.md: ${file} ${split}`).toEqual([split, String(x.inManifest), String(x.scanned), String(x.flagged), pct(x.rate), span(x.interval95)]);
-        const s = x.bySeverity;
-        expect(cells(b[i]), `README.md: ${file} ${split}`).toEqual([
-          split, String(s.scanned),
-          String(s.critical.skills), pct(s.critical.rate), span(s.critical.interval95),
-          String(s.highOrCritical.skills), pct(s.highOrCritical.rate), span(s.highOrCritical.interval95),
-          String(s.anySeverity.skills), pct(s.anySeverity.rate), span(s.anySeverity.interval95),
-        ]);
-      }
-      // No other table row and no other number stands in the section.
-      const rest = section.split('\n').slice(1).filter((l) => !a.includes(l) && !b.includes(l) && l !== FIGURE_HEAD && l !== SEVERITY_HEAD && !/^\|[-|]+\|$/.test(l) && !l.startsWith('Reading: '));
-      expect(rest.filter((l) => l.trim() !== ''), `README.md: ${file}`).toEqual([]);
-    }
-  });
-
   it('has in the README the rule, the name of the figure and the paragraph of what is not decided, in the words of the code', () => {
     const flat = readme.replace(/\s+/g, ' ');
     expect(flat).toContain(FLAG_RULE);
@@ -574,6 +579,134 @@ describe('the results files', () => {
     // Outside the tables, every figure a sentence of the README gives is one a test of this file holds.
     const manifest = readManifest(path.join(BENCH, 'manifest.json'));
     expect(flat).toContain(`${manifest.entries.length} entries, ${manifest.entries.filter((e: any) => !e.excluded).length} of them scanned`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A reading is not committed
+// ---------------------------------------------------------------------------
+
+/** Every file under `dir`, as paths relative to it; none when there is no such folder. */
+const filesUnder = (dir: string): string[] => listFiles(dir).files;
+
+/** The lines of a text that belong to a reading: a table row that holds a share, a table's head, or the words of a reading's heading. */
+function readingLines(text: string): string[] {
+  const heads = [FIGURE_HEAD, SEVERITY_HEAD, BY_CHECK_HEAD];
+  return text.split('\n').filter((line) => {
+    const l = line.trim();
+    if (l.startsWith('|')) return l.includes('%') || heads.includes(l);
+    if (/^#+\s/.test(l)) {
+      return /\breadings?\b/i.test(l) // "The readings"
+        || /^#+\s+Benign-skill benchmark:/i.test(l) || /^#+\s+\([a-e]\)\s/.test(l) // the headings the command prints
+        || /^#+\s+(dev|held-out):/.test(l)
+        || /^#+\s+v?\d+\.\d+\.\d+/.test(l); // a reading's version
+    }
+    return /^Reading: /.test(l);
+  });
+}
+
+/** Where a JSON document holds a field in which a results file keeps an outcome. */
+const OUTCOME_FIELD = /^(checkid|findings|failedfindings|byseverity|highorcritical|bycheck|flagged|memorywritematches|skillsfile)$/;
+function outcomeFields(value: unknown, at: string, found: string[] = []): string[] {
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      if (!Array.isArray(value) && OUTCOME_FIELD.test(k.toLowerCase())) found.push(`${at}.${k}`);
+      outcomeFields(v, `${at}.${k}`, found);
+    }
+  }
+  return found;
+}
+
+/** A .tar.gz of plain files, with the header fields the benchmark's reader reads. */
+function tarGz(files: Array<{ path: string; data: Buffer }>): Buffer {
+  const blocks = files.flatMap((f) => {
+    const head = Buffer.alloc(512);
+    head.write(f.path, 0, 100, 'utf8');
+    head.write(f.data.length.toString(8).padStart(11, '0'), 124, 'latin1');
+    head.write('0', 156, 'latin1');
+    return [head, f.data, Buffer.alloc((512 - (f.data.length % 512)) % 512)];
+  });
+  return zlib.gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+}
+
+describe('a reading is not committed', () => {
+  const ROOT = path.join(__dirname, '..', '..');
+
+  it('has no file under benchmarks/benign-skills/results/', () => {
+    expect(filesUnder(path.join(BENCH, 'results'))).toEqual([]);
+  });
+
+  it('has no outcome of a skill or of a check in any JSON file of the benchmark folder', () => {
+    const json = filesUnder(BENCH).filter((f) => f.endsWith('.json'));
+    expect(json).toContain('manifest.json');
+    for (const f of json) expect(outcomeFields(JSON.parse(fs.readFileSync(path.join(BENCH, ...f.split('/')), 'utf8')), f), f).toEqual([]);
+    // The reader works: it finds the outcomes in every results file the writer makes.
+    const dir = tempDir('bench-benign-outcomes-');
+    writeMadeUpReadings(dir);
+    const written = filesUnder(dir).filter((f) => f.endsWith('.json'));
+    expect(written).toHaveLength(4);
+    for (const f of written) expect(outcomeFields(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')), f).length, f).toBeGreaterThan(0);
+  });
+
+  it('has in the README no table row of measured shares and no heading of a reading', () => {
+    const readme = fs.readFileSync(path.join(BENCH, 'README.md'), 'utf8');
+    expect(readingLines(readme)).toEqual([]);
+    const flat = readme.replace(/\s+/g, ' ');
+    expect(flat).toContain('A run writes its files under `.cache/benign-skills/results/` at the repository root, which git ignores, and readings are not committed.');
+    // The reader works: it finds the heading and the rows of what the command prints.
+    const dir = tempDir('bench-benign-readme-');
+    writeMadeUpReadings(dir);
+    const md = fs.readFileSync(path.join(dir, '0.0.1.md'), 'utf8');
+    const found = readingLines(md);
+    for (const line of ['# Benign-skill benchmark: 0.0.1', `## (a) ${FLAGGED_NAME}`, FIGURE_HEAD, SEVERITY_HEAD, BY_CHECK_HEAD, ...rowsUnder(md, FIGURE_HEAD), ...rowsUnder(md, SEVERITY_HEAD)]) {
+      expect(found).toContain(line);
+    }
+    expect(readingLines('## The readings\n### 0.0.1\nReading: made up.\n| dev | 5 | 60.0% |\n| a | b |\nplain')).toEqual(['## The readings', '### 0.0.1', 'Reading: made up.', '| dev | 5 | 60.0% |']);
+  });
+
+  it('has the results folder of the command under the .cache/ folder git ignores', () => {
+    const rel = path.relative(ROOT, RESULTS).split(path.sep).join('/');
+    expect(rel).toBe('.cache/benign-skills/results');
+    expect(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/)).toContain('.cache/');
+    // git itself says so for each of the three files: check-ignore prints the paths it ignores.
+    const files = ['0.0.1.json', '0.0.1.skills.json', '0.0.1.md'].map((n) => `${rel}/${n}`);
+    expect(execFileSync('git', ['check-ignore', '--no-index', ...files], { cwd: ROOT, encoding: 'utf8', env: gitFreeEnv() }).trim().split('\n')).toEqual(files);
+  });
+
+  it('writes the three files there and nowhere else when the command itself runs, from the scans kept in the cache', () => {
+    // A small repository of its own: the command, a manifest of the made-up
+    // skills, their archive already in the cache and their scans kept beside
+    // it, so that nothing is fetched and no scanner runs.
+    const root = fs.realpathSync(tempDir('bench-benign-command-'));
+    const bench = path.join(root, 'benchmarks', 'benign-skills');
+    const cache = path.join(root, '.cache', 'benign-skills');
+    const put = (file: string, data: string | Buffer) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, data);
+    };
+    for (const n of ['run.mjs', 'lib.mjs']) put(path.join(bench, n), fs.readFileSync(path.join(BENCH, n)));
+    put(path.join(root, '__tests__', 'helpers', 'token-shape-guard.ts'), fs.readFileSync(path.join(ROOT, '__tests__', 'helpers', 'token-shape-guard.ts')));
+    put(path.join(root, 'dist', 'cli.js'), 'process.exit(9);\n');
+    const entries = ['form-state', 'plain-notes'].map(entryFor);
+    writeManifest(path.join(bench, 'manifest.json'), manifestOf(entries));
+    put(path.join(cache, 'tarballs', `made-up__skills-${COMMIT}.tar.gz`), tarGz(entries.flatMap((e) => e.files.map((f: any) => ({
+      path: `skills-${COMMIT}/${e.path}/${f.path}`, data: fs.readFileSync(path.join(FIXTURES, e.name, f.path)),
+    })))));
+    const o = outcomes();
+    for (const e of entries) {
+      const findings = o.skills.find((s) => s.name === e.name)!.findings;
+      put(path.join(cache, 'scans', 'build', `${e.entrySha256}.json`), JSON.stringify({ status: 'scanned', exitCode: 0, doc: { hackmyagentVersion: '0.0.3', findings } }));
+    }
+    const before = filesUnder(root);
+    const r = spawnSync(process.execPath, [path.join(bench, 'run.mjs'), '--only', 'build', '--reuse-scans'], { cwd: root, encoding: 'utf8' });
+    expect(r.status, r.stderr).toBe(0);
+    const added = filesUnder(root).filter((f) => !before.includes(f) && !f.startsWith('.cache/benign-skills/corpus/'));
+    expect(added).toEqual(['.cache/benign-skills/results/0.0.3.json', '.cache/benign-skills/results/0.0.3.md', '.cache/benign-skills/results/0.0.3.skills.json']);
+    // The tables are printed as they are written, with the place of the files.
+    expect(r.stdout).toContain(fs.readFileSync(path.join(cache, 'results', '0.0.3.md'), 'utf8'));
+    expect(r.stdout).toContain('written: .cache/benign-skills/results/0.0.3.json, .skills.json and .md');
+    const rows = JSON.parse(fs.readFileSync(path.join(cache, 'results', '0.0.3.skills.json'), 'utf8')).skills;
+    expect(rows.map((s: any) => [s.name, s.status, highOrCriticalChecks(s)])).toEqual([['form-state', 'scanned', ['MADE-UP-001']], ['plain-notes', 'scanned', []]]);
   });
 });
 

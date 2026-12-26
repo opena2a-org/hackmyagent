@@ -2,12 +2,14 @@
 // npm run bench:benign
 //
 // Runs the scanner on every skill of manifest.json as a user would (the built
-// CLI, default settings, sharing off, telemetry off) and writes
-// results/<scanner version>.json, the per-skill rows beside it in
-// results/<scanner version>.skills.json, and results/<scanner version>.md. One
-// rule decides "flagged": at least one finding of severity high or critical, in
-// any check. The tables are that figure, the counts by severity, the table by
-// check, the SKILL-MEM-001 matches and the skills not scanned.
+// CLI, default settings, sharing off, telemetry off), prints the tables and
+// writes <scanner version>.json, the per-skill rows beside it in
+// <scanner version>.skills.json, and <scanner version>.md, all three under
+// .cache/benign-skills/results/ at the repository root (ignored by git): a
+// reading is not committed. One rule decides "flagged": at least one finding of
+// severity high or critical, in any check. The tables are that figure, the
+// counts by severity, the table by check, the SKILL-MEM-001 matches and the
+// skills not scanned.
 //
 //   node benchmarks/benign-skills/run.mjs                    both readings
 //   node benchmarks/benign-skills/run.mjs --only build       this checkout's dist/cli.js
@@ -40,7 +42,8 @@ const ROOT = path.resolve(HERE, '..', '..');
 const CACHE = path.join(ROOT, '.cache', 'benign-skills');
 const TARBALLS = path.join(CACHE, 'tarballs');
 const CORPUS = path.join(CACHE, 'corpus');
-const RESULTS = path.join(HERE, 'results');
+/** Where a run writes its files: beside the corpus, under the ignored .cache/, never in a tracked folder. */
+export const RESULTS = path.join(CACHE, 'results');
 const PAUSE_MS = 2000;
 const MEM_CHECK = 'SKILL-MEM-001';
 
@@ -270,14 +273,21 @@ async function runReading(scanner, manifest, state, opts) {
   // The name and the description of a check are copied from the check list
   // the scanned version itself ships. Nothing is added to them here.
   let definitions = null;
-  let definitionsFrom = 'this scanner version ships no check list the benchmark can read at dist/hardening/check-definitions.js, so the table gives no name and no description; a finding\'s own description is not used in their place, because it can quote the scanned file';
   try {
     const require = createRequire(import.meta.url);
     definitions = require(path.join(scanner.packageRoot, 'dist', 'hardening', 'check-definitions.js')).CHECK_DEFINITIONS;
-    definitionsFrom = `the name and the description of each check are those of CHECK_DEFINITIONS in dist/hardening/check-definitions.js of this scanner version, which defines ${Object.keys(definitions).length} checks`;
   } catch {
     definitions = null;
   }
+
+  return readingDocument({ reading: scanner.reading, version, scans, memMatches, definitions, manifest, tokenShapedNamesLeftOut: opts.tokenShapedNamesLeftOut });
+}
+
+/** The document of one reading, made from its scans: every figure and table of the files the command writes. */
+export function readingDocument({ reading, version, scans, memMatches, definitions, manifest, tokenShapedNamesLeftOut }) {
+  const definitionsFrom = definitions
+    ? `the name and the description of each check are those of CHECK_DEFINITIONS in dist/hardening/check-definitions.js of this scanner version, which defines ${Object.keys(definitions).length} checks`
+    : 'this scanner version ships no check list the benchmark can read at dist/hardening/check-definitions.js, so the table gives no name and no description; a finding\'s own description is not used in their place, because it can quote the scanned file';
 
   const bySplit = {};
   for (const split of SPLITS) {
@@ -301,7 +311,7 @@ async function runReading(scanner, manifest, state, opts) {
 
   return {
     benchmark: 'benign-skills',
-    reading: scanner.reading,
+    reading,
     scannerVersion: version,
     ranOn: new Date().toISOString(),
     command: 'hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own',
@@ -311,12 +321,12 @@ async function runReading(scanner, manifest, state, opts) {
     notDecided: NOT_DECIDED,
     manifest: {
       fetchDay: manifest.fetch?.day ?? null,
-      entries: manifest.entries.length + opts.tokenShapedNamesLeftOut,
-      tokenShapedNamesLeftOut: opts.tokenShapedNamesLeftOut,
+      entries: manifest.entries.length + tokenShapedNamesLeftOut,
+      tokenShapedNamesLeftOut,
       tokenShapedNamesRule:
         `A skill whose repository name, path or name matches the repository's own token-shape pattern set (TOKEN_SHAPE_PATTERN_SOURCE of ${TOKEN_SHAPE_MODULE}) is left out before any scan and counted as a number only, with no name kept.`,
       excludedBeforeAnyScan: manifest.entries.filter((e) => e.excluded).length,
-      sources: [...new Set(entries.map((e) => e.source))].length,
+      sources: new Set(manifest.entries.filter((e) => !e.excluded).map((e) => e.source)).size,
     },
     memoryWriteNote:
       `${MEM_CHECK} findings carry no matched text. The check fires when SKILL.md contains one of [${MEM_OPERATIONS.join(', ')}] and one of ` +
@@ -342,13 +352,13 @@ export const NO_DEFINITION = '(no entry in a check list of this version)';
 /** A check's name or description in a table cell: its own words, with only the cell separator escaped. */
 export const statedCell = (s) => (s === null || s === undefined ? NO_DEFINITION : String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' '));
 
-/** The head of table (a) and one row of it. README.md holds these lines as the command printed them. */
+/** The head of table (a) and one row of it. */
 export const FIGURE_HEAD = `| Split | In manifest | Scanned | ${FLAGGED_NAME} | Share | 95% interval (Wilson) |`;
 export function figureRow(split, x) {
   return `| ${split} | ${x.inManifest} | ${x.scanned} | ${x.flagged} | ${pct(x.rate)} | ${span95(x.interval95)} |`;
 }
 
-/** The head of table (b) and one row of it. README.md holds these lines as the command printed them. */
+/** The head of table (b) and one row of it. */
 export const SEVERITY_HEAD =
   '| Split | Scanned | At least one finding at critical | Share | 95% interval (Wilson) ' +
   `| At least one finding at high or critical: ${FLAGGED_NAME.toLowerCase()} | Share | 95% interval (Wilson) ` +
@@ -421,6 +431,27 @@ export function renderMarkdown(r) {
   return `${L.join('\n')}`;
 }
 
+/**
+ * Write one reading as its three files, <version>.json, <version>.skills.json
+ * and <version>.md, in `dir`. Returns the name they share and the Markdown.
+ */
+export function writeReading(result, dir = RESULTS) {
+  fs.mkdirSync(dir, { recursive: true });
+  const name = String(result.scannerVersion).replace(/[^0-9A-Za-z.+-]/g, '_');
+  const md = renderMarkdown(result);
+  // One line per check, per skill and per match, and the per-skill rows in a
+  // file of their own, so that each file stays small enough to read whole.
+  const { splits, byCheck, memoryWriteMatches, skills, ...rest } = result;
+  const text = jsonLines({ ...rest, splits: '@splits@', byCheck: '@byCheck@', memoryWriteMatches: '@matches@', skillsFile: `${name}.skills.json` }, 2)
+    .replace('"@splits@"', () => jsonLines(splits, 5, 1))
+    .replace('"@byCheck@"', () => jsonLines(byCheck, 2, 1))
+    .replace('"@matches@"', () => jsonLines(memoryWriteMatches, 3, 1));
+  fs.writeFileSync(path.join(dir, `${name}.json`), `${text}\n`);
+  fs.writeFileSync(path.join(dir, `${name}.skills.json`), `${jsonLines({ benchmark: result.benchmark, scannerVersion: result.scannerVersion, skills }, 2)}\n`);
+  fs.writeFileSync(path.join(dir, `${name}.md`), md);
+  return { name, md };
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const whole = readManifest(path.join(HERE, 'manifest.json'));
@@ -434,23 +465,11 @@ async function main() {
   const scanners = [];
   if (opts.only !== 'build') scanners.push(releasedReading(opts.released));
   if (opts.only !== 'released') scanners.push(buildReading());
-  fs.mkdirSync(RESULTS, { recursive: true });
   for (const scanner of scanners) {
     process.stderr.write(`reading: ${scanner.reading}\n`);
     const result = await runReading(scanner, manifest, state, opts);
-    const name = String(result.scannerVersion).replace(/[^0-9A-Za-z.+-]/g, '_');
-    const md = renderMarkdown(result);
-    // One line per check, per skill and per match, and the per-skill rows in a
-    // file of their own, so that each file stays small enough to read whole.
-    const { splits, byCheck, memoryWriteMatches, skills, ...rest } = result;
-    const text = jsonLines({ ...rest, splits: '@splits@', byCheck: '@byCheck@', memoryWriteMatches: '@matches@', skillsFile: `${name}.skills.json` }, 2)
-      .replace('"@splits@"', () => jsonLines(splits, 5, 1))
-      .replace('"@byCheck@"', () => jsonLines(byCheck, 2, 1))
-      .replace('"@matches@"', () => jsonLines(memoryWriteMatches, 3, 1));
-    fs.writeFileSync(path.join(RESULTS, `${name}.json`), `${text}\n`);
-    fs.writeFileSync(path.join(RESULTS, `${name}.skills.json`), `${jsonLines({ benchmark: result.benchmark, scannerVersion: result.scannerVersion, skills }, 2)}\n`);
-    fs.writeFileSync(path.join(RESULTS, `${name}.md`), md);
-    process.stdout.write(`${md}\nwritten: benchmarks/benign-skills/results/${name}.json, .skills.json and .md\n\n`);
+    const { name, md } = writeReading(result);
+    process.stdout.write(`${md}\nwritten: ${path.relative(ROOT, RESULTS).split(path.sep).join('/')}/${name}.json, .skills.json and .md\n\n`);
   }
 }
 
