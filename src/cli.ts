@@ -11161,6 +11161,8 @@ Exit codes:
   ${EXIT_FAIL}  the text was read, and at least one finding is high or critical
   ${EXIT_UNMEASURED}  not measured: the operand does not exist or could not be read.
      No text was scanned, so no finding is reported on either channel.
+     With --json, stdout carries a document with measured: false, the reason
+     under coverage, and no findings key.
 
 A clean result means only that no instruction-override or authority-claim
 payload was found in this text; it is not an approval of the text, or of the
@@ -11209,13 +11211,29 @@ Examples:
         text = require('fs').readFileSync(resolvedTextPath, 'utf-8');
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code ?? 'unknown error';
-        console.error(
-          `Error: ${escapePathForDisplay(file)} could not be read (${escapeForDisplay(code)}), `
-          + 'so no text was scanned and nothing is reported about it.',
-        );
-        // EXIT_UNMEASURED, and NO document on stdout. An empty `findings` array
-        // here would read to a consumer exactly like a clean text — the one
-        // claim a run that read nothing may not make.
+        const detail = `${escapePathForDisplay(file)} could not be read (${escapeForDisplay(code)}), `
+          + 'so no text was scanned and nothing is reported about it.';
+        console.error(`Error: ${detail}`);
+        // EXIT_UNMEASURED, and under `--json` the not-measured document
+        // `secure` writes for a missing target. It has NO `findings` key: an
+        // empty array here would read to a consumer exactly like a clean text —
+        // the one claim a run that read nothing may not make.
+        if (options.json) {
+          // A path through a file (`afile/sub`, ENOTDIR) has no entry, so it
+          // is missing, as `directoryOperandRefusal` reads one.
+          const verdict = unmeasured(
+            code === 'ENOENT' || code === 'ENOTDIR' ? 'target-not-found' : 'target-unreadable',
+            detail,
+          );
+          writeJsonStdout({
+            hackmyagentVersion: VERSION,
+            target: resolvedTextPath,
+            verdict: null,
+            exitCode: verdict.exitCode,
+            measured: false,
+            coverage: coverageJson(verdict),
+          });
+        }
         await finishWithFindings(EXIT_UNMEASURED);
         return;
       }
