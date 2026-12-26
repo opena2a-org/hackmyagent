@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { CATEGORIES, tableEntry, P, X } from './placement.mjs';
+import { ROWS, RULE_LINES, COUNTED_HEAD, NOT_COUNTED_HEAD, tableEntry } from './placement.mjs';
 
 export const MANIFEST_VERSION = 1;
 export const SPLITS = ['dev', 'held-out'];
@@ -196,35 +196,55 @@ export function* tarGzFiles(buffer) {
 // Which checks count
 // ---------------------------------------------------------------------------
 
-// Each check is placed in placement.mjs under the category the scanner gives
-// it, by what the check's own name and definition claim. A category is never
-// placed whole where its checks are of both kinds. A check the table does not
-// hold under that category is COUNTED, so that an unplaced check can only
-// raise the rate, and is listed as "did not fit".
-export { CATEGORIES, placementProblems, categoriesWithBothKinds } from './placement.mjs';
+// Each check is placed in placement.mjs, one explicit row per check, by what
+// its own definition claims: the row names the line of the rule that places
+// it and the words of the scanner's name or description the line rests on.
+// A check the table does not hold under the category the scanner gave it is
+// COUNTED, so that an unplaced check can only raise the rate, and is listed
+// as "did not fit".
+export { ROWS, RULE_LINES, COUNTED_HEAD, NOT_COUNTED_HEAD, placementProblems, categoriesWithBothKinds, ruleLineText } from './placement.mjs';
 
-/** The placing rule, printed beside the flag rule. */
+/** The placing rule, printed beside the flag rule. Its ten lines are those of README.md. */
 export const PLACING_RULE =
-  'Each check is placed by what its own name and definition claim, under the category the scanner gives it. ' +
-  'A category is never placed whole where its checks are of both kinds: those categories are listed with the placement of each check. ' +
-  'A check that fits neither side is counted.';
+  'Each check is placed by what its own definition claims, on one line of this list. ' +
+  `Counted: ${COUNTED_HEAD}: ${RULE_LINES.filter((l) => l.counted).map((l) => `(${l.line}) ${l.text}`).join(', ')}. ` +
+  `Not counted: ${NOT_COUNTED_HEAD} ${RULE_LINES.filter((l) => !l.counted).map((l) => `(${l.line}) ${l.text}`).join(', ')}. ` +
+  'Two checks whose definitions claim the same thing sit on the same side, whatever their id or category. ' +
+  'No category is placed as a whole. A check the table does not hold is counted.';
 
 /**
- * Place one check. Returns { counted, side, placedBy }:
- *   side      'intent' | 'posture' | 'did-not-fit'
- *   placedBy  how the side was decided, in words the results table prints
+ * Place one check. Returns { counted, side, line, claim, note, placedBy }:
+ *   side      'intent' (a counted line) | 'posture' (a line not counted) |
+ *             'did-not-fit' (no row for the check under that category: counted)
+ *   line      the line of the rule that places it, or null
+ *   claim     the words of the check's own definition the line rests on
+ *   note      how it was placed where no line names what the definition claims
+ *   placedBy  the same, in words the results table prints
  */
-export function placeCheck(checkId, category, categories = CATEGORIES) {
+export function placeCheck(checkId, category, rows = ROWS) {
   const cat = category ?? '';
-  const entry = tableEntry(checkId, cat, categories);
+  const entry = tableEntry(checkId, cat, rows);
   if (entry) {
-    const how = entry.categoryHolds === 'both kinds' ? `category "${cat}" holds both kinds: placed by check id` : `category "${cat}" is of one kind`;
-    return { counted: entry.side !== P, side: entry.side, placedBy: `${how}: ${entry.reason}` };
+    return {
+      counted: entry.counted,
+      side: entry.counted ? 'intent' : 'posture',
+      line: entry.line,
+      claim: entry.claim,
+      note: entry.note,
+      placedBy: `${entry.lineText}. Its definition: "${entry.claim}"${entry.note ? `. No line fits as written: ${entry.note}` : ''}`,
+    };
   }
-  if (Object.hasOwn(categories, cat)) {
-    return { counted: true, side: X, placedBy: `category "${cat}" is in the table and this check is not placed in it: counted` };
-  }
-  return { counted: true, side: X, placedBy: `category "${cat}" is on neither list: counted` };
+  const known = rows.some((r) => r[0] === checkId);
+  return {
+    counted: true,
+    side: 'did-not-fit',
+    line: null,
+    claim: null,
+    note: null,
+    placedBy: known
+      ? `the table places this check under another category than "${cat}": counted`
+      : `the table has no row for this check (category "${cat}"): counted`,
+  };
 }
 
 /** The failed findings of a scan that count toward "flagged". */
