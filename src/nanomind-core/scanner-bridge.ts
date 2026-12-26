@@ -81,6 +81,7 @@ import type { SeverityLevel } from './security/defense-in-depth.js';
 import { verifyAll } from './security/integrity-verifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
+import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
 
 // ============================================================================
 // Constants
@@ -729,6 +730,67 @@ export function annotateFindingsWithIntent(
   return findings.map(f => {
     const intent = f.file ? intentByPath.get(f.file) : undefined;
     return intent ? { ...f, nanomindIntent: intent } : f;
+  });
+}
+
+/** What `collectTriageNotes` found: the notes, and how the model load went. */
+export interface TriageNotesResult {
+  /** One note per finding the model scored, keyed by the finding object. */
+  notes: Map<object, TriageNote>;
+  /** The sha256 the caller asked for, in lower-case hex, or null when the value was not one. */
+  modelSha256: string | null;
+  /** The threshold in force for the loaded model, or "pending". Absent when no model loaded. */
+  threshold?: number | 'pending';
+  /** Why no model was loaded. Absent when one was. */
+  reason?: string;
+}
+
+/**
+ * Ask the triage model whose file hashes to `pin` for one note per finding.
+ *
+ * The findings are read and never changed: the notes come back in a map
+ * keyed by the finding object, so the arrays the score, the verdict, the exit
+ * code and every outbound record are derived from are the same objects with
+ * the same fields whether or not this ran. A model that is absent, fails its
+ * sha256 check or cannot be started gives an empty map and the reason; a
+ * finding the model returns no usable number for gets no note.
+ */
+export async function collectTriageNotes(
+  findings: ReadonlyArray<SecurityFinding | SecurityFindingDraft>,
+  pin: string,
+  options: TriageModelOptions = {},
+): Promise<TriageNotesResult> {
+  const notes = new Map<object, TriageNote>();
+  const modelSha256 = parseTriagePin(pin);
+  const loaded = await TriageModel.load(pin, options);
+  if (!loaded.ok) return { notes, modelSha256, reason: loaded.reason };
+  try {
+    for (const finding of findings) {
+      if (notes.has(finding)) continue;
+      // The model reads the finding's check id, title and description.
+      const note = await loaded.model.note(finding);
+      if (note) notes.set(finding, note);
+    }
+  } finally {
+    await loaded.model.release();
+  }
+  return { notes, modelSha256, threshold: loaded.model.threshold };
+}
+
+/**
+ * `findings` with each note beside its finding as `triageNote`, for a
+ * document that is printed. Findings with a note are shallow-copied, so the
+ * input objects stay as they were; with no notes the input array is returned
+ * unchanged.
+ */
+export function withTriageNotes<T extends object>(
+  findings: T[],
+  notes: ReadonlyMap<object, TriageNote> | undefined,
+): Array<T & { triageNote?: TriageNote }> {
+  if (!notes || notes.size === 0) return findings;
+  return findings.map(f => {
+    const note = notes.get(f);
+    return note ? { ...f, triageNote: note } : f;
   });
 }
 

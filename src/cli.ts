@@ -5625,6 +5625,7 @@ Backups (--fix):
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
+  .option('--triage-notes <sha256>', 'Off by default. Attach an advisory note to each finding in the text and json reports: the probability that it is real, from the triage model whose file (nanomind-triage.onnx in a model folder on this machine) has this sha256. Nothing is fetched, a model that is absent attaches no note, and no score, severity or exit code uses the note (not with -b)')
   .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
   .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
@@ -5642,7 +5643,7 @@ Backups (--fix):
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean }, cmd: Command) => {
+  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string }, cmd: Command) => {
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6225,6 +6226,43 @@ Backups (--fix):
           ...expandSuppressed(result.suppressed),
         ] as any;
         scanner.applyScore(result, forScore);
+      }
+
+      // `--triage-notes <sha256>`: one advisory note per finding, from the
+      // triage model whose file has that sha256. Collected here, after the
+      // findings and the score are final, into a map kept beside `result`
+      // and never on it: the findings are not touched, so the score, the
+      // verdict, the exit code and every record this run sends are derived
+      // from the same objects with or without the flag. The notes are
+      // written by the json and text arms only. Not on a benchmark arm,
+      // which prints controls, not findings.
+      let triageNotes: Map<object, import('./nanomind-core/inference/triage-model.js').TriageNote> | undefined;
+      if (options.triageNotes !== undefined && (options.benchmark || (format !== 'text' && format !== 'json'))) {
+        // Said, not dropped in silence: these reports have no place for a note.
+        console.error(escapeForDisplay(`Triage notes: none attached, ${options.benchmark ? 'a benchmark report' : `the ${format} report`} does not carry them (the text and json reports do). The scan is unchanged.`));
+      } else if (options.triageNotes !== undefined) {
+        const { collectTriageNotes } = await import('./nanomind-core/scanner-bridge.js');
+        const failed = [...new Set<SecurityFinding>([...(result.findings ?? []), ...(result.allFindings ?? [])])]
+          .filter((f) => f.passed === false);
+        const triage = await collectTriageNotes(failed, options.triageNotes, { scanRoot: targetDir });
+        if (triage.reason !== undefined) {
+          // The value is the caller's own text; only a parsed sha256 is echoed.
+          console.error(escapeForDisplay(`Triage notes: none attached, ${triage.reason}${triage.modelSha256 ? ` (${triage.modelSha256})` : ''}. The scan is unchanged.`));
+        } else {
+          triageNotes = triage.notes;
+          const thresholdText = triage.threshold === 'pending' ? 'pending' : String(triage.threshold);
+          console.error(`Triage notes: ${triage.notes.size} of ${failed.length} finding(s) annotated by model ${triage.modelSha256}, threshold ${thresholdText}. Advisory only: no score, severity or exit code uses them.`);
+          if (format === 'text' && triage.notes.size > 0) {
+            console.log('Triage notes (advisory; probability that the finding is real):');
+            for (const f of failed) {
+              const note = triage.notes.get(f);
+              if (!note) continue;
+              const where = f.file ? ` ${f.file}${f.line ? `:${f.line}` : ''}` : '';
+              console.log(escapeForDisplay(`  ${f.checkId}${where}: ${note.probabilityReal.toFixed(2)}, threshold ${thresholdText}`));
+            }
+            console.log('');
+          }
+        }
       }
 
       // ── The one settlement point (#438) ──────────────────────────────────
@@ -6879,8 +6917,18 @@ Backups (--fix):
         // spread. `findings` and `allFindings` carry only what the caller asked
         // to see, exactly as in 0.27.0, so no suppressed finding's
         // `evidence.lines[].content` reaches the payload.
+        const { withTriageNotes } = await import('./nanomind-core/scanner-bridge.js');
         const jsonBase = {
           ...result,
+          // `--triage-notes`: each note beside its finding as `triageNote`,
+          // in this document only. Without notes both keys are left to the
+          // spread above, so the document is the one printed without the flag.
+          ...(triageNotes && triageNotes.size > 0
+            ? {
+              ...(result.findings ? { findings: withTriageNotes(result.findings, triageNotes) } : {}),
+              ...(result.allFindings ? { allFindings: withTriageNotes(result.allFindings, triageNotes) } : {}),
+            }
+            : {}),
           // The settled record's flat keys (#464): the document's top level IS
           // the record — no nested duplicate (by ruling; the spread-order
           // collision is a compile error in settled-outcome.ts). `score`,
