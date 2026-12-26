@@ -1,0 +1,1081 @@
+{
+ "source": "nexu-io/open-design",
+ "entries": [
+  {
+   "source": "nexu-io/open-design",
+   "name": "od-contribute",
+   "path": ".claude/skills/od-contribute",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"3abb007bcdd4d632cc17c131995f49931e0d03c27ea09bf083fadfc0c4b648c4"},
+    {"path":"agents/openai.yaml","sha256":"756389c2abb592cca462d25e5a18c10601aa2e7b874d7353b4b846497906c007"},
+    {"path":"install.sh","sha256":"a667b6b25d6db336a6314ab20cc75b6cfaae052e1e8a51b9f17ab59eae0fa618"},
+    {"path":"references/design-system-anatomy.md","sha256":"2c62669d3011a258a084173916dfdf50990a7935182b956fa464a2411f46b7c0"},
+    {"path":"references/newcomer-tone.md","sha256":"b33ddc3deec44270b82636ad1b8b075ad6b509a1dbe9037bf552bc556a745f24"},
+    {"path":"references/od-repo-map.md","sha256":"83ac579f7aece8aedf815db78254376fd86bc8dc31b6e1019763e7954b9faf5f"},
+    {"path":"references/skill-anatomy.md","sha256":"df9b55f415f6ebf30ea3ec4d4d8542ce60f3580a5d875556df2c50495f515d87"},
+    {"path":"scripts/check-prereqs.sh","sha256":"82dbb5fdb1cb3d50ad59189ec1113a769539da4da18df30eb6a0009b6ea16229"},
+    {"path":"scripts/config.sh","sha256":"b860663b801054ddf11ffcc92ee6712d4057d65799351ad5c754a726a144102d"},
+    {"path":"scripts/create-issue.sh","sha256":"241b682cd1e2d36299f7587e77649bb0ddd427d001257db0484d4aef5cd579fe"},
+    {"path":"scripts/create-pr.sh","sha256":"114626d689e74d0c8e6e12402d4ee99cab210df45f44fc4b556ddc7c2c998733"},
+    {"path":"scripts/discover-doc-gaps.sh","sha256":"62fe760c344742157b41ed25c8cff95602eb8602e94af133a5b5c249fc5c7600"},
+    {"path":"scripts/discover-i18n-gaps.sh","sha256":"cf131305267e9b24d355c0dec8c9efaa6943898a02278bcad4f2fc09cd28b62a"},
+    {"path":"scripts/setup-workspace.sh","sha256":"cfe9f52bf4504416d47df234253f7be81ce3b44110acf004498915cb50e195d1"},
+    {"path":"scripts/validate-design-system.sh","sha256":"925020c96e7910301a5658bed3db1b81bd58101df1362c0b145b178294f8bfe8"},
+    {"path":"scripts/validate-markdown.sh","sha256":"4fca46f0e9aaf6018a855707428ce802e95748e496c2ba7c7b2d5333bf57dc81"},
+    {"path":"scripts/validate-skill-submission.sh","sha256":"05edc5d286fc8acf764936d3581109eb57d2ed015b3fe97fb36e1392c75ad6d2"},
+    {"path":"templates/ISSUE-BODY-bug.md","sha256":"e66bdbc1646648e07c87330b001142815b068285de4cc3b4242a1495fc0bcd79"},
+    {"path":"templates/PR-BODY-design-system.md","sha256":"5fc1c5256adea871f606ac02bc47d70e475a2bfb2e03fa015c4b3263d2ba09b1"},
+    {"path":"templates/PR-BODY-docs.md","sha256":"dae4a477c330238606bdb82d0e9d54b0dd1745bd17d76c99862f51589589abd0"},
+    {"path":"templates/PR-BODY-i18n.md","sha256":"e13575addf8c1dc9eb00af962908d5a0373204c6cb412e901cca4649bb308180"},
+    {"path":"templates/PR-BODY-skill.md","sha256":"835646511ba142a45410bd19c6aace027203acce1bf47547c7fe95392ac92549"}
+   ],
+   "entrySha256": "6810da8e67a421c4449c4b96c913b3286740645f36c34cad8c516db4e721cddf",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "sample-plugin",
+   "path": "apps/daemon/tests/fixtures/plugin-fixtures/sample-plugin",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"32a0db454a1e17c00b1a27294a9c03b7e4d64ae3bd3d226c0dba0717765e75fe"},
+    {"path":"open-design.json","sha256":"e47b1c1053919b12874693d75aecb8e84e61994cf5f983c52a347308a45c0053"}
+   ],
+   "entrySha256": "e83fd8218ca6a3084b209ccc0b36ac19f3a53e5cb4eb860852f6f2fdb0bf3e81",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "aster-atelier",
+   "path": "design-templates/aster-atelier",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"ASSET-SOURCES.md","sha256":"fbadecaa21ca7707431390899c37ed1c7dabd67f0edac731bbfdfa3f257c85f0"},
+    {"path":"LICENSE","sha256":"6c062661c3d98ffa8a5f2d7e51cc4acf7af08d44b01b7c7bae0c14aeb298567e"},
+    {"path":"README.md","sha256":"692e7712afcb80794b5001c2d9993843bdc15c93ec17c8da45fb7dcf991ee08b"},
+    {"path":"SKILL.md","sha256":"f040d9ddd7ab5bdcd753305d82c89ff6e255a2f5f5e7005f7757d5eac718da23"},
+    {"path":"example.html","sha256":"00102591d1687ac6a584ad1327c26a16159393b2e1cea158589fd2acfa25e1e2"},
+    {"path":"open-design.json","sha256":"96ce8d83c9264a49b5cbb99d6e43c6e14d372566dfb71d8451a4a935a9d31150"},
+    {"path":"references/checklist.md","sha256":"bcdb3e50d16a87bc286654d339b4f0f91f34f0723339b8a4a37969735e260cb2"}
+   ],
+   "entrySha256": "ddd53ace1abeb6c04974e731450cd62bb952df063c8f9f50c74cde9f92d91382",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "audio-jingle",
+   "path": "design-templates/audio-jingle",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"87b872cf5b5d8df6182e0b89c292ce0b5606039bb364fb6b736ad3e3add33977"},
+    {"path":"example.html","sha256":"8de0274eb90c1cfd00a3fe5023d023be079d646f6cb2ad97ec6013acb1968025"}
+   ],
+   "entrySha256": "2fa4323a62f883555687f25618075e9bbf7998a0747999fd33e197c0f78d4012",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "blog-post",
+   "path": "design-templates/blog-post",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"1c44d0284e77554b0b63e4204c245e4e9c0a5420c7092637817ab6348f78a910"},
+    {"path":"example.html","sha256":"da6c835e942a8cb4ce3609c0e61f367edefdc3b23dc2c117981313ff5f9fa5c0"}
+   ],
+   "entrySha256": "83db76cd3bf7d7673c99ad5a9f33ec0abbf09d994b7f5e8acc5971bb96797ef3",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "clinical-case-report",
+   "path": "design-templates/clinical-case-report",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"997d0745f61c4a5f33e22b964c1d09d24522a7729323cf7dd86a021619a2ab77"},
+    {"path":"example.html","sha256":"bd4485df16c7c9f61e36de6c3b2f9d03ad5786ada4ec92f3e9faa4fa36f962d8"},
+    {"path":"examples/example-stemi.html","sha256":"bd4485df16c7c9f61e36de6c3b2f9d03ad5786ada4ec92f3e9faa4fa36f962d8"},
+    {"path":"references/case-formats.md","sha256":"c9557439bca95f9a56a0c97bbc09cdeeb4f2af9ce7f3de82e63d7b6f6a955985"},
+    {"path":"references/checklist.md","sha256":"1890580329506031eeac35f46b21bb5cb2ad6f7375edca362b6f60d67307b653"}
+   ],
+   "entrySha256": "bd5824b8b1f2c4f932d7cea17351414c9ae8b9df2b45f50c1a59d1a01e9e519d",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "contact-widget",
+   "path": "design-templates/contact-widget",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"dfa37f9b220327a96eab02634e1fef7c739d83f47dfcef3e181b675dd2e6a67b"},
+    {"path":"example.html","sha256":"741f7015cc2ac3438be2ecffa58e957b79acdfcf23c82cfde55d258b61b27f1f"}
+   ],
+   "entrySha256": "4bcf6c49d51cb9d21e067c90c40ab54c3f0f533182e32a38ac3beef221cb9668",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "critique",
+   "path": "design-templates/critique",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"8727e6489d802edc50746c01a23c0169a2ae517913cb88c9280341ce0c711b71"},
+    {"path":"example.html","sha256":"e022bf659951cfe797373c06391c7d7ff9b255d0627ff232930e92983a63b57e"}
+   ],
+   "entrySha256": "310b951c61480d1c89a589429705ab46cf3f8f013376dcf588cb2d11d47fbd9f",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "dashboard",
+   "path": "design-templates/dashboard",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"a05a2cb84f7cb3457003859a08dfe9ae278f3cde32a75977e4a8048c11037a5d"},
+    {"path":"example.html","sha256":"b2352233ac61797267434434ad615d02be5abbbc3b3c315d5268cc3bfb897f85"}
+   ],
+   "entrySha256": "f066e17dfc523628b7e7f6ee51dde3f59bec2b422f839c11f306d674a8bebaf2",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "dating-web",
+   "path": "design-templates/dating-web",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"ecf42ba6b4dbbab25d21c5094de7052d358f3ab55a62a8fbbbdb380ba3ad6267"},
+    {"path":"example.html","sha256":"9811c221dfff8e548758469c8bf2d0561fe38bfc15f8d205f28ad43c5c47c32d"}
+   ],
+   "entrySha256": "efce892a8a71bea363969bc06561f6b732d8deae6bd3297867a5523ef4bf9237",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "dcf-valuation",
+   "path": "design-templates/dcf-valuation",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"cc7af021a7036c8fbc5203165746964bb2325097098ad2250c251aada7e3292e"},
+    {"path":"references/sector-wacc.md","sha256":"bf9ad9369623be310a53c7d51a8190109dc6add6373d3ef49e44f2a689ed1592"}
+   ],
+   "entrySha256": "861c32d17ae789b1da7d959a834dedbd4e77019359234427cb327f3f0d929938",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "digital-eguide",
+   "path": "design-templates/digital-eguide",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"79c861215b7db5ab08c1e6bd5fc826af251853b84d94c43a13875783f4ccc6cc"},
+    {"path":"example.html","sha256":"23420bbe9d28dadc168c90de079f332860e5d56ce56323b6247bf1ea2011f30a"}
+   ],
+   "entrySha256": "56336165a8b591e72236f304e7b7910eba7b2a4414b8b208dc7062a274af162a",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "docs-page",
+   "path": "design-templates/docs-page",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"2446a71d3513e764800d5bca07c7d718021413a412ed87dd5939ae36a9a2ee9b"},
+    {"path":"example.html","sha256":"2af3a101dfb6664548e5985559e90e39b56ecb7c0e2f64217c90d5d5a8c37050"}
+   ],
+   "entrySha256": "5f3305ae70552248a8b22985f58b6305c463e14df990fe669cbe0d21158195b2",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "email-marketing",
+   "path": "design-templates/email-marketing",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"197f084a1b73858c14f9bea683000209a880b13956c00d54eb5323b52d36c695"},
+    {"path":"example.html","sha256":"4986cfd21113eb1a9072e535fc8956bb50e9c5b4c1c397832ba0909574d0aa92"}
+   ],
+   "entrySha256": "93a9fc4b8fdc905b4f82a2c5d4f4de6413e48215398316c5faab023de8aa311c",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "eng-runbook",
+   "path": "design-templates/eng-runbook",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"ace1c36dfa92f153c1c7ec89b0f086877094e9b5973d2c4c9e474286c6f95f8b"},
+    {"path":"example.html","sha256":"ccbd0af75e9c15e04210cfb2f2a01f1eb4e08d06eab2f38f43579cb024a2ee6e"}
+   ],
+   "entrySha256": "61ba64453b587dd26780b84f11ddcb18bd3b95700259ef49a998a409e69ef1c4",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "finance-report",
+   "path": "design-templates/finance-report",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"bfbf6f3e6a1fdd43dfb894f5a978243b2b38e8c6bc22ea637bbae830fe9cea63"},
+    {"path":"example.html","sha256":"f12bcf084054513da0c7a61436ae03ba568b33789339aa125afbb4706102b185"}
+   ],
+   "entrySha256": "ff395b8d937048dfb326b3ae09fb9cdd784edd8506d1cdefe2643a8f5a5febf7",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "flowai-live-dashboard-template",
+   "path": "design-templates/flowai-live-dashboard-template",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"d63fbb97ee558961a127ed4638111eb7ee61952de1ce4ad64cf8842db54acf52"},
+    {"path":"assets/template.html","sha256":"dfcca26539edb3448da723252f5dc4ed77c895286556ef65ff2502cfc893a613"},
+    {"path":"example.html","sha256":"eb47a457eb0e7e150a256fdc9dd4ce2b6ee4b400fee11afceb25b62d180928e6"},
+    {"path":"references/checklist.md","sha256":"4e07862d971795318600d7d1c9534841c84c08078ad623c870fe64fd7de7239b"}
+   ],
+   "entrySha256": "059607c9fcb87841a9345483a264f0b9bca514713260499e3327a413aea908e7",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "gamified-app",
+   "path": "design-templates/gamified-app",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"0fbc09046b5b94bdc20cb67d09489e13d6ad4bbc234bc7018099843f063eae12"},
+    {"path":"example.html","sha256":"515ccaa7c3100566c63fcc32557fe4cf35e283139c397036c02d7c7008fedea3"}
+   ],
+   "entrySha256": "9d04b87dbdb48e9d75496fcbbcb5e8bf55ec2a7d8450a60468099de872153102",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "github-dashboard",
+   "path": "design-templates/github-dashboard",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"f69eda62ae8a77e4f2c2a09b55fd8952ca3d1255579262080fb12433a2445a3e"},
+    {"path":"example.html","sha256":"25aa62f5cc87782d14a0e40017ac83c075d4dd2ec9f2d85d5af7e03b9e5631ea"},
+    {"path":"references/README.md","sha256":"24e95725b61cd11d59aa1b6097deab009b076b78894b0be85a656ac73af971b4"},
+    {"path":"references/artifact-example.json","sha256":"f5b520fe6685eb91547dee57f133d960f0916499be70c3d0864c414f466312b6"},
+    {"path":"references/example-data.json","sha256":"041636ee825939177cd07f3cf04fc7d729517a510b83e09184316a27018bd948"},
+    {"path":"references/provenance-example.json","sha256":"d81137b51c16b868e46dfc37981114de192303f93ee49ffed2394fb82ec316eb"},
+    {"path":"references/template.html","sha256":"6a4a8fc926134ce1f8ff1e367ba588281438283d9897a94c823ccb0574f3da60"}
+   ],
+   "entrySha256": "0e5c9c4cdc73e053865ad08f3719fa28bd0e14b978aa319418e5628242ba8602",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "magazine-web-ppt",
+   "path": "design-templates/guizang-ppt",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"2b33f1f1d11c7bc2dc2985f4a7f014338323ff58a1cd6ae91c16b727275a3df3"},
+    {"path":"README.en.md","sha256":"161f195b640376c4ee1043fb19acb6fd648fb5a26af6caa0ce73bf463414e67c"},
+    {"path":"README.md","sha256":"1a6a2eacc572e7a00b2acae9da5397bb139ece9f51af680790559de78c4d37ec"},
+    {"path":"README.pt-BR.md","sha256":"bc2e6b405dab1839d267eec77e18ef8c37785c46948b57f8cafa8326d5679cba"},
+    {"path":"SKILL.md","sha256":"0361396557b457647dab53341226bd78ce67351964caaeb5616ba945f44c2eba"},
+    {"path":"assets/example-slides.html","sha256":"54a1cfe9b8b1965d3c3d31be5e62701b1133cb56926b9940d1cf82fc67ee1f5c"},
+    {"path":"assets/template.html","sha256":"2e05704fa799890ffee03976109a2e3bbe50e6703fc6e1d1c04f9b8268ae8e5b"},
+    {"path":"references/checklist.md","sha256":"f886823b2fae7d64677c38474719308e550dc6b04e9f27977f2d61b7405017a7"},
+    {"path":"references/components.md","sha256":"92cf57665ace825b1c03d3ed299197459127dc95be2a9bfadb544e9f0b2c1f8e"},
+    {"path":"references/layouts.md","sha256":"3229e08900f45b032815544164d00b6e2f118ea3e4301b241b8ff0ff6846112f"},
+    {"path":"references/styles.md","sha256":"a576f2a6ace5e52f7f8785b1709105c68779c61b02995c4a9fd6ace775b13fdd"},
+    {"path":"references/themes.md","sha256":"174c91bce0e38f9fe85f428aab30aad1c8c72614f32ef035411ae4dd49cece53"}
+   ],
+   "entrySha256": "5e804cc947e88c56ff012c84c24a054a627a3d544ff43513e2b33af32b5bd7b0",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "hr-onboarding",
+   "path": "design-templates/hr-onboarding",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"2c7cd7a48ab583d792a8fb182bb2313479332b40d454b9f0311429f3ba86b132"},
+    {"path":"example.html","sha256":"e167043b4445bedd504608240da5597647dd1ce7f3c03ed7fca82220160fe41f"}
+   ],
+   "entrySha256": "ea4d8e1ad98f3d86e928ee7dcf9150d7a6669dfbbe09286f60f19cfb44a2b30b",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt",
+   "path": "design-templates/html-ppt",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"b5795fce89e2291afc829691a6a842a1a0b79a4be93e642e1251da4eea4f1b35"}
+   ],
+   "entrySha256": "435fd452c685c91438e6e32ef1f28b73050ea0f295eefa2eb0c2e8fa14563708",
+   "split": "held-out",
+   "excluded": "over the size cap (225 files, 8463176 bytes): only SKILL.md is listed"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-course-module",
+   "path": "design-templates/html-ppt-course-module",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"ee4d35bef08ff2787f42616cb8dfd951c9232749e8d1ae1aa66b16ef80fddaa5"},
+    {"path":"example.html","sha256":"1e993b2169725c9b19c18d6926c8de83b3893bea629aabe77fa5d229f95dc929"}
+   ],
+   "entrySha256": "29bb7d5e550e2b574cbc7a5e33b3d6754612656090c25ddd57d5e06b9634866a",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-graphify-dark-graph",
+   "path": "design-templates/html-ppt-graphify-dark-graph",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"13de42dc49f587d524edfe5f0e39687b77262ab2f1ab58c18e7ff6067afd9a8d"},
+    {"path":"example.html","sha256":"30aabdae0d8ea8839c7cf51ccd398a3b2dcb2e461ab842ddad79932a4f3054a4"}
+   ],
+   "entrySha256": "c02dd7c42d02943e8edcfaa163394305487a66c8fd989b6ff4b20a84fa800dda",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-hermes-cyber-terminal",
+   "path": "design-templates/html-ppt-hermes-cyber-terminal",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"7253f0e61843bb3c5f4e2d5d7bc8f713cde49157ec49cedc03bda02aaefde27b"},
+    {"path":"example.html","sha256":"fec605531b0a84fe04316afdd51b60373c5c11b6b7acbd07db2627a204bc52bb"}
+   ],
+   "entrySha256": "23cf74abf4ced769e1a7d28f26bec89d9cc553c36b5093b3dc325b6294855a45",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-knowledge-arch-blueprint",
+   "path": "design-templates/html-ppt-knowledge-arch-blueprint",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"c7e6c5a59731606a140bfede3cf5959de5fce06810ac865f144c69573a84bff7"},
+    {"path":"example.html","sha256":"073bc4ada490c0dfc555374e15cc0c1863f34033793d520cf0a558973bbcf5fb"}
+   ],
+   "entrySha256": "854b75bb288663cad5e0d90b16c0a5424d8b2f29a0bc0a8a65bbe37b99732ce3",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-obsidian-claude-gradient",
+   "path": "design-templates/html-ppt-obsidian-claude-gradient",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"eee60b74170064cbaa325f290da4625f9522d286fd6c5f7c481101b7777cc880"},
+    {"path":"example.html","sha256":"074ec140d4a63eadef66801fac5acacc7e8c923f81fa5a226605f0e7fe4774e6"}
+   ],
+   "entrySha256": "55bf3c603a22cb51b4fbf258e518c78ea0cce6747a9747cd0b76d880c661ab5b",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-pitch-deck",
+   "path": "design-templates/html-ppt-pitch-deck",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"23cc899c125a0ed8f241230c7fba6c3469079776c3e9f3371143b265f844d437"},
+    {"path":"example.html","sha256":"ac22002d4e375afc7a16a8feffed9ba59a3e3fa51e9b4da26086d4e45125a62d"}
+   ],
+   "entrySha256": "998b3030bb74b7c0707d9fb9a86ccaa0b193915145a50c536d794dd90681ab11",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-presenter-mode",
+   "path": "design-templates/html-ppt-presenter-mode-reveal",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"a5e500646f7b83378ea2bcc34984c74c929817532f77b9aaef5b777132dc0945"},
+    {"path":"example.html","sha256":"dd9414246f105691e1f912fe949b1b0bba8e2d2178f57e49834803a55b9e6225"}
+   ],
+   "entrySha256": "d6a90d616466f677d0390620ca3947097d4acc2ab867667ba7f47e4df72f1723",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-product-launch",
+   "path": "design-templates/html-ppt-product-launch",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"b67c60b626f295b3ccd62639f24ebbbd99684e618f57daa10233e186c8bbe37b"},
+    {"path":"example.html","sha256":"d75a70a6e03232ac6562727e486f4bad9dc45f1d251bcd861d1fd4b6afdc2d8f"}
+   ],
+   "entrySha256": "108922800f3d8da4ba77473cab7958fd50baea19652902a889c7b23728de50b2",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-taste-brutalist",
+   "path": "design-templates/html-ppt-taste-brutalist",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"e3b7e42464ef8cb9dcf8fadd3a3fc7432cee22768375757385bd3bc241abe12e"},
+    {"path":"example.html","sha256":"2e4010e9ce15c4e7737b9b5752633809e31e29f99b7f5b000a8d5bb3384d06d7"}
+   ],
+   "entrySha256": "766ce7c3b072008180f9483d7ec6fe689a1c697a60f837aaacb16a297a5a7293",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-taste-editorial",
+   "path": "design-templates/html-ppt-taste-editorial",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"97b12bbf04d50f58a91a59f241a1497fcc74faf5768565680e30b7ec0da62e87"},
+    {"path":"example.html","sha256":"d3c66c7a36b9e8d1d23852c33ef6e3fab8a664814f17a4636cf4f75a2dafde87"}
+   ],
+   "entrySha256": "bf3815f373f0b69d324228355e2528a9091dd8df4ebcdc31ab7102b37896c46b",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-tech-sharing",
+   "path": "design-templates/html-ppt-tech-sharing",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"15341f4df540a71cee63bf9efc3ea5cd4f0108f1cb99d743d233fa4346b0f557"},
+    {"path":"example.html","sha256":"7f063f35ff29c7e30fe2868076b712ec5a2b6b5b659127baa4b69599430806b1"}
+   ],
+   "entrySha256": "00397cb2d7b4104e6739b153fd65de425b5ad206384cf7916257ce8773cec85f",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-testing-safety-alert",
+   "path": "design-templates/html-ppt-testing-safety-alert",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"6d7a7f09fea9fcc379d7f9a2fdae7c2a0139abc60dba3964059728fe23a254f1"},
+    {"path":"example.html","sha256":"8e96836a44c44c3847e62d4a2d7c7a531dd7180f61e6308c9387ff320b727d2e"}
+   ],
+   "entrySha256": "cb40f9d6eda37b16567925525790c735f5dd481a4b5e9e7e750229022da7a481",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-weekly-report",
+   "path": "design-templates/html-ppt-weekly-report",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"11c5810544014d5b40ce74b01fcdcae3831f6137a9f03312080f20159dc50bc2"},
+    {"path":"example.html","sha256":"7b07ce501ee32f922270aecf7a3ae890fe2fdb31df4450d1b697eadaba1806d3"}
+   ],
+   "entrySha256": "16a8069f439409640f154fa864651b9afe3162da6f17977ec72e4cf47616df54",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-xhs-pastel-card",
+   "path": "design-templates/html-ppt-xhs-pastel-card",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"771e279c102672ede2edae27f9562dc6231279042b827d23de26ee2cfa332088"},
+    {"path":"example.html","sha256":"b7c1172637dad591c5ab47ee420d3a82e2a8df43b07096a2b8eacac2d7d0f70f"}
+   ],
+   "entrySha256": "92bd463eb62381907e10472005c28614feea231feddbd1f1b9361f8f44a8b1b2",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-xhs-white-editorial",
+   "path": "design-templates/html-ppt-xhs-white-editorial",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "none stated",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"3dd5433e30b6dcb0890bec3c3551014574930b50dcbf12dbcf3528ebf189d206"},
+    {"path":"example.html","sha256":"3ebc6c114286fca7b8f834c707660fc6eeb75ff38f115e8cc44d690a2d9f1dbb"}
+   ],
+   "entrySha256": "562f2a6b1b2587a78484c4d60b02a5e4c63c0e71937ae64c73a5f3e18c96c006",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-8-bit-orbit",
+   "path": "design-templates/html-ppt-zhangzara-8-bit-orbit",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"e4a19487ef41f4eab6d536befe62fca771d6d2c8d6e6fed7d17d19b076125f4c"},
+    {"path":"example.html","sha256":"2e8b93d6fa3f1fc807a1e3284622ca4bed3ca8e4a6a9f7fb97996825f952f682"},
+    {"path":"template.json","sha256":"87eeeae04b9e735fc3c0e57d13a5aa8c86ded762b9c48a6b428a17675c515e48"}
+   ],
+   "entrySha256": "bcc4591996eba1e1534ba5eae9c21cb0ea367c5adc62c0d303bd30868a431d42",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-biennale-yellow",
+   "path": "design-templates/html-ppt-zhangzara-biennale-yellow",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"56341d6021ee63b4a6cf71d186ac6389e45638ea46da060d6b9fd48a0dfc394c"},
+    {"path":"example.html","sha256":"59c1c4bc6e7a4ef5d0aa13aad2dac35b9ebeb94aee0762d2f8b715343a894e5b"},
+    {"path":"template.json","sha256":"f3332cbad7642039fa1d57a0a49d66f30fe668e7b0d1a06a3fd939ec0402cfd6"}
+   ],
+   "entrySha256": "3bd63091758db141acc238916f6a4c87ffb0f5b54b94008e9e63a7792dabc1b8",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-block-frame",
+   "path": "design-templates/html-ppt-zhangzara-block-frame",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"df21e93abba019be104fa80cd115ff1c0e0ae8023e77869b97157bb05e498b99"},
+    {"path":"example.html","sha256":"42608e628cddc30ace518effac75e941742fe24629807e6e98a62692396c08c0"},
+    {"path":"template.json","sha256":"ad671e64e15150c93f7f53e90db7dce57e556307424e9d2ee8b996df636e2a6e"}
+   ],
+   "entrySha256": "85f90ce02432888761506ebec7bc7addb20308eedfac976daedb1def07822541",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-blue-professional",
+   "path": "design-templates/html-ppt-zhangzara-blue-professional",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"8c68dcbb860ee165556e51bf9b39a65a13642c44682c494cf28c7ea08bf485a5"},
+    {"path":"example.html","sha256":"184f08f2b6b915d2d32d46ddde4a0b6b7da793385a8f01ec2580f96f2d9eb9da"},
+    {"path":"template.json","sha256":"e629fdfa66500af94da017d9082cb31df8aa86c8bd4a26455a9566efbff54ce4"}
+   ],
+   "entrySha256": "287f7f584617c5c0e71a5f985e431b3328a2c3e26047a17bca07c0d6ddfe853b",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-bold-poster",
+   "path": "design-templates/html-ppt-zhangzara-bold-poster",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"aaf63967926164c1255b4f20f80a93e85149dea4e3dff43d1ce15d694abcb054"},
+    {"path":"example.html","sha256":"bb6fec3d69ce050d8a396ea8cdf832a9c6958a4dd4bb52fae1e43b00ec967b37"},
+    {"path":"template.json","sha256":"bdbefdbd407d598aa901f927c9112eb25af89738774edac11583dfc989491411"}
+   ],
+   "entrySha256": "49ef55765255beb83a054d4b1ff68152404b9f9baad6dd2a058dd9be8f9bc0d0",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-broadside",
+   "path": "design-templates/html-ppt-zhangzara-broadside",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"f79b05c53b608b8595168fa097be564699adb54838399befe568619c0db58e28"},
+    {"path":"example.html","sha256":"ff6af5e83ae1b0a98562da64da8767f48685bce7d28b0101aafc0e8a9ed13082"},
+    {"path":"template.json","sha256":"ac7bc031b98717ddd2339b8b19ad98108fe34d6c641997602714f7eb508ca9fa"}
+   ],
+   "entrySha256": "e643431bbae7f46ef43d0ea8797aec9f3dd5d5146a7adbda485166afde9f6ea7",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-capsule",
+   "path": "design-templates/html-ppt-zhangzara-capsule",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"f85012cb34ebc2385e014af549edd693b0e397e09a907e905679c8caefb044a1"},
+    {"path":"example.html","sha256":"cf9a63ad4f511b7addbdd9f5ab27137fab5cde8aeeb5477b3c6718fac7a4b57a"},
+    {"path":"template.json","sha256":"cd5d75ec336164e9db90694c138b040678bfe27d6be15a44d7446b763a46869c"}
+   ],
+   "entrySha256": "06327b197fb7f3ca817e7f0e82f067be065d3248489d51cd95b2465afc7bcdc8",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-cartesian",
+   "path": "design-templates/html-ppt-zhangzara-cartesian",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"0fd882c998c657614e5679652c17fd2a9ff798e84a6ee3ad87c20356a5e444d0"},
+    {"path":"example.html","sha256":"cba2d7febb8675a7882b77020a64547c171e9d0ca08a735dceaaa0d1d43e2191"},
+    {"path":"template.json","sha256":"a31b84dc1ea7189d837f97252d12b6f6fd6185e8f29d48a399445c71984745ff"}
+   ],
+   "entrySha256": "7ad4e4c7edac8b90237bda6cc803bd9d5e05b9b8f59497c3ed798642cd8167c5",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-cobalt-grid",
+   "path": "design-templates/html-ppt-zhangzara-cobalt-grid",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"49984c8f83a739c2a77f66ca6d91e4b68187a236b3e048448a40d3d9510a7a54"},
+    {"path":"example.html","sha256":"2dabc4339473c24c61aff6f93604b267d09398117af3fe81f3ca22bd1e4ca5ea"},
+    {"path":"template.json","sha256":"4c3ec5f70b15642e81369130606587bac491c61e2a801b1529495f18502413ae"}
+   ],
+   "entrySha256": "a9535d399da5a4ca5c4d152b08981676448e7173ac5056245cb98095ee41ed0e",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-coral",
+   "path": "design-templates/html-ppt-zhangzara-coral",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"082b7e080e24758e7e601b7cd962a1c652f9b5b846de4823f767187a0eba4d6d"},
+    {"path":"example.html","sha256":"c97b13680c0c7b88b6421a33eee08029db8474f322d11be85235c151f8db4e33"},
+    {"path":"template.json","sha256":"99dd51aab22abbf57992405ffb990c2c37681de031297b057d972f3dd9242659"}
+   ],
+   "entrySha256": "bda03717251365bb7e610bac133ae4d5a9a9e49f08785fffd2c9a93690a7e9ba",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-creative-mode",
+   "path": "design-templates/html-ppt-zhangzara-creative-mode",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"126d767c50e1c671967dff11dff6f5cc60ce5c113edbf4b7e50fbe680702703f"},
+    {"path":"assets/deck-stage.js","sha256":"add2ec6deca652c24dc876ae01b8c08e45c2cdfeca8789e8957dfa963c1b3be7"},
+    {"path":"example.html","sha256":"ade9b79dca0deedd201c9b78a96f5c7fb790a7b48011475992bee1281d2fd5d7"},
+    {"path":"template.json","sha256":"ee758161010e826fd2416fd287e83126f82b1445d97c3b4ece2b262da4a521b4"}
+   ],
+   "entrySha256": "60e342175208ee0dac321776f4e8dfdf636aca558898bd776d20d21c80228261",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-daisy-days",
+   "path": "design-templates/html-ppt-zhangzara-daisy-days",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"052fce345d8fe8cf398b8780f80eb1b172adce3086fc201625752411df768320"},
+    {"path":"example.html","sha256":"5333f2e65687f847e7af14442c041ad019dbf81eb7bdc67d3785a30f201e415b"},
+    {"path":"template.json","sha256":"f4db2da0f1b3dd6e6a3ec1d75715bd2a3bb6b0a5a314e3b6d502d048b83c66a8"}
+   ],
+   "entrySha256": "61a8a5b59158e00021e1d68aa4ab4902abc87aa0c4e2ac5b84ce4b1f1dec7f33",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-editorial-tri-tone",
+   "path": "design-templates/html-ppt-zhangzara-editorial-tri-tone",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"9114a44e359125f1afda35b57fe93c2b28bdaaf0929b7c407ec169b010a8b44d"},
+    {"path":"assets/deck-stage.js","sha256":"add2ec6deca652c24dc876ae01b8c08e45c2cdfeca8789e8957dfa963c1b3be7"},
+    {"path":"example.html","sha256":"736ec1a38e658d6b15bb9c483838a2da4e7f5895c801a736ec1f66cf5abf48b6"},
+    {"path":"template.json","sha256":"f6a471b2847c45afc3731d6a0086cf3f8966988e829ffd3e0c92a99d107b406d"}
+   ],
+   "entrySha256": "033eae4938b2e0d46855b7874461b575960e0fa1407d4c4f64a6d9bff105d55f",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-grove",
+   "path": "design-templates/html-ppt-zhangzara-grove",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"f95ff9ffaa54c2b4c0fc386a5a1ae016e72e02d275a6463c639de26a858b3b89"},
+    {"path":"example.html","sha256":"b7d69b09ec0544faa9ddf7b61fdf2ed51a74cee1629445135a2d8e35fdc31998"},
+    {"path":"template.json","sha256":"2e073f42ee4dc0ae34fd07289ad8c61c4655c1781c44e0bb31116e17c10a744f"}
+   ],
+   "entrySha256": "ad89d1484ac89a14836cd62cd4c642966583da43f3432e4ce41787d4fa9db3da",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-long-table",
+   "path": "design-templates/html-ppt-zhangzara-long-table",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"2889f2a79c81e4fd99a1e030e0dd655b41d8f730c41934bfe7a04814a38000cc"},
+    {"path":"example.html","sha256":"1d12e037dcc1b2b08c9775aa264d4c44a84b5eaca942327fae686014ae3152f8"},
+    {"path":"template.json","sha256":"7b5b606ad80061320eb1e6012964e3676d63cd8a202b83718e6b2f9cdae87284"}
+   ],
+   "entrySha256": "6a7036ed0ced13655048930d50102fafeaa219b9378fdd67d50fc1be81791234",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-mat",
+   "path": "design-templates/html-ppt-zhangzara-mat",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"16c7bfa96e74e0dd31bd8e643701de088a94a2a196a775d9a00242ab2fccda1a"},
+    {"path":"example.html","sha256":"24b437ec25d8b886a22fb35e64a6bd4a3391cb6f2d06bc3f52d3286b41c679af"},
+    {"path":"template.json","sha256":"5806a00157b456f57b54d2b8637266aecd3412530768ea26ac33b3412317c20b"}
+   ],
+   "entrySha256": "616f4323275494c61ac6a9d9b8d433db2c485c8c8ea9566a9e0fe8f2a0389be0",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-monochrome",
+   "path": "design-templates/html-ppt-zhangzara-monochrome",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"08105d20b19374f40610aec2d81833e9d79c1733129ee8db2d26b00a73bb8d22"},
+    {"path":"example.html","sha256":"ce0eced9c4f84030bb33b4e531203ff2f1ee7bb0bba251ee5a16c2b1c840fb71"},
+    {"path":"template.json","sha256":"a95263285eeb03316c9d72f47bbba84755f62f36695cd43f628bd0116d3ff5cd"}
+   ],
+   "entrySha256": "f7a0ffea8c5b36d38a6f729592a167a06e065371f62df3dfdd807c3b5ddd5ef0",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-neo-grid-bold",
+   "path": "design-templates/html-ppt-zhangzara-neo-grid-bold",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"7b98208fb0ca6dadfad84028093447219cc218840153ed2518614a950bf224c1"},
+    {"path":"assets/deck-stage.js","sha256":"add2ec6deca652c24dc876ae01b8c08e45c2cdfeca8789e8957dfa963c1b3be7"},
+    {"path":"example.html","sha256":"45ddeab2d5f5d8d91cc288a5e1d51151e631ae28daef3f4415a9b9b58300885d"},
+    {"path":"template.json","sha256":"548842257b371aebcf6061dccc6165a972505c1cefd1eb08be6aa8933ab314c1"}
+   ],
+   "entrySha256": "f7b422da28c9678b15180a205a90e831dd1b308c6d1e96f87be75c2e2e746f36",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-peoples-platform",
+   "path": "design-templates/html-ppt-zhangzara-peoples-platform",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"689e4fd28696c68a3f9410270d216defefcd794f962a719c84df40279d8893f4"},
+    {"path":"assets/deck-stage.js","sha256":"add2ec6deca652c24dc876ae01b8c08e45c2cdfeca8789e8957dfa963c1b3be7"},
+    {"path":"example.html","sha256":"b411d7b60428f3afa2558e474309ab752d754a4080bbcf15a878ec6e5841e27d"},
+    {"path":"template.json","sha256":"51c16af71abc85a2792db8b492c59d3f3ee0125eb7aabd6847741f18c8dbeaf3"}
+   ],
+   "entrySha256": "4300aad2168c511ae57996e7073c6e5fed0b42558c12e48e74742b26278b3eac",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-pin-and-paper",
+   "path": "design-templates/html-ppt-zhangzara-pin-and-paper",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"6be64054a0cb651f079da71a84ad2a528509ee8b7194606f9b579028d153b539"},
+    {"path":"assets/deck-stage.js","sha256":"add2ec6deca652c24dc876ae01b8c08e45c2cdfeca8789e8957dfa963c1b3be7"},
+    {"path":"assets/styles.css","sha256":"72eb8f23357b9760347b9cf9d7eaf33ab616766eb018352b365dbff155ff7982"},
+    {"path":"example.html","sha256":"d0837a6b701bb0be5052af112750e88a22d9ed2dc6ff896da95e7023daf4525e"},
+    {"path":"template.json","sha256":"790dfb5d5b21afd7174af982f96cd6e18e6cee309758fbc6727a89bbaeb2ddc7"}
+   ],
+   "entrySha256": "0c201a88b1532674e880648def825ef91cffc1d7ce47b2cb1132302048f055ef",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-pink-script",
+   "path": "design-templates/html-ppt-zhangzara-pink-script",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"165ea300d566a2deb9a1703c0fa25c9c91b960cabb5c978e56d37cbb12d031e3"},
+    {"path":"assets/deck-stage.js","sha256":"add2ec6deca652c24dc876ae01b8c08e45c2cdfeca8789e8957dfa963c1b3be7"},
+    {"path":"example.html","sha256":"61dc1d2f6d60c220b414547feb472e717cbf86a067ac88a961b0e4abc9c6fa1b"},
+    {"path":"template.json","sha256":"e915c02e003fa3410616d569f822e254774d361d052597ce40e50993ef7a6551"}
+   ],
+   "entrySha256": "36fffde7b49c2fbf9932fa76a9daeb7729ac15c1300454d1686f7b9c90b0eef8",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-playful",
+   "path": "design-templates/html-ppt-zhangzara-playful",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"e1add4b1ab7a580d022ad678f27af8abe0f62801d52bbbec1c42a049169a544e"},
+    {"path":"example.html","sha256":"d4e49c108fc2d712bcb5ae502e348292305d7467528cd71f5e079500ac1bffdb"},
+    {"path":"template.json","sha256":"1f8e5702019037fb546c1bfc58e00b39d6ab7e429978d53470b52623e62d4ffc"}
+   ],
+   "entrySha256": "c08676ad198d0360f04227eac43732cbec24cccf8cbbbb68e68b855dc390a517",
+   "split": "dev"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-raw-grid",
+   "path": "design-templates/html-ppt-zhangzara-raw-grid",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"cfdc1506a8286221b38235335002748b8011be7e8f3dfeedcace13f0756feec6"},
+    {"path":"example.html","sha256":"ee19b00aec9134997e454dd87e2a3fc34db02e33b8874257e3f6db8ce7999152"},
+    {"path":"template.json","sha256":"e4ff81e7c755417612398fb623b05c2640995eff1ec69a2440240c7a6f18bd45"}
+   ],
+   "entrySha256": "1fdeb2afa38c2b171376dcb038a36345666fb9a148d702b283339aa735f0980d",
+   "split": "held-out"
+  },
+  {
+   "source": "nexu-io/open-design",
+   "name": "html-ppt-zhangzara-retro-windows",
+   "path": "design-templates/html-ppt-zhangzara-retro-windows",
+   "version": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "url": "https://codeload.github.com/nexu-io/open-design/tar.gz/43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 113570,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"LICENSE","sha256":"6d3011c008b1b4290f4f5713d86550bcc4b57ab477d9ed5eb893c6a7042add57"},
+    {"path":"SKILL.md","sha256":"7eaafebcea11739853ea5c43779c6a6243d454f6430de561288f837528935d74"},
+    {"path":"example.html","sha256":"521b373853c45b57c33d8c93326b17ce1f806a9da3ded7f69cb123bf214b0c9b"},
+    {"path":"template.json","sha256":"7a622cd7872e1071a41a4b6dcb51ca5d7d135396d2e58c4cddbb38b090737f43"}
+   ],
+   "entrySha256": "c7e614c580659580b4c6372c873ba3e76080df843260526258611b915dc482a3",
+   "split": "dev"
+  }
+ ]
+}

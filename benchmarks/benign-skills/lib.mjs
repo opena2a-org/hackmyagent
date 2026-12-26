@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { ROWS, RULE_LINES, COUNTED_HEAD, NOT_COUNTED_HEAD, tableEntry } from './placement.mjs';
+import { ENTRIES, CLAIMS, COUNTED, NOT_COUNTED, COUNTED_HEAD, NOT_COUNTED_HEAD, tableEntry } from './placement.mjs';
 
 export const MANIFEST_VERSION = 1;
 export const SPLITS = ['dev', 'held-out'];
@@ -97,14 +97,77 @@ export function validateManifest(m) {
   return m;
 }
 
+/**
+ * Read manifest.json. Its head holds the rule; its entries are either in the
+ * file itself or, when the head has `entryFiles`, in those files beside it,
+ * in that order (one file per source, so that no file is too large to read
+ * in one piece). A part must sit in the manifest's own folder tree.
+ */
 export function readManifest(file) {
-  let parsed;
-  try {
-    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (err) {
-    throw new Error(`manifest: ${file} cannot be read as JSON: ${err.message}`);
+  const read = (f) => {
+    try {
+      return JSON.parse(fs.readFileSync(f, 'utf8'));
+    } catch (err) {
+      throw new Error(`manifest: ${f} cannot be read as JSON: ${err.message}`);
+    }
+  };
+  const parsed = read(file);
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.entryFiles !== undefined) {
+    if (parsed.entries !== undefined) throw new Error('manifest: entries and entryFiles are both present');
+    if (!Array.isArray(parsed.entryFiles)) throw new Error('manifest: entryFiles is not an array');
+    const entries = [];
+    for (const rel of parsed.entryFiles) {
+      if (!safeRelative(rel)) throw new Error(`manifest: entryFiles: ${JSON.stringify(rel)} is not a relative path beside the manifest`);
+      const part = read(path.join(path.dirname(file), ...rel.split('/')));
+      if (!part || !Array.isArray(part.entries)) throw new Error(`manifest: ${rel}: entries is not an array`);
+      entries.push(...part.entries);
+    }
+    const { entryFiles, ...head } = parsed;
+    return validateManifest({ ...head, entries });
   }
   return validateManifest(parsed);
+}
+
+/** JSON text with objects and arrays opened line by line down to `depth`, and written on one line below it. */
+export function jsonLines(value, depth, level = 0) {
+  if (value === null || typeof value !== 'object' || level >= depth) return JSON.stringify(value);
+  const pad = ' '.repeat(level + 1);
+  const end = ' '.repeat(level);
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '[]';
+    return `[\n${value.map((v) => pad + jsonLines(v, depth, level + 1)).join(',\n')}\n${end}]`;
+  }
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined);
+  if (keys.length === 0) return '{}';
+  return `{\n${keys.map((k) => `${pad}${JSON.stringify(k)}: ${jsonLines(value[k], depth, level + 1)}`).join(',\n')}\n${end}}`;
+}
+
+/**
+ * Write a manifest as its head (manifest.json) and one file of entries per
+ * source under manifest/, in the order the sources first appear. Returns the
+ * paths written, relative to the manifest's folder.
+ */
+export function writeManifest(file, manifest) {
+  validateManifest(manifest);
+  const dir = path.dirname(file);
+  const { entries, ...head } = manifest;
+  const bySource = new Map();
+  for (const e of entries) {
+    if (!bySource.has(e.source)) bySource.set(e.source, []);
+    bySource.get(e.source).push(e);
+  }
+  fs.rmSync(path.join(dir, 'manifest'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'manifest'), { recursive: true });
+  const entryFiles = [];
+  let n = 0;
+  for (const [source, own] of bySource) {
+    n += 1;
+    const rel = `manifest/${String(n).padStart(2, '0')}-${source.replace('/', '__')}.json`;
+    fs.writeFileSync(path.join(dir, ...rel.split('/')), `${jsonLines({ source, entries: own }, 4)}\n`);
+    entryFiles.push(rel);
+  }
+  fs.writeFileSync(file, `${JSON.stringify({ ...head, entryFiles }, null, 1)}\n`);
+  return ['manifest.json', ...entryFiles];
 }
 
 // ---------------------------------------------------------------------------
@@ -196,54 +259,62 @@ export function* tarGzFiles(buffer) {
 // Which checks count
 // ---------------------------------------------------------------------------
 
-// Each check is placed in placement.mjs, one explicit row per check, by what
-// its own definition claims: the row names the line of the rule that places
-// it and the words of the scanner's name or description the line rests on.
-// A check the table does not hold under the category the scanner gave it is
-// COUNTED, so that an unplaced check can only raise the rate, and is listed
-// as "did not fit".
-export { ROWS, RULE_LINES, COUNTED_HEAD, NOT_COUNTED_HEAD, placementProblems, categoriesWithBothKinds, ruleLineText } from './placement.mjs';
+// Each check has one entry in placement.mjs with one claim of a closed list,
+// and the claim alone gives the side. A check the table does not hold under
+// the category the scanner gave it is COUNTED, so that an unplaced check can
+// only raise the rate, and is listed as having no entry.
+export {
+  ENTRIES, CLAIMS, ENTRY_FIELDS, COUNTED, NOT_COUNTED, COUNTED_HEAD, NOT_COUNTED_HEAD,
+  placementProblems, claimListProblems, categoriesWithBothKinds, entriesByClaim, claimOf, sideOfClaim, claimLine,
+} from './placement.mjs';
 
-/** The placing rule, printed beside the flag rule. Its ten lines are those of README.md. */
+/** The placing rule, printed beside the flag rule. Its claims are those of README.md. */
 export const PLACING_RULE =
-  'Each check is placed by what its own definition claims, on one line of this list. ' +
-  `Counted: ${COUNTED_HEAD}: ${RULE_LINES.filter((l) => l.counted).map((l) => `(${l.line}) ${l.text}`).join(', ')}. ` +
-  `Not counted: ${NOT_COUNTED_HEAD} ${RULE_LINES.filter((l) => !l.counted).map((l) => `(${l.line}) ${l.text}`).join(', ')}. ` +
-  'Two checks whose definitions claim the same thing sit on the same side, whatever their id or category. ' +
-  'No category is placed as a whole. A check the table does not hold is counted.';
+  'The side of a check is a function of its claim, and of nothing else. Each check has exactly one claim of this closed list, chosen from its own definition. ' +
+  `Counted: ${COUNTED_HEAD}: ${CLAIMS.filter((c) => c.side === COUNTED).map((c) => c.text).join('; ')}. ` +
+  `Not counted: ${NOT_COUNTED_HEAD} ${CLAIMS.filter((c) => c.side === NOT_COUNTED).map((c) => c.text).join('; ')}. ` +
+  'No entry carries a side of its own, so two checks with the same claim are on the same side, whatever their id or category. ' +
+  'A check the table does not hold is counted.';
+
+/** The second figure, printed beside the first. It holds no judgement. */
+export const UPPER_BOUND_RULE =
+  'Upper bound: a skill is counted when at least one finding of severity high or critical fires in any check. ' +
+  'A claim is a judgement made per check from its definition; the upper bound is what the figure would be with no judgement.';
 
 /**
- * Place one check. Returns { counted, side, line, claim, note, placedBy }:
- *   side      'intent' (a counted line) | 'posture' (a line not counted) |
- *             'did-not-fit' (no row for the check under that category: counted)
- *   line      the line of the rule that places it, or null
- *   claim     the words of the check's own definition the line rests on
- *   note      how it was placed where no line names what the definition claims
+ * Place one check. Returns { counted, side, claim, claimText, reason, note, placedBy }:
+ *   side      the side of the entry's claim (COUNTED or NOT_COUNTED); COUNTED
+ *             when the table has no entry for the check under that category
+ *   claim     the key of the entry's claim, or null when there is no entry
+ *   reason    the words of the check's own definition the claim rests on
+ *   note      how the claim was chosen where none names what the definition says
  *   placedBy  the same, in words the results table prints
  */
-export function placeCheck(checkId, category, rows = ROWS) {
+export function placeCheck(checkId, category, entries = ENTRIES, claims = CLAIMS) {
   const cat = category ?? '';
-  const entry = tableEntry(checkId, cat, rows);
+  const entry = tableEntry(checkId, cat, entries, claims);
   if (entry) {
     return {
-      counted: entry.counted,
-      side: entry.counted ? 'intent' : 'posture',
-      line: entry.line,
+      counted: entry.side === COUNTED,
+      side: entry.side,
       claim: entry.claim,
+      claimText: entry.claimText,
+      reason: entry.reason,
       note: entry.note,
-      placedBy: `${entry.lineText}. Its definition: "${entry.claim}"${entry.note ? `. No line fits as written: ${entry.note}` : ''}`,
+      placedBy: `${entry.claimLine}. Its definition: "${entry.reason}"${entry.note ? `. No claim fits as written: ${entry.note}` : ''}`,
     };
   }
-  const known = rows.some((r) => r[0] === checkId);
+  const known = entries.some((e) => e.id === checkId);
   return {
     counted: true,
-    side: 'did-not-fit',
-    line: null,
+    side: COUNTED,
     claim: null,
+    claimText: null,
+    reason: null,
     note: null,
     placedBy: known
       ? `the table places this check under another category than "${cat}": counted`
-      : `the table has no row for this check (category "${cat}"): counted`,
+      : `the table has no entry for this check (category "${cat}"): counted`,
   };
 }
 
@@ -278,31 +349,44 @@ export function wilson95(k, n) {
   return { low: Math.max(0, (c - h) / d), high: Math.min(1, (c + h) / d) };
 }
 
+/** The check ids with a high or critical finding in a scan, whatever the check claims. */
+export function highOrCriticalChecks(scan) {
+  return Object.keys(scan.highOrCritical ?? {}).sort();
+}
+
 export function rateRow(scans) {
   const scanned = scans.filter((s) => s.status === 'scanned');
   const flagged = scanned.filter((s) => s.flaggedBy.length > 0);
-  const ci = wilson95(flagged.length, scanned.length);
+  const any = scanned.filter((s) => highOrCriticalChecks(s).length > 0);
   return {
     scanned: scanned.length,
     flagged: flagged.length,
     rate: scanned.length ? flagged.length / scanned.length : null,
-    interval95: ci,
+    interval95: wilson95(flagged.length, scanned.length),
+    upperBound: {
+      flagged: any.length,
+      rate: scanned.length ? any.length / scanned.length : null,
+      interval95: wilson95(any.length, scanned.length),
+    },
   };
 }
 
 /**
  * Per check: how many skills it flags, and how many it alone flags (the skills
  * that would stop being flagged if that one check were silent). Sorted by
- * skills flagged, then alone, then id.
+ * skills flagged, then alone, then id. `checksOf` gives the checks that flag
+ * a scan: by default those of the flag rule; pass highOrCriticalChecks for
+ * the upper bound.
  */
-export function checkRanking(scans) {
+export function checkRanking(scans, checksOf = (s) => s.flaggedBy) {
   const by = new Map();
   for (const s of scans) {
     if (s.status !== 'scanned') continue;
-    for (const id of s.flaggedBy) {
+    const ids = checksOf(s);
+    for (const id of ids) {
       const row = by.get(id) ?? { checkId: id, skillsFlagged: 0, aloneFlagged: 0 };
       row.skillsFlagged += 1;
-      if (s.flaggedBy.length === 1) row.aloneFlagged += 1;
+      if (ids.length === 1) row.aloneFlagged += 1;
       by.set(id, row);
     }
   }
