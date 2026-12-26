@@ -182,6 +182,10 @@ describe('check-docs-prose: scope', () => {
     'docs/use-cases/ci-pipeline.md',
     'src/nanomind-core/README.md',
     'changelog.d/README.md',
+    'changelog/README.md',
+    'changelog/0.34.0/README.md',
+    'changelog/0.34.0/notes.md',
+    'docs/changelog/02-fixed.md',
     '.github/PULL_REQUEST_TEMPLATE.md',
     'docs/page.mdx',
   ])('checks %s', (p) => {
@@ -191,6 +195,9 @@ describe('check-docs-prose: scope', () => {
   it.each([
     'CHANGELOG.md',
     'changelog.d/946-check-and-attack.md',
+    'changelog/0.34.0/01-added.md',
+    'changelog/0.34.0/07-known-issue.md',
+    'packages/core/changelog/1.2.3-rc.1/02-fixed.md',
     'LICENSE.md',
     '__tests__/fixtures/skill-permissions/hyperstack/SKILL.md',
     'test/SOUL.md',

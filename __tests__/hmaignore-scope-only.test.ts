@@ -114,12 +114,16 @@ describe("this repo's .hmaignore excludes no shipped path", () => {
  * about the decoder check spell its ranges next to the word `.codePointAt(`.
  * A pending fragment in `changelog.d/` cannot carry one, because the rule
  * must name an existing file and the release removes the fragment, so a
- * fragment's prose must not read as the decoder shape (#937).
+ * fragment's prose must not read as the decoder shape (#937). The release
+ * moves the fragments into part files under `changelog/<version>/`, which
+ * carry no rule either, so they are scanned here with the fragments.
  */
 describe('changelog fragments do not read as a decoder to our own scan', () => {
   it('secure reports no UNICODE-STEGO-002 on changelog.d', async () => {
     const dir = tempDir('hma-changelog-d-');
     cpSync(path.join(REPO_ROOT, 'changelog.d'), path.join(dir, 'changelog.d'), { recursive: true });
+    const released = path.join(REPO_ROOT, 'changelog');
+    if (existsSync(released)) cpSync(released, path.join(dir, 'changelog'), { recursive: true });
 
     const result = await new HardeningScanner().scan({ targetDir: dir });
     const fragments = readdirSync(path.join(dir, 'changelog.d')).filter((f) => f.endsWith('.md'));
