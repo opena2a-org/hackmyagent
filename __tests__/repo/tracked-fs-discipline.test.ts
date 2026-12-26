@@ -167,6 +167,15 @@ const REVIEWED: Record<string, { count: number; why: string }> = {
       + 'that fails with an errno other than not-there withholds the pass of the check that lost '
       + 'it and is disclosed by the scanner itself as SCAN-UNREAD-001 (#613)',
   },
+  'nanomind-core/inference/triage-model.ts': {
+    count: 1,
+    why: 'statSync, realpathSync and one readFileSync of nanomind-triage.onnx in the model folders '
+      + '(the caller\'s own, NANOMIND_MODEL_DIR, models/ beside the package, the two under the home '
+      + 'directory). The scanner\'s OWN file, read only for secure --triage-notes: a model file that '
+      + 'resolves inside the scan target is passed over before the read (isInsideScanTarget), so '
+      + 'these are not reads of a scan target and stay off the ledger for the reason the integrity '
+      + 'verifier\'s do',
+  },
   'semantic/llm/budget.ts': { count: 1, why: 'LLM state dir, outside any scan target' },
   'semantic/llm/cache.ts': { count: 1, why: 'LLM state dir, outside any scan target' },
 };
