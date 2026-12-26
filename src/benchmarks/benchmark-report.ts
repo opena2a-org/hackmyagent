@@ -42,6 +42,18 @@ export interface LocalControlResult {
 
 type WithheldRow = NonNullable<ScanResult['suppressed']>[number];
 
+type FrameworkMappings = NonNullable<BenchmarkControl['frameworkMappings']>;
+
+/** The mappings with each framework's list copied, in the catalogue's key order. */
+function copyFrameworkMappings(mappings: FrameworkMappings): FrameworkMappings {
+  const copy: FrameworkMappings = {};
+  for (const key of Object.keys(mappings) as Array<keyof FrameworkMappings>) {
+    const list = mappings[key];
+    if (list) copy[key] = [...list];
+  }
+  return copy;
+}
+
 /**
  * What the person running the scan set aside before the assessor read the
  * findings. `rows` are the scan result's `suppressed` and `outOfScope` rows
@@ -376,6 +388,12 @@ export function generateBenchmarkReport(
         ...(r.status === 'unverified' && r.control.audit ? { audit: r.control.audit } : {}),
         ...(r.status === 'not-applicable' && r.naSubjects?.length ? { notApplicableSubjects: r.naSubjects } : {}),
         ...(r.suppression ? { suppressed: r.suppression } : {}),
+        // The catalogue's framework mappings, last so every earlier key keeps
+        // its place. A copy: the result is handed to callers, and the
+        // catalogue is one shared object.
+        ...(r.control.frameworkMappings
+          ? { frameworkMappings: copyFrameworkMappings(r.control.frameworkMappings) }
+          : {}),
       })),
     });
   }

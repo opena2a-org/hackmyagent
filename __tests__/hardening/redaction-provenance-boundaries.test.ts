@@ -127,12 +127,20 @@ describe('cli.ts JSON-serialization tripwire', () => {
   // submission and runs the `registry-publish-scan` boundary read on the
   // findings before mapping them, so the queue holds only what passed it, and
   // a retry sends the queued submission without rebuilding it.
+  // Three sites left the count, 17 to 14, because they now serialize through
+  // `buildJsonStdoutDocument`, which runs the boundary read on the payload
+  // before it writes a byte and is not one of the two names counted here:
+  // the `secure --json --output` file (it keeps its own `secure-json` read
+  // ahead of the builder's), the `secure -b oasb-1 --format json` document
+  // (it had no read of its own; the builder's is its first) and the
+  // `attack --format json` document (the same). No site was removed and none
+  // was added: each of the three writes the document it wrote before.
   it('the number of JSON.stringify sites in cli.ts is accounted for', () => {
     const cli = readFileSync(join(__dirname, '..', '..', 'src', 'cli.ts'), 'utf8');
     const count = (cli.match(/\b(?:JSON\.stringify|stringifyJsonOutput)\(/g) ?? []).length;
     expect(
       count,
       'cli.ts gained or lost a JSON.stringify site — classify it against the publish-boundary read (unit 2) before updating this pin',
-    ).toBe(17);
+    ).toBe(14);
   });
 });

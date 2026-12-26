@@ -6687,7 +6687,11 @@ Backups (--fix):
             // A document of this scan like the plain one, so it is built
             // through the same helper and carries the same block: where the
             // intent reader and the rules disagreed, as counts.
-            output = stringifyJsonOutput(
+            //
+            // Built by the builder `secure --json` writes through, so the
+            // document opens with the tool version and ends with one
+            // newline, on stdout and in an `--output` file alike.
+            output = buildJsonStdoutDocument(
               withModelRuleDisagreement({
                 ...benchmarkResult,
                 ...(result.coverage?.unreadableInputs
@@ -6706,7 +6710,7 @@ Backups (--fix):
                 // The `--deep` simulation, on the key `secure --json` uses.
                 ...(simulationReport ? { simulation: simulationReport } : {}),
               }, nmResult.modelRuleDisagreement),
-              2,
+              VERSION,
             );
             break;
           case 'sarif':
@@ -6738,7 +6742,8 @@ Backups (--fix):
             require('fs').writeFileSync(options.output, output);
             console.error(`Report written to ${options.output}`);
           } else {
-            writeLargeStdout(output + '\n');
+            // The JSON document already ends with its newline.
+            writeLargeStdout(format === 'json' ? output : output + '\n');
           }
         }
 
@@ -6911,12 +6916,13 @@ Backups (--fix):
           publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase,
           nmResult.modelRuleDisagreement,
         );
-        // The --output arm below bypasses writeJsonStdout, so the boundary
-        // read runs here, covering both arms (the stdout arm re-reads inside
-        // buildJsonStdoutDocument — a read is idempotent).
+        // The boundary read runs here under this document's own channel
+        // name; both arms re-read inside buildJsonStdoutDocument (a read is
+        // idempotent). The --output arm writes the bytes the stdout arm
+        // writes: the same builder, so the file names the tool version too.
         assertRedactionProvenance(jsonOutput, 'secure-json');
         if (options.output) {
-          require('fs').writeFileSync(options.output, stringifyJsonOutput(jsonOutput, 2) + '\n');
+          require('fs').writeFileSync(options.output, buildJsonStdoutDocument(jsonOutput, VERSION));
           console.error(`Report written to ${options.output}`);
         } else {
           writeJsonStdout(jsonOutput);
@@ -9237,7 +9243,11 @@ Examples:
           // was the odd one out: a consumer had to read `riskRating` for the
           // string 'unmeasured', and the pre-existing `riskScore: 0` beside it
           // reads as a clean result.
-          output = stringifyJsonOutput({ ...report, coverage: coverageJson(report.verdict) }, 2);
+          //
+          // Built by the builder every `--json` document on stdout goes
+          // through, so it opens with the tool version and ends with one
+          // newline, on stdout and in an `--output` file alike.
+          output = buildJsonStdoutDocument({ ...report, coverage: coverageJson(report.verdict) }, VERSION);
           break;
         case 'sarif':
           output = generateAttackSarif(report);
@@ -9256,7 +9266,8 @@ Examples:
           require('fs').writeFileSync(options.output, output);
           console.error(`Report written to ${options.output}`);
         } else {
-          writeLargeStdout(output + '\n');
+          // The JSON document already ends with its newline.
+          writeLargeStdout(format === 'json' ? output : output + '\n');
         }
       }
 

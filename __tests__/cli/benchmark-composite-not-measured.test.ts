@@ -223,13 +223,13 @@ describe('a failed OASB-1 control under --verbose prints a Verify and a Fix', { 
     expect(cats).not.toMatch(/└─|Verify:|Fix:|→/);
   });
 
-  it('PIN json: the control record keeps its findings, failing records and remediation, and gains no field', () => {
+  it('PIN json: the control record keeps its findings, failing records and remediation, and gains only its framework mappings', () => {
     const dir = lineAndNoLineTree();
     const res = run(['secure', dir, '-b', 'oasb-1', ...STATIC, '--format', 'json']);
     const body = JSON.parse(res.out.slice(res.out.indexOf('{')));
     const controls = body.categories.flatMap((c: { controls: unknown[] }) => c.controls);
     const c21 = controls.find((c: { controlId: string }) => c.controlId === '2.1');
-    expect(Object.keys(c21).sort()).toEqual(['controlId', 'failingRecords', 'findings', 'level', 'name', 'remediation', 'status']);
+    expect(Object.keys(c21).sort()).toEqual(['controlId', 'failingRecords', 'findings', 'frameworkMappings', 'level', 'name', 'remediation', 'status']);
     expect(c21.failingRecords).toEqual([{ checkId: 'SEM-MCP-001', file: '.mcp.json', line: 1 }]);
     expect(c21.findings).toHaveLength(1);
     expect(c21.findings[0]).toMatch(/^SEM-MCP-001: .*\(\.mcp\.json:1\)$/);
