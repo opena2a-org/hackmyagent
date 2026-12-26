@@ -179,6 +179,10 @@ function structuralCases(id: ShapeId): Planted[] {
  * each with the reason. Anything else in `ShapeId` must have a case above.
  */
 const HELD_OUT: Partial<Record<ShapeId, string>> = {
+  'pgp-private-key':
+    'its source is the armor header, which holds no byte of the key; the CRED-002 finding that ' +
+    'reports it carries a file and a line and quotes none of the file ' +
+    '(armored-private-key.test.ts holds that)',
   'entropy-blob':
     'an anonymous 40-character run is a git SHA, a contentHash or an integrity value as often as a ' +
     'secret, and reports carry those; the detector confines it to its own module for the same reason',

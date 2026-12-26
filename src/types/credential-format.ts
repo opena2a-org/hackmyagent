@@ -115,6 +115,7 @@ export type ShapeId =
   | 'jwt'
   | 'entropy-blob'
   | 'pem-private-key'
+  | 'pgp-private-key'
   | 'aws-secret-access-key'
   | 'connection-string';
 
@@ -479,8 +480,8 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['[A-Za-z0-9+=_]{40,}'],
     surfaces: new Set<Surface>(['format-scan']),
     rationale:
-      'The anonymous fallback (credential-format.ts:978 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
-      'isCredibleEntropyBlob at credential-format.ts:1100. Deliberately confined to this module: ' +
+      'The anonymous fallback (credential-format.ts:994 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
+      'isCredibleEntropyBlob at credential-format.ts:1116. Deliberately confined to this module: ' +
       'it has no vendor name to report, so promoting it to the redactor or to ' +
       'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1793-1903) is an FP question nobody ' +
       'has measured.',
@@ -497,6 +498,20 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
       'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1900) and redacted by ' +
       'defense-in-depth.ts:232. Listed here because a shape absent from the registry cannot be ' +
       'guarded against being copied a fourth time.',
+  },
+  {
+    kind: 'structural',
+    id: 'pgp-private-key',
+    label: 'PGP private key',
+    source: '-----BEGIN PGP PRIVATE KEY BLOCK-----',
+    guards: ['PGP PRIVATE KEY BLOCK'],
+    surfaces: new Set<Surface>([]),
+    rationale:
+      'Read by the CRED-002 file check and by none of these four surfaces: PGP_HEADER ' +
+      '(armored-private-key.ts:34) takes this source as the text it looks for in .asc and YAML ' +
+      'files. The header alone decides there; the placeholder, regex-context and body rules of ' +
+      'the canonical scan do not run on it, and neither does the credential-format gate of ' +
+      'AST-CRED-003. The finding cites the file and line and quotes none of the file.',
   },
   {
     kind: 'structural',
@@ -590,6 +605,7 @@ export const CREDENTIAL_REDACTION_MARKERS: Readonly<Record<ShapeId, string>> = {
   jwt: '[REDACTED_JWT]',
   'entropy-blob': '[REDACTED_SECRET]',
   'pem-private-key': '[REDACTED_PRIVATE_KEY]',
+  'pgp-private-key': '[REDACTED_PRIVATE_KEY]',
   'aws-secret-access-key': '[REDACTED_AWS_SECRET]',
   'connection-string': '[REDACTED_CONNECTION_STRING]',
 };

@@ -38,7 +38,7 @@ export const STATIC_EXPLANATIONS: Record<string, string> = {
   'CRED-001': 'Hardcoded credential detected. API keys, tokens, or passwords are embedded directly in source code. Run: opena2a protect . — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only. Rotate any already-exposed credentials.',
   // #918 — secure files CRED-002 as a private key file; this line described
   // an OpenAI API key, so explain and the finding named different things.
-  'CRED-002': 'Private key file in the project directory. A .key file, a .pem file holding a private key, or a JSON file whose field value holds a private key (the finding names the field) sits where it is easily committed to git; once pushed, the key is compromised.',
+  'CRED-002': 'Private key file in the project directory. A .key file, a .pem file holding a private key, a JSON file whose field value holds a private key (the finding names the field), or an .asc or YAML file holding a PGP private key block sits where it is easily committed to git; once pushed, the key is compromised.',
   // CRED-003, CRED-004, MCP-001, SKILL-005, PERM-001 to PERM-003 and
   // SUPPLY-001 had lines here that described other checks than the ones
   // secure files under those ids (an API key shape for "Secrets in
