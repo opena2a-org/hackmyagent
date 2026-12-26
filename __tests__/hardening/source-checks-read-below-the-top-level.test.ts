@@ -220,7 +220,8 @@ const PLAIN_LOG = 'export function log(line: string): void { process.stdout.writ
 // Assembled here so this file carries no connection-string literal.
 const CONNECTION_SCHEME = ['postgres', '://'].join('');
 
-const CELLS: Array<{ checkId: string; severity: Severity; file: string; content: string }> = [
+/** `line` is set for a check that names the file and line it matched. */
+const CELLS: Array<{ checkId: string; severity: Severity; file: string; content: string; line?: number }> = [
   { checkId: 'AUTH-003', severity: 'medium', file: 'session.ts', content: "export const sessionOptions = { name: 'sid' };\n" },
   { checkId: 'PROC-004', severity: 'medium', file: 'parse.ts', content: 'export function parse(input: string): unknown { return JSON.parse(input); }\n' },
   { checkId: 'NET-003', severity: 'high', file: 'client.ts', content: NO_HTTPS },
@@ -238,6 +239,7 @@ const CELLS: Array<{ checkId: string; severity: Severity; file: string; content:
     checkId: 'IO-004',
     severity: 'high',
     file: 'download.ts',
+    line: 1,
     content:
       "import { readFile } from 'node:fs/promises';\nexport async function download(req: { params: { name: string } }): Promise<Buffer> { return readFile(req.params.name); }\n",
   },
@@ -306,14 +308,20 @@ describe('(e) each source check fails on its failing file under src/ as it does 
     expect(CELLS.map((c) => c.checkId).sort()).toEqual(SOURCE_CHECK_IDS.filter((id) => id !== 'LOG-002').sort());
   });
 
-  it.each(CELLS)('(e) $checkId', async ({ checkId, severity, file, content }) => {
+  it.each(CELLS)('(e) $checkId', async ({ checkId, severity, file, content, line }) => {
     const top = record(await scan(project({ ...API_PROJECT, [file]: content })), checkId);
     const below = record(await scan(project({ ...API_PROJECT, [path.join('src', file)]: content })), checkId);
     // The premise: the file fails this check where the check always looked.
     expect(top).toMatchObject({ passed: false, severity });
-    expect(top?.file).toBeUndefined();
     expect(below?.notApplicable).toBeUndefined();
-    expect(below).toEqual(top);
+    if (line === undefined) {
+      expect(top?.file).toBeUndefined();
+      expect(below).toEqual(top);
+    } else {
+      const at = (rel: string) => ({ file: rel, line, details: { files: [rel] } });
+      expect(top).toMatchObject(at(file));
+      expect(below).toEqual({ ...top, ...at(path.join('src', file)) });
+    }
   });
 });
 
