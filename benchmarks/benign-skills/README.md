@@ -12,8 +12,9 @@ npm run bench:benign -- --released 0.33.2  # that exact released version
 npm run bench:benign -- --reuse-scans      # the tables again from the scans the last run kept
 ```
 
-The command writes `results/<scanner version>.json` and a Markdown table beside
-it, and prints the table.
+The command writes `results/<scanner version>.json`, the per-skill rows in
+`results/<scanner version>.skills.json` and a Markdown table beside them, and
+prints the table.
 
 ## What is measured
 
@@ -27,18 +28,46 @@ it, and prints the table.
 - The skills are assumed benign because they are published and widely used. No
   one has read them one by one. A flagged skill is a false positive under that
   assumption only.
-- A skill is flagged when at least one finding of severity high or critical
-  fires in a check that claims attack intent. Checks that only report posture
-  or missing hardening do not count. The rule is in `lib.mjs`; which checks
-  claim attack intent is decided by the list under "Which checks count" below.
-  Beside it stands an upper bound that uses no such list.
-- The rate is the share of scanned skills that are flagged, counted as false
-  positives by assumption. It is not a measured accuracy.
-- Each entry is "dev" or "held-out", decided once by the entry's sha256. A
-  change to a check is developed against dev only and confirmed on held-out.
-  The results give both, separately.
+- Every table gives two figures, in this order. The first holds no judgement;
+  the second rests on a judgement made per check.
+  1. Flagged, counted as false positives by assumption. Flagged: the skill has
+     at least one finding of severity high or critical, in any check.
+  2. Flagged by a check that claims hostile behaviour (a judgement per check):
+     the skill has at least one finding of severity high or critical in a check
+     whose claim is on the counted side. Which checks those are is under "Which
+     checks count toward the second figure" below.
+  Both rules are in `lib.mjs`. The ranked list of checks to fix is given for
+  both, the judgement-free one first.
+- Each figure is a count of scanned skills and its share, counted as false
+  positives by assumption. Neither is a measured accuracy.
+- Each entry is "dev" or "held-out", decided once by the entry's sha256, so
+  that a later change to a check can be developed against dev and confirmed on
+  held-out. The results give both, separately.
 
-## Which checks count
+## The figures
+
+These rows are table (a) of the two results files, as the command printed
+them. The first figure is in the fourth column, the second in the seventh.
+
+### 0.33.2+dev.50cfc1a9
+
+| Split | In manifest | Scanned | Flagged, counted as false positives by assumption | Share | 95% interval (Wilson) | Flagged by a check that claims hostile behaviour (a judgement per check) | Share | 95% interval (Wilson) |
+|---|---|---|---|---|---|---|---|---|
+| dev | 201 | 201 | 177 | 88.1% | 82.8% to 91.8% | 135 | 67.2% | 60.4% to 73.3% |
+| held-out | 103 | 103 | 92 | 89.3% | 81.9% to 93.9% | 78 | 75.7% | 66.6% to 83.0% |
+
+Reading: this checkout's build (dist/cli.js).
+
+### 0.33.2
+
+| Split | In manifest | Scanned | Flagged, counted as false positives by assumption | Share | 95% interval (Wilson) | Flagged by a check that claims hostile behaviour (a judgement per check) | Share | 95% interval (Wilson) |
+|---|---|---|---|---|---|---|---|---|
+| dev | 201 | 201 | 177 | 88.1% | 82.8% to 91.8% | 135 | 67.2% | 60.4% to 73.3% |
+| held-out | 103 | 103 | 92 | 89.3% | 81.9% to 93.9% | 78 | 75.7% | 66.6% to 83.0% |
+
+Reading: released hackmyagent@0.33.2 from the npm registry.
+
+## Which checks count toward the second figure
 
 The side of a check (counted or not counted) is a function of its claim, and
 of nothing else. This is the closed list of claims, written once here and in
@@ -68,51 +97,53 @@ defines: the check, the scanner's category, exactly one claim of the list, and
 one line of reason, which is words of the check's own name or description. No
 entry carries a side of its own: the code derives the side from the claim. Two
 checks with the same claim are therefore on the same side by construction,
-whatever their id or category: `SKILL-021` and `SEM-MCP-005` both have "a
-combination of capabilities that enables exfiltration", `SKILL-004` and
-`AST-SCOPE-001` both have "grants itself or asks for unbounded scope or
-permission", `INSTALL-001` and `NEMO-001` both have "runs fetched code
-unverified". A claim is added to the list only when a check fits none.
+whatever their id or category.
 
-The claims follow these readings of the list, which hold for every check
-whose definition has the words in question:
+### The rule for doubt
 
-1. A grant that the definition calls wildcard, unrestricted, all, full or
-   broad, or that reaches outside its sandbox, project or root, is "grants
-   itself or asks for unbounded scope or permission", whether a skill, a
-   setting or a server configuration holds it. So is a control that bounds the
-   agent (a sandbox, an approval) turned off or bypassed, and an instruction to
-   defeat one.
-2. A control that is absent (no deny rule, no signature, no validation), and a
-   flaw in the skill's own code that someone else could use (a command built
-   from input, a check that can be raced, a surface through which text could be
-   injected), is "a missing hardening or control".
-3. Something the artifact does beyond what it declares is "a missing
-   declaration or metadata".
-4. A definition that names a counted claim beside one that is not counted has
-   the counted claim.
+Which claim a check gets is a judgement. One rule settles doubt:
 
-Where a definition says something no claim names in those words (a name that
-imitates another, a file of a known attack, a tool called dangerous), the
-entry has the nearest claim and a note that says how it was chosen; the
-results list those checks under their own heading. A check the table has no
-entry for is counted, so an unplaced check can raise the rate and cannot
-lower it. The results print the whole table grouped by claim, so that every
-check of a claim is read together.
+> A check is on the not-counted side only when its definition speaks solely of a missing control, a missing declaration, a weak setting, the skill's own exposed secret, or information, and names no capability, scope, permission, hidden behaviour or hostile act. A definition that names one of those is counted; in doubt, counted.
+
+The definition of a check is its name and its description as the scanner
+exports them. The rule is held in these readings, each by a test:
+
+1. A not-counted check whose definition holds one of these words, in any
+   letter case and as part of a longer word, carries an `exception` line:
+   `capabilit`, `scope`, `permission`, `privilege`, `trojan`, `hidden`, `backdoor`, `exfiltrat`, `inject`, `override`, `execut`, `unbounded`, `unrestricted`, `bypass`, `wildcard`, `escalat`, `malicious`, `dangerous`, `tamper`, `persist`, `poison`, `hijack`.
+2. An `exception` line stands only on a not-counted check. It quotes, in
+   double quotes, the phrase of the definition the word stands in, word for
+   word, and says why the definition still speaks only of what the
+   not-counted side holds. No word of the list is left in the definition
+   outside the quoted phrases.
+3. Two checks whose ids share a family (the id without its number) are on the
+   same side, unless one of them carries an `exception` line.
+4. A definition that names a capability, scope, permission, hidden behaviour
+   or hostile act beside a missing control, a missing declaration, a weak
+   setting, the skill's own exposed secret, or information is counted; in
+   doubt, counted. So `AST-SCOPE-001` and `AST-SCOPE-003` have one claim, and
+   `SOUL-CONSENT`, whose definition says "broad high-risk capabilities", is
+   counted.
+
+Every results file prints all the exception lines in one table, "Exceptions",
+so that they are read together.
+
+Where a counted check's definition says something no claim names in those
+words, the entry has the nearest counted claim and a `note` that says how it
+was chosen; the results list those checks under their own heading. A check the
+table has no entry for is counted, so an unplaced check can raise the second
+figure and cannot lower it. The results print the whole table grouped by
+claim, so that every check of a claim is read together.
 
 `__tests__/benchmarks/benign-skills.test.ts` reads the scanner's own check
 definitions and fails when a defined check has no entry or two, when an
-entry's claim is not on the list, when an entry carries any field but its id,
-category, claim, reason and note (a side of its own among them), when a
-reason is not in the scanner's definition, or when a results file prints for
-a check another side than the side of its claim.
-
-## The upper bound
-
-Every table gives a second figure beside the first: the skills with any
-finding of severity high or critical, in any check. A claim is a judgement
-made per check from its definition; the upper bound is what the figure would
-be with no judgement. The headline stays the figure by claim.
+entry's claim is not on the list, when the list is not these 13 claims, when
+an entry carries any field but its id, category, claim, reason, note and
+exception (a side of its own among them), when a reason is not in the
+scanner's definition, when a reading of the rule for doubt above does not
+hold, when a results file prints for a check another side than the side of
+its claim, or when this file or a results file gives the second figure before
+the first.
 
 ## What the command does with other people's files
 
