@@ -3,9 +3,10 @@
  *
  * Verifies:
  *   - Queue-based event storage (compatible with @opena2a/contribute format)
- *   - Scan event summary structure (no PII, no file paths)
+ *   - Scan event summary structure (no file paths, no name for a local tree)
  *   - Contributor token is stable across calls
  *   - Flush submits to correct endpoint
+ *   - A share without the stored setting sends one batch and keeps nothing
  *   - Delayed consent tip after 3rd scan
  */
 
@@ -50,6 +51,7 @@ import {
   getContributorToken,
   generateContributorToken,
   buildScanEvent,
+  buildLocalScanEvent,
   buildContributionPayloadFromDir,
   queueEvent,
   queueAndMaybeFlush,
@@ -72,6 +74,7 @@ import {
   _resetBackend,
 } from '../../src/telemetry/opt-in';
 import type { SecurityFinding } from '../../src/hardening';
+import { tempDir } from '../helpers/temp-dir';
 
 function createTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'contribute-test-'));
@@ -364,6 +367,18 @@ describe('buildScanEvent', () => {
   });
 });
 
+describe('buildLocalScanEvent', () => {
+  it('is the event buildScanEvent builds, without its package', () => {
+    const at = '2026-01-02T03:04:05.000Z';
+    const dir = tempDir('contribute-local-');
+    const local = buildLocalScanEvent(makeSampleFindings(), 700, undefined, undefined, at);
+    const { package: named, ...rest } = buildScanEvent('some-package', dir, makeSampleFindings(), 700, undefined, undefined, at);
+    expect(named?.name).toBe('some-package');
+    expect(local).not.toHaveProperty('package');
+    expect(local).toEqual(rest);
+  });
+});
+
 // ---------------------------------------------------------------
 // buildContributionPayloadFromDir (legacy compat)
 // ---------------------------------------------------------------
@@ -618,6 +633,73 @@ describe('flushQueue', () => {
       mtimeOrNull(path.join(REAL_OPENA2A_DIR, f)),
     );
     expect(after).toEqual(before);
+  });
+});
+
+// ---------------------------------------------------------------
+// queueAndMaybeFlush: the stored setting decides between queue and one-off
+// ---------------------------------------------------------------
+
+describe('queueAndMaybeFlush', () => {
+  const salt = path.join(scratch.home, '.opena2a', 'contributor-salt');
+  const earlier: ContributionEvent = {
+    type: 'scan_result', tool: 'other-tool', toolVersion: '1.0.0', timestamp: '2026-01-02T03:04:05.000Z',
+  };
+  let home: string;
+  let previousHome: string | undefined;
+
+  beforeEach(() => {
+    home = tempDir('contribute-one-off-');
+    previousHome = process.env.OPENA2A_HOME;
+    process.env.OPENA2A_HOME = home;
+    _resetBackend();
+    sharedClearQueue();
+    fs.rmSync(salt, { force: true });
+  });
+
+  afterEach(() => {
+    process.env.OPENA2A_HOME = previousHome;
+    _resetBackend();
+    vi.unstubAllGlobals();
+    sharedClearQueue();
+  });
+
+  it.each([
+    ['no stored choice', undefined, true],
+    ['a stored no', false, true],
+    ['a registry that refuses the batch', undefined, false],
+  ])('with %s, sends one batch of this event alone and keeps nothing', async (_label, choice, accepted) => {
+    if (choice !== undefined) saveContributeChoice(choice);
+    const send = vi.fn(async () => ({ ok: accepted, status: accepted ? 200 : 503 }));
+    vi.stubGlobal('fetch', send);
+    queueEvent(earlier);
+    const event = buildLocalScanEvent([], 5);
+
+    await queueAndMaybeFlush(event, UNROUTABLE_REGISTRY_URL);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const [url, init] = send.mock.calls[0] as unknown as [string, { body: string }];
+    expect(url).toBe(`${UNROUTABLE_REGISTRY_URL}/api/v1/contribute`);
+    const body = JSON.parse(init.body);
+    expect(body.contributorToken).toBe('anonymous');
+    expect(body.events).toEqual([event]);
+    expect(fs.existsSync(salt)).toBe(false);
+    // What was queued before is neither sent nor dropped, and no retry is due.
+    expect(getQueuedEvents()).toEqual([earlier]);
+    expect(fs.existsSync(path.join(home, 'contribute-retry.json'))).toBe(false);
+  });
+
+  it('with the stored setting on, queues the event and sends nothing below the threshold', async () => {
+    saveContributeChoice(true);
+    fs.writeFileSync(path.join(home, 'contribute-ping.json'), JSON.stringify({ lastPingAt: new Date().toISOString() }));
+    const send = vi.fn();
+    vi.stubGlobal('fetch', send);
+    const event = buildLocalScanEvent([], 5);
+
+    await queueAndMaybeFlush(event, UNROUTABLE_REGISTRY_URL);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(getQueuedEvents()).toEqual([event]);
   });
 });
 

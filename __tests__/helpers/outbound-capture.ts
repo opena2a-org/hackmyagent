@@ -353,17 +353,20 @@ export const SEED_EVENT = {
 };
 
 /**
- * Makes the run's contribution go out on this run, and only it: the queue
- * holds nine earlier events, so the run's own is the tenth and the queue
- * flushes; the registry was found healthy a moment ago (the health probe
- * speaks https, which the capture registry does not); and the six-hourly
- * heartbeat was just sent, so no second, unawaited submission races it.
+ * Makes the run's contribution go out on this run, and only it: the stored
+ * setting is on, so the run queues its event (without it a run sends its one
+ * event and leaves the queue alone); the queue holds nine earlier events, so
+ * the run's own is the tenth and the queue flushes; the registry was found
+ * healthy a moment ago (the health probe speaks https, which the capture
+ * registry does not); and the six-hourly heartbeat was just sent, so no
+ * second, unawaited submission races it.
  * The run's event is the last one in the batch.
  */
 export function seedContributionQueue(dirs: { home: string; opena2aHome: string }): void {
   const now = new Date().toISOString();
   fs.mkdirSync(path.join(dirs.home, '.opena2a'), { recursive: true });
   fs.writeFileSync(path.join(dirs.home, '.opena2a', 'contribute-queue.json'), JSON.stringify({ events: Array.from({ length: 9 }, () => SEED_EVENT) }));
+  fs.writeFileSync(path.join(dirs.opena2aHome, 'config.json'), JSON.stringify({ contribute: { enabled: true } }) + '\n');
   fs.writeFileSync(path.join(dirs.opena2aHome, 'contribute-ping.json'), JSON.stringify({ lastPingAt: now }));
   fs.writeFileSync(path.join(dirs.opena2aHome, 'contribute-health.json'), JSON.stringify({ checkedAt: now, healthy: true, status: 'healthy' }));
 }

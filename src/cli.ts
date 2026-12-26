@@ -5460,11 +5460,12 @@ function printBenchmarkReport(result: BenchmarkResult, verbose: boolean, targetD
  *   1. --contribute / --no-contribute CLI flags (highest priority)
  *   2. ~/.opena2a/config.json contribute.enabled setting
  *
- * If contributing, queues the event `buildEvent` returns (a builder in
- * src/registry/submissions.ts, over the run's own result) to
+ * If contributing with the setting on, queues the event `buildEvent` returns
+ * (a builder in src/registry/submissions.ts, over the run's own result) to
  * ~/.opena2a/contribute-queue.json (compatible with @opena2a/contribute
- * format) and flushes when threshold reached. A builder that returns null
- * (no package name, no result to describe) contributes nothing.
+ * format) and flushes when threshold reached. With the flag alone, sends that
+ * one event and adds no salt, queue entry or retry. A builder that returns
+ * null (no result to describe) contributes nothing.
  *
  * Also records the scan and shows a delayed consent tip after the 3rd scan
  * if the user hasn't opted in or dismissed.
@@ -5636,7 +5637,7 @@ Backups (--fix):
   .option('--version-id <id>', 'Registry version ID to report against (not with -b)')
   .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
-  .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config; not with -b)')
+  .option('--contribute', 'Share the counts, score and verdict of this scan with OpenA2A Registry, without the folder or project name (overrides config; not with -b)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Does not change the exit code')
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
@@ -6926,7 +6927,7 @@ Backups (--fix):
             withheldOutbound.push('contribution');
           }
         } else {
-          await handleContribution(options.contribute, () => secureContributionEvent(targetDir, result, settled, scanDurationMs), options.registryUrl, format);
+          await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);
         }
         printWithheldLine();
         // `--fail-below` is settled once at the settlement point above (#494);
@@ -7429,14 +7430,14 @@ Backups (--fix):
         }
       }
 
-      // Community contribution: share anonymized findings with OpenA2A Registry
+      // Community contribution: share the scan's summary with OpenA2A Registry
       if (!sendOutbound) {
         if (options.contribute !== false && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)) {
           withheldOutbound.push('contribution');
         }
         printWithheldLine();
       } else {
-        await handleContribution(options.contribute, () => secureContributionEvent(targetDir, result, settled, scanDurationMs), options.registryUrl, format);
+        await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);
       }
 
       // Star prompt (interactive TTY only, text format only)
@@ -11362,7 +11363,7 @@ Examples:
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
   .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
-  .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config)')
+  .option('--contribute', 'Share the counts, score and verdict of this scan with OpenA2A Registry, without the folder or project name (overrides config)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
   .option('--explain', 'Print the 9-domain governance model and exit (no scan)')
@@ -11687,7 +11688,7 @@ Examples:
         };
         const jsonOutput = publishStatus ? { ...jsonBaseSoul, publish: publishStatus } : jsonBaseSoul;
         writeJsonStdout(jsonOutput);
-        await handleContribution(options.contribute, () => soulContributionEvent(targetDir, result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, 'json');
+        await handleContribution(options.contribute, () => soulContributionEvent(result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, 'json');
         // #251 adversarial F3: the text path gates the --ci exit on
         // governance violations / profile HIGHs, but the JSON path
         // returned before reaching it — `scan-soul --json --ci` exited 0
@@ -12208,9 +12209,9 @@ Examples:
         }
       }
 
-      // Community contribution: share anonymized findings with OpenA2A Registry
+      // Community contribution: share the scan's summary with OpenA2A Registry
       const soulFormat = options.json ? 'json' : 'text';
-      await handleContribution(options.contribute, () => soulContributionEvent(targetDir, result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, soulFormat);
+      await handleContribution(options.contribute, () => soulContributionEvent(result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, soulFormat);
 
       // #390 — the reason on stderr, on every TEXT channel.
       //
@@ -13814,7 +13815,7 @@ Examples:
   .option('--export-csv <file>', 'Export asset inventory as CSV (for ServiceNow, CMDB, etc.)')
   .option('--depth <levels>', 'Directory levels below the target to search for agent projects (0 scans the target only)', '4')
   .option('--workspace', 'List every agent project under the target, including the target itself when it is one')
-  .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config)')
+  .option('--contribute', 'Share the counts, score and verdict of this scan with OpenA2A Registry, without the folder or project name (overrides config)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .action(async (directory: string | undefined, options: {
     json?: boolean;
@@ -13851,7 +13852,7 @@ Examples:
     // contributes nothing.
     await handleContribution(
       options.contribute,
-      () => detectContributionEvent(targetDir, detected?.result, detected?.scanMs ?? 0),
+      () => detectContributionEvent(detected?.result, detected?.scanMs ?? 0),
       undefined,
       options.json ? 'json' : 'text',
     );

@@ -243,8 +243,9 @@ describe('detect --contribute', () => {
     expect(detectEvent.scanSummary.durationMs).toBeLessThanOrEqual(detectRun.endedAt - detectRun.startedAt);
   });
 
-  it('names the package the run scanned, and no local path', () => {
-    expect(detectEvent.package).toEqual({ name: 'outbound-check', version: '2.0.0', ecosystem: 'npm' });
+  it('names neither the project the run scanned nor a local path', () => {
+    expect(detectEvent).not.toHaveProperty('package');
+    expect(JSON.stringify(detectEvent)).not.toContain('outbound-check');
     expect(localPathsIn(detectEvent, [scratch, detectSource, detectRun.cwd, detectRun.home, os.homedir()])).toEqual([]);
   });
 });
@@ -268,13 +269,15 @@ describe('what check and detect send, against what the unchanged source sent', (
  * findings held DEP-001 (no lock file), which a fetched package never ships
  * and `check` no longer reports on one. The detect event sent
  * `totalChecks: 0`, no high finding, `score: 0` and `verdict: 'pass'` for a
- * run that printed a high finding and 3/100.
+ * run that printed a high finding and 3/100. It also named the project, and
+ * now has no `package`.
  */
 const CHANGED: Record<string, readonly string[]> = {
   'check: failed share': ['name', 'findings'],
   'check: retried share': ['name', 'findings'],
   'check: own share after the retry': ['findings'],
   'detect: contribution event': [
+    'package',
     'scanSummary.totalChecks',
     'scanSummary.high',
     'scanSummary.score',
