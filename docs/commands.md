@@ -44,11 +44,13 @@ hackmyagent secure --include-dist package     # extracted npm package: also scan
 hackmyagent secure --ignore CRED-001,GIT-002  # leave check IDs out of the findings list
 hackmyagent secure --json                     # JSON output for CI
 hackmyagent secure --ci                       # non-interactive, no contribution, exit code unchanged
-hackmyagent secure --publish                  # push anonymised results to the OpenA2A Registry
+hackmyagent secure --publish                  # send this scan's result to the OpenA2A Registry (fields listed below)
 hackmyagent secure -b oasb-1                  # OASB-1 benchmark (L1, L2, L3)
 hackmyagent secure -b oasb-1 --fail-below 70  # CI gate (adds a floor; the rating gate still applies)
 hackmyagent secure --nanomind                 # AI analyst: per-finding narratives + coverage escalations
 ```
+
+**What `--publish` sends.** The project name (the `name` in `package.json`, else the scanned folder's own name) and version; the score and verdict; each finding's check ID, title, severity, pass state and category; the severity counts; and a hash of the scanned tree. No finding message, file path or file content is in that request. For a skill or an MCP project a second request adds the file, line and length of each hardcoded secret, without its value. Field by field, with every other request the tool makes: [What leaves your machine](what-leaves-your-machine.md).
 
 **Reads stay inside the directory you scan.** A symbolic link inside the tree that resolves outside it (`.env -> ~/.aws/credentials`, `skills -> /`) is not followed by any `secure` check or MCP scan tool (the `scan-soul`, `harden-soul` and `detect` governance reads are not yet covered and are tracked as a follow-up): the report lists each such link with where it resolves, and to include that file you point the scan at the directory that really contains it, for example `hackmyagent secure ~/shared`. Withheld links do not change the exit code and are not counted as unread inputs; a link that resolves inside the tree is read normally. There is no flag that follows links out, because the tree being scanned is the one thing a scan must not let choose what it reads.
 
