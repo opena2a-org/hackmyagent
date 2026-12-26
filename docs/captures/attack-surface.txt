@@ -27,3 +27,4 @@ Attack surface (static, from the artifact's own text):
     hackmyagent red-team SKILL.md --json
   Payload text is under .results[].payloadInput
 
+  Scanned with hackmyagent v<version>

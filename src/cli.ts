@@ -8,7 +8,7 @@
 // module of it is loaded, so a deleted or changed one is reported as
 // QUARANTINE (exit 3), not as a module-resolution crash (#1110).
 import { startupIntegrity } from './startup-integrity';
-import { Command } from 'commander';
+import { Command, Help } from 'commander';
 import { UsageExitCommand } from './cli-usage-exit';
 import { scanScoreCapNote } from './scanner/external-scanner';
 import {
@@ -474,7 +474,8 @@ import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
 import { refilterAfterLateSemanticMerge, refilterAfterSemanticMerge } from './hardening/semantic-refilter';
 import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, settledOutcome, settleSecureExit, outboundAllowed } from './hardening/settled-outcome';
-import { shouldPrintVersionFooter, watchStreamWrites } from './ui/version-footer';
+import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
+import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
 import { fixSummaryLine } from './ui/fix-summary';
 import { guidanceAfterDemotion } from './ui/demoted-guidance';
@@ -557,6 +558,21 @@ import { trustAapGate } from './aap';
 const program = new UsageExitCommand();
 program.showHelpAfterError('(run with --help for usage)');
 
+// A default is stated once in help (#505). Where an option's or argument's own
+// description already says what the default is, Commander's `(default: …)`
+// after it is a second statement of it, and for an empty-string default a
+// worse one: `(default: current directory) (default: "")`. Set before any
+// command is added, because a subcommand copies this configuration when it
+// is created.
+program.configureHelp({
+  optionDescription(option) {
+    return Help.prototype.optionDescription.call(this, withoutRepeatedDefault(option));
+  },
+  argumentDescription(argument) {
+    return Help.prototype.argumentDescription.call(this, withoutRepeatedDefault(argument));
+  },
+});
+
 // Total security check + category counts, derived from the taxonomy map via
 // getCheckCounts() — the single source of truth shared by --help, command
 // descriptions, the scan Observations block, and check-metadata. Previously
@@ -629,6 +645,11 @@ function writeJsonStdout(data: unknown): void {
   writeLargeStdout(buildJsonStdoutDocument(data, VERSION));
 }
 
+// True while `scan` and `wild` have printed their header and have no result
+// yet. The header counts as output, so a run that fails there would otherwise
+// close with "Scanned with" under "nothing was scanned".
+let versionFooterWithheld = false;
+
 // The version-footer command set and its gate moved to
 // `ui/version-footer.ts` (#202 follow-up) so the rule can be tested without
 // spawning a CLI; see `shouldPrintVersionFooter`.
@@ -638,7 +659,7 @@ function writeJsonStdout(data: unknown): void {
 // ./cli-prefix). When a parent CLI sets HMA_CLI_PREFIX, every user-facing
 // command citation — program name, --help examples, hints, scanner `fix:`
 // strings — reads in the parent's verb namespace (e.g. `opena2a secure …`).
-import { CLI_PREFIX, RAW_CLI_PREFIX, rebrandCommandCitations, OPENA2A_PACKAGE, setCitationTarget } from './cli-prefix';
+import { CLI_PREFIX, RAW_CLI_PREFIX, rebrandCommandCitations, rebrandOpena2aCitations, OPENA2A_PACKAGE, setCitationTarget } from './cli-prefix';
 // The explain command's knowledge lives in src/explain-registry.ts: the
 // static explanations and category labels moved there so the unknown-id
 // refusal predicate and the known-id sweep test share one inventory.
@@ -3570,7 +3591,29 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
   // section states the scope explicitly, because the whole defect this fixes
   // was a machine-wide number wearing a directory-scoped label.
   const machinePosture = opts.machinePosture ?? [];
-  if (machinePosture.length > 0) {
+  if (machinePosture.length > 0 && globalCiMode) {
+    // `--ci` (#505): one line per runtime in place of the section. The line
+    // carries everything the section does for that runtime: its name, where
+    // it is, the section's two sentences on scope, and the command that
+    // scans it. Only the divider and the blank lines are gone from the CI
+    // log. `entry`, and escapes inside the print call, for the reasons given
+    // in the section below.
+    const scope = "is outside this scan's target. Not scanned here, and not included in the score above, the findings above, or the exit code.";
+    for (const entry of machinePosture) {
+      if (entry.scanCommand !== null) {
+        console.log(
+          `  Machine Posture: ${escapeForDisplay(entry.name)} at ${escapePathForDisplay(entry.dir)} ${scope}`
+          + ` Scan it: ${escapeForDisplay(entry.scanCommand)}`,
+        );
+      } else {
+        console.log(
+          `  Machine Posture: ${escapeForDisplay(entry.name)} at ${escapePathForDisplay(entry.dir)} ${scope}`
+          + ' The path is an escaped rendering, so no pasteable command can name it. Scan it by its real path.',
+        );
+      }
+    }
+    console.log();
+  } else if (machinePosture.length > 0) {
     divider('Machine Posture');
     console.log(`  ${colors.dim}AI runtimes installed on this machine, outside this scan's target.${RESET()}`);
     console.log(`  ${colors.dim}Not scanned here, and not included in the score above, the findings above, or the exit code.${RESET()}`);
@@ -5635,7 +5678,7 @@ Backups (--fix):
   .option('--registry-report', 'Post results to OpenA2A Registry (not with -b)')
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against (not with -b)')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
   .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config; not with -b)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
@@ -6498,6 +6541,9 @@ Backups (--fix):
           // is built through the same helper and carries the same block:
           // where the intent reader and the rules disagreed, as counts.
           const compositePayload = withModelRuleDisagreement({
+            // This arm and the OASB-1 one below serialize without
+            // writeJsonStdout, so each names the producing version itself.
+            hackmyagentVersion: VERSION,
             benchmark: 'OASB',
             infraScore,
             govScore,
@@ -6689,6 +6735,8 @@ Backups (--fix):
             // intent reader and the rules disagreed, as counts.
             output = stringifyJsonOutput(
               withModelRuleDisagreement({
+                // The tool's version; `version` below is the benchmark's.
+                hackmyagentVersion: VERSION,
                 ...benchmarkResult,
                 ...(result.coverage?.unreadableInputs
                   ? { unreadableInputs: result.coverage.unreadableInputs }
@@ -8430,10 +8478,12 @@ Examples:
         }
 
         const scanner = new ExternalScanner();
+        versionFooterWithheld = true;
         const result = await scanner.scan(target, {
           ports: customPorts,
           timeout: timeoutMs,
         });
+        versionFooterWithheld = false;
 
         // Exit 1 on a critical or high finding, whichever channel reports it
         // (`--help`: exit code 1 if critical/high issues found). #445 — the
@@ -9042,7 +9092,7 @@ Examples:
   .option('--registry-report', 'Post results to OpenA2A Registry')
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
   .action(async (targetUrl: string | undefined, options: {
     intensity?: string;
@@ -9237,7 +9287,7 @@ Examples:
           // was the odd one out: a consumer had to read `riskRating` for the
           // string 'unmeasured', and the pre-existing `riskScore: 0` beside it
           // reads as a clean result.
-          output = stringifyJsonOutput({ ...report, coverage: coverageJson(report.verdict) }, 2);
+          output = stringifyJsonOutput({ hackmyagentVersion: VERSION, ...report, coverage: coverageJson(report.verdict) }, 2);
           break;
         case 'sarif':
           output = generateAttackSarif(report);
@@ -11362,7 +11412,7 @@ Examples:
   .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, sends the governance file, with credential values removed, to api.anthropic.com, and says so on stderr first')
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config)')
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
@@ -12959,7 +13009,7 @@ Examples:
   .option('--audit <file>', 'Audit a dependency file (package.json or requirements.txt)')
   .option('--batch <names...>', 'Batch trust lookup for multiple packages')
   .option('--min-trust <level>', 'Minimum trust level threshold (0-4)', '2')
-  .option('--registry-url <url>', 'Registry base URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || REGISTRY_DEFAULT_URL))
+  .option('--registry-url <url>', `Registry base URL (default: the REGISTRY_URL environment variable, else ${REGISTRY_DEFAULT_URL})`, validateRegistryUrl(process.env.REGISTRY_URL || REGISTRY_DEFAULT_URL))
   .option('--json', 'Output as JSON')
   .option('--grant <grant-ref>', 'Gate the trust lookup through an AAP grant (e.g. grant://hackmyagent-trust)')
   .option('--atx <path>', 'Path to a JSON ATX file (required with --grant)')
@@ -13303,7 +13353,9 @@ program
     console.log();
 
     if (body) {
-      for (const line of body) console.log(line === '' ? '' : `  ${line}`);
+      // `opena2a <verb>` reads `npx opena2a-cli <verb>` on a standalone
+      // install, as the same finding's Fix line does in `secure` (#505).
+      for (const line of body) console.log(line === '' ? '' : `  ${rebrandOpena2aCitations(line)}`);
       if (attackClass) {
         console.log();
         console.log(`  ${colors.dim}Attack class:${RESET()} ${attackClass}`);
@@ -13349,7 +13401,7 @@ program
 program
   .command('red-team')
   .argument('<target>', 'Path to artifact to red-team (skill, SOUL.md, MCP config, system prompt)')
-  .description('Map an artifact\'s attack surface and generate target-specific attack payloads. Does NOT execute them: no agent is run, so resistance is not measured and no resilience score is reported (see docs/design/redteam-nanomind-judge.md). Exits 2 to mark the unmeasured result.')
+  .description('Map an artifact\'s attack surface and generate target-specific attack payloads. Does NOT execute them: no agent is run, so resistance is not measured and no resilience score is reported. Exits 2 to mark the unmeasured result.')
   .option('--iterations <n>', 'Reserved for the execution path; inert today (iteration adapts a payload to an observed defense, and nothing is observed)', '5')
   .option('--json', 'Output results as JSON')
   .option('--export-training', 'Append results to the local training corpus (~/.opena2a/training-data). Off by default; exported pairs are UNSANITIZED and must pass the training sanitizer before any NanoMind training use.')
@@ -13632,10 +13684,12 @@ Examples:
         console.log('');
       }
 
+      versionFooterWithheld = true;
       const report = await scanner.scan();
+      versionFooterWithheld = false;
 
       if (options.json) {
-        const output = stringifyJsonOutput(report, 2);
+        const output = stringifyJsonOutput({ hackmyagentVersion: VERSION, ...report }, 2);
         if (options.output) {
           const fs = await import('fs');
           fs.writeFileSync(options.output, output);
@@ -13647,7 +13701,7 @@ Examples:
         printWildReport(report);
         if (options.output) {
           const fs = await import('fs');
-          fs.writeFileSync(options.output, stringifyJsonOutput(report, 2));
+          fs.writeFileSync(options.output, stringifyJsonOutput({ hackmyagentVersion: VERSION, ...report }, 2));
           console.log(`\nJSON report written to ${options.output}`);
         }
       }
@@ -13839,6 +13893,7 @@ Examples:
       format:    options.json ? 'json' : 'text',
       verbose:   options.verbose,
       exportCsv: options.exportCsv,
+      toolVersion: VERSION,
       depth,
       workspace: options.workspace,
       onResult:  (result, scanMs) => { detected = { result, scanMs }; },
@@ -16842,8 +16897,8 @@ async function checkNpmPackage(
         // stdout, and the footer was left there alone.
         const reportWritten = watchStreamWrites(process.stdout);
         process.on('exit', () => {
-          if (!reportWritten()) return;
-          console.log(`  ${colors.dim}Scanned with hackmyagent v${VERSION}${RESET()}`);
+          if (!reportWritten() || versionFooterWithheld) return;
+          console.log(`  ${colors.dim}${escapeForDisplay(versionFooterText(actionCommand.name(), VERSION))}${RESET()}`);
         });
       }
 

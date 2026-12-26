@@ -261,9 +261,13 @@ describe('detect from a workspace root', () => {
       const single = JSON.parse(run(['--json', project.scanDirectory]).out);
       expect(single).not.toHaveProperty('projects');
       const strip = (r: Record<string, unknown>) => {
-        const { scanTimestamp: _t, coverage: _c, ...rest } = r;
+        // `hackmyagentVersion` is a key of the document, as the timestamp
+        // and the coverage are: a workspace entry does not repeat it.
+        const { scanTimestamp: _t, coverage: _c, hackmyagentVersion: _v, ...rest } = r;
         return rest;
       };
+      expect(typeof single.hackmyagentVersion).toBe('string');
+      expect(single.hackmyagentVersion).toBe(doc.hackmyagentVersion);
       expect(strip(project), `workspace entry differs from detect ${project.scanDirectory}`)
         .toEqual(strip(single));
     }
@@ -285,7 +289,7 @@ describe('detect from a workspace root', () => {
     const { out } = run(['--export-csv', csv]);
     expect(out).toContain('Asset inventory:');
     const rows = readFileSync(csv, 'utf8').trim().split('\n');
-    expect(rows[0]).toBe('Hostname,Username,Scan Directory,Scan Timestamp,Asset Type,Name,Source,Transport,Capabilities,Risk');
+    expect(rows[0]).toBe('Hostname,Username,Scan Directory,Scan Timestamp,Asset Type,Name,Source,Transport,Capabilities,Risk,Tool Version');
     const dirs = new Set(rows.slice(1).map((r) => r.split(',')[2]));
     // Every project, including the one identified only by its governance
     // document and capability policy (release-notes-agent has no AI config
@@ -300,7 +304,9 @@ describe('detect from a workspace root', () => {
     expect(gov.map((r) => r.split(',')[2]).some((d) => d.endsWith('release-notes-agent'))).toBe(true);
     const subverted = gov.find((r) => r.split(',')[2].endsWith('support-triage-agent'));
     expect(subverted, 'no governance row for support-triage-agent').toBeTruthy();
-    expect(subverted!.endsWith(',high')).toBe(true);
+    // Risk is the tenth column; the version that wrote the row follows it.
+    expect(subverted!).toMatch(/,high,[^,]+$/);
+    for (const row of rows.slice(1)) expect(row.split(',').pop()).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it('keeps --json parseable when --export-csv is also given', () => {
