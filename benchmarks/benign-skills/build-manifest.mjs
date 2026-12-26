@@ -13,7 +13,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { sha256, entrySha256, splitOf, tarGzFiles, frontMatterFields, validateManifest, MANIFEST_VERSION } from './lib.mjs';
+import {
+  sha256, entrySha256, splitOf, tarGzFiles, frontMatterFields, validateManifest, MANIFEST_VERSION,
+  readTokenShapePatternSource, nameHasTokenShape,
+} from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CACHE = path.join(HERE, '..', '..', '.cache', 'benign-skills');
@@ -41,6 +44,10 @@ export const RULE = {
     'than 200 files or more than 10 MB. A repository whose archive is over 200 MB or cannot be fetched is named ' +
     'under fetch.candidates with the reason. All of this is decided before any scan; no entry is dropped or swapped ' +
     'after its scan result was seen.',
+  tokenShapedNames:
+    'A fetched skill whose repository name, path or name matches the repository\'s own token-shape pattern set ' +
+    '(TOKEN_SHAPE_PATTERN_SOURCE of __tests__/helpers/token-shape-guard.ts) is left out before any scan and counted ' +
+    'as a number only, under counts.tokenShapedNamesLeftOut. No name of such a skill is kept, here or anywhere.',
   split:
     'Written once: an entry is "held-out" when the first 8 hex digits of its entrySha256, read as a number, are ' +
     'divisible by 3, and "dev" otherwise (two thirds dev, one third held-out). entrySha256 is the sha256 of the ' +
@@ -50,6 +57,8 @@ export const RULE = {
 };
 const TOPICS = ['claude-skills', 'agent-skills'];
 const OWN_ORGANISATION = 'opena2a-org';
+// Read from the repository's own guard helper, never restated here.
+const TOKEN_SHAPE = readTokenShapePatternSource(path.resolve(HERE, '..', '..'));
 const PER_SOURCE = 60;
 const TARGET = 300;
 const MIN_SOURCES = 3;
@@ -137,11 +146,16 @@ function main() {
   const candidates = [];
   const byContent = new Map();
   let ownOrganisation = 0;
+  let tokenShapedNames = 0; // a number only: no name of a left-out skill is kept
   const included = () => entries.filter((e) => !e.excluded);
   const sources = () => new Set(included().map((e) => e.source));
 
   for (const repo of ranked) {
     if (included().length >= TARGET && sources().size >= MIN_SOURCES) break;
+    if (nameHasTokenShape({ source: repo.fullName }, TOKEN_SHAPE)) {
+      tokenShapedNames += 1;
+      continue;
+    }
     const note = { source: repo.fullName, stars: repo.stars };
     candidates.push(note);
     if (repo.fullName.toLowerCase().startsWith(`${OWN_ORGANISATION}/`)) {
@@ -193,6 +207,10 @@ function main() {
         rankingCountIs: 'GitHub stars of the repository on the day of the fetch',
         files: listed.map((f) => ({ path: f.path, sha256: sha256(f.data) })),
       };
+      if (nameHasTokenShape(entry, TOKEN_SHAPE)) {
+        tokenShapedNames += 1;
+        continue;
+      }
       entry.entrySha256 = entrySha256(entry);
       entry.split = splitOf(entry.entrySha256);
       const content = sha256(skill.files.map((f) => `${f.path}\t${sha256(f.data)}`).join('\n'));
@@ -233,6 +251,7 @@ function main() {
       dev: included().filter((e) => e.split === 'dev').length,
       heldOut: included().filter((e) => e.split === 'held-out').length,
       ownOrganisationLeftOut: ownOrganisation,
+      tokenShapedNamesLeftOut: tokenShapedNames,
     },
     entries,
   };
