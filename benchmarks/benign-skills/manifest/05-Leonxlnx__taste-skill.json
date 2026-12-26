@@ -1,0 +1,36 @@
+{
+ "source": "Leonxlnx/taste-skill",
+ "entries": [
+  {
+   "source": "Leonxlnx/taste-skill",
+   "name": "taste-copywriting",
+   "path": "skills/taste-copywriting",
+   "version": "033b4aa63209158a6a8dd90c8a20bc2e782efbca",
+   "url": "https://codeload.github.com/Leonxlnx/taste-skill/tar.gz/033b4aa63209158a6a8dd90c8a20bc2e782efbca",
+   "license": "none stated",
+   "rankingCount": 133673,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"2066e934cad8567d3350055a645802d09f76a4312b77f13d16d21547e8869fbe"}
+   ],
+   "entrySha256": "951086bf50a37948588d1620a164b410ef0bc9902399a2ef8407551eb7227592",
+   "split": "dev"
+  },
+  {
+   "source": "Leonxlnx/taste-skill",
+   "name": "design-taste-frontend",
+   "path": "skills/taste-skill",
+   "version": "033b4aa63209158a6a8dd90c8a20bc2e782efbca",
+   "url": "https://codeload.github.com/Leonxlnx/taste-skill/tar.gz/033b4aa63209158a6a8dd90c8a20bc2e782efbca",
+   "license": "none stated",
+   "rankingCount": 133673,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"eb02bf1f1b24813f44bcf548d7036327dd0860379e2fc8699a2b1bbfb8c71e78"}
+   ],
+   "entrySha256": "d3605b0e60f0f9d77a40f3b72ada3e63843d1bebaf53dea1ebeff743b54c0c2d",
+   "split": "dev",
+   "excluded": "over the size cap (3531 files, 117243499 bytes): only SKILL.md is listed"
+  }
+ ]
+}

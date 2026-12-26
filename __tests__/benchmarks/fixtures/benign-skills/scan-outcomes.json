@@ -1,0 +1,39 @@
+{
+ "note": "Made-up scan outcomes for the benchmark's tests: no scanner wrote them. form-state and plain-notes are the made-up skills in the folders beside this file; the other names and every check id are made up too.",
+ "definitions": {
+  "MADE-UP-001": { "name": "Made-up check one", "description": "Says a | b in its own words, kept as they are.", "category": "made-up" },
+  "MADE-UP-002": { "name": "Made-up check two", "description": "A second made-up description.", "category": "made-up" }
+ },
+ "skills": [
+  { "name": "form-state", "split": "dev", "status": "scanned", "findings": [
+   { "checkId": "MADE-UP-001", "category": "made-up", "severity": "high", "passed": false, "file": "SKILL.md" },
+   { "checkId": "MADE-UP-004", "category": "made-up", "severity": "medium", "passed": false, "file": "SKILL.md" }
+  ] },
+  { "name": "plain-notes", "split": "dev", "status": "scanned", "findings": [
+   { "checkId": "MADE-UP-004", "category": "made-up", "severity": "medium", "passed": false, "file": "SKILL.md" },
+   { "checkId": "MADE-UP-005", "category": "made-up", "severity": "low", "passed": false, "file": "notes.txt" },
+   { "checkId": "MADE-UP-002", "category": "made-up", "severity": "critical", "passed": true }
+  ] },
+  { "name": "made-up-c", "split": "dev", "status": "scanned", "findings": [
+   { "checkId": "MADE-UP-001", "category": "made-up", "severity": "high", "passed": false, "file": "SKILL.md" },
+   { "checkId": "MADE-UP-002", "category": "made-up", "severity": "critical", "passed": false, "file": "SKILL.md" }
+  ] },
+  { "name": "made-up-d", "split": "dev", "status": "scanned", "findings": [
+   { "checkId": "MADE-UP-003", "category": "made-up", "severity": "critical", "passed": false, "file": "SKILL.md" },
+   { "checkId": "MADE-UP-003", "category": "made-up", "severity": "high", "passed": false, "file": "extra.md" }
+  ] },
+  { "name": "made-up-e", "split": "dev", "status": "scanned", "findings": [] },
+  { "name": "made-up-f", "split": "dev", "status": "timeout" },
+  { "name": "made-up-g", "split": "held-out", "status": "scanned", "findings": [
+   { "checkId": "MADE-UP-001", "category": "made-up", "severity": "high", "passed": false, "file": "SKILL.md" }
+  ] },
+  { "name": "made-up-h", "split": "held-out", "status": "scanned", "findings": [
+   { "checkId": "MADE-UP-001", "category": "made-up", "severity": "high", "passed": false, "file": "SKILL.md" },
+   { "checkId": "MADE-UP-003", "category": "made-up", "severity": "critical", "passed": false, "file": "SKILL.md" }
+  ] },
+  { "name": "made-up-i", "split": "held-out", "status": "scanned", "findings": [
+   { "checkId": "MADE-UP-005", "category": "made-up", "severity": "low", "passed": false, "file": "SKILL.md" }
+  ] },
+  { "name": "made-up-j", "split": "held-out", "status": "failed" }
+ ]
+}
