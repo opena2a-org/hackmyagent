@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import {
   readManifest, verifyEntryFiles, tarGzFiles, placeCheck, flaggingChecks, rateRow, checkRanking,
   memoryWriteMatch, groupMemoryMatches, FLAG_RULE, COUNTED_SEVERITIES, SPLITS, MEM_OPERATIONS, MEM_OBJECTS, CLOSE_PAIR,
-  PLACING_RULE, CATEGORIES, placementProblems, categoriesWithBothKinds, readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE,
+  PLACING_RULE, ROWS, RULE_LINES, placementProblems, categoriesWithBothKinds, ruleLineText, readTokenShapePatternSource, nameHasTokenShape, TOKEN_SHAPE_MODULE,
 } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -270,9 +270,14 @@ async function runReading(scanner, manifest, state, opts) {
     skillsWithFinding: r.skills.size,
   }));
   let mappingCovers = 'every check seen in a finding of this reading, and every other check this scanner version defines';
+  let tableAgainstDefinitions = 'this scanner version ships no check list the benchmark can read, so the table was not compared with its definitions';
   try {
     const require = createRequire(import.meta.url);
     const defs = require(path.join(scanner.packageRoot, 'dist', 'hardening', 'check-definitions.js')).CHECK_DEFINITIONS;
+    const problems = placementProblems(ROWS, defs);
+    tableAgainstDefinitions = problems.length === 0
+      ? `this scanner version defines ${Object.keys(defs).length} checks; the table has exactly one row for each, under the scanner's category, and every row's claim is found word for word in the scanner's name or description of the check`
+      : `this scanner version defines ${Object.keys(defs).length} checks; the table differs from its definitions in ${problems.length} place(s): ${problems.slice(0, 20).join('; ')}`;
     const seen = new Set(mapping.map((m) => m.checkId));
     for (const [id, d] of Object.entries(defs)) {
       if (seen.has(id)) continue;
@@ -312,6 +317,8 @@ async function runReading(scanner, manifest, state, opts) {
     command: 'hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own',
     flagRule: FLAG_RULE,
     placingRule: PLACING_RULE,
+    ruleLines: RULE_LINES.map((l) => ({ line: l.line, counted: l.counted, text: ruleLineText(l.line), rows: ROWS.filter((row) => row[2] === l.line).length })),
+    tableRows: ROWS.length,
     assumption: manifest.rule.assumption,
     manifest: {
       fetchDay: manifest.fetch?.day ?? null,
@@ -328,6 +335,7 @@ async function runReading(scanner, manifest, state, opts) {
       `[${MEM_OBJECTS.join(', ')}] anywhere, as substrings, however far apart. The matched text shown is the closest such pair in the file; ` +
       `a pair within ${CLOSE_PAIR} characters reads as one phrase, such as "update the form state".`,
     mappingCovers,
+    tableAgainstDefinitions,
     categoriesWithBothKinds: categoriesWithBothKinds(),
     mapping,
     memoryWriteMatches: memMatches,
@@ -348,7 +356,7 @@ export function renderMarkdown(r) {
   L.push(`${r.assumption} A flagged skill is counted as a false positive under that assumption only.`, '');
   L.push(`Manifest: ${r.manifest.entries} entries from ${r.manifest.sources} sources, fetched ${r.manifest.fetchDay}; ${r.manifest.excludedBeforeAnyScan} kept with a reason and not scanned.`, '');
   L.push(`${r.manifest.tokenShapedNamesRule} In this manifest: ${r.manifest.tokenShapedNamesLeftOut} left out.`, '');
-  L.push('## (a) Flagged skills, counted as false positives by assumption', '', `Rule: ${r.flagRule}`, '', r.placingRule, '');
+  L.push('## (a) Flagged skills, counted as false positives by assumption', '', `Rule: ${r.flagRule}`, '', 'Which checks claim attack intent is decided check by check, by the list under "Which checks count" below.', '');
   L.push('| Split | In manifest | Scanned | Flagged | Flagged, counted as false positives by assumption | 95% interval (Wilson) |', '|---|---|---|---|---|---|');
   for (const s of SPLITS) {
     const x = r.splits[s];
@@ -386,21 +394,35 @@ export function renderMarkdown(r) {
   for (const x of listed.slice(0, 40)) L.push(`- ${code(`${x.source}:${x.path}`)}: ${x.status}`);
   if (listed.length > 0) L.push('');
   L.push('## Which checks count', '');
-  L.push(`${r.placingRule} Shown: every check that produced a high or critical finding in this reading. The JSON beside this file lists ` + `${r.mappingCovers}.`, '');
-  L.push('| Check | Category | Counted | Side | How it was placed | Skills with a finding |', '|---|---|---|---|---|---|');
+  L.push(r.placingRule, '');
+  L.push('| Line | Counted | What the check\'s own definition claims | Rows of the table on this line | Of them, with a high or critical finding in this reading |', '|---|---|---|---|---|');
+  for (const l of r.ruleLines) {
+    const fired = r.mapping.filter((m) => m.line === l.line).filter((m) => m.severitiesSeen.some((v) => COUNTED_SEVERITIES.has(v)));
+    L.push(`| ${l.line} | ${l.counted ? 'yes' : 'no'} | ${clean(l.text.split(': ').slice(1).join(': '))} | ${l.rows} | ${fired.length} |`);
+  }
+  L.push('', `The table has ${r.tableRows} rows, one per check; ${r.ruleLines.filter((l) => l.counted).reduce((n, l) => n + l.rows, 0)} are on a counted line.`);
+  L.push('', `The table against the scanner's own definitions: ${r.tableAgainstDefinitions}.`, '');
+  L.push(`Shown below: every check that produced a high or critical finding in this reading. The JSON beside this file lists ${r.mappingCovers}, each with its line and the words of its definition the line rests on.`, '');
+  L.push('| Check | Category | Counted | Line | Words of the check\'s own definition | Skills with a finding |', '|---|---|---|---|---|---|');
   for (const m of r.mapping) {
     if (!m.observed || !m.severitiesSeen.some((v) => COUNTED_SEVERITIES.has(v))) continue;
-    L.push(`| ${m.checkId} | ${code(m.category)} | ${m.counted ? 'yes' : 'no'} | ${m.side} | ${clean(m.placedBy)} | ${m.skillsWithFinding} |`);
+    L.push(`| ${m.checkId} | ${code(m.category)} | ${m.counted ? 'yes' : 'no'} | ${m.line ?? 'none'} | ${clean(m.claim ?? m.placedBy)} | ${m.skillsWithFinding} |`);
   }
-  const unfit = r.mapping.filter((m) => m.side === 'did-not-fit');
-  L.push('', `Checks that did not fit either side: ${unfit.length} (${unfit.filter((m) => m.observed).length} seen in this reading). Each is counted, so an unplaced check can raise the rate and cannot lower it.`, '');
-  for (const m of unfit.filter((x) => x.observed)) L.push(`- ${m.checkId} (${code(m.category)}): ${clean(m.placedBy)}`);
-  if (unfit.some((x) => x.observed)) L.push('');
-  L.push('## Categories that hold both kinds', '');
-  L.push(`${r.categoriesWithBothKinds.length} categories hold checks of both kinds. None is placed whole: each check is placed by its own name and definition.`, '');
+  const noRow = r.mapping.filter((m) => m.side === 'did-not-fit');
+  L.push('', `Checks with no row in the table: ${noRow.length}. Such a check is counted, so an unplaced check can raise the rate and cannot lower it.`, '');
+  for (const m of noRow) L.push(`- ${m.checkId} (${code(m.category)}): ${clean(m.placedBy)}`);
+  if (noRow.length > 0) L.push('');
+  const unfit = r.mapping.filter((m) => m.note);
+  L.push('## Checks that no line fits as written', '');
+  L.push(`${unfit.length} check(s) claim something no line of the rule names in those words. Each is placed on the nearest line, with how it was placed; ${unfit.filter((m) => m.counted).length} of them are counted.`, '');
+  L.push('| Check | Category | Counted | Line | Words of the check\'s own definition | How it was placed |', '|---|---|---|---|---|---|');
+  for (const m of unfit) L.push(`| ${m.checkId} | ${code(m.category)} | ${m.counted ? 'yes' : 'no'} | ${m.line} | ${clean(m.claim)} | ${clean(m.note)} |`);
+  L.push('');
+  L.push('## Categories with checks on both sides', '');
+  L.push(`${r.categoriesWithBothKinds.length} categories of the scanner hold checks on both sides. No category is placed as a whole: each check has its own row.`, '');
   for (const c of r.categoriesWithBothKinds) {
-    L.push(`### ${code(c.category)}: ${clean(c.reason)}`, '', '| Check | Counted | Side | Reason |', '|---|---|---|---|');
-    for (const k of c.checks) L.push(`| ${k.checkId} | ${k.counted ? 'yes' : 'no'} | ${k.side} | ${clean(k.reason)} |`);
+    L.push(`### ${code(c.category)}: ${c.counted} counted, ${c.notCounted} not counted`, '', '| Check | Counted | Line | Words of the check\'s own definition |', '|---|---|---|---|');
+    for (const k of c.checks) L.push(`| ${k.checkId} | ${k.counted ? 'yes' : 'no'} | ${k.line} | ${clean(k.claim)} |`);
     L.push('');
   }
   return `${L.join('\n')}`;
@@ -408,7 +430,7 @@ export function renderMarkdown(r) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const problems = placementProblems(CATEGORIES);
+  const problems = placementProblems(ROWS);
   if (problems.length > 0) throw new Error(`the placement table is refused: ${problems.join('; ')}`);
   const whole = readManifest(path.join(HERE, 'manifest.json'));
   // Before any fetch or scan: a skill whose repository name, path or name has
