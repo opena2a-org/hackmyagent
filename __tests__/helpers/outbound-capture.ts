@@ -342,7 +342,7 @@ export function readJsonLines(file: string): unknown[] {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
 }
 
-/** The event the contribution queue is seeded with: another tool's earlier scan. */
+/** The event the contribution queue is seeded with: another tool's earlier scan, which a run neither sends nor removes. */
 export const SEED_EVENT = {
   type: 'scan_result',
   tool: 'seed-tool',
@@ -353,30 +353,34 @@ export const SEED_EVENT = {
 };
 
 /**
- * Makes the run's contribution go out on this run, and only it: the queue
- * holds nine earlier events, so the run's own is the tenth and the queue
- * flushes; the registry was found healthy a moment ago (the health probe
- * speaks https, which the capture registry does not); and the six-hourly
- * heartbeat was just sent, so no second, unawaited submission races it.
- * The run's event is the last one in the batch.
+ * Makes the run's contribution reach the registry: the registry was found
+ * healthy a moment ago (the health probe speaks https, which the capture
+ * registry does not). The queue already holds nine events of another tool,
+ * which the run leaves there.
  */
 export function seedContributionQueue(dirs: { home: string; opena2aHome: string }): void {
   const now = new Date().toISOString();
   fs.mkdirSync(path.join(dirs.home, '.opena2a'), { recursive: true });
   fs.writeFileSync(path.join(dirs.home, '.opena2a', 'contribute-queue.json'), JSON.stringify({ events: Array.from({ length: 9 }, () => SEED_EVENT) }));
-  fs.writeFileSync(path.join(dirs.opena2aHome, 'contribute-ping.json'), JSON.stringify({ lastPingAt: now }));
   fs.writeFileSync(path.join(dirs.opena2aHome, 'contribute-health.json'), JSON.stringify({ checkedAt: now, healthy: true, status: 'healthy' }));
 }
 
-/** The run's own contribution event: the last event of the batch it sent. */
+/** The events in the contribution queue a run left. */
+export function queuedEvents(run: CliRun): Array<Record<string, any>> {
+  return JSON.parse(fs.readFileSync(path.join(run.home, '.opena2a', 'contribute-queue.json'), 'utf8')).events;
+}
+
+/** The run's own contribution event: the only event of the only batch it sent. */
 export function contributedEvent(run: CliRun): Record<string, any> {
   const batches = bodies(run, 'POST /api/v1/contribute');
   if (batches.length !== 1) throw new Error(`expected one contribution batch, got ${batches.length}:\n${run.stderr}`);
   const events = batches[0].events as Array<Record<string, any>>;
-  if (events.length !== 10 || events.slice(0, 9).some((e) => JSON.stringify(e) !== JSON.stringify(SEED_EVENT))) {
-    throw new Error(`the batch is not the nine seeded events and this run's: ${JSON.stringify(events)}`);
+  if (events.length !== 1) throw new Error(`the batch is not this run's one event: ${JSON.stringify(events)}`);
+  const left = queuedEvents(run);
+  if (left.length !== 9 || left.some((e) => JSON.stringify(e) !== JSON.stringify(SEED_EVENT))) {
+    throw new Error(`the run did not leave the nine seeded events as they were: ${JSON.stringify(left)}`);
   }
-  return events[9];
+  return events[0];
 }
 
 /**
