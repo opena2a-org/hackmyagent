@@ -35,15 +35,15 @@ it, and prints the table.
 ## What the command does with other people's files
 
 The corpus is not in this repository and is not redistributed. The command
-fetches each source's archive again, by commit id, into `.cache/` (ignored by
-git), one request at a time with a pause between, with no sign-in and no key.
+fetches each source's archive again, by commit id, into `.cache/benign-skills/`
+at the repository root (ignored by git), one request at a time with a pause between, with no sign-in and no key.
 It checks every file's sha256. A skill with a file that differs is reported as
 changed upstream and is not scanned. Fetched files are read and scanned as
 text: nothing fetched is executed or installed.
 
 Each skill folder is scanned with
 `hackmyagent secure <folder> --json --ci --no-contribute`, with
-`OPENA2A_TELEMETRY=off` and a home folder of its own under `.cache/`. On its
+`OPENA2A_TELEMETRY=off` and a home folder of its own under that cache. On its
 first scan the scanner downloads its classifier model into that home folder, as
 it does for any user. A scan that fails or times out is counted in the results,
 never dropped.

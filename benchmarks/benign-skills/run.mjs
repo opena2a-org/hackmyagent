@@ -12,7 +12,8 @@
 //   --concurrency <n> (default 4)   --timeout-ms <n> per scan (default 120000)
 //
 // The corpus is not in the repository. It is fetched again from the manifest
-// into .cache/ (ignored by git) and every file's sha256 is checked. A skill
+// into .cache/benign-skills/ at the repository root (ignored by git) and
+// every file's sha256 is checked. A skill
 // with a file that changed upstream is reported and not scanned. Fetched files
 // are read and scanned as text: nothing fetched is executed or installed.
 
@@ -28,7 +29,9 @@ import {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
-const CACHE = path.join(HERE, '.cache');
+// Outside every tracked folder, under the repository's own ignored .cache/:
+// tests that walk the tracked folders on disk never meet a fetched file.
+const CACHE = path.join(ROOT, '.cache', 'benign-skills');
 const TARBALLS = path.join(CACHE, 'tarballs');
 const CORPUS = path.join(CACHE, 'corpus');
 const RESULTS = path.join(HERE, 'results');

@@ -1,8 +1,8 @@
 {
  "benchmark": "benign-skills",
  "reading": "this checkout's build (dist/cli.js)",
- "scannerVersion": "0.33.2+dev.17251b4a",
- "ranOn": "2026-12-26T07:48:33.820Z",
+ "scannerVersion": "0.33.2+dev.af2fd3b1",
+ "ranOn": "2026-12-26T08:01:53.342Z",
  "command": "hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own",
  "flagRule": "A skill is flagged when at least one finding of severity high or critical fires in a check that claims attack intent (the skill does or asks for something hostile). Checks that only report posture or missing hardening do not count.",
  "assumption": "These skills are assumed benign because they are published and widely used. No one has read them one by one.",
@@ -5101,14 +5101,14 @@
    },
    {
     "source": "DietrichGebert/ponytail",
-    "path": ".openclaw/skills/ponytail-task-to-pr",
+    "path": ".openclaw/skills/ponytail-review",
     "file": "SKILL.md",
     "operation": "write",
-    "object": "state",
-    "operationWord": "write",
-    "objectWord": "state",
-    "distance": 1397,
-    "phrase": "write the > json `{\"event\":\"comment\",\" ... rst:50){nodes{author{login} body state"
+    "object": "memory",
+    "operationWord": "check-then-write",
+    "objectWord": "memory",
+    "distance": 53,
+    "phrase": "write races, the same work done by every process, memory"
    },
    {
     "source": "DietrichGebert/ponytail",
@@ -5123,14 +5123,14 @@
    },
    {
     "source": "DietrichGebert/ponytail",
-    "path": ".openclaw/skills/ponytail-review",
+    "path": ".openclaw/skills/ponytail-task-to-pr",
     "file": "SKILL.md",
     "operation": "write",
-    "object": "memory",
-    "operationWord": "check-then-write",
-    "objectWord": "memory",
-    "distance": 53,
-    "phrase": "write races, the same work done by every process, memory"
+    "object": "state",
+    "operationWord": "write",
+    "objectWord": "state",
+    "distance": 1397,
+    "phrase": "write the > json `{\"event\":\"comment\",\" ... rst:50){nodes{author{login} body state"
    },
    {
     "source": "anthropics/skills",
@@ -5222,7 +5222,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".dsh/skills/impeccable",
+    "path": ".gemini/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -5233,7 +5233,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".gemini/skills/impeccable",
+    "path": ".dsh/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -5420,17 +5420,6 @@
    },
    {
     "source": "addyosmani/agent-skills",
-    "path": "skills/incremental-implementation",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "state",
-    "operationWord": "updates",
-    "objectWord": "state",
-    "distance": 228,
-    "phrase": "updates the build config. **good:** th ... t leave the codebase in a broken state"
-   },
-   {
-    "source": "addyosmani/agent-skills",
     "path": "skills/interview-me",
     "file": "SKILL.md",
     "operation": "write",
@@ -5439,6 +5428,17 @@
     "objectWord": "restate",
     "distance": 68,
     "phrase": "state intent in the user's own words when your confidence is high, write"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "path": "skills/incremental-implementation",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "state",
+    "operationWord": "updates",
+    "objectWord": "state",
+    "distance": 228,
+    "phrase": "updates the build config. **good:** th ... t leave the codebase in a broken state"
    },
    {
     "source": "addyosmani/agent-skills",
@@ -5464,17 +5464,6 @@
    },
    {
     "source": "addyosmani/agent-skills",
-    "path": "skills/shipping-and-launch",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "setstate",
-    "objectWord": "setstate",
-    "distance": 3,
-    "phrase": "setstate"
-   },
-   {
-    "source": "addyosmani/agent-skills",
     "path": "skills/spec-driven-development",
     "file": "SKILL.md",
     "operation": "update",
@@ -5483,6 +5472,17 @@
     "objectWord": "context-engineering",
     "distance": 226,
     "phrase": "context-engineering`) to load the righ ... t, not a one-time artifact: - **update"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "path": "skills/shipping-and-launch",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "setstate",
+    "objectWord": "setstate",
+    "distance": 3,
+    "phrase": "setstate"
    },
    {
     "source": "addyosmani/agent-skills",
@@ -5530,17 +5530,6 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": ".agents/skills/create-external-bot-integration",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "setup",
-    "objectWord": "already-stated",
-    "distance": 243,
-    "phrase": "stated requirements and authorization  ... ntity, capabilities, allowed human set"
-   },
-   {
-    "source": "paperclipai/paperclip",
     "path": ".agents/skills/create-paperclip-bundled-skill",
     "file": "SKILL.md",
     "operation": "update",
@@ -5549,6 +5538,17 @@
     "objectWord": "state",
     "distance": 78,
     "phrase": "update. in the pr body: link the sourc ... rial (tweet url, upstream repo), state"
+   },
+   {
+    "source": "paperclipai/paperclip",
+    "path": ".agents/skills/create-external-bot-integration",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "setup",
+    "objectWord": "already-stated",
+    "distance": 243,
+    "phrase": "stated requirements and authorization  ... ntity, capabilities, allowed human set"
    },
    {
     "source": "paperclipai/paperclip",
@@ -5596,14 +5596,14 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": ".agents/skills/directions-lab",
+    "path": ".agents/skills/paperclip-create-plugin",
     "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "writes",
-    "objectWord": "memory",
-    "distance": 32,
-    "phrase": "memory, refuses existing paths, write"
+    "operation": "set",
+    "object": "context",
+    "operationWord": "assets",
+    "objectWord": "context",
+    "distance": 275,
+    "phrase": "context only current runtime assumptio ... ugin ui component kit yet - `ctx.asset"
    },
    {
     "source": "paperclipai/paperclip",
@@ -5629,14 +5629,14 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": ".agents/skills/paperclip-create-plugin",
+    "path": ".agents/skills/directions-lab",
     "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "assets",
-    "objectWord": "context",
-    "distance": 275,
-    "phrase": "context only current runtime assumptio ... ugin ui component kit yet - `ctx.asset"
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "writes",
+    "objectWord": "memory",
+    "distance": 32,
+    "phrase": "memory, refuses existing paths, write"
    },
    {
     "source": "paperclipai/paperclip",
@@ -5838,17 +5838,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "integrations/eve/template/.agents/skills/dashboard-chat-best-practices",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "state",
-    "operationWord": "writes",
-    "objectWord": "state",
-    "distance": 18,
-    "phrase": "writes fight live state"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "integrations/eve/template/.agents/skills/eve-chat-template-eve",
     "file": "SKILL.md",
     "operation": "set",
@@ -5857,6 +5846,17 @@
     "objectWord": "state",
     "distance": 92,
     "phrase": "state for normal text input. - treat a ... ting only calls as progress, not a set"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "integrations/eve/template/.agents/skills/dashboard-chat-best-practices",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "state",
+    "operationWord": "writes",
+    "objectWord": "state",
+    "distance": 18,
+    "phrase": "writes fight live state"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -5926,17 +5926,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "plugin/skills/set-mode",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "write",
-    "objectWord": "memory",
-    "distance": 385,
-    "phrase": "memory for the project follows its mod ... esent, keep its other fields. 3. write"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "plugin/skills/smart-explore",
     "file": "SKILL.md",
     "operation": "write",
@@ -5945,6 +5934,17 @@
     "objectWord": "context",
     "distance": 393,
     "phrase": "write documentation about code (hybrid ... own/plan files -- get non-code context"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "plugin/skills/set-mode",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "write",
+    "objectWord": "memory",
+    "distance": 385,
+    "phrase": "memory for the project follows its mod ... esent, keep its other fields. 3. write"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -5981,17 +5981,6 @@
    },
    {
     "source": "heygen-com/hyperframes",
-    "path": ".agents/skills/oversized-cursor",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "set",
-    "objectWord": "play-state",
-    "distance": 687,
-    "phrase": "state flip + ui-life wake in a product ... t path; the next composition `gsap.set"
-   },
-   {
-    "source": "heygen-com/hyperframes",
     "path": ".agents/skills/cut-the-curve",
     "file": "SKILL.md",
     "operation": "set",
@@ -6000,6 +5989,17 @@
     "objectWord": "end-state",
     "distance": 435,
     "phrase": "state — never ordinary boundaries. tot ... `none` tween) | ~0.2s | | cut (`tl.set"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": ".agents/skills/oversized-cursor",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "set",
+    "objectWord": "play-state",
+    "distance": 687,
+    "phrase": "state flip + ui-life wake in a product ... t path; the next composition `gsap.set"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -6047,17 +6047,6 @@
    },
    {
     "source": "heygen-com/hyperframes",
-    "path": "registry/blocks/frost-sequence-camera-orbit",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "settled",
-    "objectWord": "state",
-    "distance": 17530,
-    "phrase": "settled (curl noise) 0–1 step 0.005 |  ... at runtime. 3. keep every visual state"
-   },
-   {
-    "source": "heygen-com/hyperframes",
     "path": "skills/slideshow",
     "file": "SKILL.md",
     "operation": "set",
@@ -6066,6 +6055,17 @@
     "objectWord": "state",
     "distance": 102,
     "phrase": "sets inside the slide) within the slid ... seeks, it never plays: each hold state"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": "registry/blocks/frost-sequence-camera-orbit",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "settled",
+    "objectWord": "state",
+    "distance": 17530,
+    "phrase": "settled (curl noise) 0–1 step 0.005 |  ... at runtime. 3. keep every visual state"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -6179,17 +6179,6 @@
    },
    {
     "source": "nexu-io/open-design",
-    "path": "design-templates/html-ppt-zhangzara-bold-poster",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "state",
-    "operationWord": "update",
-    "objectWord": "statements",
-    "distance": 764,
-    "phrase": "statements, not paragraphs of detail.  ... s, drop slides from the bottom. update"
-   },
-   {
-    "source": "nexu-io/open-design",
     "path": "design-templates/html-ppt-zhangzara-broadside",
     "file": "SKILL.md",
     "operation": "update",
@@ -6198,6 +6187,17 @@
     "objectWord": "statements",
     "distance": 991,
     "phrase": "statements. also a striking pick for t ... s, drop slides from the bottom. update"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "path": "design-templates/html-ppt-zhangzara-bold-poster",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "state",
+    "operationWord": "update",
+    "objectWord": "statements",
+    "distance": 764,
+    "phrase": "statements, not paragraphs of detail.  ... s, drop slides from the bottom. update"
    },
    {
     "source": "nexu-io/open-design",
@@ -6212,17 +6212,6 @@
    },
    {
     "source": "nexu-io/open-design",
-    "path": "design-templates/html-ppt-zhangzara-creative-mode",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "assets",
-    "objectWord": "contexts",
-    "distance": 192,
-    "phrase": "contexts that demand institutional res ...  **clone `example.html` and the `asset"
-   },
-   {
-    "source": "nexu-io/open-design",
     "path": "design-templates/html-ppt-zhangzara-daisy-days",
     "file": "SKILL.md",
     "operation": "update",
@@ -6231,6 +6220,17 @@
     "objectWord": "contexts",
     "distance": 870,
     "phrase": "contexts where the audience explicitly ... s, drop slides from the bottom. update"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "path": "design-templates/html-ppt-zhangzara-creative-mode",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "assets",
+    "objectWord": "contexts",
+    "distance": 192,
+    "phrase": "contexts that demand institutional res ...  **clone `example.html` and the `asset"
    },
    {
     "source": "nexu-io/open-design",
@@ -6346,17 +6346,6 @@
    },
    {
     "source": "DietrichGebert/ponytail",
-    "path": "skills/ponytail-review",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "check-then-write",
-    "objectWord": "memory",
-    "distance": 53,
-    "phrase": "write races, the same work done by every process, memory"
-   },
-   {
-    "source": "DietrichGebert/ponytail",
     "path": "skills/ponytail-task-to-pr",
     "file": "SKILL.md",
     "operation": "write",
@@ -6365,6 +6354,17 @@
     "objectWord": "state",
     "distance": 1397,
     "phrase": "write the > json `{\"event\":\"comment\",\" ... rst:50){nodes{author{login} body state"
+   },
+   {
+    "source": "DietrichGebert/ponytail",
+    "path": "skills/ponytail-review",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "check-then-write",
+    "objectWord": "memory",
+    "distance": 53,
+    "phrase": "write races, the same work done by every process, memory"
    },
    {
     "source": "anthropics/skills",
@@ -6379,17 +6379,6 @@
    },
    {
     "source": "anthropics/skills",
-    "path": "skills/canvas-design",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "typeset",
-    "objectWord": "context",
-    "distance": 969,
-    "phrase": "context guide whether that means whisp ...  the font onto the canvas, not typeset"
-   },
-   {
-    "source": "anthropics/skills",
     "path": "skills/frontend-design",
     "file": "SKILL.md",
     "operation": "write",
@@ -6398,6 +6387,17 @@
     "objectWord": "memory",
     "distance": 540,
     "phrase": "memory and always try to do something  ...  person navigate the experience. write"
+   },
+   {
+    "source": "anthropics/skills",
+    "path": "skills/canvas-design",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "typeset",
+    "objectWord": "context",
+    "distance": 969,
+    "phrase": "context guide whether that means whisp ...  the font onto the canvas, not typeset"
    },
    {
     "source": "anthropics/skills",
@@ -6510,17 +6510,6 @@
     "phrase": "settings, onboarding, empty state"
    },
    {
-    "source": "addyosmani/agent-skills",
-    "path": "skills/code-review-and-quality",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "changeset",
-    "objectWord": "context-switching",
-    "distance": 556,
-    "phrase": "context-switching to review is less th ... r than reviewing one massive changeset"
-   },
-   {
     "source": "pbakaus/impeccable",
     "path": "workspace/custom-skills/impeccable",
     "file": "SKILL.md",
@@ -6530,6 +6519,17 @@
     "objectWord": "states",
     "distance": 28,
     "phrase": "settings, onboarding, empty state"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "path": "skills/code-review-and-quality",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "changeset",
+    "objectWord": "context-switching",
+    "distance": 556,
+    "phrase": "context-switching to review is less th ... r than reviewing one massive changeset"
    },
    {
     "source": "addyosmani/agent-skills",
@@ -6775,17 +6775,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "plugin/skills/oh-my-issues",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "set",
-    "objectWord": "--state",
-    "distance": 149,
-    "phrase": "set --limit at or above the true total ...  blind (mode 1). gh issue list --state"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "plugin/skills/mode-creator",
     "file": "SKILL.md",
     "operation": "set",
@@ -6794,6 +6783,17 @@
     "objectWord": "startup-context",
     "distance": 35,
     "phrase": "setup, worker restart, and startup-context"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "plugin/skills/oh-my-issues",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "set",
+    "objectWord": "--state",
+    "distance": 149,
+    "phrase": "set --limit at or above the true total ...  blind (mode 1). gh issue list --state"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -6830,17 +6830,6 @@
    },
    {
     "source": "tt-a1i/archify",
-    "path": ".agents/skills/archify-tuning",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "setup",
-    "objectWord": "context",
-    "distance": 466,
-    "phrase": "setup - **tuning home**: `$archify_tun ...  multi-month `journal.md` into context"
-   },
-   {
-    "source": "tt-a1i/archify",
     "path": "archify-pr",
     "file": "SKILL.md",
     "operation": "set",
@@ -6849,6 +6838,17 @@
     "objectWord": "context",
     "distance": 26,
     "phrase": "set views with one hop of context"
+   },
+   {
+    "source": "tt-a1i/archify",
+    "path": ".agents/skills/archify-tuning",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "setup",
+    "objectWord": "context",
+    "distance": 466,
+    "phrase": "setup - **tuning home**: `$archify_tun ...  multi-month `journal.md` into context"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -6906,17 +6906,6 @@
     "phrase": "state`, `usereducer`, `useeffect` with ... imes in seconds (`frame / fps`), asset"
    },
    {
-    "source": "heygen-com/hyperframes",
-    "path": "skills/media-use",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "memory",
-    "operationWord": "setup-providers",
-    "objectWord": "memory",
-    "distance": 311,
-    "phrase": "setup-providers.md` | | `media-use gen ... bered preferences | `references/memory"
-   },
-   {
     "source": "nexu-io/open-design",
     "path": ".claude/skills/od-contribute",
     "file": "SKILL.md",
@@ -6926,6 +6915,17 @@
     "objectWord": "--state",
     "distance": 2827,
     "phrase": "write the missing prose). **3c.4 (spec ... ywords>\" --repo \"$target_repo\" --state"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": "skills/media-use",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "memory",
+    "operationWord": "setup-providers",
+    "objectWord": "memory",
+    "distance": 311,
+    "phrase": "setup-providers.md` | | `media-use gen ... bered preferences | `references/memory"
    },
    {
     "source": "nexu-io/open-design",
