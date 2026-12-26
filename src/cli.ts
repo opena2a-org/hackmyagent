@@ -880,7 +880,7 @@ Examples:
   .option('-v, --verbose', 'Show detailed verification info (check IDs, categories)')
   .option('--json', 'Output as JSON (for scripting/CI)')
   .option('--no-scan', 'Registry only, skip the download and scan (fast mode for CI on npm, PyPI, GitHub, skill and URL targets; refused on a local path, exit 2)')
-  .option('--no-registry', 'Local scan only, skip registry lookup (offline mode)')
+  .option('--no-registry', 'Local scan only: no registry lookup, and no scan is shared (offline mode)')
   .option('--offline', 'Alias for --no-registry')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
@@ -15655,11 +15655,13 @@ async function checkGitHubRepo(
 
     // Community contribution: shared when the stored setting is on, never
     // asked for. The delayed tip is shown instead, as on `secure`.
+    // --no-registry sends neither this scan nor the queued ones, which stay
+    // queued.
     if (process.stdin.isTTY && !globalCiMode) {
       const tip = recordScanAndContributeTip(process.stdout.isTTY === true);
       if (tip) process.stdout.write(tip + '\n');
-      if (isContributeEnabled()) {
-        await shareCheckScan(checkShareSubmission(displayName, result));
+      if (options.registry !== false && isContributeEnabled()) {
+        await shareCheckScan(checkShareSubmission(displayName, result, scannedPackageVersion(repoDir), 'github'));
       }
     }
 
@@ -16070,7 +16072,7 @@ async function checkPyPiPackage(
  */
 async function checkRawUrl(
   url: string,
-  options: { verbose?: boolean; json?: boolean; offline?: boolean; nanomind?: boolean; analm?: boolean },
+  options: { verbose?: boolean; json?: boolean; offline?: boolean; registry?: boolean; nanomind?: boolean; analm?: boolean },
 ): Promise<void> {
   const { mkdtemp, mkdir, rm, writeFile, readdir } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -16330,10 +16332,11 @@ async function checkRawUrl(
     // downloaded file is named by the last segment of its URL path, or
     // `download` when that is empty, and nothing in the submission tells the
     // registry it is not the package of that name, so a scan of a
-    // downloaded file is not shared (#1123).
+    // downloaded file is not shared (#1123). --no-registry sends neither this
+    // scan nor the queued ones, which stay queued.
     if (isGitUrl && process.stdin.isTTY && !globalCiMode) {
-      if (isContributeEnabled()) {
-        await shareCheckScan(checkShareSubmission(displayName, result));
+      if (options.registry !== false && isContributeEnabled()) {
+        await shareCheckScan(checkShareSubmission(displayName, result, scannedPackageVersion(scanDir), 'github'));
       }
     }
 
@@ -16624,12 +16627,14 @@ async function checkNpmPackage(
 
     // Community contribution: shared when the stored setting is on, never
     // asked for. The delayed tip is shown instead, as on `secure`.
+    // --no-registry sends neither this scan nor the queued ones, which stay
+    // queued.
     if (process.stdin.isTTY && !globalCiMode) {
       const tip = recordScanAndContributeTip(process.stdout.isTTY === true);
       if (tip) process.stdout.write(tip + '\n');
-      if (isContributeEnabled()) {
+      if (options.registry !== false && isContributeEnabled()) {
         // Auto-share silently, queue on failure
-        await shareCheckScan(checkShareSubmission(name, result));
+        await shareCheckScan(checkShareSubmission(name, result, version, 'npm'));
       }
     }
 
