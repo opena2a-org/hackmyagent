@@ -20619,12 +20619,30 @@ dist/
 
     const allFiles: Array<{ path: string; rel: string }> = [];
 
+    // #920 — the root's own listing, read once, so a probe hit can be named as
+    // the file is spelled on disk. Without a listing the probe runs as before.
+    let rootListing: string[] | null = null;
+    try {
+      rootListing = await fs.readdir(targetDir);
+    } catch { /* the probe below still runs */ }
+    // The on-disk names the probe queued, so the walk does not queue them twice.
+    const probedRootNames = new Set<string>();
+
     // Check known file names
     for (const name of promptFileNames) {
       const filePath = path.join(targetDir, name);
       try {
         await fs.access(filePath);
-        allFiles.push({ path: filePath, rel: name });
+        // On a case-insensitive file system the probe for `SOUL.md` opens a
+        // file spelled `soul.md`. The file read and its place in the queue are
+        // unchanged; only the name it is reported under becomes its own.
+        let onDisk = name;
+        if (rootListing && !rootListing.includes(name)) {
+          const folded = name.toLowerCase();
+          onDisk = rootListing.find(entry => entry.toLowerCase() === folded) ?? name;
+        }
+        allFiles.push({ path: filePath, rel: onDisk });
+        probedRootNames.add(onDisk);
       } catch { /* skip */ }
     }
 
@@ -20635,23 +20653,35 @@ dist/
     // the same bytes `CLAUDE.md` is reported for. Nested hits from the same
     // walk are appended AFTER everything above, sorted, so a root-only tree
     // reads exactly the files it read before and none can be pushed past the
-    // cap below. Root-level hits on the four probed names are left to the
-    // probe, which stays their only reader at the scan root; a root-level
+    // cap below. A root-level hit on one of the four probed names that the
+    // probe already queued is left to the probe; a root-level
     // `system-prompt.ts` or `.js` is still added by this walk, as before.
     //
     // #548 — the `.mjs`, `.cjs`, `.tsx` and `.jsx` source names are queued
     // last of all, sorted, for the same reason: every file the cap admitted
     // before them is still admitted, at the same position, and the cap's
     // disclosure counts the ones it leaves unread.
+    //
+    // #920 — the probe asks for the four names by their exact spelling, so on
+    // a case-sensitive file system a root `soul.md` was not read while
+    // `sub/soul.md` was. This walk matches the four names without regard to
+    // case at the root as it does below it: a root-level hit the probe did not
+    // queue is queued after everything else, sorted, so again every file the
+    // cap admitted before is still admitted at the same position.
     const nestedPromptFiles: Array<{ path: string; rel: string }> = [];
     const widenedPromptFiles: Array<{ path: string; rel: string }> = [];
+    const rootCasePromptFiles: Array<{ path: string; rel: string }> = [];
     for (const file of srcFiles) {
       const basename = path.basename(file).toLowerCase();
       const rel = path.relative(targetDir, file);
       if (promptFilePatterns.some(p => basename === p.toLowerCase())) {
         allFiles.push({ path: file, rel });
-      } else if (rel.includes(path.sep) && promptFileNames.some(n => basename === n.toLowerCase())) {
-        nestedPromptFiles.push({ path: file, rel });
+      } else if (promptFileNames.some(n => basename === n.toLowerCase())) {
+        if (rel.includes(path.sep)) {
+          nestedPromptFiles.push({ path: file, rel });
+        } else if (!probedRootNames.has(rel)) {
+          rootCasePromptFiles.push({ path: file, rel });
+        }
       } else if (widenedPromptFilePatterns.some(p => basename === p)) {
         widenedPromptFiles.push({ path: file, rel });
       }
@@ -20661,6 +20691,8 @@ dist/
     allFiles.push(...nestedPromptFiles);
     widenedPromptFiles.sort(byRel);
     allFiles.push(...widenedPromptFiles);
+    rootCasePromptFiles.sort(byRel);
+    allFiles.push(...rootCasePromptFiles);
 
     // A cap that fires is disclosed, never silent: the prompt files past it
     // are never opened, and a clean result over the ones that were read is

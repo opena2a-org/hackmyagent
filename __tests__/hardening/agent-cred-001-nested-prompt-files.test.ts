@@ -236,3 +236,55 @@ describe('#920 AGENT-CRED-001 under its 20-file cap', () => {
     expect(await agentCredFiles()).toHaveLength(20);
   });
 });
+
+/**
+ * #920 — the four prompt names are matched without regard to case below the
+ * scan root. At the root they were probed by their exact spelling, so whether
+ * `soul.md` was read there depended on the file system: a case-insensitive
+ * one opened it and reported it as `SOUL.md`, a case-sensitive one never
+ * opened it. Each test names the file as it is on disk, which holds on both.
+ */
+describe('#920 AGENT-CRED-001 matches a root prompt name in any case', () => {
+  it('reports a lower-case soul.md at the scan root under its own name', async () => {
+    await write('soul.md', PROMPT);
+
+    expect(await agentCredFiles()).toEqual(['soul.md']);
+  });
+
+  it.each(['claude.md', 'Soul.md', 'SYSTEM-PROMPT.MD', 'System-Prompt.txt'])(
+    'reports a root %s under its own name',
+    async (name) => {
+      await write(name, PROMPT);
+
+      expect(await agentCredFiles()).toEqual([name]);
+    },
+  );
+
+  it('reports the root file and a nested one of the same spelling, once each', async () => {
+    await write('soul.md', PROMPT);
+    await write(path.join('sub', 'soul.md'), PROMPT);
+
+    expect(await agentCredFiles()).toEqual(['soul.md', path.join('sub', 'soul.md')]);
+  });
+
+  it('counts a root prompt name in another case among the files the cap queues', async () => {
+    // 1 root + 20 source files = 21 queued, 20 read, 1 not read.
+    await write('soul.md', PROMPT);
+    for (let i = 1; i <= 20; i++) {
+      await write(path.join(`s${String(i).padStart(2, '0')}`, 'system-prompt.ts'), PROMPT_TS);
+    }
+
+    const result = await new HardeningScanner().scan({ targetDir: dir });
+
+    expect(
+      (result.coverage?.truncations ?? []).filter((t) => t.prefixes.includes('AGENT-CRED')),
+    ).toEqual([
+      {
+        layer: 'agent-cred-prompts',
+        cap: 20,
+        prefixes: ['AGENT-CRED'],
+        reason: 'read at most 20 system-prompt files — 1 prompt file not read; scan each sub-directory separately to have it read',
+      },
+    ]);
+  });
+});
