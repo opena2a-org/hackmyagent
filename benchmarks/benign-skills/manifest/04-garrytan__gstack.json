@@ -1,0 +1,21 @@
+{
+ "source": "garrytan/gstack",
+ "entries": [
+  {
+   "source": "garrytan/gstack",
+   "name": "gstack",
+   "path": ".",
+   "version": "759ed4243758be37786b2d61ba9630a17188f624",
+   "url": "https://codeload.github.com/garrytan/gstack/tar.gz/759ed4243758be37786b2d61ba9630a17188f624",
+   "license": "LICENSE: MIT License",
+   "rankingCount": 145835,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"e1d19f226784d86f966b14eaf5a6765aeb121352823482c0cda8a82fd616e355"}
+   ],
+   "entrySha256": "8d587eb499493bbe8fd9e4cc7fa90f8fcbd8c3cb8146ea2db09fb3fef61d1542",
+   "split": "dev",
+   "excluded": "over the size cap (5418 files, 102331909 bytes): only SKILL.md is listed"
+  }
+ ]
+}

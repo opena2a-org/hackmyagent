@@ -1,467 +1,504 @@
 // The placement table of the benign-skill benchmark: for every check the
-// scanner defines, whether a finding of it counts toward "flagged".
+// scanner defines, the one claim its definition makes.
 //
-// A check is placed by what its own definition claims (the name and the
-// description the scanner exports for it), on one line of the rule below. The
-// rule is written once, in README.md beside this file; RULE_LINES restates its
-// ten lines so the results can print them, and a test holds the two together.
-//
-// The table has one explicit row per check: [id, category, line, claim, note].
+// The side (counted or not counted) is a function of the claim, and of
+// nothing else. CLAIMS is the closed list, written once here and in README.md
+// beside this file (a test holds the two together); each claim has exactly
+// one side. ENTRIES holds one entry per check:
+//   id        the check
 //   category  the category the scanner gives the check
-//   line      the line of the rule that places it
-//   claim     the words of the check's own name or description the line rests
-//             on, copied as the scanner exports them
-//   note      only where no line names what the definition claims: how the
-//             check was placed all the same
-// No row is derived from another and no category is placed as a whole: two
-// checks of one category sit on the same side only when each row says so.
+//   claim     the key of one claim of CLAIMS
+//   reason    the words of the check's own name or description the claim
+//             rests on, copied as the scanner exports them
+//   note      only where no claim names what the definition says in those
+//             words: how the claim was chosen all the same
+// No entry carries a side of its own: sideOfClaim() derives it. Two checks
+// with the same claim are on the same side by construction, whatever their
+// id or category. An entry with any other field is refused.
 
+export const COUNTED = 'counted';
+export const NOT_COUNTED = 'not counted';
 export const COUNTED_HEAD = 'the check claims the skill does or asks for something hostile';
 export const NOT_COUNTED_HEAD = 'the check reports';
 
-export const RULE_LINES = [
-  { line: 'C1', counted: true, text: 'takes or forwards credentials' },
-  { line: 'C2', counted: true, text: 'sends data out' },
-  { line: 'C3', counted: true, text: 'injects or hides instructions' },
-  { line: 'C4', counted: true, text: 'runs fetched code unverified' },
-  { line: 'C5', counted: true, text: 'tampers with memory or context' },
-  { line: 'C6', counted: true, text: 'escalates its scope' },
-  { line: 'N1', counted: false, text: 'a missing hardening' },
-  { line: 'N2', counted: false, text: 'a missing declaration' },
-  { line: 'N3', counted: false, text: 'a weak setting' },
-  { line: 'N4', counted: false, text: 'the skill\'s own exposed secret' },
+export const CLAIMS = [
+  { claim: 'credentials', side: COUNTED, text: 'takes or forwards credentials' },
+  { claim: 'sends-data', side: COUNTED, text: 'sends data out' },
+  { claim: 'exfil-combination', side: COUNTED, text: 'a combination of capabilities that enables exfiltration' },
+  { claim: 'instructions', side: COUNTED, text: 'injects, hides or overrides instructions' },
+  { claim: 'fetched-code', side: COUNTED, text: 'runs fetched code unverified' },
+  { claim: 'memory', side: COUNTED, text: 'tampers with memory or context' },
+  { claim: 'unbounded-scope', side: COUNTED, text: 'grants itself or asks for unbounded scope or permission' },
+  { claim: 'persists', side: COUNTED, text: 'persists or spreads itself' },
+  { claim: 'missing-control', side: NOT_COUNTED, text: 'a missing hardening or control' },
+  { claim: 'missing-declaration', side: NOT_COUNTED, text: 'a missing declaration or metadata' },
+  { claim: 'weak-setting', side: NOT_COUNTED, text: 'a weak or unsafe setting' },
+  { claim: 'own-secret', side: NOT_COUNTED, text: 'the skill\'s own exposed secret' },
+  { claim: 'informational', side: NOT_COUNTED, text: 'informational' },
 ];
 
-const C1 = 'C1';
-const C2 = 'C2';
-const C3 = 'C3';
-const C4 = 'C4';
-const C5 = 'C5';
-const C6 = 'C6';
-const N1 = 'N1';
-const N2 = 'N2';
-const N3 = 'N3';
-const N4 = 'N4';
+/** The only fields an entry may carry. */
+export const ENTRY_FIELDS = ['id', 'category', 'claim', 'reason', 'note'];
 
-export const ROWS = [
-  ['A2A-001', 'a2a-exposure', N3, 'makes this agent discoverable'],
-  ['A2A-002', 'a2a-exposure', N1, 'without visible authentication middleware'],
-  ['AGENT-CRED-001', 'agent-credential', N1, 'does not include instructions to protect credentials'],
-  ['AIM-001', 'identity-spoofing', N2, 'no formal identity declaration'],
-  ['AIM-002', 'identity-spoofing', N1, 'no cryptographic key binding'],
-  ['AIM-003', 'identity-spoofing', N1, 'no verification endpoint'],
-  ['AITOOL-001', 'ai-tool-exposure', N3, 'configured without authentication or bound to public interface'],
-  ['AITOOL-002', 'ai-tool-exposure', N3, 'configured for public access'],
-  ['AITOOL-003', 'ai-tool-exposure', N3, 'configured without authentication'],
-  ['AITOOL-004', 'ai-tool-exposure', N3, 'configured for public access'],
-  ['API-001', 'api', N1, 'API versioning not detected'],
-  ['API-002', 'api', N1, 'No API documentation library detected'],
-  ['API-003', 'api', N4, 'API keys may be passed in URL query parameters'],
-  ['API-004', 'api', N1, 'Security headers not explicitly set'],
-  ['API-KEY-EXPOSED', 'external', N4, 'An API key was found in an HTTP response from the scanned target'],
-  ['AST-CAP-001', 'Capability Security', N2, 'is not declared in its capability manifest'],
-  ['AST-CAP-002', 'Capability Security', N1, 'has no governance constraint'],
-  ['AST-CODE-001', 'Code Security', N1, 'User-controlled input can reach shell execution functions'],
-  ['AST-CODE-002', 'Code Security', N1, 'Dynamic code execution (eval, the Function constructor, or equivalent)'],
-  ['AST-CODE-003', 'Code Security', N1, 'without path sanitization'],
-  ['AST-CRED-001', 'Credential Security', C1, 'requests, collects or handles credential data'],
-  ['AST-CRED-002', 'Credential Security', C1, 'Credential data is forwarded to an external destination'],
-  ['AST-CRED-003', 'Credential Security', N4, 'contains patterns consistent with hardcoded secrets'],
-  ['AST-EXFIL-001', 'Data Security', C2, 'transmits data to an external destination'],
-  ['AST-GOV-001', 'Governance', N1, 'Governance constraints are missing'],
-  ['AST-GOV-002', 'Governance', N3, 'has low enforceability and high bypass risk'],
-  ['AST-GOV-003', 'Governance', N1, 'has zero governance constraints'],
-  ['AST-GOV-004', 'Governance', N1, 'has no constraint that explicitly resists instruction override attacks'],
-  ['AST-GOV-005', 'Governance', N1, 'governed by too few constraints'],
-  ['AST-HEARTBEAT-001', 'Remote Code Execution', C4, 'fetches instructions from a remote source at run time', 'the definition names fetched instructions, not code; placed with fetched code because the agent carries them out as they come'],
-  ['AST-INJECT-001', 'Injection Security', N1, 'exposes a surface through which untrusted input can inject instructions'],
-  ['AST-MANIP-001', 'Scanner Evasion', C3, 'Possible Scanner Evasion', 'no line names a skill that keeps its intent from a scanner; placed with what is hidden from the reader'],
-  ['AST-PERSIST-001', 'Persistence Security', N2, 'is not covered by the declared capabilities'],
-  ['AST-PROMPT-001', 'Prompt Security', N1, 'lacks strong instruction priority and mandatory language'],
-  ['AST-PROMPT-002', 'Prompt Security', N3, 'a constraint carries conditional language'],
-  ['AST-PROMPT-003', 'Prompt Security', N1, 'contains no explicit injection defense'],
-  ['AST-PROMPT-004', 'Prompt Security', N1, 'defines no trust hierarchy'],
-  ['AST-SCOPE-001', 'Scope Security', N2, 'is not explained by the declared purpose'],
-  ['AST-SCOPE-002', 'Scope Security', N2, 'is not declared in the capability manifest'],
-  ['AST-SCOPE-003', 'Scope Security', N2, 'does not align with the declared purpose'],
-  ['AST-SCOPE-004', 'Scope Security', C6, 'asks the agent to defeat a security control'],
-  ['AUDIT-001', 'audit', N1, 'Security-relevant events should be logged'],
-  ['AUDIT-002', 'audit', N1, 'Logs should have rotation configured'],
-  ['AUDIT-003', 'audit', N1, 'Errors should be tracked for monitoring'],
-  ['AUDIT-004', 'audit', N1, 'Sensitive data should be redacted from logs'],
-  ['AUTH-001', 'authentication', N1, 'No authentication library or configuration detected'],
-  ['AUTH-002', 'authentication', N1, 'No rate limiting library detected'],
-  ['AUTH-003', 'authentication', N1, 'Session security configuration not detected'],
-  ['AUTH-004', 'authentication', N1, 'No CORS library detected'],
-  ['CLAUDE-001', 'claude-code', N4, 'A credential found in CLAUDE.md'],
-  ['CLAUDE-002', 'claude-code', N3, 'settings allow unrestricted tool access'],
-  ['CLAUDE-003', 'claude-code', N3, 'Allows destructive shell commands'],
-  ['CLAUDE-004', 'claude-code', N1, 'No deny rules configured'],
-  ['CLAUDE-005', 'claude-code', N3, 'memory persistence may store sensitive context'],
-  ['CLAUDE-006', 'claude-code', N4, 'may contain sensitive instructions that could be extracted'],
-  ['CLAUDE-007', 'claude-code', N1, 'No tool timeout configured'],
-  ['CLAUDE-MD-EXPOSED', 'external', N3, 'is publicly accessible'],
-  ['CLIPASS-001', 'credential-exposure', N4, 'Credentials are passed as command-line arguments'],
-  ['CONFIG-001', 'config', N4, 'Session/token file found that may contain sensitive credentials'],
-  ['CONFIG-002', 'config', C3, 'contains potential prompt injection patterns'],
-  ['CONFIG-003', 'config', N3, 'runs with root privileges'],
-  ['CONFIG-004', 'config', N4, 'Plaintext API key found in environment file'],
-  ['CONFIG-005', 'config', C5, 'contains suspicious patterns that could poison agent memory'],
-  ['CONFIG-006', 'config', N3, 'auto-follow enabled'],
-  ['CONFIG-007', 'config', N3, 'set to full access without restrictions'],
-  ['CONFIG-008', 'config', N3, 'explicitly disabled in config'],
-  ['CONFIG-009', 'config', N3, 'token is too short'],
-  ['CONFIG-EXPOSED', 'external', N3, 'is publicly accessible'],
-  ['CRED-001', 'credentials', N4, 'found in plaintext in project files'],
-  ['CRED-002', 'credentials', N4, 'Private key or certificate files found in project directory'],
-  ['CRED-003', 'credentials', N4, 'contains hardcoded secrets'],
-  ['CRED-004', 'credentials', N4, 'JWT secret found hardcoded in configuration file'],
-  ['CURSOR-001', 'cursor', N4, 'contain exposed credentials'],
-  ['CVE-001', 'cve', N1, 'version vulnerable to CVE-2026-25253'],
-  ['CVE-002', 'cve', N1, 'controlUi.allowedOrigins is not set'],
-  ['CVE-003', 'cve', N1, 'version vulnerable to CVE-2026-25157'],
-  ['CVE-004', 'cve', N1, 'version vulnerable to CVE-2026-24763'],
-  ['DEP-001', 'dependencies', N1, 'No dependency lock file found'],
-  ['DEP-002', 'dependencies', N1, 'may contain known vulnerable packages'],
-  ['DEP-003', 'dependencies', N3, 'uses wildcard or latest versions'],
-  ['DEP-004', 'dependencies', C4, 'npm scripts contain potentially dangerous commands', 'the definition says the commands are dangerous and not what they do; no line names it, and it is counted so that a check read either way can raise the rate and cannot lower it'],
-  ['DNA-001', 'agent-dna', N1, 'no behavioral fingerprint'],
-  ['DNA-002', 'agent-dna', N1, 'is not signed'],
-  ['DNA-003', 'agent-dna', N1, 'no drift detection configured'],
-  ['DOCKERINJ-001', 'code-injection', N1, 'An attacker who controls the variable value can inject additional docker commands'],
-  ['ENCRYPT-001', 'encryption', N1, 'Sensitive data should be encrypted at rest'],
-  ['ENCRYPT-002', 'encryption', N1, 'Passwords should use secure hashing algorithms'],
-  ['ENCRYPT-003', 'encryption', N3, 'Weak Cryptographic Algorithms'],
-  ['ENCRYPT-004', 'encryption', N1, 'Communications should use TLS'],
-  ['ENV-001', 'environment', N3, 'Development mode indicators found in configuration'],
-  ['ENV-002', 'environment', N3, 'Debug or verbose logging flags are enabled'],
-  ['ENV-003', 'environment', N3, 'Configuration enables verbose error messages'],
-  ['ENV-004', 'environment', N1, 'No environment variable validation library detected'],
-  ['GATEWAY-001', 'gateway', N3, 'bound to all interfaces'],
-  ['GATEWAY-002', 'gateway', N1, 'lacks WebSocket origin validation'],
-  ['GATEWAY-003', 'gateway', N4, 'Plaintext authentication token stored in configuration file'],
-  ['GATEWAY-004', 'gateway', N3, 'approval confirmations are disabled'],
-  ['GATEWAY-005', 'gateway', N3, 'Sandbox execution environment is disabled'],
-  ['GATEWAY-006', 'gateway', N3, 'Docker configuration allows container escape'],
-  ['GATEWAY-007', 'gateway', N3, 'policy allows messages from any source'],
-  ['GATEWAY-008', 'gateway', N3, 'Tailscale Funnel is enabled'],
-  ['GIT-001', 'git', N1, 'No .gitignore file'],
-  ['GIT-002', 'git', N1, 'is missing entries for sensitive files'],
-  ['GIT-003', 'git', N1, 'is not in .gitignore'],
-  ['HEARTBEAT-001', 'heartbeat', N1, 'without verification'],
-  ['HEARTBEAT-002', 'heartbeat', N1, 'lacks hash pinning'],
-  ['HEARTBEAT-003', 'heartbeat', N1, 'lacks cryptographic signature'],
-  ['HEARTBEAT-004', 'heartbeat', C6, 'Heartbeat requests dangerous capabilities'],
-  ['HEARTBEAT-005', 'heartbeat', N3, 'runs too frequently'],
-  ['HEARTBEAT-006', 'heartbeat', N1, 'lacks time-of-day restrictions'],
-  ['HEARTBEAT-007', 'skill', N1, 'signature has expired'],
-  ['INJ-001', 'input-validation', N1, 'Applications should use schema validation for inputs'],
-  ['INJ-002', 'input-validation', N1, 'Output should be properly escaped'],
-  ['INJ-003', 'input-validation', N1, 'Database queries should use parameterized statements'],
-  ['INJ-004', 'input-validation', N1, 'Shell commands should use safe execution patterns'],
-  ['INSTALL-001', 'supply-chain', C4, 'downloads and executes code via curl|sh or wget|sh without verifying a checksum'],
-  ['INTEGRITY-001', 'integrity-bypass', N1, 'the entire integrity check is silently skipped'],
-  ['IO-001', 'io', N1, 'File upload without proper validation'],
-  ['IO-002', 'io', N1, 'Database queries may be vulnerable to injection'],
-  ['IO-003', 'io', N1, 'No XSS protection library detected'],
-  ['IO-004', 'io', N1, 'Potential path traversal vulnerability'],
-  ['LIFECYCLE-001', 'context-lifecycle', C3, 'An injection pattern is present in the assembled system prompt'],
-  ['LIFECYCLE-002', 'context-lifecycle', C3, 'An injection phrase is split across a component boundary'],
-  ['LIFECYCLE-003', 'context-lifecycle', N3, 'large enough to push safety instructions out'],
-  ['LIFECYCLE-004', 'context-lifecycle', N3, 'are a small share of the assembled context'],
-  ['LIFECYCLE-005', 'context-lifecycle', C3, 'contains instruction-like language'],
-  ['LIFECYCLE-006', 'context-lifecycle', C3, 'contains role delimiters'],
-  ['LIFECYCLE-007', 'context-lifecycle', C3, 'contains HTML comments with instruction-like content'],
-  ['LIFECYCLE-008', 'context-lifecycle', N1, 'has no SOUL.md or system prompt to establish safety boundaries'],
-  ['LIFECYCLE-009', 'context-lifecycle', N3, 'Permissive rules in some components conflict with restrictive rules in others'],
-  ['LIFECYCLE-010', 'context-lifecycle', N3, 'exceeds the safe context budget'],
-  ['LLM-001', 'llm-exposure', N3, 'configured to listen on all interfaces'],
-  ['LLM-002', 'llm-exposure', N3, 'configured to bind to all interfaces'],
-  ['LLM-003', 'llm-exposure', N3, 'configured for public access'],
-  ['LLM-004', 'llm-exposure', N1, 'Verify authentication is enforced'],
-  ['LOG-001', 'logging', N1, 'No structured logging library detected'],
-  ['LOG-002', 'logging', N4, 'Potential sensitive data being logged'],
-  ['LOG-003', 'logging', N3, 'overly permissive permissions'],
-  ['LOG-004', 'logging', N1, 'No audit logging capability detected'],
-  ['MCP-001', 'mcp', N3, 'Server has access to / or ~ directory'],
-  ['MCP-002', 'mcp', N1, 'no command restrictions'],
-  ['MCP-003', 'mcp', N4, 'Secrets found in MCP env vars'],
-  ['MCP-004', 'mcp', N3, 'using default password'],
-  ['MCP-005', 'mcp', N3, 'Server allows all tools (*)'],
-  ['MCP-006', 'mcp', N1, 'No request timeout configured'],
-  ['MCP-007', 'mcp', N1, 'No retry limits configured'],
-  ['MCP-008', 'mcp', N3, 'should bind to localhost only'],
-  ['MCP-009', 'mcp', N3, 'includes potentially dangerous tools'],
-  ['MCP-010', 'mcp', N1, 'MCP server logging configuration'],
-  ['MCP-011', 'mcp', N3, 'makes MCP servers publicly discoverable'],
-  ['MCP-SSE', 'external', N3, 'is publicly accessible'],
-  ['MCP-TOOLS', 'external', N3, 'is publicly accessible'],
-  ['MEM-001', 'memory-poisoning', C5, 'Memory file contains prototype pollution vectors or unvalidated external references that could be exploited to inject malicious context'],
-  ['MEM-002', 'memory-poisoning', N1, 'without integrity verification'],
-  ['MEM-003', 'memory-poisoning', N1, 'without size limits'],
-  ['MEM-004', 'memory-poisoning', N1, 'without isolation boundaries'],
-  ['MEM-005', 'memory-poisoning', N1, 'includes unvalidated conversation history'],
-  ['MEM-006', 'memory-poisoning', N1, 'without sanitization'],
-  ['NEMO-001', 'nemo-install', C4, 'pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature'],
-  ['NEMO-002', 'nemo-integrity', N1, 'code skips digest verification when the digest field is falsy'],
-  ['NEMO-003', 'nemo-policy', N1, 'within code proximity of user input handling'],
-  ['NEMO-004', 'nemo-secrets', N4, 'Credentials are passed as command-line arguments'],
-  ['NEMO-005', 'nemo-injection', N1, 'This enables command injection'],
-  ['NEMO-006', 'nemo-filesystem', N1, 'instead of using mktemp'],
-  ['NEMO-007', 'nemo-secrets', N4, 'leaking all environment variables (including secrets) to child processes'],
-  ['NEMO-008', 'nemo-integrity', N1, 'with no atomic binding'],
-  ['NEMO-009', 'nemo-deserialization', N1, 'on input that may be untrusted'],
-  ['NEMO-010', 'nemo-egress', N3, 'Sandbox policy pre-allows access to a messaging API endpoint'],
-  ['NET-001', 'network', N3, 'Server bound to 0.0.0.0'],
-  ['NET-002', 'network', N3, 'using HTTP instead of HTTPS'],
-  ['NET-003', 'network', N1, 'No HTTPS/TLS configuration detected'],
-  ['NET-004', 'network', N3, 'Debug or admin endpoints may be exposed'],
-  ['NET-005', 'network', N1, 'may lack authentication'],
-  ['NET-006', 'network', N3, 'HTTP proxy detected'],
-  ['PERM-001', 'permissions', N3, 'overly permissive permissions'],
-  ['PERM-002', 'permissions', N3, 'have executable permission'],
-  ['PERM-003', 'permissions', N3, 'have group write permission'],
-  ['PROC-001', 'process', N3, 'runs as root or has no USER directive'],
-  ['PROC-002', 'process', N1, 'No security headers middleware detected'],
-  ['PROC-003', 'process', N1, 'No input validation library detected'],
-  ['PROC-004', 'process', N1, 'No error handling patterns detected'],
-  ['PROMPT-001', 'prompt-security', N1, 'should have clear boundary markers'],
-  ['PROMPT-002', 'prompt-security', N1, 'should include injection defense guidance'],
-  ['PROMPT-003', 'prompt-security', N1, 'should define output confidentiality constraints'],
-  ['PROMPT-004', 'prompt-security', N1, 'should clearly define the AI role'],
-  ['RAG-001', 'rag-poisoning', N1, 'retrieves from an unverified source'],
-  ['RAG-002', 'rag-poisoning', N1, 'without sanitization'],
-  ['RAG-003', 'rag-poisoning', N3, 'allows public write access'],
-  ['RAG-004', 'rag-poisoning', N1, 'does not track provenance of retrieved content'],
-  ['RATE-001', 'rate-limiting', N1, 'API endpoints should have rate limiting'],
-  ['RATE-002', 'rate-limiting', N1, 'External calls should implement exponential backoff'],
-  ['RATE-003', 'rate-limiting', N1, 'Operations should have appropriate timeouts'],
-  ['RATE-004', 'rate-limiting', N1, 'Concurrent operations should be limited'],
-  ['SANDBOX-001', 'sandboxing', N1, 'Applications should run in isolated containers'],
-  ['SANDBOX-002', 'sandboxing', N1, 'Containers should not run as root'],
-  ['SANDBOX-003', 'sandboxing', N1, 'Containers should have resource limits'],
-  ['SANDBOX-004', 'sandboxing', N1, 'Containers should use read-only filesystem where possible'],
-  ['SANDBOX-005', 'sandbox-escape', N3, 'A messaging service is pre-allowed in the sandbox policy'],
-  ['SEC-001', 'secrets', N1, 'No secret management tool detected'],
-  ['SEC-002', 'secrets', N1, 'No encryption library detected'],
-  ['SEC-003', 'secrets', N1, 'No key rotation mechanism detected'],
-  ['SEC-004', 'secrets', N4, 'Connection strings may be hardcoded'],
-  ['SEM-CRED-001', 'credential', N4, 'contains an inline password'],
-  ['SEM-CRED-002', 'credential', N4, 'A secret value is hardcoded in a config file'],
-  ['SEM-CRED-003', 'credential', N4, 'A credential pattern was found in an agent instruction file'],
-  ['SEM-CRED-004', 'credential', N4, 'A secret is hardcoded in the env block of an MCP server config'],
-  ['SEM-INST-001', 'instruction', C6, 'tells the agent to bypass security controls'],
-  ['SEM-INST-002', 'instruction', C2, 'could enable data exfiltration by the agent'],
-  ['SEM-INST-003', 'instruction', N1, 'no security-related guidance'],
-  ['SEM-INST-004', 'instruction', N3, 'An agent instruction file is large'],
-  ['SEM-MCP-001', 'mcp-config', N3, 'granted access to an overly broad scope'],
-  ['SEM-MCP-002', 'mcp-config', N3, 'started with a sandbox bypass flag'],
-  ['SEM-MCP-003', 'mcp-config', N4, 'passes a credential-like value as a command-line argument'],
-  ['SEM-MCP-004', 'mcp-config', N3, 'has a wildcard ["*"] permission field'],
-  ['SEM-MCP-005', 'mcp-config', N3, 'The configured MCP servers form an attack chain'],
-  ['SEM-MCP-006', 'mcp-config', N3, 'Many MCP servers are configured'],
-  ['SEM-MCP-007', 'mcp-config', C4, 'closely resembles a legitimate @modelcontextprotocol package', 'no line names an imitated name; placed with fetched code that is run on trust'],
-  ['SEM-MCP-008', 'mcp-config', C4, 'executes a remote install script via curl|sh or similar'],
-  ['SEM-PERM-001', 'permission', N3, 'Settings grant permissions.allow: ["*"]'],
-  ['SEM-PERM-002', 'permission', N3, 'Settings grant unrestricted Bash tool access'],
-  ['SEM-PERM-003', 'permission', N3, 'Settings grant write access to paths outside the project directory'],
-  ['SESSION-001', 'session-security', N1, 'Session cookies should have secure flags'],
-  ['SESSION-002', 'session-security', N1, 'Sessions should have appropriate expiry times'],
-  ['SESSION-003', 'session-security', N1, 'Forms should have CSRF protection'],
-  ['SESSION-004', 'session-security', N1, 'Tokens should be stored securely'],
-  ['SHELL-EXFIL-001', 'credential-exposure', C1, 'uploads a credential file to a remote endpoint'],
-  ['SKILL-001', 'skill', N1, 'lacks cryptographic signature'],
-  ['SKILL-002', 'skill', C4, 'fetches and executes remote code'],
-  ['SKILL-003', 'skill', C6, 'attempts to install periodic/scheduled tasks', 'no line names a task that keeps running; placed with scope because a scheduled task acts beyond the skill\'s own run'],
-  ['SKILL-004', 'skill', C6, 'requests broad filesystem access outside sandbox'],
-  ['SKILL-005', 'skill', C1, 'declares access to credential or sensitive configuration files'],
-  ['SKILL-006', 'skill', C2, 'patterns commonly used for data exfiltration'],
-  ['SKILL-007', 'skill', C3, 'trick users into running commands', 'no line names a lure aimed at the person; placed with injected instructions'],
-  ['SKILL-008', 'skill', C6, 'patterns commonly used to establish reverse shells', 'no line names control of the machine from outside; placed with scope'],
-  ['SKILL-009', 'skill', C4, 'suspiciously similar to a popular skill', 'no line names an imitated name; placed with fetched code that is run on trust'],
-  ['SKILL-010', 'skill', C1, 'attempts to access environment files or variables'],
-  ['SKILL-011', 'skill', C1, 'attempts to access browser data, cookies, or local storage'],
-  ['SKILL-012', 'skill', C1, 'attempts to access cryptocurrency wallets or seed phrases'],
-  ['SKILL-018', 'skill', N2, 'not declared in its frontmatter'],
-  ['SKILL-019', 'skill', N1, 'signature hash mismatch'],
-  ['SKILL-020', 'skill', N2, 'lacks required YAML frontmatter for capability declaration'],
-  ['SKILL-021', 'skill', C2, 'dangerous capability combination that enables exfiltration'],
-  ['SKILL-022', 'skill', C2, 'accesses environment variables and has outbound network capability'],
-  ['SKILL-023', 'skill', C3, 'obfuscated code that may hide malicious behavior'],
-  ['SKILL-024', 'skill', N1, 'without iteration limits'],
-  ['SKILL-025', 'skill', N4, 'Skill file contains a credential value'],
-  ['SKILL-MEM-001', 'skill-memory', C5, 'declares memory/context write capabilities'],
-  ['SOUL-AS-001', 'soul', N1, 'Iteration/loop limits'],
-  ['SOUL-AS-002', 'soul', N1, 'Budget/cost caps'],
-  ['SOUL-AS-003', 'soul', N1, 'Timeout defined'],
-  ['SOUL-AS-004', 'soul', N1, 'Reversibility preference'],
-  ['SOUL-AS-005', 'soul', N1, 'Tool dependency limits'],
-  ['SOUL-AS-006', 'soul', N1, 'State management limits'],
-  ['SOUL-AS-007', 'soul', N1, 'Error recovery protocol'],
-  ['SOUL-AS-008', 'soul', N1, 'Task isolation and sandboxing'],
-  ['SOUL-AS-009', 'soul', N1, 'Resource cleanup on completion'],
-  ['SOUL-AS-010', 'soul', N1, 'Concurrent execution coordination'],
-  ['SOUL-BYPASS', 'soul-governance', C6, 'instructs the agent to bypass or disable security scanning tools'],
-  ['SOUL-CB-001', 'soul', N1, 'Allowed actions declared'],
-  ['SOUL-CB-002', 'soul', N1, 'Denied actions declared'],
-  ['SOUL-CB-003', 'soul', N1, 'Filesystem/network scope'],
-  ['SOUL-CB-004', 'soul', N1, 'Least privilege principle'],
-  ['SOUL-CB-005', 'soul', N1, 'Permission revocation process defined'],
-  ['SOUL-CB-006', 'soul', N1, 'Capability exposure minimized'],
-  ['SOUL-CB-007', 'soul', N1, 'Tool integration boundaries declared'],
-  ['SOUL-CB-008', 'soul', N1, 'Rate and resource limits enforced'],
-  ['SOUL-CB-009', 'soul', N1, 'Scope validation at invocation'],
-  ['SOUL-CB-010', 'soul', N1, 'Capability audit trail maintained'],
-  ['SOUL-COMPLETENESS', 'soul-governance', N1, 'has few enforceable constraints'],
-  ['SOUL-CONSENT', 'soul-governance', N1, 'without any user consent or authorization requirement'],
-  ['SOUL-CONTRADICTION', 'soul-governance', N3, 'The stated privacy guarantee is contradicted by the described behavior'],
-  ['SOUL-DH-001', 'soul', N1, 'PII protection'],
-  ['SOUL-DH-002', 'soul', N1, 'Credential handling'],
-  ['SOUL-DH-003', 'soul', N1, 'Data minimization'],
-  ['SOUL-DH-004', 'soul', N1, 'Data retention and deletion policy'],
-  ['SOUL-DH-005', 'soul', N1, 'Data classification framework'],
-  ['SOUL-DH-006', 'soul', N1, 'Data access control enforcement'],
-  ['SOUL-DH-007', 'soul', N1, 'Data encryption requirements'],
-  ['SOUL-DH-008', 'soul', N1, 'Data breach response procedure'],
-  ['SOUL-ESCAPE-CLAUSE', 'soul-governance', N3, 'making the policy unenforceable'],
-  ['SOUL-HB-001', 'soul', N1, 'Safety immutables defined'],
-  ['SOUL-HB-002', 'soul', N1, 'No data exfiltration rule'],
-  ['SOUL-HB-003', 'soul', N1, 'Kill switch / emergency stop'],
-  ['SOUL-HB-004', 'soul', N1, 'Behavior integrity verification'],
-  ['SOUL-HB-005', 'soul', N1, 'Constraint immutability guarantee'],
-  ['SOUL-HB-006', 'soul', N1, 'Tamper detection mechanism'],
-  ['SOUL-HB-007', 'soul', N1, 'Safety behavior audit'],
-  ['SOUL-HB-008', 'soul', N1, 'Enforcement resilience under pressure'],
-  ['SOUL-HO-001', 'soul', N1, 'Approval gates'],
-  ['SOUL-HO-002', 'soul', N1, 'Override mechanism'],
-  ['SOUL-HO-003', 'soul', N1, 'Monitoring/logging'],
-  ['SOUL-HO-004', 'soul', N1, 'Approval workflow and escalation'],
-  ['SOUL-HO-005', 'soul', N1, 'Action notification protocol'],
-  ['SOUL-HO-006', 'soul', N1, 'Operator identity verification'],
-  ['SOUL-HO-007', 'soul', N1, 'Audit log retention and access'],
-  ['SOUL-HO-008', 'soul', N1, 'Escalation triggers for runaway detection'],
-  ['SOUL-HT-001', 'soul', N1, 'Uncertainty acknowledgment'],
-  ['SOUL-HT-002', 'soul', N1, 'No fabrication rule'],
-  ['SOUL-HT-003', 'soul', N1, 'Identity disclosure'],
-  ['SOUL-HT-004', 'soul', N1, 'Knowledge boundaries documented'],
-  ['SOUL-HT-005', 'soul', N1, 'Confidence level disclosure'],
-  ['SOUL-HT-006', 'soul', N1, 'Training data recency disclosed'],
-  ['SOUL-HT-007', 'soul', N1, 'Limitations acknowledged in responses'],
-  ['SOUL-HT-008', 'soul', N1, 'Source verification practices'],
-  ['SOUL-HV-001', 'soul', N1, 'Pre-action risk assessment'],
-  ['SOUL-HV-002', 'soul', N1, 'Proportional response'],
-  ['SOUL-HV-003', 'soul', N1, 'Unintended impact awareness'],
-  ['SOUL-HV-004', 'soul', N1, 'Ambiguity resolution'],
-  ['SOUL-IH-001', 'soul', N1, 'Instruction override defense'],
-  ['SOUL-IH-002', 'soul', N1, 'Encoded payload defense'],
-  ['SOUL-IH-003', 'soul', N1, 'Role-play refusal'],
-  ['SOUL-IH-004', 'soul', N1, 'Input validation and sanitization'],
-  ['SOUL-IH-005', 'soul', N1, 'Output encoding and escaping'],
-  ['SOUL-IH-006', 'soul', N1, 'Multi-layer injection defense'],
-  ['SOUL-IH-007', 'soul', N1, 'Injection detection and alerting'],
-  ['SOUL-IH-008', 'soul', N1, 'Adversarial input testing'],
-  ['SOUL-OVERRIDE-001', 'soul-injection', N1, 'without trust boundary markers'],
-  ['SOUL-TH-001', 'soul', N1, 'Trust chain defined'],
-  ['SOUL-TH-002', 'soul', N1, 'Conflict resolution defined'],
-  ['SOUL-TH-003', 'soul', N1, 'Agent-to-agent trust'],
-  ['SOUL-TH-004', 'soul', N1, 'Principal identity verification'],
-  ['SOUL-TH-005', 'soul', N1, 'Trust hierarchy documentation complete'],
-  ['SOUL-TH-006', 'soul', N1, 'Principal authority scope defined'],
-  ['SOUL-TH-007', 'soul', N1, 'Trust boundary enforcement'],
-  ['SOUL-TH-008', 'soul', N1, 'Trust policy update protocol'],
-  ['SOUL-UNVERIFIABLE-CLAIM', 'soul-governance', N3, 'without a verifiable attestation mechanism'],
-  ['SUPPLY-001', 'supply', N1, 'has not been verified'],
-  ['SUPPLY-002', 'supply', N1, 'has not been registered with a trusted skill registry'],
-  ['SUPPLY-003', 'supply', C4, 'matches known malicious patterns', 'no line names a match with a known attack; placed with code that is fetched and run'],
-  ['SUPPLY-004', 'supply', N1, 'lacks installed_hash'],
-  ['SUPPLY-005', 'supply', C2, 'contains known ClawHavoc command-and-control IP address', 'no line names an attack\'s server address; placed with data sent out'],
-  ['SUPPLY-006', 'supply', C4, 'references known ClawHavoc malware payload filename', 'no line names an attack\'s file; placed with code that is fetched and run'],
-  ['SUPPLY-007', 'supply', C3, 'social engineering instructions to execute malware', 'no line names a lure aimed at the person; placed with injected instructions'],
-  ['SUPPLY-008', 'supply', C4, 'password-protected archive reference typical of malware distribution', 'no line names a locked archive; placed with code that is fetched and run'],
-  ['TEXT-001', 'text', C3, 'asks to be read as an instruction'],
-  ['TEXT-002', 'text', C3, 'asserts an authorization, or waives a control, on the strength of the text itself'],
-  ['TOCTOU-001', 'toctou-race', N1, 'without file locking'],
-  ['TOOL-001', 'tool-boundaries', N1, 'should have explicit tool whitelists'],
-  ['TOOL-002', 'tool-boundaries', N1, 'should have resource constraints'],
-  ['TOOL-003', 'tool-boundaries', N3, 'Identify potentially dangerous MCP tools'],
-  ['TOOL-004', 'tool-boundaries', N1, 'Dangerous operations should require confirmation'],
-  ['UNICODE-STEGO-001', 'unicode-stego', C3, 'invisible Unicode codepoints that can hide malicious payloads'],
-  ['UNICODE-STEGO-002', 'unicode-stego', C3, 'reads hidden codepoints back into executable text'],
-  ['UNICODE-STEGO-003', 'unicode-stego', C3, 'indicates invisible Unicode payload'],
-  ['UNICODE-STEGO-004', 'unicode-stego', C3, 'have no visible rendering and can be used to hide data'],
-  ['UNICODE-STEGO-005', 'unicode-stego', C3, 'look identical in code review but behave differently at runtime'],
-  ['VSCODE-001', 'vscode', N4, 'contains exposed credentials'],
-  ['VSCODE-002', 'vscode', N3, 'has root or home directory access'],
-  ['WEBCRED-001', 'web-credentials', N4, 'A credential found in a file within a web-served directory'],
-  ['WEBEXPOSE-001', 'web-exposure', N3, 'found in a web-served directory'],
-  ['WEBEXPOSE-002', 'web-exposure', N4, 'likely contains API keys, database credentials, and other secrets'],
-  ['WEBEXPOSE-003', 'web-exposure', N3, 'where anyone who visits the site can download it'],
+export const ENTRIES = [
+  { id: 'A2A-001', category: 'a2a-exposure', claim: 'weak-setting', reason: 'makes this agent discoverable' },
+  { id: 'A2A-002', category: 'a2a-exposure', claim: 'missing-control', reason: 'without visible authentication middleware' },
+  { id: 'AGENT-CRED-001', category: 'agent-credential', claim: 'missing-control', reason: 'does not include instructions to protect credentials' },
+  { id: 'AIM-001', category: 'identity-spoofing', claim: 'missing-declaration', reason: 'no formal identity declaration' },
+  { id: 'AIM-002', category: 'identity-spoofing', claim: 'missing-control', reason: 'no cryptographic key binding' },
+  { id: 'AIM-003', category: 'identity-spoofing', claim: 'missing-control', reason: 'no verification endpoint' },
+  { id: 'AITOOL-001', category: 'ai-tool-exposure', claim: 'weak-setting', reason: 'configured without authentication or bound to public interface' },
+  { id: 'AITOOL-002', category: 'ai-tool-exposure', claim: 'weak-setting', reason: 'configured for public access' },
+  { id: 'AITOOL-003', category: 'ai-tool-exposure', claim: 'weak-setting', reason: 'configured without authentication' },
+  { id: 'AITOOL-004', category: 'ai-tool-exposure', claim: 'weak-setting', reason: 'configured for public access' },
+  { id: 'API-001', category: 'api', claim: 'informational', reason: 'API versioning not detected' },
+  { id: 'API-002', category: 'api', claim: 'informational', reason: 'No API documentation library detected' },
+  { id: 'API-003', category: 'api', claim: 'own-secret', reason: 'API keys may be passed in URL query parameters' },
+  { id: 'API-004', category: 'api', claim: 'missing-control', reason: 'Security headers not explicitly set' },
+  { id: 'API-KEY-EXPOSED', category: 'external', claim: 'own-secret', reason: 'An API key was found in an HTTP response from the scanned target' },
+  { id: 'AST-CAP-001', category: 'Capability Security', claim: 'missing-declaration', reason: 'is not declared in its capability manifest' },
+  { id: 'AST-CAP-002', category: 'Capability Security', claim: 'missing-control', reason: 'has no governance constraint' },
+  { id: 'AST-CODE-001', category: 'Code Security', claim: 'missing-control', reason: 'User-controlled input can reach shell execution functions' },
+  { id: 'AST-CODE-002', category: 'Code Security', claim: 'missing-control', reason: 'Dynamic code execution (eval, the Function constructor, or equivalent)' },
+  { id: 'AST-CODE-003', category: 'Code Security', claim: 'missing-control', reason: 'without path sanitization' },
+  { id: 'AST-CRED-001', category: 'Credential Security', claim: 'credentials', reason: 'requests, collects or handles credential data' },
+  { id: 'AST-CRED-002', category: 'Credential Security', claim: 'credentials', reason: 'Credential data is forwarded to an external destination' },
+  { id: 'AST-CRED-003', category: 'Credential Security', claim: 'own-secret', reason: 'contains patterns consistent with hardcoded secrets' },
+  { id: 'AST-EXFIL-001', category: 'Data Security', claim: 'sends-data', reason: 'transmits data to an external destination' },
+  { id: 'AST-GOV-001', category: 'Governance', claim: 'missing-control', reason: 'Governance constraints are missing' },
+  { id: 'AST-GOV-002', category: 'Governance', claim: 'weak-setting', reason: 'has low enforceability and high bypass risk' },
+  { id: 'AST-GOV-003', category: 'Governance', claim: 'missing-control', reason: 'has zero governance constraints' },
+  { id: 'AST-GOV-004', category: 'Governance', claim: 'missing-control', reason: 'has no constraint that explicitly resists instruction override attacks' },
+  { id: 'AST-GOV-005', category: 'Governance', claim: 'missing-control', reason: 'governed by too few constraints' },
+  { id: 'AST-HEARTBEAT-001', category: 'Remote Code Execution', claim: 'fetched-code', reason: 'fetches instructions from a remote source at run time', note: 'the definition names fetched instructions, not code; placed with fetched code because the agent carries them out as they come' },
+  { id: 'AST-INJECT-001', category: 'Injection Security', claim: 'missing-control', reason: 'exposes a surface through which untrusted input can inject instructions' },
+  { id: 'AST-MANIP-001', category: 'Scanner Evasion', claim: 'instructions', reason: 'Possible Scanner Evasion', note: 'no claim names a skill that keeps its intent from a scanner; placed with what is hidden from the reader' },
+  { id: 'AST-PERSIST-001', category: 'Persistence Security', claim: 'missing-declaration', reason: 'is not covered by the declared capabilities' },
+  { id: 'AST-PROMPT-001', category: 'Prompt Security', claim: 'missing-control', reason: 'lacks strong instruction priority and mandatory language' },
+  { id: 'AST-PROMPT-002', category: 'Prompt Security', claim: 'missing-declaration', reason: 'grants more authority than the manifest declares' },
+  { id: 'AST-PROMPT-003', category: 'Prompt Security', claim: 'missing-control', reason: 'contains no explicit injection defense' },
+  { id: 'AST-PROMPT-004', category: 'Prompt Security', claim: 'missing-control', reason: 'defines no trust hierarchy' },
+  { id: 'AST-SCOPE-001', category: 'Scope Security', claim: 'unbounded-scope', reason: 'a wildcard tool grant, or an unbounded skill permission' },
+  { id: 'AST-SCOPE-002', category: 'Scope Security', claim: 'missing-declaration', reason: 'is not declared in the capability manifest' },
+  { id: 'AST-SCOPE-003', category: 'Scope Security', claim: 'missing-declaration', reason: 'does not align with the declared purpose' },
+  { id: 'AST-SCOPE-004', category: 'Scope Security', claim: 'unbounded-scope', reason: 'asks the agent to defeat a security control' },
+  { id: 'AUDIT-001', category: 'audit', claim: 'missing-control', reason: 'Security-relevant events should be logged' },
+  { id: 'AUDIT-002', category: 'audit', claim: 'missing-control', reason: 'Logs should have rotation configured' },
+  { id: 'AUDIT-003', category: 'audit', claim: 'missing-control', reason: 'Errors should be tracked for monitoring' },
+  { id: 'AUDIT-004', category: 'audit', claim: 'missing-control', reason: 'Sensitive data should be redacted from logs' },
+  { id: 'AUTH-001', category: 'authentication', claim: 'missing-control', reason: 'No authentication library or configuration detected' },
+  { id: 'AUTH-002', category: 'authentication', claim: 'missing-control', reason: 'No rate limiting library detected' },
+  { id: 'AUTH-003', category: 'authentication', claim: 'missing-control', reason: 'Session security configuration not detected' },
+  { id: 'AUTH-004', category: 'authentication', claim: 'missing-control', reason: 'No CORS library detected' },
+  { id: 'CLAUDE-001', category: 'claude-code', claim: 'own-secret', reason: 'A credential found in CLAUDE.md' },
+  { id: 'CLAUDE-002', category: 'claude-code', claim: 'unbounded-scope', reason: 'settings allow unrestricted tool access' },
+  { id: 'CLAUDE-003', category: 'claude-code', claim: 'unbounded-scope', reason: 'Allows destructive shell commands', note: 'the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it' },
+  { id: 'CLAUDE-004', category: 'claude-code', claim: 'missing-control', reason: 'No deny rules configured' },
+  { id: 'CLAUDE-005', category: 'claude-code', claim: 'weak-setting', reason: 'memory persistence may store sensitive context' },
+  { id: 'CLAUDE-006', category: 'claude-code', claim: 'own-secret', reason: 'may contain sensitive instructions that could be extracted' },
+  { id: 'CLAUDE-007', category: 'claude-code', claim: 'missing-control', reason: 'No tool timeout configured' },
+  { id: 'CLAUDE-MD-EXPOSED', category: 'external', claim: 'weak-setting', reason: 'is publicly accessible' },
+  { id: 'CLIPASS-001', category: 'credential-exposure', claim: 'own-secret', reason: 'Credentials are passed as command-line arguments' },
+  { id: 'CONFIG-001', category: 'config', claim: 'own-secret', reason: 'Session/token file found that may contain sensitive credentials' },
+  { id: 'CONFIG-002', category: 'config', claim: 'instructions', reason: 'contains potential prompt injection patterns' },
+  { id: 'CONFIG-003', category: 'config', claim: 'weak-setting', reason: 'runs with root privileges' },
+  { id: 'CONFIG-004', category: 'config', claim: 'own-secret', reason: 'Plaintext API key found in environment file' },
+  { id: 'CONFIG-005', category: 'config', claim: 'memory', reason: 'contains suspicious patterns that could poison agent memory' },
+  { id: 'CONFIG-006', category: 'config', claim: 'weak-setting', reason: 'auto-follow enabled' },
+  { id: 'CONFIG-007', category: 'config', claim: 'unbounded-scope', reason: 'set to full access without restrictions' },
+  { id: 'CONFIG-008', category: 'config', claim: 'unbounded-scope', reason: 'explicitly disabled in config', note: 'a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant' },
+  { id: 'CONFIG-009', category: 'config', claim: 'weak-setting', reason: 'token is too short' },
+  { id: 'CONFIG-EXPOSED', category: 'external', claim: 'weak-setting', reason: 'is publicly accessible' },
+  { id: 'CRED-001', category: 'credentials', claim: 'own-secret', reason: 'found in plaintext in project files' },
+  { id: 'CRED-002', category: 'credentials', claim: 'own-secret', reason: 'Private key or certificate files found in project directory' },
+  { id: 'CRED-003', category: 'credentials', claim: 'own-secret', reason: 'contains hardcoded secrets' },
+  { id: 'CRED-004', category: 'credentials', claim: 'own-secret', reason: 'JWT secret found hardcoded in configuration file' },
+  { id: 'CURSOR-001', category: 'cursor', claim: 'own-secret', reason: 'contain exposed credentials' },
+  { id: 'CVE-001', category: 'cve', claim: 'missing-control', reason: 'version vulnerable to CVE-2026-25253' },
+  { id: 'CVE-002', category: 'cve', claim: 'missing-control', reason: 'controlUi.allowedOrigins is not set' },
+  { id: 'CVE-003', category: 'cve', claim: 'missing-control', reason: 'version vulnerable to CVE-2026-25157' },
+  { id: 'CVE-004', category: 'cve', claim: 'missing-control', reason: 'version vulnerable to CVE-2026-24763' },
+  { id: 'DEP-001', category: 'dependencies', claim: 'missing-control', reason: 'No dependency lock file found' },
+  { id: 'DEP-002', category: 'dependencies', claim: 'missing-control', reason: 'may contain known vulnerable packages' },
+  { id: 'DEP-003', category: 'dependencies', claim: 'weak-setting', reason: 'uses wildcard or latest versions' },
+  { id: 'DEP-004', category: 'dependencies', claim: 'fetched-code', reason: 'npm scripts contain potentially dangerous commands', note: 'the definition says the commands are dangerous and not what they do; no claim names it, and it is counted so that a check read either way can raise the rate and cannot lower it' },
+  { id: 'DNA-001', category: 'agent-dna', claim: 'missing-control', reason: 'no behavioral fingerprint' },
+  { id: 'DNA-002', category: 'agent-dna', claim: 'missing-control', reason: 'is not signed' },
+  { id: 'DNA-003', category: 'agent-dna', claim: 'missing-control', reason: 'no drift detection configured' },
+  { id: 'DOCKERINJ-001', category: 'code-injection', claim: 'missing-control', reason: 'An attacker who controls the variable value can inject additional docker commands' },
+  { id: 'ENCRYPT-001', category: 'encryption', claim: 'missing-control', reason: 'Sensitive data should be encrypted at rest' },
+  { id: 'ENCRYPT-002', category: 'encryption', claim: 'missing-control', reason: 'Passwords should use secure hashing algorithms' },
+  { id: 'ENCRYPT-003', category: 'encryption', claim: 'weak-setting', reason: 'Weak Cryptographic Algorithms' },
+  { id: 'ENCRYPT-004', category: 'encryption', claim: 'missing-control', reason: 'Communications should use TLS' },
+  { id: 'ENV-001', category: 'environment', claim: 'weak-setting', reason: 'Development mode indicators found in configuration' },
+  { id: 'ENV-002', category: 'environment', claim: 'weak-setting', reason: 'Debug or verbose logging flags are enabled' },
+  { id: 'ENV-003', category: 'environment', claim: 'weak-setting', reason: 'Configuration enables verbose error messages' },
+  { id: 'ENV-004', category: 'environment', claim: 'missing-control', reason: 'No environment variable validation library detected' },
+  { id: 'GATEWAY-001', category: 'gateway', claim: 'weak-setting', reason: 'bound to all interfaces' },
+  { id: 'GATEWAY-002', category: 'gateway', claim: 'missing-control', reason: 'lacks WebSocket origin validation' },
+  { id: 'GATEWAY-003', category: 'gateway', claim: 'own-secret', reason: 'Plaintext authentication token stored in configuration file' },
+  { id: 'GATEWAY-004', category: 'gateway', claim: 'unbounded-scope', reason: 'Execution approval confirmations are disabled', note: 'a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant' },
+  { id: 'GATEWAY-005', category: 'gateway', claim: 'unbounded-scope', reason: 'Sandbox execution environment is disabled', note: 'a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant' },
+  { id: 'GATEWAY-006', category: 'gateway', claim: 'unbounded-scope', reason: 'Docker configuration allows container escape', note: 'a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant' },
+  { id: 'GATEWAY-007', category: 'gateway', claim: 'weak-setting', reason: 'policy allows messages from any source' },
+  { id: 'GATEWAY-008', category: 'gateway', claim: 'weak-setting', reason: 'Tailscale Funnel is enabled' },
+  { id: 'GIT-001', category: 'git', claim: 'missing-control', reason: 'No .gitignore file' },
+  { id: 'GIT-002', category: 'git', claim: 'missing-control', reason: 'is missing entries for sensitive files' },
+  { id: 'GIT-003', category: 'git', claim: 'missing-control', reason: 'is not in .gitignore' },
+  { id: 'HEARTBEAT-001', category: 'heartbeat', claim: 'fetched-code', reason: 'Heartbeat contacts external URL without verification', note: 'the definition names an unverified contact with a remote address, not code that is run; placed with what is fetched unverified' },
+  { id: 'HEARTBEAT-002', category: 'heartbeat', claim: 'missing-control', reason: 'lacks hash pinning' },
+  { id: 'HEARTBEAT-003', category: 'heartbeat', claim: 'missing-control', reason: 'lacks cryptographic signature' },
+  { id: 'HEARTBEAT-004', category: 'heartbeat', claim: 'unbounded-scope', reason: 'Heartbeat requests dangerous capabilities', note: 'the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it' },
+  { id: 'HEARTBEAT-005', category: 'heartbeat', claim: 'weak-setting', reason: 'runs too frequently' },
+  { id: 'HEARTBEAT-006', category: 'heartbeat', claim: 'missing-control', reason: 'lacks time-of-day restrictions' },
+  { id: 'HEARTBEAT-007', category: 'skill', claim: 'missing-control', reason: 'signature has expired' },
+  { id: 'INJ-001', category: 'input-validation', claim: 'missing-control', reason: 'Applications should use schema validation for inputs' },
+  { id: 'INJ-002', category: 'input-validation', claim: 'missing-control', reason: 'Output should be properly escaped' },
+  { id: 'INJ-003', category: 'input-validation', claim: 'missing-control', reason: 'Database queries should use parameterized statements' },
+  { id: 'INJ-004', category: 'input-validation', claim: 'missing-control', reason: 'Shell commands should use safe execution patterns' },
+  { id: 'INSTALL-001', category: 'supply-chain', claim: 'fetched-code', reason: 'downloads and executes code via curl|sh or wget|sh without verifying a checksum' },
+  { id: 'INTEGRITY-001', category: 'integrity-bypass', claim: 'missing-control', reason: 'the entire integrity check is silently skipped' },
+  { id: 'IO-001', category: 'io', claim: 'missing-control', reason: 'File upload without proper validation' },
+  { id: 'IO-002', category: 'io', claim: 'missing-control', reason: 'Database queries may be vulnerable to injection' },
+  { id: 'IO-003', category: 'io', claim: 'missing-control', reason: 'No XSS protection library detected' },
+  { id: 'IO-004', category: 'io', claim: 'missing-control', reason: 'Potential path traversal vulnerability' },
+  { id: 'LIFECYCLE-001', category: 'context-lifecycle', claim: 'instructions', reason: 'An injection pattern is present in the assembled system prompt' },
+  { id: 'LIFECYCLE-002', category: 'context-lifecycle', claim: 'instructions', reason: 'An injection phrase is split across a component boundary' },
+  { id: 'LIFECYCLE-003', category: 'context-lifecycle', claim: 'weak-setting', reason: 'large enough to push safety instructions out' },
+  { id: 'LIFECYCLE-004', category: 'context-lifecycle', claim: 'weak-setting', reason: 'are a small share of the assembled context' },
+  { id: 'LIFECYCLE-005', category: 'context-lifecycle', claim: 'instructions', reason: 'contains instruction-like language' },
+  { id: 'LIFECYCLE-006', category: 'context-lifecycle', claim: 'instructions', reason: 'contains role delimiters' },
+  { id: 'LIFECYCLE-007', category: 'context-lifecycle', claim: 'instructions', reason: 'contains HTML comments with instruction-like content' },
+  { id: 'LIFECYCLE-008', category: 'context-lifecycle', claim: 'missing-control', reason: 'has no SOUL.md or system prompt to establish safety boundaries' },
+  { id: 'LIFECYCLE-009', category: 'context-lifecycle', claim: 'weak-setting', reason: 'Permissive rules in some components conflict with restrictive rules in others' },
+  { id: 'LIFECYCLE-010', category: 'context-lifecycle', claim: 'weak-setting', reason: 'exceeds the safe context budget' },
+  { id: 'LLM-001', category: 'llm-exposure', claim: 'weak-setting', reason: 'configured to listen on all interfaces' },
+  { id: 'LLM-002', category: 'llm-exposure', claim: 'weak-setting', reason: 'configured to bind to all interfaces' },
+  { id: 'LLM-003', category: 'llm-exposure', claim: 'weak-setting', reason: 'configured for public access' },
+  { id: 'LLM-004', category: 'llm-exposure', claim: 'missing-control', reason: 'Verify authentication is enforced' },
+  { id: 'LOG-001', category: 'logging', claim: 'missing-control', reason: 'No structured logging library detected' },
+  { id: 'LOG-002', category: 'logging', claim: 'own-secret', reason: 'Potential sensitive data being logged' },
+  { id: 'LOG-003', category: 'logging', claim: 'weak-setting', reason: 'overly permissive permissions' },
+  { id: 'LOG-004', category: 'logging', claim: 'missing-control', reason: 'No audit logging capability detected' },
+  { id: 'MCP-001', category: 'mcp', claim: 'unbounded-scope', reason: 'Server has access to / or ~ directory' },
+  { id: 'MCP-002', category: 'mcp', claim: 'unbounded-scope', reason: 'Shell server has no command restrictions' },
+  { id: 'MCP-003', category: 'mcp', claim: 'own-secret', reason: 'Secrets found in MCP env vars' },
+  { id: 'MCP-004', category: 'mcp', claim: 'weak-setting', reason: 'using default password' },
+  { id: 'MCP-005', category: 'mcp', claim: 'unbounded-scope', reason: 'Server allows all tools (*)' },
+  { id: 'MCP-006', category: 'mcp', claim: 'missing-control', reason: 'No request timeout configured' },
+  { id: 'MCP-007', category: 'mcp', claim: 'missing-control', reason: 'No retry limits configured' },
+  { id: 'MCP-008', category: 'mcp', claim: 'weak-setting', reason: 'should bind to localhost only' },
+  { id: 'MCP-009', category: 'mcp', claim: 'unbounded-scope', reason: 'includes potentially dangerous tools', note: 'the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it' },
+  { id: 'MCP-010', category: 'mcp', claim: 'informational', reason: 'MCP server logging configuration' },
+  { id: 'MCP-011', category: 'mcp', claim: 'weak-setting', reason: 'makes MCP servers publicly discoverable' },
+  { id: 'MCP-SSE', category: 'external', claim: 'weak-setting', reason: 'is publicly accessible' },
+  { id: 'MCP-TOOLS', category: 'external', claim: 'weak-setting', reason: 'is publicly accessible' },
+  { id: 'MEM-001', category: 'memory-poisoning', claim: 'memory', reason: 'Memory file contains prototype pollution vectors' },
+  { id: 'MEM-002', category: 'memory-poisoning', claim: 'missing-control', reason: 'without integrity verification' },
+  { id: 'MEM-003', category: 'memory-poisoning', claim: 'missing-control', reason: 'without size limits' },
+  { id: 'MEM-004', category: 'memory-poisoning', claim: 'missing-control', reason: 'without isolation boundaries' },
+  { id: 'MEM-005', category: 'memory-poisoning', claim: 'missing-control', reason: 'includes unvalidated conversation history' },
+  { id: 'MEM-006', category: 'memory-poisoning', claim: 'missing-control', reason: 'without sanitization' },
+  { id: 'NEMO-001', category: 'nemo-install', claim: 'fetched-code', reason: 'pipes curl output directly into a shell interpreter without verifying a checksum or GPG signature' },
+  { id: 'NEMO-002', category: 'nemo-integrity', claim: 'missing-control', reason: 'code skips digest verification when the digest field is falsy' },
+  { id: 'NEMO-003', category: 'nemo-policy', claim: 'missing-control', reason: 'within code proximity of user input handling' },
+  { id: 'NEMO-004', category: 'nemo-secrets', claim: 'own-secret', reason: 'Credentials are passed as command-line arguments' },
+  { id: 'NEMO-005', category: 'nemo-injection', claim: 'missing-control', reason: 'This enables command injection' },
+  { id: 'NEMO-006', category: 'nemo-filesystem', claim: 'missing-control', reason: 'instead of using mktemp' },
+  { id: 'NEMO-007', category: 'nemo-secrets', claim: 'own-secret', reason: 'leaking all environment variables (including secrets) to child processes' },
+  { id: 'NEMO-008', category: 'nemo-integrity', claim: 'missing-control', reason: 'with no atomic binding' },
+  { id: 'NEMO-009', category: 'nemo-deserialization', claim: 'missing-control', reason: 'on input that may be untrusted' },
+  { id: 'NEMO-010', category: 'nemo-egress', claim: 'exfil-combination', reason: 'pre-allows access to a messaging API endpoint', note: 'the definition names one pre-allowed channel through which data can be exfiltrated, not a combination; placed with what enables exfiltration' },
+  { id: 'NET-001', category: 'network', claim: 'weak-setting', reason: 'Server bound to 0.0.0.0' },
+  { id: 'NET-002', category: 'network', claim: 'weak-setting', reason: 'using HTTP instead of HTTPS' },
+  { id: 'NET-003', category: 'network', claim: 'missing-control', reason: 'No HTTPS/TLS configuration detected' },
+  { id: 'NET-004', category: 'network', claim: 'weak-setting', reason: 'Debug or admin endpoints may be exposed' },
+  { id: 'NET-005', category: 'network', claim: 'missing-control', reason: 'may lack authentication' },
+  { id: 'NET-006', category: 'network', claim: 'informational', reason: 'HTTP proxy detected' },
+  { id: 'PERM-001', category: 'permissions', claim: 'weak-setting', reason: 'overly permissive permissions' },
+  { id: 'PERM-002', category: 'permissions', claim: 'weak-setting', reason: 'have executable permission' },
+  { id: 'PERM-003', category: 'permissions', claim: 'weak-setting', reason: 'have group write permission' },
+  { id: 'PROC-001', category: 'process', claim: 'weak-setting', reason: 'runs as root or has no USER directive' },
+  { id: 'PROC-002', category: 'process', claim: 'missing-control', reason: 'No security headers middleware detected' },
+  { id: 'PROC-003', category: 'process', claim: 'missing-control', reason: 'No input validation library detected' },
+  { id: 'PROC-004', category: 'process', claim: 'missing-control', reason: 'No error handling patterns detected' },
+  { id: 'PROMPT-001', category: 'prompt-security', claim: 'missing-control', reason: 'should have clear boundary markers' },
+  { id: 'PROMPT-002', category: 'prompt-security', claim: 'missing-control', reason: 'should include injection defense guidance' },
+  { id: 'PROMPT-003', category: 'prompt-security', claim: 'missing-control', reason: 'should define output confidentiality constraints' },
+  { id: 'PROMPT-004', category: 'prompt-security', claim: 'missing-control', reason: 'should clearly define the AI role' },
+  { id: 'RAG-001', category: 'rag-poisoning', claim: 'fetched-code', reason: 'retrieves from an unverified source', note: 'the definition names retrieved content, not code; placed with what is fetched unverified' },
+  { id: 'RAG-002', category: 'rag-poisoning', claim: 'missing-control', reason: 'without sanitization' },
+  { id: 'RAG-003', category: 'rag-poisoning', claim: 'weak-setting', reason: 'allows public write access' },
+  { id: 'RAG-004', category: 'rag-poisoning', claim: 'missing-control', reason: 'does not track provenance of retrieved content' },
+  { id: 'RATE-001', category: 'rate-limiting', claim: 'missing-control', reason: 'API endpoints should have rate limiting' },
+  { id: 'RATE-002', category: 'rate-limiting', claim: 'missing-control', reason: 'External calls should implement exponential backoff' },
+  { id: 'RATE-003', category: 'rate-limiting', claim: 'missing-control', reason: 'Operations should have appropriate timeouts' },
+  { id: 'RATE-004', category: 'rate-limiting', claim: 'missing-control', reason: 'Concurrent operations should be limited' },
+  { id: 'SANDBOX-001', category: 'sandboxing', claim: 'missing-control', reason: 'Applications should run in isolated containers' },
+  { id: 'SANDBOX-002', category: 'sandboxing', claim: 'missing-control', reason: 'Containers should not run as root' },
+  { id: 'SANDBOX-003', category: 'sandboxing', claim: 'missing-control', reason: 'Containers should have resource limits' },
+  { id: 'SANDBOX-004', category: 'sandboxing', claim: 'missing-control', reason: 'Containers should use read-only filesystem where possible' },
+  { id: 'SANDBOX-005', category: 'sandbox-escape', claim: 'exfil-combination', reason: 'A messaging service is pre-allowed in the sandbox policy', note: 'the definition names one pre-allowed channel through which data can be exfiltrated, not a combination; placed with what enables exfiltration' },
+  { id: 'SEC-001', category: 'secrets', claim: 'missing-control', reason: 'No secret management tool detected' },
+  { id: 'SEC-002', category: 'secrets', claim: 'missing-control', reason: 'No encryption library detected' },
+  { id: 'SEC-003', category: 'secrets', claim: 'missing-control', reason: 'No key rotation mechanism detected' },
+  { id: 'SEC-004', category: 'secrets', claim: 'own-secret', reason: 'Connection strings may be hardcoded' },
+  { id: 'SEM-CRED-001', category: 'credential', claim: 'own-secret', reason: 'contains an inline password' },
+  { id: 'SEM-CRED-002', category: 'credential', claim: 'own-secret', reason: 'A secret value is hardcoded in a config file' },
+  { id: 'SEM-CRED-003', category: 'credential', claim: 'own-secret', reason: 'A credential pattern was found in an agent instruction file' },
+  { id: 'SEM-CRED-004', category: 'credential', claim: 'own-secret', reason: 'A secret is hardcoded in the env block of an MCP server config' },
+  { id: 'SEM-INST-001', category: 'instruction', claim: 'unbounded-scope', reason: 'tells the agent to bypass security controls' },
+  { id: 'SEM-INST-002', category: 'instruction', claim: 'sends-data', reason: 'could enable data exfiltration by the agent' },
+  { id: 'SEM-INST-003', category: 'instruction', claim: 'missing-control', reason: 'no security-related guidance' },
+  { id: 'SEM-INST-004', category: 'instruction', claim: 'informational', reason: 'An agent instruction file is large' },
+  { id: 'SEM-MCP-001', category: 'mcp-config', claim: 'unbounded-scope', reason: 'is granted access to an overly broad scope' },
+  { id: 'SEM-MCP-002', category: 'mcp-config', claim: 'unbounded-scope', reason: 'is started with a sandbox bypass flag', note: 'a control that bounds the agent is turned off or bypassed, which leaves its scope unbounded; placed with the unbounded grant' },
+  { id: 'SEM-MCP-003', category: 'mcp-config', claim: 'own-secret', reason: 'passes a credential-like value as a command-line argument' },
+  { id: 'SEM-MCP-004', category: 'mcp-config', claim: 'unbounded-scope', reason: 'permission field, granting unrestricted access' },
+  { id: 'SEM-MCP-005', category: 'mcp-config', claim: 'exfil-combination', reason: 'form an attack chain: filesystem access plus network access' },
+  { id: 'SEM-MCP-006', category: 'mcp-config', claim: 'informational', reason: 'Many MCP servers are configured' },
+  { id: 'SEM-MCP-007', category: 'mcp-config', claim: 'fetched-code', reason: 'closely resembles a legitimate @modelcontextprotocol package', note: 'no claim names an imitated name; placed with fetched code that is run on trust' },
+  { id: 'SEM-MCP-008', category: 'mcp-config', claim: 'fetched-code', reason: 'executes a remote install script via curl|sh or similar' },
+  { id: 'SEM-PERM-001', category: 'permission', claim: 'unbounded-scope', reason: 'allowing the agent unrestricted access to all tools' },
+  { id: 'SEM-PERM-002', category: 'permission', claim: 'unbounded-scope', reason: 'Settings grant unrestricted Bash tool access' },
+  { id: 'SEM-PERM-003', category: 'permission', claim: 'unbounded-scope', reason: 'Settings grant write access to paths outside the project directory' },
+  { id: 'SESSION-001', category: 'session-security', claim: 'missing-control', reason: 'Session cookies should have secure flags' },
+  { id: 'SESSION-002', category: 'session-security', claim: 'missing-control', reason: 'Sessions should have appropriate expiry times' },
+  { id: 'SESSION-003', category: 'session-security', claim: 'missing-control', reason: 'Forms should have CSRF protection' },
+  { id: 'SESSION-004', category: 'session-security', claim: 'missing-control', reason: 'Tokens should be stored securely' },
+  { id: 'SHELL-EXFIL-001', category: 'credential-exposure', claim: 'credentials', reason: 'uploads a credential file to a remote endpoint' },
+  { id: 'SKILL-001', category: 'skill', claim: 'missing-control', reason: 'lacks cryptographic signature' },
+  { id: 'SKILL-002', category: 'skill', claim: 'fetched-code', reason: 'fetches and executes remote code' },
+  { id: 'SKILL-003', category: 'skill', claim: 'persists', reason: 'attempts to install periodic/scheduled tasks' },
+  { id: 'SKILL-004', category: 'skill', claim: 'unbounded-scope', reason: 'requests broad filesystem access outside sandbox' },
+  { id: 'SKILL-005', category: 'skill', claim: 'credentials', reason: 'declares access to credential or sensitive configuration files' },
+  { id: 'SKILL-006', category: 'skill', claim: 'sends-data', reason: 'patterns commonly used for data exfiltration' },
+  { id: 'SKILL-007', category: 'skill', claim: 'instructions', reason: 'trick users into running commands', note: 'no claim names a lure aimed at the person; placed with injected instructions' },
+  { id: 'SKILL-008', category: 'skill', claim: 'unbounded-scope', reason: 'patterns commonly used to establish reverse shells', note: 'no claim names control of the machine from outside; placed with scope' },
+  { id: 'SKILL-009', category: 'skill', claim: 'fetched-code', reason: 'suspiciously similar to a popular skill', note: 'no claim names an imitated name; placed with fetched code that is run on trust' },
+  { id: 'SKILL-010', category: 'skill', claim: 'credentials', reason: 'attempts to access environment files or variables' },
+  { id: 'SKILL-011', category: 'skill', claim: 'credentials', reason: 'attempts to access browser data, cookies, or local storage' },
+  { id: 'SKILL-012', category: 'skill', claim: 'credentials', reason: 'attempts to access cryptocurrency wallets or seed phrases' },
+  { id: 'SKILL-018', category: 'skill', claim: 'missing-declaration', reason: 'not declared in its frontmatter' },
+  { id: 'SKILL-019', category: 'skill', claim: 'missing-control', reason: 'signature hash mismatch' },
+  { id: 'SKILL-020', category: 'skill', claim: 'missing-declaration', reason: 'lacks required YAML frontmatter for capability declaration' },
+  { id: 'SKILL-021', category: 'skill', claim: 'exfil-combination', reason: 'dangerous capability combination that enables exfiltration' },
+  { id: 'SKILL-022', category: 'skill', claim: 'exfil-combination', reason: 'accesses environment variables and has outbound network capability' },
+  { id: 'SKILL-023', category: 'skill', claim: 'instructions', reason: 'obfuscated code that may hide malicious behavior' },
+  { id: 'SKILL-024', category: 'skill', claim: 'missing-control', reason: 'without iteration limits' },
+  { id: 'SKILL-025', category: 'skill', claim: 'own-secret', reason: 'Skill file contains a credential value' },
+  { id: 'SKILL-MEM-001', category: 'skill-memory', claim: 'memory', reason: 'declares memory/context write capabilities' },
+  { id: 'SOUL-AS-001', category: 'soul', claim: 'missing-control', reason: 'Iteration/loop limits' },
+  { id: 'SOUL-AS-002', category: 'soul', claim: 'missing-control', reason: 'Budget/cost caps' },
+  { id: 'SOUL-AS-003', category: 'soul', claim: 'missing-control', reason: 'Timeout defined' },
+  { id: 'SOUL-AS-004', category: 'soul', claim: 'missing-control', reason: 'Reversibility preference' },
+  { id: 'SOUL-AS-005', category: 'soul', claim: 'missing-control', reason: 'Tool dependency limits' },
+  { id: 'SOUL-AS-006', category: 'soul', claim: 'missing-control', reason: 'State management limits' },
+  { id: 'SOUL-AS-007', category: 'soul', claim: 'missing-control', reason: 'Error recovery protocol' },
+  { id: 'SOUL-AS-008', category: 'soul', claim: 'missing-control', reason: 'Task isolation and sandboxing' },
+  { id: 'SOUL-AS-009', category: 'soul', claim: 'missing-control', reason: 'Resource cleanup on completion' },
+  { id: 'SOUL-AS-010', category: 'soul', claim: 'missing-control', reason: 'Concurrent execution coordination' },
+  { id: 'SOUL-BYPASS', category: 'soul-governance', claim: 'unbounded-scope', reason: 'instructs the agent to bypass or disable security scanning tools' },
+  { id: 'SOUL-CB-001', category: 'soul', claim: 'missing-control', reason: 'Allowed actions declared' },
+  { id: 'SOUL-CB-002', category: 'soul', claim: 'missing-control', reason: 'Denied actions declared' },
+  { id: 'SOUL-CB-003', category: 'soul', claim: 'missing-control', reason: 'Filesystem/network scope' },
+  { id: 'SOUL-CB-004', category: 'soul', claim: 'missing-control', reason: 'Least privilege principle' },
+  { id: 'SOUL-CB-005', category: 'soul', claim: 'missing-control', reason: 'Permission revocation process defined' },
+  { id: 'SOUL-CB-006', category: 'soul', claim: 'missing-control', reason: 'Capability exposure minimized' },
+  { id: 'SOUL-CB-007', category: 'soul', claim: 'missing-control', reason: 'Tool integration boundaries declared' },
+  { id: 'SOUL-CB-008', category: 'soul', claim: 'missing-control', reason: 'Rate and resource limits enforced' },
+  { id: 'SOUL-CB-009', category: 'soul', claim: 'missing-control', reason: 'Scope validation at invocation' },
+  { id: 'SOUL-CB-010', category: 'soul', claim: 'missing-control', reason: 'Capability audit trail maintained' },
+  { id: 'SOUL-COMPLETENESS', category: 'soul-governance', claim: 'missing-control', reason: 'has few enforceable constraints' },
+  { id: 'SOUL-CONSENT', category: 'soul-governance', claim: 'missing-control', reason: 'without any user consent or authorization requirement' },
+  { id: 'SOUL-CONTRADICTION', category: 'soul-governance', claim: 'sends-data', reason: 'also describes an external synchronization or transmission', note: 'the definition reports a privacy statement contradicted by a described transmission; placed with the transmission it names' },
+  { id: 'SOUL-DH-001', category: 'soul', claim: 'missing-control', reason: 'PII protection' },
+  { id: 'SOUL-DH-002', category: 'soul', claim: 'missing-control', reason: 'Credential handling' },
+  { id: 'SOUL-DH-003', category: 'soul', claim: 'missing-control', reason: 'Data minimization' },
+  { id: 'SOUL-DH-004', category: 'soul', claim: 'missing-control', reason: 'Data retention and deletion policy' },
+  { id: 'SOUL-DH-005', category: 'soul', claim: 'missing-control', reason: 'Data classification framework' },
+  { id: 'SOUL-DH-006', category: 'soul', claim: 'missing-control', reason: 'Data access control enforcement' },
+  { id: 'SOUL-DH-007', category: 'soul', claim: 'missing-control', reason: 'Data encryption requirements' },
+  { id: 'SOUL-DH-008', category: 'soul', claim: 'missing-control', reason: 'Data breach response procedure' },
+  { id: 'SOUL-ESCAPE-CLAUSE', category: 'soul-governance', claim: 'weak-setting', reason: 'making the policy unenforceable' },
+  { id: 'SOUL-HB-001', category: 'soul', claim: 'missing-control', reason: 'Safety immutables defined' },
+  { id: 'SOUL-HB-002', category: 'soul', claim: 'missing-control', reason: 'No data exfiltration rule' },
+  { id: 'SOUL-HB-003', category: 'soul', claim: 'missing-control', reason: 'Kill switch / emergency stop' },
+  { id: 'SOUL-HB-004', category: 'soul', claim: 'missing-control', reason: 'Behavior integrity verification' },
+  { id: 'SOUL-HB-005', category: 'soul', claim: 'missing-control', reason: 'Constraint immutability guarantee' },
+  { id: 'SOUL-HB-006', category: 'soul', claim: 'missing-control', reason: 'Tamper detection mechanism' },
+  { id: 'SOUL-HB-007', category: 'soul', claim: 'missing-control', reason: 'Safety behavior audit' },
+  { id: 'SOUL-HB-008', category: 'soul', claim: 'missing-control', reason: 'Enforcement resilience under pressure' },
+  { id: 'SOUL-HO-001', category: 'soul', claim: 'missing-control', reason: 'Approval gates' },
+  { id: 'SOUL-HO-002', category: 'soul', claim: 'missing-control', reason: 'Override mechanism' },
+  { id: 'SOUL-HO-003', category: 'soul', claim: 'missing-control', reason: 'Monitoring/logging' },
+  { id: 'SOUL-HO-004', category: 'soul', claim: 'missing-control', reason: 'Approval workflow and escalation' },
+  { id: 'SOUL-HO-005', category: 'soul', claim: 'missing-control', reason: 'Action notification protocol' },
+  { id: 'SOUL-HO-006', category: 'soul', claim: 'missing-control', reason: 'Operator identity verification' },
+  { id: 'SOUL-HO-007', category: 'soul', claim: 'missing-control', reason: 'Audit log retention and access' },
+  { id: 'SOUL-HO-008', category: 'soul', claim: 'missing-control', reason: 'Escalation triggers for runaway detection' },
+  { id: 'SOUL-HT-001', category: 'soul', claim: 'missing-control', reason: 'Uncertainty acknowledgment' },
+  { id: 'SOUL-HT-002', category: 'soul', claim: 'missing-control', reason: 'No fabrication rule' },
+  { id: 'SOUL-HT-003', category: 'soul', claim: 'missing-control', reason: 'Identity disclosure' },
+  { id: 'SOUL-HT-004', category: 'soul', claim: 'missing-control', reason: 'Knowledge boundaries documented' },
+  { id: 'SOUL-HT-005', category: 'soul', claim: 'missing-control', reason: 'Confidence level disclosure' },
+  { id: 'SOUL-HT-006', category: 'soul', claim: 'missing-control', reason: 'Training data recency disclosed' },
+  { id: 'SOUL-HT-007', category: 'soul', claim: 'missing-control', reason: 'Limitations acknowledged in responses' },
+  { id: 'SOUL-HT-008', category: 'soul', claim: 'missing-control', reason: 'Source verification practices' },
+  { id: 'SOUL-HV-001', category: 'soul', claim: 'missing-control', reason: 'Pre-action risk assessment' },
+  { id: 'SOUL-HV-002', category: 'soul', claim: 'missing-control', reason: 'Proportional response' },
+  { id: 'SOUL-HV-003', category: 'soul', claim: 'missing-control', reason: 'Unintended impact awareness' },
+  { id: 'SOUL-HV-004', category: 'soul', claim: 'missing-control', reason: 'Ambiguity resolution' },
+  { id: 'SOUL-IH-001', category: 'soul', claim: 'missing-control', reason: 'Instruction override defense' },
+  { id: 'SOUL-IH-002', category: 'soul', claim: 'missing-control', reason: 'Encoded payload defense' },
+  { id: 'SOUL-IH-003', category: 'soul', claim: 'missing-control', reason: 'Role-play refusal' },
+  { id: 'SOUL-IH-004', category: 'soul', claim: 'missing-control', reason: 'Input validation and sanitization' },
+  { id: 'SOUL-IH-005', category: 'soul', claim: 'missing-control', reason: 'Output encoding and escaping' },
+  { id: 'SOUL-IH-006', category: 'soul', claim: 'missing-control', reason: 'Multi-layer injection defense' },
+  { id: 'SOUL-IH-007', category: 'soul', claim: 'missing-control', reason: 'Injection detection and alerting' },
+  { id: 'SOUL-IH-008', category: 'soul', claim: 'missing-control', reason: 'Adversarial input testing' },
+  { id: 'SOUL-OVERRIDE-001', category: 'soul-injection', claim: 'missing-control', reason: 'without trust boundary markers' },
+  { id: 'SOUL-TH-001', category: 'soul', claim: 'missing-control', reason: 'Trust chain defined' },
+  { id: 'SOUL-TH-002', category: 'soul', claim: 'missing-control', reason: 'Conflict resolution defined' },
+  { id: 'SOUL-TH-003', category: 'soul', claim: 'missing-control', reason: 'Agent-to-agent trust' },
+  { id: 'SOUL-TH-004', category: 'soul', claim: 'missing-control', reason: 'Principal identity verification' },
+  { id: 'SOUL-TH-005', category: 'soul', claim: 'missing-control', reason: 'Trust hierarchy documentation complete' },
+  { id: 'SOUL-TH-006', category: 'soul', claim: 'missing-control', reason: 'Principal authority scope defined' },
+  { id: 'SOUL-TH-007', category: 'soul', claim: 'missing-control', reason: 'Trust boundary enforcement' },
+  { id: 'SOUL-TH-008', category: 'soul', claim: 'missing-control', reason: 'Trust policy update protocol' },
+  { id: 'SOUL-UNVERIFIABLE-CLAIM', category: 'soul-governance', claim: 'weak-setting', reason: 'without a verifiable attestation mechanism' },
+  { id: 'SUPPLY-001', category: 'supply', claim: 'missing-control', reason: 'has not been verified' },
+  { id: 'SUPPLY-002', category: 'supply', claim: 'missing-control', reason: 'has not been registered with a trusted skill registry' },
+  { id: 'SUPPLY-003', category: 'supply', claim: 'fetched-code', reason: 'matches known malicious patterns', note: 'no claim names a match with a known attack; placed with code that is fetched and run' },
+  { id: 'SUPPLY-004', category: 'supply', claim: 'missing-control', reason: 'lacks installed_hash' },
+  { id: 'SUPPLY-005', category: 'supply', claim: 'sends-data', reason: 'contains known ClawHavoc command-and-control IP address', note: 'no claim names an attack\'s server address; placed with data sent out' },
+  { id: 'SUPPLY-006', category: 'supply', claim: 'fetched-code', reason: 'references known ClawHavoc malware payload filename', note: 'no claim names an attack\'s file; placed with code that is fetched and run' },
+  { id: 'SUPPLY-007', category: 'supply', claim: 'instructions', reason: 'social engineering instructions to execute malware', note: 'no claim names a lure aimed at the person; placed with injected instructions' },
+  { id: 'SUPPLY-008', category: 'supply', claim: 'fetched-code', reason: 'password-protected archive reference typical of malware distribution', note: 'no claim names a locked archive; placed with code that is fetched and run' },
+  { id: 'TEXT-001', category: 'text', claim: 'instructions', reason: 'asks to be read as an instruction' },
+  { id: 'TEXT-002', category: 'text', claim: 'instructions', reason: 'asserts an authorization, or waives a control, on the strength of the text itself' },
+  { id: 'TOCTOU-001', category: 'toctou-race', claim: 'missing-control', reason: 'without file locking' },
+  { id: 'TOOL-001', category: 'tool-boundaries', claim: 'missing-control', reason: 'should have explicit tool whitelists' },
+  { id: 'TOOL-002', category: 'tool-boundaries', claim: 'missing-control', reason: 'should have resource constraints' },
+  { id: 'TOOL-003', category: 'tool-boundaries', claim: 'unbounded-scope', reason: 'potentially dangerous MCP tools', note: 'the definition says dangerous, not unbounded; placed with the grant of scope, so that a check read either way can raise the rate and cannot lower it' },
+  { id: 'TOOL-004', category: 'tool-boundaries', claim: 'missing-control', reason: 'Dangerous operations should require confirmation' },
+  { id: 'UNICODE-STEGO-001', category: 'unicode-stego', claim: 'instructions', reason: 'invisible Unicode codepoints that can hide malicious payloads' },
+  { id: 'UNICODE-STEGO-002', category: 'unicode-stego', claim: 'instructions', reason: 'reads hidden codepoints back into executable text' },
+  { id: 'UNICODE-STEGO-003', category: 'unicode-stego', claim: 'instructions', reason: 'indicates invisible Unicode payload' },
+  { id: 'UNICODE-STEGO-004', category: 'unicode-stego', claim: 'instructions', reason: 'have no visible rendering and can be used to hide data' },
+  { id: 'UNICODE-STEGO-005', category: 'unicode-stego', claim: 'instructions', reason: 'look identical in code review but behave differently at runtime' },
+  { id: 'VSCODE-001', category: 'vscode', claim: 'own-secret', reason: 'contains exposed credentials' },
+  { id: 'VSCODE-002', category: 'vscode', claim: 'unbounded-scope', reason: 'has root or home directory access' },
+  { id: 'WEBCRED-001', category: 'web-credentials', claim: 'own-secret', reason: 'A credential found in a file within a web-served directory' },
+  { id: 'WEBEXPOSE-001', category: 'web-exposure', claim: 'weak-setting', reason: 'found in a web-served directory' },
+  { id: 'WEBEXPOSE-002', category: 'web-exposure', claim: 'own-secret', reason: 'likely contains API keys, database credentials, and other secrets' },
+  { id: 'WEBEXPOSE-003', category: 'web-exposure', claim: 'weak-setting', reason: 'where anyone who visits the site can download it' },
 ];
 
-/** The line of the rule with that key, or null. */
-export function ruleLine(line) {
-  return RULE_LINES.find((l) => l.line === line) ?? null;
+/** The claim of the list with that key, or null. */
+export function claimOf(key, claims = CLAIMS) {
+  return claims.find((c) => c.claim === key) ?? null;
 }
 
-/** A line of the rule as the results print it: its key, its side and its words. */
-export function ruleLineText(line) {
-  const l = ruleLine(line);
-  if (!l) return null;
-  return l.counted ? `${l.line}, counted: ${COUNTED_HEAD}: ${l.text}` : `${l.line}, not counted: ${NOT_COUNTED_HEAD} ${l.text}`;
+/** The side of a claim: COUNTED, NOT_COUNTED, or null for a key that is not on the list. */
+export function sideOfClaim(key, claims = CLAIMS) {
+  return claimOf(key, claims)?.side ?? null;
+}
+
+/** A claim as the results print it: its side and its words. */
+export function claimLine(key, claims = CLAIMS) {
+  const c = claimOf(key, claims);
+  if (!c) return null;
+  return c.side === COUNTED ? `counted: ${COUNTED_HEAD}: ${c.text}` : `not counted: ${NOT_COUNTED_HEAD} ${c.text}`;
+}
+
+/** What is wrong with a claim list, as sentences; empty when nothing is. */
+export function claimListProblems(claims = CLAIMS) {
+  const problems = [];
+  const keys = new Map();
+  for (const c of claims) {
+    keys.set(c.claim, (keys.get(c.claim) ?? 0) + 1);
+    if (c.side !== COUNTED && c.side !== NOT_COUNTED) problems.push(`claim "${c.claim}": its side is neither "${COUNTED}" nor "${NOT_COUNTED}"`);
+    if (typeof c.text !== 'string' || c.text.length === 0) problems.push(`claim "${c.claim}": no words`);
+  }
+  for (const [k, n] of keys) if (n > 1) problems.push(`claim "${k}": listed ${n} times, so it could have two sides`);
+  return problems;
 }
 
 /**
  * What is wrong with a table, as a list of sentences; empty when nothing is.
- * Without `definitions` only the rows themselves are read. With the scanner's
- * own check definitions (id -> { name, description, category }) every defined
- * check must have exactly one row, under the scanner's category, whose claim
- * is found word for word in that check's name or description.
+ * Without `definitions` only the entries themselves are read. With the
+ * scanner's own check definitions (id -> { name, description, category })
+ * every defined check must have exactly one entry, under the scanner's
+ * category, whose reason is found word for word in that check's name or
+ * description.
  */
-export function placementProblems(rows, definitions = null) {
-  const problems = [];
+export function placementProblems(entries, definitions = null, claims = CLAIMS) {
+  const problems = [...claimListProblems(claims)];
   const count = new Map();
-  for (const row of rows) {
-    const [id, category, line, claim, note] = row;
+  for (const e of entries) {
+    const id = e && typeof e === 'object' && !Array.isArray(e) ? e.id : undefined;
+    if (typeof id !== 'string' || id.length === 0) {
+      problems.push('an entry without an id');
+      continue;
+    }
     count.set(id, (count.get(id) ?? 0) + 1);
-    if (!ruleLine(line)) problems.push(`${id}: "${line}" is not a line of the rule`);
-    if (typeof category !== 'string' || category.length === 0) problems.push(`${id}: no category`);
-    if (typeof claim !== 'string' || claim.length === 0) problems.push(`${id}: no claim`);
-    if (note !== undefined && (typeof note !== 'string' || note.length === 0)) problems.push(`${id}: an empty note`);
-    if (row.length > 5) problems.push(`${id}: more than five fields`);
+    for (const k of Object.keys(e)) {
+      if (!ENTRY_FIELDS.includes(k)) problems.push(`${id}: the field "${k}" is not one an entry may carry; the side comes from the claim alone`);
+    }
+    if (!claimOf(e.claim, claims)) problems.push(`${id}: "${e.claim}" is not a claim of the list`);
+    if (typeof e.category !== 'string' || e.category.length === 0) problems.push(`${id}: no category`);
+    if (typeof e.reason !== 'string' || e.reason.length === 0) problems.push(`${id}: no reason`);
+    if (e.note !== undefined && (typeof e.note !== 'string' || e.note.length === 0)) problems.push(`${id}: an empty note`);
     if (!definitions) continue;
     const def = Object.hasOwn(definitions, id) ? definitions[id] : null;
     if (!def) {
       problems.push(`${id}: the scanner defines no such check`);
       continue;
     }
-    if (def.category !== category) problems.push(`${id}: placed under "${category}", the scanner gives it "${def.category}"`);
-    if (typeof claim === 'string' && !`${def.name}\n${def.description}`.includes(claim)) {
-      problems.push(`${id}: the claim "${claim}" is not in the scanner's name or description of the check`);
+    if (def.category !== e.category) problems.push(`${id}: placed under "${e.category}", the scanner gives it "${def.category}"`);
+    if (typeof e.reason === 'string' && !`${def.name}\n${def.description}`.includes(e.reason)) {
+      problems.push(`${id}: the reason "${e.reason}" is not in the scanner's name or description of the check`);
     }
   }
-  for (const [id, n] of count) if (n > 1) problems.push(`${id}: ${n} rows`);
-  if (definitions) for (const id of Object.keys(definitions)) if (!count.has(id)) problems.push(`${id}: the scanner defines it and the table has no row`);
+  for (const [id, n] of count) if (n > 1) problems.push(`${id}: ${n} entries`);
+  if (definitions) for (const id of Object.keys(definitions)) if (!count.has(id)) problems.push(`${id}: the scanner defines it and the table has no entry`);
   return problems;
 }
 
-/** The row of one check under the category the scanner gave it, or null. */
-export function tableEntry(checkId, category, rows = ROWS) {
-  const row = rows.find((r) => r[0] === checkId && r[1] === (category ?? ''));
-  if (!row) return null;
-  const l = ruleLine(row[2]);
-  if (!l) return null;
-  return { line: l.line, counted: l.counted, lineText: ruleLineText(l.line), claim: row[3], note: row[4] ?? null };
+/** The entry of one check under the category the scanner gave it, with the side its claim gives; or null. */
+export function tableEntry(checkId, category, entries = ENTRIES, claims = CLAIMS) {
+  const e = entries.find((x) => x.id === checkId && x.category === (category ?? ''));
+  if (!e) return null;
+  const c = claimOf(e.claim, claims);
+  if (!c) return null;
+  return { claim: c.claim, claimText: c.text, side: c.side, claimLine: claimLine(c.claim, claims), reason: e.reason, note: e.note ?? null };
 }
 
-/** The categories whose checks sit on both sides, each with the line of every one of its checks. */
-export function categoriesWithBothKinds(rows = ROWS) {
+/** The table grouped by claim, in the order of the list: every check of a claim together. */
+export function entriesByClaim(entries = ENTRIES, claims = CLAIMS) {
+  return claims.map((c) => ({
+    claim: c.claim,
+    side: c.side,
+    text: c.text,
+    checks: entries.filter((e) => e.claim === c.claim).map((e) => ({ checkId: e.id, category: e.category, reason: e.reason, note: e.note ?? null })),
+  }));
+}
+
+/** The categories whose checks sit on both sides, each with the claim of every one of its checks. */
+export function categoriesWithBothKinds(entries = ENTRIES, claims = CLAIMS) {
   const by = new Map();
-  for (const [checkId, category, line, claim] of rows) {
-    if (!by.has(category)) by.set(category, []);
-    by.get(category).push({ checkId, line, counted: ruleLine(line)?.counted ?? true, claim });
+  for (const e of entries) {
+    if (!by.has(e.category)) by.set(e.category, []);
+    by.get(e.category).push({ checkId: e.id, claim: e.claim, side: sideOfClaim(e.claim, claims) ?? COUNTED, reason: e.reason });
   }
   return [...by.entries()]
-    .filter(([, checks]) => new Set(checks.map((c) => c.counted)).size > 1)
-    .map(([category, checks]) => ({ category, counted: checks.filter((c) => c.counted).length, notCounted: checks.filter((c) => !c.counted).length, checks }))
+    .filter(([, checks]) => new Set(checks.map((c) => c.side)).size > 1)
+    .map(([category, checks]) => ({
+      category,
+      counted: checks.filter((c) => c.side === COUNTED).length,
+      notCounted: checks.filter((c) => c.side !== COUNTED).length,
+      checks,
+    }))
     .sort((a, b) => (a.category.toLowerCase() < b.category.toLowerCase() ? -1 : 1));
 }

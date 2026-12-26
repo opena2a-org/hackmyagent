@@ -1,0 +1,215 @@
+{
+ "source": "DietrichGebert/ponytail",
+ "entries": [
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail",
+   "path": ".openclaw/skills/ponytail",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"3868c7aa7cc721b7391a6a136ce609bc1e08a2b29d393fe2e637297d8d45f379"}
+   ],
+   "entrySha256": "a1be91be5bdbd680f9cc632cb007de8116f4cb966d1f266b15c2d317c0815335",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-audit",
+   "path": ".openclaw/skills/ponytail-audit",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"3dc1c18ec325632db297f2c34d03e6f4b3fe5f50a8eaee727f02d223b1ee3d4b"}
+   ],
+   "entrySha256": "f5ade777709959bc977885fea59f54f0c99284bb2504b008501666e544ad26ae",
+   "split": "held-out"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-debt",
+   "path": ".openclaw/skills/ponytail-debt",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"d55354743bf344611907bbcda8da105abe4d3eec4696b80099eb9b6c02029c40"}
+   ],
+   "entrySha256": "cfe49883b4dd94e8913d6ffbe5c1fa58991b6deaa24da9e10a15f5c6feaf0294",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-gain",
+   "path": ".openclaw/skills/ponytail-gain",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"40efb084e29bfaaa85a0807ec3a88d5c85897a7bf751985496295e541dea937b"}
+   ],
+   "entrySha256": "98a288f171084021ef550a581566618a0485c18b05f6837d311de82b37bf6383",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-help",
+   "path": ".openclaw/skills/ponytail-help",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"b892f6e9dce9a998cd102332f0d45c33534e20da0f3565235d9ea3006b0f154c"}
+   ],
+   "entrySha256": "2e23c231cc1573c52d8ee31496e38fba1481d4089bb9aa74204f2146bb171b1e",
+   "split": "held-out"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-review",
+   "path": ".openclaw/skills/ponytail-review",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"1d59a9275a7f61fd70add982d9bec319312e08b1ddc0460bd80f3b3238caade2"}
+   ],
+   "entrySha256": "c7412a6ae46fbeaee7017457e374ef6db5595d2ae9ccdf11e1576a3a737226a8",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-task-to-pr",
+   "path": ".openclaw/skills/ponytail-task-to-pr",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"50fc0d4ef8dcea3deedb6eb12682a4d10eddba39751a5fb1236a165d67f9474e"}
+   ],
+   "entrySha256": "61ac691197998eac88729f2bc55d9a798c98b3e65f9e7ed92e4fb523f900f830",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail",
+   "path": "skills/ponytail",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "MIT",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509"}
+   ],
+   "entrySha256": "e98766e4ab5105a84927bfdad68feaa6f995565dce00369f983f9effe239ce3e",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-audit",
+   "path": "skills/ponytail-audit",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "none stated",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"2b3223a02c386d1263e1b08343cb8eb3a53e444cdafb1d79e26c8ec2a8fcad28"}
+   ],
+   "entrySha256": "3ee8ee48f037a013852b7919fbc043a7b03714f2f734f5b4f4017269ddb69357",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-debt",
+   "path": "skills/ponytail-debt",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "none stated",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"b5ec2762f6ba8c4af9ea7173aa6c9f91b88655a25e43f9de0264f6ce8722b25f"}
+   ],
+   "entrySha256": "eb967939068959cacb2fbe7842803b45b843c815b9143c21a25a05f6a2f9917d",
+   "split": "dev"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-gain",
+   "path": "skills/ponytail-gain",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "none stated",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"231034a896d6762e4b5c8468287083422c56b499119976ec9f76821f7d083090"}
+   ],
+   "entrySha256": "0039a9d4afdac21dab156373ff3a29c95e6e74b6e7ebf8620a944684edaef4b9",
+   "split": "held-out"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-help",
+   "path": "skills/ponytail-help",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "none stated",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"0cabd35229312c8b19dcf1228ac83d33d6ee0f912ff560e4eea29b3d8d79a7c3"}
+   ],
+   "entrySha256": "bf478fcc51bfd935522c378dae45f1dc79f4d34b056792fe0d6a404ead6f97ef",
+   "split": "held-out"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-review",
+   "path": "skills/ponytail-review",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "none stated",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"d8cd6b9566e0c92907a6fd9a503860a4e332548f4a2c078aba63ab213d5a89da"}
+   ],
+   "entrySha256": "40256c9ab13520edea842eab221869c20a6399a86fbde9cdd83118919abffe60",
+   "split": "held-out"
+  },
+  {
+   "source": "DietrichGebert/ponytail",
+   "name": "ponytail-task-to-pr",
+   "path": "skills/ponytail-task-to-pr",
+   "version": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "url": "https://codeload.github.com/DietrichGebert/ponytail/tar.gz/c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+   "license": "none stated",
+   "rankingCount": 219826,
+   "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+   "files": [
+    {"path":"SKILL.md","sha256":"3ded8e0e8ae80be3cb0558adaeed836d41f807e3ead0fdc7aaeb0f7caec8a844"}
+   ],
+   "entrySha256": "58490388c1a33cbf7577f99605a5389f4bf2b902ee41e4654b4217167650fd1a",
+   "split": "held-out"
+  }
+ ]
+}

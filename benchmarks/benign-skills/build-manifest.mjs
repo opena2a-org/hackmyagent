@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Writes benchmarks/benign-skills/manifest.json. Run once; the benchmark itself
+// Writes benchmarks/benign-skills/manifest.json (the head) and one file of
+// entries per source under benchmarks/benign-skills/manifest/. Run once; the benchmark itself
 // (run.mjs) only reads the manifest. The sources and the rule below were
 // written before anything was fetched, and are copied into the manifest's head.
 //
@@ -14,7 +15,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  sha256, entrySha256, splitOf, tarGzFiles, frontMatterFields, validateManifest, MANIFEST_VERSION,
+  sha256, entrySha256, splitOf, tarGzFiles, frontMatterFields, validateManifest, writeManifest, MANIFEST_VERSION,
   readTokenShapePatternSource, nameHasTokenShape,
 } from './lib.mjs';
 
@@ -256,7 +257,7 @@ function main() {
     entries,
   };
   validateManifest(manifest);
-  fs.writeFileSync(path.join(HERE, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  writeManifest(path.join(HERE, 'manifest.json'), manifest);
   console.log(JSON.stringify(manifest.counts, null, 1));
 }
 
