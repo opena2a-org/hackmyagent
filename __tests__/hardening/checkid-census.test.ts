@@ -183,6 +183,8 @@ const EXPRESSION_SITES: Record<string, string> = {
   'registry/submissions.ts :: ctrl.id': 'control-catalog',
   'registry/submissions.ts :: f.checkId': 'pass-through',
   'semantic/integration/finding-adapter.ts :: finding.id': 'semantic-finding-ids',
+  'telemetry/finding-verdicts.ts :: e.checkId': 'pass-through',
+  'telemetry/finding-verdicts.ts :: finding.checkId': 'pass-through',
   'ui/unresolved-categories.ts :: s.checkId': 'pass-through',
   "ui/verdict-band.ts :: f.checkId || '_unknown_'": 'pass-through',
   'ui/verdict-band.ts :: row.checkId': 'pass-through',

@@ -109,6 +109,7 @@ export const COMMAND_CLASSIFICATION: Record<string, 'renders-paths' | string> = 
   'red-team': 'renders-paths',
   eval: 'renders benchmark identifiers and scores, not filesystem paths',
   explain: 'renders a check ID and static prose',
+  verdict: 'renders a check ID, a severity word and a verdict word; no path from the report, the scanned tree or the tool\'s own files reaches its output',
   'check-metadata': 'renders the tool\'s own catalogue',
   trust: 'renders registry data for a package name',
   telemetry: 'renders the local telemetry state',

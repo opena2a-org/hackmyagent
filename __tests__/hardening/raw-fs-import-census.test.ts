@@ -57,6 +57,7 @@ const ALLOWLIST: Record<string, string> = {
   'telemetry/contribute.ts': 'HMA\'s own queue files under the home directory',
   'telemetry/opt-in.ts': 'HMA\'s own opt-in record under the home directory',
   'telemetry/pending-scans.ts': 'HMA\'s own pending-scan queue file under the home directory; reads and writes that file only, never a target path',
+  'telemetry/finding-verdicts.ts': 'HMA\'s own verdict file under the home directory, and one read behind a regular-file check: the file a finding of the user\'s report names, read whole for its SHA-256 by `verdict`, which runs no scan and reports nothing',
   'store/project-store.ts': 'HMA\'s own project store under the home directory',
   'store/archive-store.ts': 'HMA\'s own backup store (#376): reads HackMyAgent\'s own state outside the scanned tree, and no scanned content passes through it',
   'hardening/nemoclaw-scanner.ts': 'not constructed anywhere in src/ (0 `new NemoClawScanner` sites); off the scan path',
