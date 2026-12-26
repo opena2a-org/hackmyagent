@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { sha256, entrySha256, splitOf, tarGzFiles, frontMatterFields, validateManifest, MANIFEST_VERSION } from './lib.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const CACHE = path.join(HERE, '.cache');
+const CACHE = path.join(HERE, '..', '..', '.cache', 'benign-skills');
 const TARBALLS = path.join(CACHE, 'tarballs');
 
 // ---- The rule, written before the fetch -----------------------------------
