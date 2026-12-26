@@ -6,6 +6,8 @@
  *   - Scan event summary structure (no PII, no file paths)
  *   - Contributor token is stable across calls
  *   - Flush submits to correct endpoint
+ *   - A shared scan is sent in the run that queued it, and a flush leaves
+ *     events of other tools and for other registries in the queue
  *   - Delayed consent tip after 3rd scan
  */
 
@@ -72,6 +74,9 @@ import {
   _resetBackend,
 } from '../../src/telemetry/opt-in';
 import type { SecurityFinding } from '../../src/hardening';
+import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
+import { bodies, queuedEvents, runCli, startCaptureRegistry, type CaptureRegistry } from '../helpers/outbound-capture';
+import { tempDir } from '../helpers/temp-dir';
 
 function createTempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'contribute-test-'));
@@ -113,9 +118,8 @@ function mtimeOrNull(p: string): number | null {
 // because vitest.setup.ts is loaded by all 373 test files in the suite and two
 // sibling branches are editing test files right now.
 //
-// src/telemetry/contribute.ts honours OPENA2A_HOME for all three of the files
-// it owns — contribute-health.json, contribute-retry.json, contribute-ping.json
-// — and reads the variable lazily inside each path helper, so setting it in a
+// src/telemetry/contribute.ts honours OPENA2A_HOME for both of the files
+// it owns — contribute-health.json and contribute-retry.json — and reads the variable lazily inside each path helper, so setting it in a
 // hook (rather than before the import) is enough.
 //
 // `@opena2a/contribute` does not honour OPENA2A_HOME: its queue and
@@ -562,7 +566,7 @@ describe('flushQueue', () => {
       tool: 'hackmyagent',
       toolVersion: '0.11.0',
       timestamp: new Date().toISOString(),
-    });
+    }, UNROUTABLE_REGISTRY_URL);
 
     // Deliberately unroutable: port 9 (discard) on loopback. If the seam ever
     // regresses and something here does open a socket, this test hangs or
@@ -582,7 +586,7 @@ describe('flushQueue', () => {
       tool: 'hackmyagent',
       toolVersion: '0.11.0',
       timestamp: new Date().toISOString(),
-    });
+    }, UNROUTABLE_REGISTRY_URL);
 
     const ok = await flushQueue(UNROUTABLE_REGISTRY_URL);
     expect(ok).toBe(false);
@@ -619,6 +623,171 @@ describe('flushQueue', () => {
     );
     expect(after).toEqual(before);
   });
+});
+
+// ---------------------------------------------------------------
+// queueAndMaybeFlush: the run that queues an event sends it
+// ---------------------------------------------------------------
+
+describe('queueAndMaybeFlush', () => {
+  const OTHER_REGISTRY_URL = 'http://127.0.0.1:10';
+  const queuePath = path.join(scratch.home, '.opena2a', 'contribute-queue.json');
+  let home: string;
+  let healthy: boolean;
+  let healthProbe: ReturnType<typeof vi.fn>;
+  let post: ReturnType<typeof vi.fn>;
+
+  const scan = (name: string, tool = 'hackmyagent'): ContributionEvent => ({
+    type: 'scan_result', tool, toolVersion: '1.0.0', timestamp: '2026-01-02T03:04:05.000Z', package: { name },
+  });
+  const sentNames = (): string[][] =>
+    post.mock.calls.map(([, init]) => JSON.parse(init.body).events.map((e: ContributionEvent) => e.package?.name));
+  const queuedNames = (): Array<string | undefined> => getQueuedEvents().map(e => e.package?.name);
+  const retryPath = (): string => path.join(home, 'contribute-retry.json');
+  const writeRetry = (lastAttemptAgoMs: number, nextRetryInMs: number): void => {
+    fs.writeFileSync(retryPath(), JSON.stringify({
+      lastAttemptAt: new Date(Date.now() - lastAttemptAgoMs).toISOString(),
+      nextRetryAt: new Date(Date.now() + nextRetryInMs).toISOString(),
+      retryCount: 1,
+    }));
+  };
+
+  beforeEach(() => {
+    sharedClearQueue();
+    home = tempDir('contribute-flush-');
+    vi.stubEnv('OPENA2A_HOME', home);
+    healthy = true;
+    healthProbe = vi.fn(async () => healthy);
+    _setRegistryHealthProbe(healthProbe as never);
+    post = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
+    vi.stubGlobal('fetch', post);
+  });
+
+  afterEach(() => {
+    _resetRegistryHealthProbe();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    sharedClearQueue();
+  });
+
+  it('sends the one event it queued, to the registry of the run, and nothing else', async () => {
+    await queueAndMaybeFlush(scan('own'), `${UNROUTABLE_REGISTRY_URL}/`);
+
+    expect(post).toHaveBeenCalledTimes(1);
+    const [url, init] = post.mock.calls[0];
+    expect(url).toBe(`${UNROUTABLE_REGISTRY_URL}/api/v1/contribute`);
+    // Exactly the event: the registry recorded in the queue is not sent.
+    expect(JSON.parse(init.body).events).toEqual([scan('own')]);
+    expect(getQueuedEvents()).toEqual([]);
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+
+  it('leaves an event queued for another registry in the queue, and sends it to its own registry later', async () => {
+    queueEvent(scan('elsewhere'), OTHER_REGISTRY_URL);
+    await queueAndMaybeFlush(scan('own'), UNROUTABLE_REGISTRY_URL);
+    expect(sentNames()).toEqual([['own']]);
+    expect(queuedNames()).toEqual(['elsewhere']);
+
+    await flushQueue(OTHER_REGISTRY_URL);
+    expect(post.mock.calls[1][0]).toBe(`${OTHER_REGISTRY_URL}/api/v1/contribute`);
+    expect(sentNames()[1]).toEqual(['elsewhere']);
+    expect(queuedNames()).toEqual([]);
+  });
+
+  it("leaves other tools' events in the queue as they were, with or without a recorded registry", async () => {
+    const others = [scan('no-registry', 'other-tool'), { ...scan('same-registry', 'other-tool'), registry: UNROUTABLE_REGISTRY_URL }];
+    fs.writeFileSync(queuePath, JSON.stringify({ events: others }));
+
+    await queueAndMaybeFlush(scan('own'), UNROUTABLE_REGISTRY_URL);
+    expect(sentNames()).toEqual([['own']]);
+    expect(getQueuedEvents()).toEqual(others);
+  });
+
+  it('keeps an event queued while the batch was being sent', async () => {
+    post.mockImplementationOnce(async () => {
+      queueEvent(scan('own'), UNROUTABLE_REGISTRY_URL);
+      queueEvent(scan('later'), UNROUTABLE_REGISTRY_URL);
+      return { ok: true, json: async () => ({}) };
+    });
+    await queueAndMaybeFlush(scan('own'), UNROUTABLE_REGISTRY_URL);
+    expect(sentNames()).toEqual([['own']]);
+    expect(queuedNames()).toEqual(['own', 'later']);
+  });
+
+  it('after a failure, queues without a request until the retry is due, then sends what is queued', async () => {
+    healthy = false;
+    await queueAndMaybeFlush(scan('first'), UNROUTABLE_REGISTRY_URL);
+    expect(healthProbe).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(retryPath())).toBe(true);
+
+    healthy = true;
+    // More than ten events: the number queued does not end the backoff.
+    for (let i = 0; i < 11; i++) await queueAndMaybeFlush(scan(`waiting-${i}`), UNROUTABLE_REGISTRY_URL);
+    expect(healthProbe).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+
+    writeRetry(6 * 60_000, -60_000);
+    await queueAndMaybeFlush(scan('due'), UNROUTABLE_REGISTRY_URL);
+    expect(sentNames()).toEqual([['first', ...Array.from({ length: 11 }, (_, i) => `waiting-${i}`), 'due']]);
+    expect(queuedNames()).toEqual([]);
+    expect(fs.existsSync(retryPath())).toBe(false);
+  });
+
+  it('after seven days without an attempt, drops its own old events for that registry only, and sends the new one', async () => {
+    queueEvent(scan('stale'), UNROUTABLE_REGISTRY_URL);
+    queueEvent(scan('elsewhere'), OTHER_REGISTRY_URL);
+    queueEvent(scan('other', 'other-tool'), UNROUTABLE_REGISTRY_URL);
+    writeRetry(8 * 24 * 60 * 60_000, -7 * 24 * 60 * 60_000);
+
+    await queueAndMaybeFlush(scan('own'), UNROUTABLE_REGISTRY_URL);
+    expect(sentNames()).toEqual([['own']]);
+    expect(queuedNames()).toEqual(['elsewhere', 'other']);
+  });
+});
+
+// ---------------------------------------------------------------
+// One `secure` run against a stub registry
+// ---------------------------------------------------------------
+
+describe('a sharing `secure` run', () => {
+  let dir: string;
+  let target: string;
+  let registry: CaptureRegistry;
+
+  // The health probe speaks https, which the stub registry does not, so the
+  // run starts with a verdict from a moment ago.
+  const healthyRegistry = ({ opena2aHome }: { opena2aHome: string }): void => {
+    fs.writeFileSync(path.join(opena2aHome, 'contribute-health.json'), JSON.stringify({ checkedAt: new Date().toISOString(), healthy: true }));
+  };
+
+  beforeAll(async () => {
+    assertDistFreshIfPresent();
+    dir = tempDir('contribute-secure-');
+    target = path.join(dir, 'target');
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, 'package.json'), '{"name":"shared-scan","version":"1.2.3"}\n');
+    fs.writeFileSync(path.join(target, 'index.js'), 'console.log("hello");\n');
+    registry = await startCaptureRegistry(dir);
+  }, 30_000);
+
+  afterAll(() => registry?.stop());
+
+  it('makes exactly one POST to /api/v1/contribute, with one scan_result event and no scan_ping', () => {
+    const run = runCli(['secure', target, '--contribute'], { runDir: path.join(dir, 'shared'), registry, before: healthyRegistry });
+    const sent = bodies(run, 'POST /api/v1/contribute');
+    expect(sent, run.stderr).toHaveLength(1);
+    expect(sent[0].events.map((e: ContributionEvent) => e.type)).toEqual(['scan_result']);
+    expect(sent[0].events[0].package).toEqual({ name: 'shared-scan', version: '1.2.3', ecosystem: 'npm' });
+    expect(queuedEvents(run)).toEqual([]);
+    expect(fs.existsSync(path.join(run.opena2aHome, 'contribute-ping.json'))).toBe(false);
+  }, 240_000);
+
+  it('makes none without --contribute or a stored choice', () => {
+    const run = runCli(['secure', target], { runDir: path.join(dir, 'not-shared'), registry, before: healthyRegistry });
+    expect(run.stdout).toContain('shared-scan');
+    expect(bodies(run, 'POST /api/v1/contribute')).toEqual([]);
+    expect(fs.existsSync(path.join(run.home, '.opena2a', 'contribute-queue.json'))).toBe(false);
+  }, 240_000);
 });
 
 // ---------------------------------------------------------------

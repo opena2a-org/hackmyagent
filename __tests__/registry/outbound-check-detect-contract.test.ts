@@ -41,6 +41,7 @@ import {
   printedAt,
   rawBodies,
   runCli,
+  queuedEvents,
   seedContributionQueue,
   SEED_EVENT,
   startCaptureRegistry,
@@ -149,10 +150,13 @@ beforeAll(async () => {
     runDir: path.join(scratch, 'detect'), registry, before: seedContributionQueue,
   });
   detectPrinted = JSON.parse(detectRun.stdout);
-  const queued = JSON.parse(fs.readFileSync(path.join(detectRun.home, '.opena2a', 'contribute-queue.json'), 'utf8')).events as Array<Record<string, any>>;
+  const queued = queuedEvents(detectRun);
   expect(queued.slice(0, 9)).toEqual(Array.from({ length: 9 }, () => SEED_EVENT));
   expect(queued.length).toBe(10);
-  detectEvent = queued[9];
+  // The queue records the registry an event is meant for; the event is the rest.
+  const { registry: destination, ...event } = queued[9];
+  expect(destination).toBe('https://api.oa2a.org');
+  detectEvent = event;
 }, 600_000);
 
 afterAll(() => registry?.stop());

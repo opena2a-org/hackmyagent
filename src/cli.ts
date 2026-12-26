@@ -5463,8 +5463,9 @@ function printBenchmarkReport(result: BenchmarkResult, verbose: boolean, targetD
  * If contributing, queues the event `buildEvent` returns (a builder in
  * src/registry/submissions.ts, over the run's own result) to
  * ~/.opena2a/contribute-queue.json (compatible with @opena2a/contribute
- * format) and flushes when threshold reached. A builder that returns null
- * (no package name, no result to describe) contributes nothing.
+ * format) and sends it in the same run, or in a later one while a failed send
+ * is backing off. A builder that returns null (no package name, no result to
+ * describe) contributes nothing.
  *
  * Also records the scan and shows a delayed consent tip after the 3rd scan
  * if the user hasn't opted in or dismissed.
@@ -5509,10 +5510,10 @@ async function handleContribution(
 
     if (!shouldContribute) return;
 
-    // Build and queue contribution event (non-blocking, flushes at threshold)
+    // Build the event, queue it and send it in this run.
     const event = buildEvent();
     if (!event) return;
-    await queueAndMaybeFlush(event, registryUrl, format === 'text');
+    await queueAndMaybeFlush(event, registryUrl);
     // Silent-post-consent rule (scan-result telemetry policy §5):
     // once the user has opted in (--contribute or persisted choice),
     // contribution is invisible. No per-scan banner, no "queued for

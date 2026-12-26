@@ -1,25 +1,27 @@
 /**
  * Community Contribution Module
  *
- * Delegates queue, flush, and contributor token operations to
- * @opena2a/contribute. Retains HMA-specific logic for building
- * scan events from SecurityFinding arrays (ecosystem detection,
- * finding-to-summary conversion).
+ * Builds scan events from SecurityFinding arrays (ecosystem detection,
+ * finding-to-summary conversion), queues them, and sends them in the run
+ * that queued them. The queue file, the contributor token and the request
+ * come from @opena2a/contribute.
  *
- * Queue file: ~/.opena2a/contribute-queue.json
- * Endpoint:   POST api.oa2a.org/api/v1/contribute
+ * Queue file: ~/.opena2a/contribute-queue.json, shared by every tool on the
+ *             machine. A send takes, and removes, only the events of the tool
+ *             that sends, recorded for the registry it sends to.
+ * Endpoint:   POST <registry>/api/v1/contribute (default api.oa2a.org)
  *
- * PRIVACY: Only summary statistics are sent (totalChecks, passed,
- * severity counts, score, verdict). No file paths, no source code,
- * no raw finding descriptions, no PII.
+ * What a batch holds: the contributor token (a hash made on this device), the
+ * time it was submitted, and for each scan the tool and its version, the time
+ * of the scan, the package's name, version and ecosystem, and the scan
+ * summary `buildScanEvent` returns. It holds no file path, no source code and
+ * no finding description.
  */
 
 import {
   getContributorToken as sharedGetContributorToken,
   queueEvent as sharedQueueEvent,
-  shouldFlush as sharedShouldFlush,
-  buildBatch as sharedBuildBatch,
-  clearQueue as sharedClearQueue,
+  getQueuedEvents as sharedGetQueuedEvents,
   submitBatch,
 } from '@opena2a/contribute';
 import type {
@@ -27,7 +29,8 @@ import type {
   ContributionBatch,
 } from '@opena2a/contribute';
 import type { SettledOutcome } from '../hardening/settled-outcome';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { homedir } from 'os';
 import { join } from 'path';
 import { VERSION } from '../index';
 import type { SecurityFinding } from '../hardening';
@@ -45,11 +48,70 @@ export type { ContributionEvent, ContributionBatch };
 export const getContributorToken = sharedGetContributorToken;
 
 // ---------------------------------------------------------------------------
-// Queue operations (delegated to @opena2a/contribute)
+// Queue operations
 // ---------------------------------------------------------------------------
+//
+// Every tool on the machine queues into one file, and tools can point at
+// different registries, so each event is stored with the registry it is meant
+// for, in the `registry` field newer versions of @opena2a/contribute use. The
+// field is removed before an event is sent. An event stored without one has no
+// known destination: it is neither sent nor removed here.
 
-export function queueEvent(event: ContributionEvent): void {
-  sharedQueueEvent(event);
+const TOOL = 'hackmyagent';
+const DEFAULT_REGISTRY_URL = 'https://api.oa2a.org';
+
+/** The file @opena2a/contribute keeps the queue in. It is bound to the home directory, not to OPENA2A_HOME. */
+const QUEUE_PATH = join(homedir(), '.opena2a', 'contribute-queue.json');
+
+interface QueuedEvent extends ContributionEvent {
+  registry?: string;
+}
+
+/** The form a registry URL is stored and compared in. */
+function normalizeRegistryUrl(registryUrl?: string): string {
+  return (registryUrl || DEFAULT_REGISTRY_URL).replace(/\/+$/, '');
+}
+
+/** Queue an event for `registryUrl` (the default registry when omitted). */
+export function queueEvent(event: ContributionEvent, registryUrl?: string): void {
+  const queued: QueuedEvent = { ...event, registry: normalizeRegistryUrl(registryUrl) };
+  sharedQueueEvent(queued);
+}
+
+/** The stored events of `tool` recorded for `registry`. */
+function queuedFor(registry: string, tool: string): QueuedEvent[] {
+  const events: QueuedEvent[] = sharedGetQueuedEvents();
+  return events.filter(e => e?.registry === registry && e.tool === tool);
+}
+
+/** The batch that sends `queued`, each event without its `registry` field. */
+function buildBatch(queued: QueuedEvent[]): ContributionBatch {
+  return {
+    contributorToken: getContributorToken(),
+    events: queued.map(({ registry: _registry, ...event }) => event),
+    submittedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Remove `entries` from the queue file. The file is read again first, so an
+ * event queued since `entries` was read stays, as does every event not listed.
+ */
+function removeFromQueue(entries: QueuedEvent[]): void {
+  if (entries.length === 0) return;
+  const pending = new Map<string, number>();
+  for (const entry of entries) {
+    const key = JSON.stringify(entry);
+    pending.set(key, (pending.get(key) ?? 0) + 1);
+  }
+  const events = sharedGetQueuedEvents().filter(entry => {
+    const key = JSON.stringify(entry);
+    const left = pending.get(key) ?? 0;
+    if (left === 0) return true;
+    pending.set(key, left - 1);
+    return false;
+  });
+  writeFileSync(QUEUE_PATH, JSON.stringify({ events }), { mode: 0o600 });
 }
 
 // ---------------------------------------------------------------------------
@@ -119,8 +181,11 @@ export function eventPackage(packageName: string, directory: string): { name: st
 /**
  * Build a ContributionEvent from HMA scan findings.
  *
- * Converts the detailed finding list into an anonymized summary:
- * only counts and severity distribution, no file paths or descriptions.
+ * Reduces the finding list to a summary: the number of checks and of passed
+ * checks, the failed count per severity, the score, the verdict and the scan's
+ * duration. With a settled record it adds the exit code, the score before the
+ * clamp and whether the clamp applied, and for each suppressed or out-of-scope
+ * check its id, name, category, severity, count and what suppressed it.
  *
  * #464/#519 — with a settled record, every figure is READ from it: `score`
  * is the displayed 0-100 (never a passed/total ratio — that ratio reported
@@ -142,7 +207,7 @@ export function buildScanEvent(
 ): ContributionEvent {
   const base = {
     type: 'scan_result' as const,
-    tool: 'hackmyagent',
+    tool: TOOL,
     toolVersion: VERSION,
     timestamp,
     package: eventPackage(packageName, directory),
@@ -198,20 +263,14 @@ export function buildScanEvent(
 }
 
 // ---------------------------------------------------------------------------
-// Registry health cache + smart ping
+// Registry health cache
 // ---------------------------------------------------------------------------
 //
 // Pre-flight health check: GET /health (3s timeout) before any flush attempt.
 // Cached for HEALTH_CACHE_TTL_MS to avoid hitting /health on every scan.
 // Result stored in ~/.opena2a/contribute-health.json.
-//
-// scan_ping heartbeat: sent once per PING_INTERVAL_MS via /api/v1/contribute.
-// Tells the registry "this tool is installed and running" — used for adoption
-// analytics. Completely separate from scan_result contribution events.
-// Last ping time stored in ~/.opena2a/contribute-ping.json.
 
 const HEALTH_CACHE_TTL_MS = 5 * 60 * 1000;   // 5 minutes
-const PING_INTERVAL_MS   = 6 * 60 * 60 * 1000; // 6 hours
 
 interface HealthCache {
   checkedAt: string;
@@ -219,22 +278,11 @@ interface HealthCache {
   status?: string;
 }
 
-interface PingState {
-  lastPingAt: string;
-}
-
 function getHealthCachePath(): string {
   const os = require('os');
   const path = require('path');
   const home = process.env.OPENA2A_HOME || path.join(os.homedir(), '.opena2a');
   return path.join(home, 'contribute-health.json');
-}
-
-function getPingStatePath(): string {
-  const os = require('os');
-  const path = require('path');
-  const home = process.env.OPENA2A_HOME || path.join(os.homedir(), '.opena2a');
-  return path.join(home, 'contribute-ping.json');
 }
 
 function readHealthCache(): HealthCache | null {
@@ -344,49 +392,6 @@ export function _resetRegistryHealthProbe(): void {
   registryHealthProbe = checkRegistryHealth;
 }
 
-/**
- * Send a scan_ping heartbeat event if more than PING_INTERVAL_MS has elapsed.
- * Tells the registry this tool is installed and active — used for adoption stats.
- * Non-blocking, best-effort. Never throws.
- */
-async function maybeSendPing(registryUrl: string): Promise<void> {
-  try {
-    const { readFileSync, writeFileSync, mkdirSync, existsSync } = require('fs');
-    const path = require('path');
-    const p = getPingStatePath();
-
-    // Check whether ping is due
-    if (existsSync(p)) {
-      const state: PingState = JSON.parse(readFileSync(p, 'utf-8'));
-      if (Date.now() - new Date(state.lastPingAt).getTime() < PING_INTERVAL_MS) return;
-    }
-
-    // Build ping event (no scan data — just tool presence signal)
-    const pingEvent: ContributionEvent = {
-      type: 'scan_ping' as ContributionEvent['type'],
-      tool: 'hackmyagent',
-      toolVersion: VERSION,
-      timestamp: new Date().toISOString(),
-      package: { name: '_ping', ecosystem: 'npm' as const },
-      scanSummary: { totalChecks: 0, passed: 0, critical: 0, high: 0, medium: 0, low: 0, score: 0, verdict: 'pass', durationMs: 0 },
-    };
-
-    sharedQueueEvent(pingEvent);
-    // Flush just the ping (force flush regardless of threshold)
-    const batch = sharedBuildBatch();
-    if (batch) {
-      const ok = await submitBatch(batch, registryUrl, false);
-      if (ok) {
-        sharedClearQueue();
-        // Record ping time
-        mkdirSync(path.dirname(p), { recursive: true });
-        const state: PingState = { lastPingAt: new Date().toISOString() };
-        writeFileSync(p, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
-      }
-    }
-  } catch { /* Non-fatal */ }
-}
-
 // ---------------------------------------------------------------------------
 // Retry state — opportunistic backoff for failed submissions
 // ---------------------------------------------------------------------------
@@ -396,7 +401,10 @@ async function maybeSendPing(registryUrl: string): Promise<void> {
 //   attempt 2 fail → retry after  1 hour
 //   attempt 3 fail → retry after  8 hours
 //   attempt 4+ fail → retry after 24 hours (once daily)
-//   after 7 days of continuous failure → drop queue (data is stale)
+//   last attempt more than 7 days ago → drop the events it left (stale)
+//
+// Until the retry is due, a scan is queued and nothing is sent. The first run
+// after that sends every event still queued for its registry.
 //
 // Stored in ~/.opena2a/contribute-retry.json alongside the queue.
 // Completely silent — failure to retry never surfaces to the user.
@@ -407,7 +415,7 @@ const RETRY_INTERVALS_MS = [
   8 * 60 * 60 * 1000,   // 8 hours
   24 * 60 * 60 * 1000,  // 24 hours (daily cap)
 ];
-const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000; // 7 days → drop queue
+const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000; // 7 days → drop the queued events
 
 interface RetryState {
   lastAttemptAt: string;
@@ -451,18 +459,14 @@ function clearRetryState(): void {
   } catch { /* Non-fatal */ }
 }
 
-/** Returns true if enough time has passed to attempt a retry. */
-function shouldRetryNow(state: RetryState): boolean {
-  const now = Date.now();
+/** True when the last attempt is so old that the events it left are no longer useful. */
+function isStale(state: RetryState): boolean {
+  return Date.now() - new Date(state.lastAttemptAt).getTime() > STALE_AFTER_MS;
+}
 
-  // Drop stale queue — 7 days of failure means data is no longer useful
-  if (now - new Date(state.lastAttemptAt).getTime() > STALE_AFTER_MS) {
-    sharedClearQueue();
-    clearRetryState();
-    return false;
-  }
-
-  return now >= new Date(state.nextRetryAt).getTime();
+/** True while a failed submission is waiting for its next retry time. */
+function isBackingOff(state: RetryState): boolean {
+  return Date.now() < new Date(state.nextRetryAt).getTime();
 }
 
 function recordFailure(previousState: RetryState | null): void {
@@ -478,58 +482,59 @@ function recordFailure(previousState: RetryState | null): void {
 }
 
 // ---------------------------------------------------------------------------
-// Submit: queue + flush (delegated to @opena2a/contribute)
+// Submit: queue + flush
 // ---------------------------------------------------------------------------
 
-const DEFAULT_REGISTRY_URL = 'https://api.oa2a.org';
-
 /**
- * Queue a scan result and flush if threshold reached or retry interval elapsed.
- * Sends a ping heartbeat if 6+ hours have elapsed since last ping.
- * Non-blocking, best-effort. Never throws.
+ * Queue a scan result for `registryUrl` and send it in the same run, with any
+ * event an earlier failed send left for that registry. While a failed send is
+ * backing off, the event is queued only.
+ * Callers check consent first: nothing here asks for it. The CLI's caller
+ * ignores an error from here.
  */
 export async function queueAndMaybeFlush(
   event: ContributionEvent,
   registryUrl?: string,
   verbose?: boolean,
 ): Promise<void> {
-  const url = registryUrl || DEFAULT_REGISTRY_URL;
-  sharedQueueEvent(event);
+  const registry = normalizeRegistryUrl(registryUrl);
+  let retryState = readRetryState();
 
-  // Send ping heartbeat if due (non-blocking, uses its own queue+flush)
-  // Only attempt if registry appears healthy (uses cached result)
-  maybeSendPing(url).catch(() => { /* Non-fatal */ });
-
-  const retryState = readRetryState();
-  const hasPendingRetry = retryState !== null;
-
-  // Flush if: threshold reached, OR a scheduled retry is due
-  const shouldFlush = sharedShouldFlush() || (hasPendingRetry && shouldRetryNow(retryState!));
-  if (shouldFlush) {
-    await flushQueue(url, verbose);
+  // Before this run's event is queued, so that it is not dropped with them.
+  if (retryState && isStale(retryState)) {
+    removeFromQueue(queuedFor(registry, event.tool));
+    clearRetryState();
+    retryState = null;
   }
+
+  queueEvent(event, registry);
+
+  if (retryState && isBackingOff(retryState)) return;
+  await flushQueue(registry, verbose, event.tool);
 }
 
 /**
- * Flush queued events to the OpenA2A Registry.
+ * Send the events `tool` queued for `registryUrl` to that registry. Events of
+ * another tool, or recorded for another registry, are neither sent nor removed.
  *
  * Pre-flight: checks GET /health before attempting submission.
  * If registry is unhealthy/unreachable: records failure immediately
  * (no wasted network attempt, backoff still advances).
  *
- * On success: clears queue and retry state.
+ * On success: removes the events that were sent, and the retry state.
  * On failure: records retry state with backoff interval.
- * Returns true if submission succeeded (or queue was empty).
+ * Returns true if submission succeeded (or there was nothing to send).
  */
 export async function flushQueue(
   registryUrl?: string,
   verbose?: boolean,
+  tool: string = TOOL,
 ): Promise<boolean> {
-  const url = registryUrl || DEFAULT_REGISTRY_URL;
+  const url = normalizeRegistryUrl(registryUrl);
 
-  const batch = sharedBuildBatch();
-  if (!batch) {
-    clearRetryState(); // Queue empty — no need to retry
+  const queued = queuedFor(url, tool);
+  if (queued.length === 0) {
+    clearRetryState(); // Nothing to send — no need to retry
     return true;
   }
 
@@ -543,10 +548,10 @@ export async function flushQueue(
   }
 
   const priorState = readRetryState();
-  const success = await submitBatch(batch, url, verbose);
+  const success = await submitBatch(buildBatch(queued), url, verbose);
 
   if (success) {
-    sharedClearQueue();
+    removeFromQueue(queued);
     clearRetryState();
   } else {
     // Record failure silently — next scan will check the retry schedule
@@ -574,8 +579,8 @@ export async function submitContribution(
   payload: ContributionEvent,
   registryUrl?: string,
 ): Promise<{ success: boolean; scanId?: string; error?: string }> {
-  sharedQueueEvent(payload);
-  const ok = await flushQueue(registryUrl);
+  queueEvent(payload, registryUrl);
+  const ok = await flushQueue(registryUrl, false, payload.tool);
   return { success: ok };
 }
 
