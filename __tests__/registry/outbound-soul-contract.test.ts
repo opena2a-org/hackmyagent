@@ -203,9 +203,10 @@ describe('what scan-soul sends, against what the unchanged source sent', () => {
  * `verdict: 'pass'`. The governance file here is under the specification's
  * section 2.3 floor (500 characters, 3 headings), so the soul sub-report's
  * score is 0 where the recording holds the measured 3; its rawScore stays 3.
+ * The contribution event named the project, and now has no `package`.
  */
 const PUBLISH_FIELDS = ['score', 'findings', 'verdict', 'contentHash', 'subReports.soul.score'] as const;
-const EVENT_FIELDS = ['scanSummary.critical', 'scanSummary.medium', 'scanSummary.verdict'] as const;
+const EVENT_FIELDS = ['package', 'scanSummary.critical', 'scanSummary.medium', 'scanSummary.verdict'] as const;
 const CHANGED: Record<string, readonly string[]> = {
   'json: publish': PUBLISH_FIELDS,
   'json: contribution event': EVENT_FIELDS,

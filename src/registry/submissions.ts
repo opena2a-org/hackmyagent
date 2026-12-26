@@ -29,7 +29,7 @@ import type { MeasuredFinding } from '../ui/verdict-band';
 import { CONTROL_DEFS, type SoulScanResult } from '../soul';
 import type { AttackReport } from '../attack';
 import type { DetectResult } from '../scanner/detect';
-import { buildScanEvent, eventPackage, type ContributionEvent } from '../telemetry/contribute';
+import { buildLocalScanEvent, type ContributionEvent } from '../telemetry/contribute';
 import type { PendingScan } from '../telemetry/pending-scans';
 import type { WireNarrativePublishOptions } from '../narrative/wire-publish';
 import { isLocalGitRemote, scanNameWithoutUserinfo, withoutUrlQueryAndFragment, withoutUrlUserinfo } from '../check/url-userinfo';
@@ -265,22 +265,19 @@ export function ciScanSubmission(
 /**
  * The contribution event of a `secure` run: its settled figures, its
  * completed check count when the run kept one, stamped with the scan's time.
- * Null when no package name can be read for `targetDir`.
+ * `secure` scans a local tree, so the event names no package.
  */
 export function secureContributionEvent(
-  targetDir: string,
   result: ScanResult,
   settled: SettledOutcome,
   durationMs: number,
-): ContributionEvent | null {
-  const packageName = resolvePackageName(targetDir);
-  if (!packageName) return null;
+): ContributionEvent {
   // Completed check executions from the run's coverage record; omitted when
   // the run kept none (the event then omits `totalChecks`, #519).
   const completedChecks = result.coverage?.executions
     ? result.coverage.executions.filter((e) => e.completed).length
     : undefined;
-  return buildScanEvent(packageName, targetDir, result.findings, durationMs, settled, completedChecks, iso(result.timestamp));
+  return buildLocalScanEvent(result.findings, durationMs, settled, completedChecks, iso(result.timestamp));
 }
 
 // ---------------------------------------------------------------------------
@@ -339,16 +336,16 @@ export function soulPublishSubmission(dir: string, result: SoulScanResult, scanS
   };
 }
 
-/** The contribution event of a `scan-soul` run, stamped with the scan's time. */
+/**
+ * The contribution event of a `scan-soul` run, stamped with the scan's time.
+ * `scan-soul` scans a local tree, so the event names no package.
+ */
 export function soulContributionEvent(
-  targetDir: string,
   result: SoulScanResult,
   durationMs: number,
   scanStartedAt: Date,
-): ContributionEvent | null {
-  const packageName = resolvePackageName(targetDir);
-  if (!packageName) return null;
-  return buildScanEvent(packageName, targetDir, soulControlFindings(result), durationMs, undefined, undefined, iso(scanStartedAt));
+): ContributionEvent {
+  return buildLocalScanEvent(soulControlFindings(result), durationMs, undefined, undefined, iso(scanStartedAt));
 }
 
 // ---------------------------------------------------------------------------
@@ -359,18 +356,15 @@ export function soulContributionEvent(
  * The contribution event of a `detect` run: its findings counted by their
  * severity, the verdict those severities make (critical fails, high warns),
  * the governance score it printed, its scan time and how long the scan took.
- * It carries no `totalChecks`: `detect` counts findings, not checks. Null
- * when the run reported no single-project result (a workspace listing, an
- * unreadable target) or no package name can be read for `targetDir`.
+ * It carries no `totalChecks`: `detect` counts findings, not checks. It
+ * names no package: `detect` scans a local tree. Null when the run reported
+ * no single-project result (a workspace listing, an unreadable target).
  */
 export function detectContributionEvent(
-  targetDir: string,
   result: DetectResult | undefined,
   durationMs: number,
 ): ContributionEvent | null {
   if (!result) return null;
-  const packageName = resolvePackageName(targetDir);
-  if (!packageName) return null;
   const count = (severity: string) => result.findings.filter((f) => f.severity === severity).length;
   const critical = count('critical');
   const high = count('high');
@@ -379,7 +373,6 @@ export function detectContributionEvent(
     tool: 'hackmyagent',
     toolVersion: VERSION,
     timestamp: result.scanTimestamp,
-    package: eventPackage(packageName, targetDir),
     scanSummary: {
       passed: 0,
       critical,

@@ -277,7 +277,7 @@ describe('secure --ci-publish', () => {
 describe('secure --contribute', () => {
   it('JSON arm: the event carries the scan time, counts, score and verdict the run printed', () => {
     const e = contributedEvent(jsonRun);
-    expect(e.package).toEqual({ name: 'outbound-fixture', version: '1.2.3', ecosystem: 'npm' });
+    expect(e).not.toHaveProperty('package');
     expect(e.timestamp).toBe(printed.timestamp);
     const s = e.scanSummary;
     expect([s.critical, s.high, s.medium, s.low]).toEqual([printed.counts.critical, printed.counts.high, printed.counts.medium, printed.counts.low]);
@@ -290,6 +290,60 @@ describe('secure --contribute', () => {
     expect(ms(e.timestamp)).toBeLessThanOrEqual(printedAt(textRun, '── Findings'));
     expect(e.scanSummary.verdict).toBe(printed.verdict);
   });
+});
+
+describe('secure shares a local tree without naming it', () => {
+  const FOLDER = 'acme-private-agent';
+  const PROJECT = 'acme-unreleased-project';
+  const CONTRIBUTE_ROUTE = 'POST /api/v1/contribute';
+  let tree = '';
+
+  beforeAll(() => {
+    tree = path.join(scratch, FOLDER);
+    fs.mkdirSync(tree);
+    fs.writeFileSync(path.join(tree, 'server.js'), "eval(process.argv[2]);\n");
+  });
+
+  const saltOf = (run: CliRun) => path.join(run.home, '.opena2a', 'contributor-salt');
+
+  it.each([
+    ['the folder name', undefined],
+    ['the package.json name', { name: PROJECT, version: '9.8.7' }],
+  ])('with the stored setting on, the event has no package and the body does not hold %s', (label, manifest) => {
+    const manifestPath = path.join(tree, 'package.json');
+    if (manifest) fs.writeFileSync(manifestPath, JSON.stringify(manifest) + '\n');
+    const run = runCli(['secure', tree, '--json', '--ignore', 'GIT-001'], {
+      runDir: path.join(scratch, manifest ? 'consent-project' : 'consent-folder'), registry, before: seedContributionQueue,
+    });
+    fs.rmSync(manifestPath, { force: true });
+    const event = contributedEvent(run);
+    expect(event, label).not.toHaveProperty('package');
+    const [raw] = rawBodies(run, CONTRIBUTE_ROUTE);
+    expect(raw).not.toContain(FOLDER);
+    expect(raw).not.toContain(PROJECT);
+    // The rest of the event is still sent, the suppressed rows included.
+    const doc = JSON.parse(run.stdout);
+    expect(event.scanSummary.score).toBe(doc.score);
+    expect(event.scanSummary.suppressed.map((r: { checkId: string }) => r.checkId)).toEqual(['GIT-001']);
+    // A run with the stored setting on keeps its device token.
+    expect(bodies(run, CONTRIBUTE_ROUTE)[0].contributorToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(fs.existsSync(saltOf(run))).toBe(true);
+  }, 300_000);
+
+  it('--contribute in a home with no config sends one batch with a fixed token and leaves no salt or queue', () => {
+    const run = runCli(['secure', tree, '--contribute'], { runDir: path.join(scratch, 'one-off'), registry });
+    expect(run.requests.map((q) => `${q.method} ${q.url}`)).toEqual([CONTRIBUTE_ROUTE]);
+    const [batch] = bodies(run, CONTRIBUTE_ROUTE);
+    expect(batch.contributorToken).toBe('anonymous');
+    expect(batch.events).toHaveLength(1);
+    expect(batch.events[0]).not.toHaveProperty('package');
+    expect(rawBodies(run, CONTRIBUTE_ROUTE)[0]).not.toContain(FOLDER);
+    expect(fs.existsSync(saltOf(run))).toBe(false);
+    expect(fs.existsSync(path.join(run.home, '.opena2a', 'contribute-queue.json'))).toBe(false);
+    // One share does not turn the stored setting on.
+    const config = JSON.parse(fs.readFileSync(path.join(run.opena2aHome, 'config.json'), 'utf8'));
+    expect(config).not.toHaveProperty('contribute');
+  }, 300_000);
 });
 
 describe('what secure sends, against what the unchanged source sent', () => {
@@ -313,10 +367,13 @@ describe('what secure sends, against what the unchanged source sent', () => {
 /**
  * The fields this change corrects, per site (see the commit that added this
  * test). The CI submission's repoUrl kept the remote's query string and
- * fragment (`.git?ref=main#readme`).
+ * fragment (`.git?ref=main#readme`). The contribution event named the project,
+ * and now has no `package`.
  */
 const CHANGED: Record<string, readonly string[]> = {
   'text: ci submission': ['repoUrl'],
+  'json: contribution event': ['package'],
+  'text: contribution event': ['package'],
   // A report's vulnerability held the finding's description, and a published
   // finding held it as its `message`. A finding is now sent as its id,
   // severity and title (with its pass state and category on a publish).
