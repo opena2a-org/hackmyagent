@@ -49,6 +49,7 @@ const ALLOWLIST: Record<string, string> = {
   'startup-integrity.ts': 'reads HMA\'s own package.json for the version of the INTEGRITY_FAIL event, only on a QUARANTINE result; never a target path',
   'nanomind-core/inference/tme-classifier.ts': 'HMA\'s own model cache under the home directory, never a target path',
   'nanomind-core/inference/tme-neural.ts': 'HMA\'s own model files, never a target path',
+  'nanomind-core/inference/triage-model.ts': 'secure --triage-notes: stat, realpath and one read of nanomind-triage.onnx in HMA\'s own model folders, never a target path; the site-level check is isInsideScanTarget, which resolves the file and the scan target and passes over a model file that sits inside the target, so no content of the scanned tree is read',
   'nanomind-core/inference/security-analyst.ts': 'HMA\'s own model files, never a target path',
   'nanomind-core/inference/nanomind-guard-client.ts': 'HMA\'s own socket/config paths, never a target path',
   'nanomind-core/daemon-lifecycle.ts': 'HMA\'s own daemon pid/socket files, never a target path',

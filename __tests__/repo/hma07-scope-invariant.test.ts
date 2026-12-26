@@ -102,6 +102,12 @@ const TRACKED_FS_SHA256 = 'bf6566fa2dfab6877ebed88b67b0d28e518e013d2ca164d5640aa
  * Unlike a `--deep-skills` hatch, the default no longer reports the skipped
  * directory as clean: `coverage.skippedDirectories` names every `dist/` the
  * walk left out, with its file count, and the text report prints it.
+ *
+ * SCOPE DECISION, taken with the triage seat (`secure --triage-notes <sha256>`),
+ * on the same rule: that change adds one flag, recorded here. It ADDS an
+ * advisory note beside each finding once the scan is over; it reads no file of
+ * the scanned tree and does not touch the walk, so it cannot make the skills
+ * walk opt-in.
  */
 const REGISTERED_LONG_FLAGS = [
   '--a2a-recipient', '--a2a-sender', '--all', '--analm', '--api-format', '--as', '--at',
@@ -118,7 +124,7 @@ const REGISTERED_LONG_FLAGS = [
   '--rescan', '--root', '--scan-depth', '--scan-history', '--scan-only', '--since',
   '--source-commit', '--staged',
   '--static-only', '--status', '--stop-on-success', '--surface', '--system-prompt',
-  '--target-type', '--tier', '--timeout', '--tool', '--type', '--verbose',
+  '--target-type', '--tier', '--timeout', '--tool', '--triage-notes', '--type', '--verbose',
   '--version', '--version-id', '--with-aim',
   // `detect --depth` / `detect --workspace` (0.33.0): the walk is on by default; these bound
   // it and force the list on a target that is itself a project. Not a `secure` flag.
