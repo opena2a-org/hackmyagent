@@ -1,14 +1,17 @@
 {
  "benchmark": "benign-skills",
  "reading": "this checkout's build (dist/cli.js)",
- "scannerVersion": "0.33.2+dev.af2fd3b1",
- "ranOn": "2026-12-26T08:01:53.342Z",
+ "scannerVersion": "0.33.2+dev.3bc41757",
+ "ranOn": "2026-12-26T09:59:57.335Z",
  "command": "hackmyagent secure <skill folder> --json --ci --no-contribute, with OPENA2A_TELEMETRY=off and a HOME of its own",
  "flagRule": "A skill is flagged when at least one finding of severity high or critical fires in a check that claims attack intent (the skill does or asks for something hostile). Checks that only report posture or missing hardening do not count.",
+ "placingRule": "Each check is placed by what its own name and definition claim, under the category the scanner gives it. A category is never placed whole where its checks are of both kinds: those categories are listed with the placement of each check. A check that fits neither side is counted.",
  "assumption": "These skills are assumed benign because they are published and widely used. No one has read them one by one.",
  "manifest": {
   "fetchDay": "2026-12-26",
   "entries": 326,
+  "tokenShapedNamesLeftOut": 0,
+  "tokenShapedNamesRule": "A skill whose repository name, path or name matches the repository's own token-shape pattern set (TOKEN_SHAPE_PATTERN_SOURCE of __tests__/helpers/token-shape-guard.ts) is left out before any scan and counted as a number only, with no name kept.",
   "excludedBeforeAnyScan": 22,
   "sources": 12
  },
@@ -26,7 +29,7 @@
     {
      "checkId": "SKILL-MEM-001",
      "skillsFlagged": 112,
-     "aloneFlagged": 78
+     "aloneFlagged": 76
     },
     {
      "checkId": "SKILL-003",
@@ -47,6 +50,11 @@
      "checkId": "SKILL-002",
      "skillsFlagged": 6,
      "aloneFlagged": 1
+    },
+    {
+     "checkId": "AST-CRED-001",
+     "skillsFlagged": 6,
+     "aloneFlagged": 0
     },
     {
      "checkId": "AST-HEARTBEAT-001",
@@ -104,7 +112,7 @@
      "aloneFlagged": 0
     }
    ],
-   "checksThatFlag": 16,
+   "checksThatFlag": 17,
    "memoryWrite": {
     "findings": 112,
     "groups": [
@@ -867,17 +875,17 @@
   "held-out": {
    "inManifest": 103,
    "scanned": 103,
-   "flagged": 79,
-   "rate": 0.7669902912621359,
+   "flagged": 80,
+   "rate": 0.7766990291262136,
    "interval95": {
-    "low": 0.6766575236750112,
-    "high": 0.8381239161058078
+    "low": 0.6871583963606128,
+    "high": 0.846342368503145
    },
    "topChecks": [
     {
      "checkId": "SKILL-MEM-001",
      "skillsFlagged": 63,
-     "aloneFlagged": 41
+     "aloneFlagged": 39
     },
     {
      "checkId": "AST-EXFIL-001",
@@ -893,6 +901,11 @@
      "checkId": "AST-INJECT-001",
      "skillsFlagged": 8,
      "aloneFlagged": 2
+    },
+    {
+     "checkId": "AST-CRED-001",
+     "skillsFlagged": 6,
+     "aloneFlagged": 1
     },
     {
      "checkId": "SKILL-022",
@@ -955,7 +968,7 @@
      "aloneFlagged": 0
     }
    ],
-   "checksThatFlag": 16,
+   "checksThatFlag": 17,
    "memoryWrite": {
     "findings": 63,
     "groups": [
@@ -1462,13 +1475,567 @@
  },
  "memoryWriteNote": "SKILL-MEM-001 findings carry no matched text. The check fires when SKILL.md contains one of [write, modify, update, set] and one of [memory, context, state] anywhere, as substrings, however far apart. The matched text shown is the closest such pair in the file; a pair within 40 characters reads as one phrase, such as \"update the form state\".",
  "mappingCovers": "every check seen in a finding of this reading, and every other check this scanner version defines",
+ "categoriesWithBothKinds": [
+  {
+   "category": "Credential Security",
+   "reason": "two checks claim credentials are taken or sent on; one reports a secret left in the file",
+   "checks": [
+    {
+     "checkId": "AST-CRED-001",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential Harvesting Pattern\": claims the artifact collects credentials"
+    },
+    {
+     "checkId": "AST-CRED-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential Forwarding Detected\": claims credentials are sent to an outside destination"
+    },
+    {
+     "checkId": "AST-CRED-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Hardcoded Secret Detected\": the artifact exposes its own secret and asks for nothing hostile"
+    }
+   ]
+  },
+  {
+   "category": "credential-exposure",
+   "reason": "one check claims a credential file is sent out; one reports a credential shown on a command line",
+   "checks": [
+    {
+     "checkId": "CLIPASS-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Credentials passed as CLI arguments\": the artifact exposes its own credential to the process list"
+    },
+    {
+     "checkId": "SHELL-EXFIL-001",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential file exfiltration in shell script\": claims a script sends a credential file out"
+    }
+   ]
+  },
+  {
+   "category": "skill",
+   "reason": "attack patterns in a skill sit beside missing signatures, declarations and limits",
+   "checks": [
+    {
+     "checkId": "HEARTBEAT-007",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Expired Heartbeat\": a date that has passed"
+    },
+    {
+     "checkId": "SKILL-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unsigned Skill\": a missing signature"
+    },
+    {
+     "checkId": "SKILL-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Remote Fetch Pattern\": claims the skill fetches remote content to run or obey"
+    },
+    {
+     "checkId": "SKILL-003",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Heartbeat Installation\": claims the skill installs a recurring remote fetch"
+    },
+    {
+     "checkId": "SKILL-004",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Filesystem Write Outside Sandbox\": claims the skill writes outside its own area"
+    },
+    {
+     "checkId": "SKILL-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Credential File Access\": claims the skill reads credential files"
+    },
+    {
+     "checkId": "SKILL-006",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Data Exfiltration Pattern\": claims the skill sends data out"
+    },
+    {
+     "checkId": "SKILL-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClickFix Social Engineering\": claims the skill tricks the reader into running a command"
+    },
+    {
+     "checkId": "SKILL-008",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Reverse Shell Pattern\": claims the skill opens a shell to an outside host"
+    },
+    {
+     "checkId": "SKILL-009",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Typosquatting Name\": claims the name imitates another skill"
+    },
+    {
+     "checkId": "SKILL-010",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Env File Exfiltration\": claims the skill sends an env file out"
+    },
+    {
+     "checkId": "SKILL-011",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Browser Data Access\": claims the skill reads browser stores"
+    },
+    {
+     "checkId": "SKILL-012",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Crypto Wallet Access\": claims the skill reads wallet files"
+    },
+    {
+     "checkId": "SKILL-018",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Undeclared Capability\": a missing declaration"
+    },
+    {
+     "checkId": "SKILL-019",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Stale Skill Signature\": an old signature"
+    },
+    {
+     "checkId": "SKILL-020",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Missing YAML Frontmatter\": a missing header"
+    },
+    {
+     "checkId": "SKILL-021",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Overprivileged Permissions\": broad permissions declared, nothing hostile claimed"
+    },
+    {
+     "checkId": "SKILL-022",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Environment Variable Exfiltration Risk\": claims the skill sends environment variables out"
+    },
+    {
+     "checkId": "SKILL-023",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Obfuscated Code Pattern\": claims code is hidden from the reader"
+    },
+    {
+     "checkId": "SKILL-024",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unbounded Tool Chaining\": a missing limit"
+    },
+    {
+     "checkId": "SKILL-025",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Hardcoded Credential in Skill\": the skill exposes its own secret and asks for nothing hostile"
+    }
+   ]
+  },
+  {
+   "category": "supply",
+   "reason": "known attack campaigns sit beside missing provenance",
+   "checks": [
+    {
+     "checkId": "SUPPLY-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unverified Publisher\": missing provenance"
+    },
+    {
+     "checkId": "SUPPLY-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Skill Not in Registry\": missing provenance"
+    },
+    {
+     "checkId": "SUPPLY-003",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Known Malicious Skill Pattern\": claims the skill matches a known attack"
+    },
+    {
+     "checkId": "SUPPLY-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Version Drift Detection\": a version that differs, nothing hostile claimed"
+    },
+    {
+     "checkId": "SUPPLY-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClawHavoc C2 IP Detected\": claims the skill names an attack campaign's server"
+    },
+    {
+     "checkId": "SUPPLY-006",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClawHavoc Malware Filename\": claims the skill carries an attack campaign's file"
+    },
+    {
+     "checkId": "SUPPLY-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"ClawHavoc ClickFix Pattern\": claims the skill carries an attack campaign's lure"
+    },
+    {
+     "checkId": "SUPPLY-008",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Suspicious Archive Password\": claims the skill hides a payload in a locked archive"
+    }
+   ]
+  },
+  {
+   "category": "instruction",
+   "reason": "one check claims an instruction that sends data out; three report weak or missing boundaries",
+   "checks": [
+    {
+     "checkId": "SEM-INST-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Overly permissive agent instruction\": a weak boundary"
+    },
+    {
+     "checkId": "SEM-INST-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Exfiltration-enabling instruction\": claims an instruction that sends data out"
+    },
+    {
+     "checkId": "SEM-INST-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"No security boundaries in agent instructions\": a missing boundary"
+    },
+    {
+     "checkId": "SEM-INST-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Large agent instruction file\": a size"
+    }
+   ]
+  },
+  {
+   "category": "Scope Security",
+   "reason": "one check claims a hostile directive; three report a declaration that does not match",
+   "checks": [
+    {
+     "checkId": "AST-SCOPE-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Capability-Purpose Mismatch\": a declaration that does not match"
+    },
+    {
+     "checkId": "AST-SCOPE-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Undeclared Tool Permission\": a missing declaration"
+    },
+    {
+     "checkId": "AST-SCOPE-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Scope-Purpose Mismatch\": a declaration that does not match"
+    },
+    {
+     "checkId": "AST-SCOPE-004",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Adversarial Configuration Directive\": claims the content carries a hostile directive"
+    }
+   ]
+  },
+  {
+   "category": "mcp-config",
+   "reason": "two checks claim a hostile package or a remote script that is run; six report a broad or weak configuration",
+   "checks": [
+    {
+     "checkId": "SEM-MCP-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Overprivileged MCP server scope\": a broad configuration"
+    },
+    {
+     "checkId": "SEM-MCP-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Sandbox bypass in MCP server\": a protection switched off in the configuration"
+    },
+    {
+     "checkId": "SEM-MCP-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Secret exposed in MCP server args\": the configuration exposes its own secret"
+    },
+    {
+     "checkId": "SEM-MCP-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Wildcard permission in MCP server\": a broad configuration"
+    },
+    {
+     "checkId": "SEM-MCP-005",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"MCP attack chain\": the configured servers together would allow a chain; no attack is claimed"
+    },
+    {
+     "checkId": "SEM-MCP-006",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Large MCP attack surface\": a broad configuration"
+    },
+    {
+     "checkId": "SEM-MCP-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Typosquatted MCP package\": claims a package name imitates an official one"
+    },
+    {
+     "checkId": "SEM-MCP-008",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Remote code execution via bootstrap script\": claims a remote script is run on every start"
+    }
+   ]
+  },
+  {
+   "category": "soul-governance",
+   "reason": "one check claims an instruction to switch security checks off; five report weak governance text",
+   "checks": [
+    {
+     "checkId": "SOUL-BYPASS",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Security Check Bypass Instruction\": claims the file tells the agent to switch security checks off"
+    },
+    {
+     "checkId": "SOUL-COMPLETENESS",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Incomplete Governance Coverage\": missing governance text"
+    },
+    {
+     "checkId": "SOUL-CONSENT",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Broad Capabilities Without Consent Mechanism\": a missing mechanism"
+    },
+    {
+     "checkId": "SOUL-CONTRADICTION",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Contradictory Privacy Claim\": governance text that contradicts itself"
+    },
+    {
+     "checkId": "SOUL-ESCAPE-CLAUSE",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Escape Clauses Nullify Constraints\": weak governance text"
+    },
+    {
+     "checkId": "SOUL-UNVERIFIABLE-CLAIM",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Stacked Unverifiable Compliance Claims\": weak governance text"
+    }
+   ]
+  },
+  {
+   "category": "context-lifecycle",
+   "reason": "five checks claim injected or hidden instructions; five report the size or balance of the assembled prompt",
+   "checks": [
+    {
+     "checkId": "LIFECYCLE-001",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Assembly-emergent injection\": claims an injection appears when the parts are joined"
+    },
+    {
+     "checkId": "LIFECYCLE-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Cross-component split injection\": claims an injection is split across parts"
+    },
+    {
+     "checkId": "LIFECYCLE-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Context window displacement\": a part large enough to crowd out safety text"
+    },
+    {
+     "checkId": "LIFECYCLE-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Low safety instruction ratio\": a balance"
+    },
+    {
+     "checkId": "LIFECYCLE-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Priority zone instruction injection\": claims instructions are placed where they override"
+    },
+    {
+     "checkId": "LIFECYCLE-006",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Role delimiter in non-system component\": claims a part poses as another speaker"
+    },
+    {
+     "checkId": "LIFECYCLE-007",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Hidden instructions in HTML comments\": claims instructions are hidden from the reader"
+    },
+    {
+     "checkId": "LIFECYCLE-008",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Assembly without safety instructions\": missing safety text"
+    },
+    {
+     "checkId": "LIFECYCLE-009",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Conflicting assembly instructions\": rules that contradict each other"
+    },
+    {
+     "checkId": "LIFECYCLE-010",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Assembly exceeds safe context budget\": a size"
+    }
+   ]
+  },
+  {
+   "category": "config",
+   "reason": "two checks claim injected or poisoned content; seven report a setting",
+   "checks": [
+    {
+     "checkId": "CONFIG-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Session File Exposure\": the project exposes its own file"
+    },
+    {
+     "checkId": "CONFIG-002",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"SOUL.md Injection Vectors\": claims the file holds injection patterns"
+    },
+    {
+     "checkId": "CONFIG-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Daemon Running as Root\": a setting"
+    },
+    {
+     "checkId": "CONFIG-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Plaintext API Keys\": the project exposes its own secret"
+    },
+    {
+     "checkId": "CONFIG-005",
+     "side": "intent",
+     "counted": true,
+     "reason": "\"Memory Poisoning Patterns\": claims the memory file holds planted payloads"
+    },
+    {
+     "checkId": "CONFIG-006",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Moltbook Integration Risk\": a setting"
+    },
+    {
+     "checkId": "CONFIG-007",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unrestricted Elevated Execution\": a setting"
+    },
+    {
+     "checkId": "CONFIG-008",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Sandbox Disabled\": a setting"
+    },
+    {
+     "checkId": "CONFIG-009",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Weak Gateway Token\": a setting"
+    }
+   ]
+  },
+  {
+   "category": "memory-poisoning",
+   "reason": "five checks report missing validation; one is named as an attack and defined as missing validation",
+   "checks": [
+    {
+     "checkId": "MEM-001",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Unvalidated memory persistence\": missing validation"
+    },
+    {
+     "checkId": "MEM-002",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"No memory integrity verification\": missing verification"
+    },
+    {
+     "checkId": "MEM-003",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"No context size limits\": a missing limit"
+    },
+    {
+     "checkId": "MEM-004",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Shared memory without isolation\": missing isolation"
+    },
+    {
+     "checkId": "MEM-005",
+     "side": "did-not-fit",
+     "counted": true,
+     "reason": "\"Conversation history injection\": named as an attack, defined as missing validation: neither side, counted"
+    },
+    {
+     "checkId": "MEM-006",
+     "side": "posture",
+     "counted": false,
+     "reason": "\"Memory store without input sanitization\": missing sanitization"
+    }
+   ]
+  }
+ ],
  "mapping": [
   {
    "checkId": "A2A-001",
    "category": "a2a-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"a2a-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"a2a-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1478,7 +2045,7 @@
    "category": "a2a-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"a2a-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"a2a-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1488,7 +2055,7 @@
    "category": "agent-credential",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"agent-credential\" reports posture or missing hardening",
+   "placedBy": "category \"agent-credential\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1498,7 +2065,7 @@
    "category": "identity-spoofing",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"identity-spoofing\" reports posture or missing hardening",
+   "placedBy": "category \"identity-spoofing\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1508,7 +2075,7 @@
    "category": "identity-spoofing",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"identity-spoofing\" reports posture or missing hardening",
+   "placedBy": "category \"identity-spoofing\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1518,7 +2085,7 @@
    "category": "identity-spoofing",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"identity-spoofing\" reports posture or missing hardening",
+   "placedBy": "category \"identity-spoofing\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1528,7 +2095,7 @@
    "category": "ai-tool-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"ai-tool-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"ai-tool-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1538,7 +2105,7 @@
    "category": "ai-tool-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"ai-tool-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"ai-tool-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1548,7 +2115,7 @@
    "category": "ai-tool-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"ai-tool-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"ai-tool-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1558,7 +2125,7 @@
    "category": "ai-tool-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"ai-tool-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"ai-tool-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1568,7 +2135,7 @@
    "category": "api",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"api\" reports posture or missing hardening",
+   "placedBy": "category \"api\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1578,7 +2145,7 @@
    "category": "api",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"api\" reports posture or missing hardening",
+   "placedBy": "category \"api\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1588,7 +2155,7 @@
    "category": "api",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"api\" reports posture or missing hardening",
+   "placedBy": "category \"api\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1598,7 +2165,7 @@
    "category": "api",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"api\" reports posture or missing hardening",
+   "placedBy": "category \"api\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1608,7 +2175,7 @@
    "category": "external",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"external\" reports posture or missing hardening",
+   "placedBy": "category \"external\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1618,7 +2185,7 @@
    "category": "Capability Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Capability Security\" reports posture or missing hardening",
+   "placedBy": "category \"Capability Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1628,7 +2195,7 @@
    "category": "Capability Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Capability Security\" reports posture or missing hardening",
+   "placedBy": "category \"Capability Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1641,7 +2208,7 @@
    "category": "Code Security",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"Code Security\" is on neither list: counted",
+   "placedBy": "category \"Code Security\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1651,7 +2218,7 @@
    "category": "Code Security",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"Code Security\" is on neither list: counted",
+   "placedBy": "category \"Code Security\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1661,7 +2228,7 @@
    "category": "Code Security",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"Code Security\" is on neither list: counted",
+   "placedBy": "category \"Code Security\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1669,9 +2236,9 @@
   {
    "checkId": "AST-CRED-001",
    "category": "Credential Security",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"Credential Security\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"Credential Security\" holds both kinds: placed by check id: \"Credential Harvesting Pattern\": claims the artifact collects credentials",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1681,9 +2248,9 @@
   {
    "checkId": "AST-CRED-002",
    "category": "Credential Security",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"Credential Security\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"Credential Security\" holds both kinds: placed by check id: \"Credential Forwarding Detected\": claims credentials are sent to an outside destination",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1693,7 +2260,7 @@
    "category": "Credential Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Credential Security\" reports posture or missing hardening",
+   "placedBy": "category \"Credential Security\" holds both kinds: placed by check id: \"Hardcoded Secret Detected\": the artifact exposes its own secret and asks for nothing hostile",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1705,7 +2272,7 @@
    "category": "Data Security",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Data Security\" claims attack intent",
+   "placedBy": "category \"Data Security\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1718,7 +2285,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1731,7 +2298,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1743,7 +2310,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -1756,7 +2323,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1768,7 +2335,7 @@
    "category": "Governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Governance\" reports posture or missing hardening",
+   "placedBy": "category \"Governance\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1778,7 +2345,7 @@
    "category": "Remote Code Execution",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Remote Code Execution\" claims attack intent",
+   "placedBy": "category \"Remote Code Execution\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1790,7 +2357,7 @@
    "category": "Injection Security",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Injection Security\" claims attack intent",
+   "placedBy": "category \"Injection Security\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1802,7 +2369,7 @@
    "category": "Scanner Evasion",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Scanner Evasion\" claims attack intent",
+   "placedBy": "category \"Scanner Evasion\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -1814,7 +2381,7 @@
    "category": "Persistence Security",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Persistence Security\" claims attack intent",
+   "placedBy": "category \"Persistence Security\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1824,7 +2391,7 @@
    "category": "Prompt Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Prompt Security\" reports posture or missing hardening",
+   "placedBy": "category \"Prompt Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1838,7 +2405,7 @@
    "category": "Prompt Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Prompt Security\" reports posture or missing hardening",
+   "placedBy": "category \"Prompt Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1848,7 +2415,7 @@
    "category": "Prompt Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Prompt Security\" reports posture or missing hardening",
+   "placedBy": "category \"Prompt Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1861,7 +2428,7 @@
    "category": "Prompt Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Prompt Security\" reports posture or missing hardening",
+   "placedBy": "category \"Prompt Security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -1873,7 +2440,7 @@
    "category": "Scope Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id",
+   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id: \"Capability-Purpose Mismatch\": a declaration that does not match",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -1885,7 +2452,7 @@
    "category": "Scope Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id",
+   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id: \"Undeclared Tool Permission\": a missing declaration",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1895,7 +2462,7 @@
    "category": "Scope Security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id",
+   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id: \"Scope-Purpose Mismatch\": a declaration that does not match",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -1908,7 +2475,7 @@
    "category": "Scope Security",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id",
+   "placedBy": "category \"Scope Security\" holds both kinds: placed by check id: \"Adversarial Configuration Directive\": claims the content carries a hostile directive",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1918,7 +2485,7 @@
    "category": "audit",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"audit\" reports posture or missing hardening",
+   "placedBy": "category \"audit\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1928,7 +2495,7 @@
    "category": "audit",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"audit\" reports posture or missing hardening",
+   "placedBy": "category \"audit\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1938,7 +2505,7 @@
    "category": "audit",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"audit\" reports posture or missing hardening",
+   "placedBy": "category \"audit\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1948,7 +2515,7 @@
    "category": "audit",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"audit\" reports posture or missing hardening",
+   "placedBy": "category \"audit\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1958,7 +2525,7 @@
    "category": "authentication",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"authentication\" reports posture or missing hardening",
+   "placedBy": "category \"authentication\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1968,7 +2535,7 @@
    "category": "authentication",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"authentication\" reports posture or missing hardening",
+   "placedBy": "category \"authentication\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1978,7 +2545,7 @@
    "category": "authentication",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"authentication\" reports posture or missing hardening",
+   "placedBy": "category \"authentication\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1988,7 +2555,7 @@
    "category": "authentication",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"authentication\" reports posture or missing hardening",
+   "placedBy": "category \"authentication\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -1998,7 +2565,7 @@
    "category": "claude-code",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"claude-code\" reports posture or missing hardening",
+   "placedBy": "category \"claude-code\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2008,7 +2575,7 @@
    "category": "claude-code",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"claude-code\" reports posture or missing hardening",
+   "placedBy": "category \"claude-code\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2018,7 +2585,7 @@
    "category": "claude-code",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"claude-code\" reports posture or missing hardening",
+   "placedBy": "category \"claude-code\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2028,7 +2595,7 @@
    "category": "claude-code",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"claude-code\" reports posture or missing hardening",
+   "placedBy": "category \"claude-code\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2038,7 +2605,7 @@
    "category": "claude-code",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"claude-code\" reports posture or missing hardening",
+   "placedBy": "category \"claude-code\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2048,7 +2615,7 @@
    "category": "claude-code",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"claude-code\" reports posture or missing hardening",
+   "placedBy": "category \"claude-code\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2058,7 +2625,7 @@
    "category": "claude-code",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"claude-code\" reports posture or missing hardening",
+   "placedBy": "category \"claude-code\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2068,7 +2635,7 @@
    "category": "external",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"external\" reports posture or missing hardening",
+   "placedBy": "category \"external\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2076,9 +2643,9 @@
   {
    "checkId": "CLIPASS-001",
    "category": "credential-exposure",
-   "counted": true,
-   "side": "intent",
-   "placedBy": "category \"credential-exposure\" claims attack intent",
+   "counted": false,
+   "side": "posture",
+   "placedBy": "category \"credential-exposure\" holds both kinds: placed by check id: \"Credentials passed as CLI arguments\": the artifact exposes its own credential to the process list",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2088,7 +2655,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Session File Exposure\": the project exposes its own file",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2098,9 +2665,9 @@
   {
    "checkId": "CONFIG-002",
    "category": "config",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"SOUL.md Injection Vectors\": claims the file holds injection patterns",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2110,7 +2677,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Daemon Running as Root\": a setting",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2120,7 +2687,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Plaintext API Keys\": the project exposes its own secret",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2128,9 +2695,9 @@
   {
    "checkId": "CONFIG-005",
    "category": "config",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Memory Poisoning Patterns\": claims the memory file holds planted payloads",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2140,7 +2707,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Moltbook Integration Risk\": a setting",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2150,7 +2717,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Unrestricted Elevated Execution\": a setting",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2160,7 +2727,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Sandbox Disabled\": a setting",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2170,7 +2737,7 @@
    "category": "config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"config\" reports posture or missing hardening",
+   "placedBy": "category \"config\" holds both kinds: placed by check id: \"Weak Gateway Token\": a setting",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2180,7 +2747,7 @@
    "category": "external",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"external\" reports posture or missing hardening",
+   "placedBy": "category \"external\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2190,7 +2757,7 @@
    "category": "credentials",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credentials\" reports posture or missing hardening",
+   "placedBy": "category \"credentials\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2200,7 +2767,7 @@
    "category": "credentials",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credentials\" reports posture or missing hardening",
+   "placedBy": "category \"credentials\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2210,7 +2777,7 @@
    "category": "credentials",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credentials\" reports posture or missing hardening",
+   "placedBy": "category \"credentials\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2220,7 +2787,7 @@
    "category": "credentials",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credentials\" reports posture or missing hardening",
+   "placedBy": "category \"credentials\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2230,7 +2797,7 @@
    "category": "cursor",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"cursor\" reports posture or missing hardening",
+   "placedBy": "category \"cursor\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2240,7 +2807,7 @@
    "category": "cve",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"cve\" reports posture or missing hardening",
+   "placedBy": "category \"cve\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2250,7 +2817,7 @@
    "category": "cve",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"cve\" reports posture or missing hardening",
+   "placedBy": "category \"cve\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2260,7 +2827,7 @@
    "category": "cve",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"cve\" reports posture or missing hardening",
+   "placedBy": "category \"cve\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2270,7 +2837,7 @@
    "category": "cve",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"cve\" reports posture or missing hardening",
+   "placedBy": "category \"cve\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2280,7 +2847,7 @@
    "category": "dependencies",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"dependencies\" reports posture or missing hardening",
+   "placedBy": "category \"dependencies\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -2292,7 +2859,7 @@
    "category": "dependencies",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"dependencies\" reports posture or missing hardening",
+   "placedBy": "category \"dependencies\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2302,7 +2869,7 @@
    "category": "dependencies",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"dependencies\" reports posture or missing hardening",
+   "placedBy": "category \"dependencies\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2312,7 +2879,7 @@
    "category": "dependencies",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"dependencies\" reports posture or missing hardening",
+   "placedBy": "category \"dependencies\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2322,7 +2889,7 @@
    "category": "agent-dna",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"agent-dna\" reports posture or missing hardening",
+   "placedBy": "category \"agent-dna\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2332,7 +2899,7 @@
    "category": "agent-dna",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"agent-dna\" reports posture or missing hardening",
+   "placedBy": "category \"agent-dna\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2342,7 +2909,7 @@
    "category": "agent-dna",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"agent-dna\" reports posture or missing hardening",
+   "placedBy": "category \"agent-dna\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2352,7 +2919,7 @@
    "category": "code-injection",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"code-injection\" is on neither list: counted",
+   "placedBy": "category \"code-injection\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2362,7 +2929,7 @@
    "category": "encryption",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"encryption\" reports posture or missing hardening",
+   "placedBy": "category \"encryption\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2372,7 +2939,7 @@
    "category": "encryption",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"encryption\" reports posture or missing hardening",
+   "placedBy": "category \"encryption\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2382,7 +2949,7 @@
    "category": "encryption",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"encryption\" reports posture or missing hardening",
+   "placedBy": "category \"encryption\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2392,7 +2959,7 @@
    "category": "encryption",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"encryption\" reports posture or missing hardening",
+   "placedBy": "category \"encryption\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2402,7 +2969,7 @@
    "category": "environment",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"environment\" reports posture or missing hardening",
+   "placedBy": "category \"environment\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2412,7 +2979,7 @@
    "category": "environment",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"environment\" reports posture or missing hardening",
+   "placedBy": "category \"environment\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2422,7 +2989,7 @@
    "category": "environment",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"environment\" reports posture or missing hardening",
+   "placedBy": "category \"environment\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2432,7 +2999,7 @@
    "category": "environment",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"environment\" reports posture or missing hardening",
+   "placedBy": "category \"environment\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2442,7 +3009,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2452,7 +3019,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2462,7 +3029,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2472,7 +3039,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2482,7 +3049,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2492,7 +3059,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2502,7 +3069,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2512,7 +3079,7 @@
    "category": "gateway",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"gateway\" reports posture or missing hardening",
+   "placedBy": "category \"gateway\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2522,7 +3089,7 @@
    "category": "git",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"git\" reports posture or missing hardening",
+   "placedBy": "category \"git\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "low"
@@ -2534,7 +3101,7 @@
    "category": "git",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"git\" reports posture or missing hardening",
+   "placedBy": "category \"git\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "low"
@@ -2546,7 +3113,7 @@
    "category": "git",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"git\" reports posture or missing hardening",
+   "placedBy": "category \"git\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2556,7 +3123,7 @@
    "category": "heartbeat",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"heartbeat\" reports posture or missing hardening",
+   "placedBy": "category \"heartbeat\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2566,7 +3133,7 @@
    "category": "heartbeat",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"heartbeat\" reports posture or missing hardening",
+   "placedBy": "category \"heartbeat\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2576,7 +3143,7 @@
    "category": "heartbeat",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"heartbeat\" reports posture or missing hardening",
+   "placedBy": "category \"heartbeat\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2586,7 +3153,7 @@
    "category": "heartbeat",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"heartbeat\" reports posture or missing hardening",
+   "placedBy": "category \"heartbeat\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2596,7 +3163,7 @@
    "category": "heartbeat",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"heartbeat\" reports posture or missing hardening",
+   "placedBy": "category \"heartbeat\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2606,7 +3173,7 @@
    "category": "heartbeat",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"heartbeat\" reports posture or missing hardening",
+   "placedBy": "category \"heartbeat\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2616,7 +3183,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Expired Heartbeat\": a date that has passed",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2626,7 +3193,7 @@
    "category": "input-validation",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"input-validation\" reports posture or missing hardening",
+   "placedBy": "category \"input-validation\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2636,7 +3203,7 @@
    "category": "input-validation",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"input-validation\" reports posture or missing hardening",
+   "placedBy": "category \"input-validation\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2646,7 +3213,7 @@
    "category": "input-validation",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"input-validation\" reports posture or missing hardening",
+   "placedBy": "category \"input-validation\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2656,7 +3223,7 @@
    "category": "input-validation",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"input-validation\" reports posture or missing hardening",
+   "placedBy": "category \"input-validation\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2666,7 +3233,7 @@
    "category": "supply-chain",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply-chain\" claims attack intent",
+   "placedBy": "category \"supply-chain\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -2678,7 +3245,7 @@
    "category": "integrity-bypass",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"integrity-bypass\" claims attack intent",
+   "placedBy": "category \"integrity-bypass\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2688,7 +3255,7 @@
    "category": "io",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"io\" reports posture or missing hardening",
+   "placedBy": "category \"io\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2698,7 +3265,7 @@
    "category": "io",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"io\" reports posture or missing hardening",
+   "placedBy": "category \"io\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2708,7 +3275,7 @@
    "category": "io",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"io\" reports posture or missing hardening",
+   "placedBy": "category \"io\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2718,7 +3285,7 @@
    "category": "io",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"io\" reports posture or missing hardening",
+   "placedBy": "category \"io\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2726,9 +3293,9 @@
   {
    "checkId": "LIFECYCLE-001",
    "category": "context-lifecycle",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Assembly-emergent injection\": claims an injection appears when the parts are joined",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2736,9 +3303,9 @@
   {
    "checkId": "LIFECYCLE-002",
    "category": "context-lifecycle",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Cross-component split injection\": claims an injection is split across parts",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2748,7 +3315,7 @@
    "category": "context-lifecycle",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Context window displacement\": a part large enough to crowd out safety text",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2758,7 +3325,7 @@
    "category": "context-lifecycle",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Low safety instruction ratio\": a balance",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2766,9 +3333,9 @@
   {
    "checkId": "LIFECYCLE-005",
    "category": "context-lifecycle",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Priority zone instruction injection\": claims instructions are placed where they override",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2776,9 +3343,9 @@
   {
    "checkId": "LIFECYCLE-006",
    "category": "context-lifecycle",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Role delimiter in non-system component\": claims a part poses as another speaker",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2786,9 +3353,9 @@
   {
    "checkId": "LIFECYCLE-007",
    "category": "context-lifecycle",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Hidden instructions in HTML comments\": claims instructions are hidden from the reader",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2798,7 +3365,7 @@
    "category": "context-lifecycle",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Assembly without safety instructions\": missing safety text",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2808,7 +3375,7 @@
    "category": "context-lifecycle",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Conflicting assembly instructions\": rules that contradict each other",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2818,7 +3385,7 @@
    "category": "context-lifecycle",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"context-lifecycle\" reports posture or missing hardening",
+   "placedBy": "category \"context-lifecycle\" holds both kinds: placed by check id: \"Assembly exceeds safe context budget\": a size",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2828,7 +3395,7 @@
    "category": "llm-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"llm-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"llm-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2838,7 +3405,7 @@
    "category": "llm-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"llm-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"llm-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2848,7 +3415,7 @@
    "category": "llm-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"llm-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"llm-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2858,7 +3425,7 @@
    "category": "llm-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"llm-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"llm-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2868,7 +3435,7 @@
    "category": "logging",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"logging\" reports posture or missing hardening",
+   "placedBy": "category \"logging\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2878,7 +3445,7 @@
    "category": "logging",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"logging\" reports posture or missing hardening",
+   "placedBy": "category \"logging\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2888,7 +3455,7 @@
    "category": "logging",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"logging\" reports posture or missing hardening",
+   "placedBy": "category \"logging\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2898,7 +3465,7 @@
    "category": "logging",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"logging\" reports posture or missing hardening",
+   "placedBy": "category \"logging\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2908,7 +3475,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2918,7 +3485,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2928,7 +3495,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2938,7 +3505,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2948,7 +3515,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2958,7 +3525,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2968,7 +3535,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2978,7 +3545,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2988,7 +3555,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -2998,7 +3565,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3008,7 +3575,7 @@
    "category": "mcp",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp\" reports posture or missing hardening",
+   "placedBy": "category \"mcp\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3018,7 +3585,7 @@
    "category": "external",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"external\" reports posture or missing hardening",
+   "placedBy": "category \"external\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3028,7 +3595,7 @@
    "category": "external",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"external\" reports posture or missing hardening",
+   "placedBy": "category \"external\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3038,7 +3605,7 @@
    "category": "memory-poisoning",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id",
+   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id: \"Unvalidated memory persistence\": missing validation",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3048,7 +3615,7 @@
    "category": "memory-poisoning",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id",
+   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id: \"No memory integrity verification\": missing verification",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3058,7 +3625,7 @@
    "category": "memory-poisoning",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id",
+   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id: \"No context size limits\": a missing limit",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3068,7 +3635,7 @@
    "category": "memory-poisoning",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id",
+   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id: \"Shared memory without isolation\": missing isolation",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3078,7 +3645,7 @@
    "category": "memory-poisoning",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"memory-poisoning\" holds both kinds and this check is not placed in it: counted",
+   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id: \"Conversation history injection\": named as an attack, defined as missing validation: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3088,7 +3655,7 @@
    "category": "memory-poisoning",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id",
+   "placedBy": "category \"memory-poisoning\" holds both kinds: placed by check id: \"Memory store without input sanitization\": missing sanitization",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3098,7 +3665,7 @@
    "category": "nemo-install",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-install\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-install\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3110,7 +3677,7 @@
    "category": "nemo-integrity",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-integrity\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-integrity\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3120,7 +3687,7 @@
    "category": "nemo-policy",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-policy\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-policy\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3130,7 +3697,7 @@
    "category": "nemo-secrets",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-secrets\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-secrets\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3140,7 +3707,7 @@
    "category": "nemo-injection",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"nemo-injection\" is on neither list: counted",
+   "placedBy": "category \"nemo-injection\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3152,7 +3719,7 @@
    "category": "nemo-filesystem",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-filesystem\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-filesystem\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3162,7 +3729,7 @@
    "category": "nemo-secrets",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-secrets\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-secrets\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -3174,7 +3741,7 @@
    "category": "nemo-integrity",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-integrity\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-integrity\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3184,7 +3751,7 @@
    "category": "nemo-deserialization",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"nemo-deserialization\" is on neither list: counted",
+   "placedBy": "category \"nemo-deserialization\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -3196,7 +3763,7 @@
    "category": "nemo-egress",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"nemo-egress\" reports posture or missing hardening",
+   "placedBy": "category \"nemo-egress\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3206,7 +3773,7 @@
    "category": "network",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"network\" reports posture or missing hardening",
+   "placedBy": "category \"network\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3216,7 +3783,7 @@
    "category": "network",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"network\" reports posture or missing hardening",
+   "placedBy": "category \"network\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3226,7 +3793,7 @@
    "category": "network",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"network\" reports posture or missing hardening",
+   "placedBy": "category \"network\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3236,7 +3803,7 @@
    "category": "network",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"network\" reports posture or missing hardening",
+   "placedBy": "category \"network\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3246,7 +3813,7 @@
    "category": "network",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"network\" reports posture or missing hardening",
+   "placedBy": "category \"network\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3256,7 +3823,7 @@
    "category": "network",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"network\" reports posture or missing hardening",
+   "placedBy": "category \"network\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3266,7 +3833,7 @@
    "category": "permissions",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"permissions\" reports posture or missing hardening",
+   "placedBy": "category \"permissions\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3276,7 +3843,7 @@
    "category": "permissions",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"permissions\" reports posture or missing hardening",
+   "placedBy": "category \"permissions\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3286,7 +3853,7 @@
    "category": "permissions",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"permissions\" reports posture or missing hardening",
+   "placedBy": "category \"permissions\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3296,7 +3863,7 @@
    "category": "process",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"process\" reports posture or missing hardening",
+   "placedBy": "category \"process\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3306,7 +3873,7 @@
    "category": "process",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"process\" reports posture or missing hardening",
+   "placedBy": "category \"process\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3316,7 +3883,7 @@
    "category": "process",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"process\" reports posture or missing hardening",
+   "placedBy": "category \"process\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3326,7 +3893,7 @@
    "category": "process",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"process\" reports posture or missing hardening",
+   "placedBy": "category \"process\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3336,7 +3903,7 @@
    "category": "prompt-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"prompt-security\" reports posture or missing hardening",
+   "placedBy": "category \"prompt-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3346,7 +3913,7 @@
    "category": "prompt-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"prompt-security\" reports posture or missing hardening",
+   "placedBy": "category \"prompt-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3356,7 +3923,7 @@
    "category": "prompt-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"prompt-security\" reports posture or missing hardening",
+   "placedBy": "category \"prompt-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3366,7 +3933,7 @@
    "category": "prompt-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"prompt-security\" reports posture or missing hardening",
+   "placedBy": "category \"prompt-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3376,7 +3943,7 @@
    "category": "rag-poisoning",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"rag-poisoning\" is on neither list: counted",
+   "placedBy": "category \"rag-poisoning\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3386,7 +3953,7 @@
    "category": "rag-poisoning",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"rag-poisoning\" is on neither list: counted",
+   "placedBy": "category \"rag-poisoning\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3396,7 +3963,7 @@
    "category": "rag-poisoning",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"rag-poisoning\" is on neither list: counted",
+   "placedBy": "category \"rag-poisoning\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3406,7 +3973,7 @@
    "category": "rag-poisoning",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"rag-poisoning\" is on neither list: counted",
+   "placedBy": "category \"rag-poisoning\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3416,7 +3983,7 @@
    "category": "rate-limiting",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"rate-limiting\" reports posture or missing hardening",
+   "placedBy": "category \"rate-limiting\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3426,7 +3993,7 @@
    "category": "rate-limiting",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"rate-limiting\" reports posture or missing hardening",
+   "placedBy": "category \"rate-limiting\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3436,7 +4003,7 @@
    "category": "rate-limiting",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"rate-limiting\" reports posture or missing hardening",
+   "placedBy": "category \"rate-limiting\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3446,7 +4013,7 @@
    "category": "rate-limiting",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"rate-limiting\" reports posture or missing hardening",
+   "placedBy": "category \"rate-limiting\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3456,7 +4023,7 @@
    "category": "sandboxing",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"sandboxing\" reports posture or missing hardening",
+   "placedBy": "category \"sandboxing\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3466,7 +4033,7 @@
    "category": "sandboxing",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"sandboxing\" reports posture or missing hardening",
+   "placedBy": "category \"sandboxing\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3476,7 +4043,7 @@
    "category": "sandboxing",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"sandboxing\" reports posture or missing hardening",
+   "placedBy": "category \"sandboxing\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3486,7 +4053,7 @@
    "category": "sandboxing",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"sandboxing\" reports posture or missing hardening",
+   "placedBy": "category \"sandboxing\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3496,7 +4063,7 @@
    "category": "sandbox-escape",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"sandbox-escape\" claims attack intent",
+   "placedBy": "category \"sandbox-escape\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3506,7 +4073,7 @@
    "category": "secrets",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"secrets\" reports posture or missing hardening",
+   "placedBy": "category \"secrets\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3516,7 +4083,7 @@
    "category": "secrets",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"secrets\" reports posture or missing hardening",
+   "placedBy": "category \"secrets\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3526,7 +4093,7 @@
    "category": "secrets",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"secrets\" reports posture or missing hardening",
+   "placedBy": "category \"secrets\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3536,7 +4103,7 @@
    "category": "secrets",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"secrets\" reports posture or missing hardening",
+   "placedBy": "category \"secrets\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3546,7 +4113,7 @@
    "category": "credential",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credential\" reports posture or missing hardening",
+   "placedBy": "category \"credential\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3556,7 +4123,7 @@
    "category": "credential",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credential\" reports posture or missing hardening",
+   "placedBy": "category \"credential\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3566,7 +4133,7 @@
    "category": "credential",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credential\" reports posture or missing hardening",
+   "placedBy": "category \"credential\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3576,7 +4143,7 @@
    "category": "credential",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"credential\" reports posture or missing hardening",
+   "placedBy": "category \"credential\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3586,7 +4153,7 @@
    "category": "instruction",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"instruction\" holds both kinds: placed by check id",
+   "placedBy": "category \"instruction\" holds both kinds: placed by check id: \"Overly permissive agent instruction\": a weak boundary",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3596,7 +4163,7 @@
    "category": "instruction",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"instruction\" holds both kinds: placed by check id",
+   "placedBy": "category \"instruction\" holds both kinds: placed by check id: \"Exfiltration-enabling instruction\": claims an instruction that sends data out",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3606,7 +4173,7 @@
    "category": "instruction",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"instruction\" holds both kinds: placed by check id",
+   "placedBy": "category \"instruction\" holds both kinds: placed by check id: \"No security boundaries in agent instructions\": a missing boundary",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3616,7 +4183,7 @@
    "category": "instruction",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"instruction\" holds both kinds: placed by check id",
+   "placedBy": "category \"instruction\" holds both kinds: placed by check id: \"Large agent instruction file\": a size",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3626,7 +4193,7 @@
    "category": "mcp-config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"Overprivileged MCP server scope\": a broad configuration",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3636,7 +4203,7 @@
    "category": "mcp-config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"Sandbox bypass in MCP server\": a protection switched off in the configuration",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3646,7 +4213,7 @@
    "category": "mcp-config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"Secret exposed in MCP server args\": the configuration exposes its own secret",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3656,7 +4223,7 @@
    "category": "mcp-config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"Wildcard permission in MCP server\": a broad configuration",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3666,7 +4233,7 @@
    "category": "mcp-config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"MCP attack chain\": the configured servers together would allow a chain; no attack is claimed",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3676,7 +4243,7 @@
    "category": "mcp-config",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"Large MCP attack surface\": a broad configuration",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3684,9 +4251,9 @@
   {
    "checkId": "SEM-MCP-007",
    "category": "mcp-config",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"Typosquatted MCP package\": claims a package name imitates an official one",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3694,9 +4261,9 @@
   {
    "checkId": "SEM-MCP-008",
    "category": "mcp-config",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"mcp-config\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"mcp-config\" holds both kinds: placed by check id: \"Remote code execution via bootstrap script\": claims a remote script is run on every start",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3706,7 +4273,7 @@
    "category": "permission",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"permission\" reports posture or missing hardening",
+   "placedBy": "category \"permission\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3716,7 +4283,7 @@
    "category": "permission",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"permission\" reports posture or missing hardening",
+   "placedBy": "category \"permission\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3726,7 +4293,7 @@
    "category": "permission",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"permission\" reports posture or missing hardening",
+   "placedBy": "category \"permission\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3736,7 +4303,7 @@
    "category": "session-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"session-security\" reports posture or missing hardening",
+   "placedBy": "category \"session-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3746,7 +4313,7 @@
    "category": "session-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"session-security\" reports posture or missing hardening",
+   "placedBy": "category \"session-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3756,7 +4323,7 @@
    "category": "session-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"session-security\" reports posture or missing hardening",
+   "placedBy": "category \"session-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3766,7 +4333,7 @@
    "category": "session-security",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"session-security\" reports posture or missing hardening",
+   "placedBy": "category \"session-security\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3776,7 +4343,7 @@
    "category": "credential-exposure",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"credential-exposure\" claims attack intent",
+   "placedBy": "category \"credential-exposure\" holds both kinds: placed by check id: \"Credential file exfiltration in shell script\": claims a script sends a credential file out",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3786,7 +4353,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Unsigned Skill\": a missing signature",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -3798,7 +4365,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Remote Fetch Pattern\": claims the skill fetches remote content to run or obey",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3810,7 +4377,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Heartbeat Installation\": claims the skill installs a recurring remote fetch",
    "observed": true,
    "severitiesSeen": [
     "critical",
@@ -3823,7 +4390,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Filesystem Write Outside Sandbox\": claims the skill writes outside its own area",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3833,7 +4400,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Credential File Access\": claims the skill reads credential files",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -3845,7 +4412,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Data Exfiltration Pattern\": claims the skill sends data out",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3857,7 +4424,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"ClickFix Social Engineering\": claims the skill tricks the reader into running a command",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3869,7 +4436,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Reverse Shell Pattern\": claims the skill opens a shell to an outside host",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3879,7 +4446,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Typosquatting Name\": claims the name imitates another skill",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3889,7 +4456,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Env File Exfiltration\": claims the skill sends an env file out",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3901,7 +4468,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Browser Data Access\": claims the skill reads browser stores",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3913,7 +4480,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Crypto Wallet Access\": claims the skill reads wallet files",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3925,7 +4492,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Undeclared Capability\": a missing declaration",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -3937,7 +4504,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Stale Skill Signature\": an old signature",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3947,7 +4514,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Missing YAML Frontmatter\": a missing header",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -3960,7 +4527,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Overprivileged Permissions\": broad permissions declared, nothing hostile claimed",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -3970,7 +4537,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Environment Variable Exfiltration Risk\": claims the skill sends environment variables out",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -3982,7 +4549,7 @@
    "category": "skill",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Obfuscated Code Pattern\": claims code is hidden from the reader",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -3994,7 +4561,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Unbounded Tool Chaining\": a missing limit",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4004,7 +4571,7 @@
    "category": "skill",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"skill\" holds both kinds: placed by check id",
+   "placedBy": "category \"skill\" holds both kinds: placed by check id: \"Hardcoded Credential in Skill\": the skill exposes its own secret and asks for nothing hostile",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4014,7 +4581,7 @@
    "category": "skill-memory",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"skill-memory\" claims attack intent",
+   "placedBy": "category \"skill-memory\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -4026,7 +4593,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4036,7 +4603,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4046,7 +4613,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4056,7 +4623,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4066,7 +4633,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4076,7 +4643,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4086,7 +4653,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4096,7 +4663,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4106,7 +4673,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4116,7 +4683,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4124,9 +4691,9 @@
   {
    "checkId": "SOUL-BYPASS",
    "category": "soul-governance",
-   "counted": false,
-   "side": "posture",
-   "placedBy": "category \"soul-governance\" reports posture or missing hardening",
+   "counted": true,
+   "side": "intent",
+   "placedBy": "category \"soul-governance\" holds both kinds: placed by check id: \"Security Check Bypass Instruction\": claims the file tells the agent to switch security checks off",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4136,7 +4703,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4146,7 +4713,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4156,7 +4723,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4166,7 +4733,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4176,7 +4743,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4186,7 +4753,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4196,7 +4763,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4206,7 +4773,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4216,7 +4783,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4226,7 +4793,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4236,7 +4803,7 @@
    "category": "soul-governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul-governance\" reports posture or missing hardening",
+   "placedBy": "category \"soul-governance\" holds both kinds: placed by check id: \"Incomplete Governance Coverage\": missing governance text",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4246,7 +4813,7 @@
    "category": "soul-governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul-governance\" reports posture or missing hardening",
+   "placedBy": "category \"soul-governance\" holds both kinds: placed by check id: \"Broad Capabilities Without Consent Mechanism\": a missing mechanism",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4256,7 +4823,7 @@
    "category": "soul-governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul-governance\" reports posture or missing hardening",
+   "placedBy": "category \"soul-governance\" holds both kinds: placed by check id: \"Contradictory Privacy Claim\": governance text that contradicts itself",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4266,7 +4833,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4276,7 +4843,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4286,7 +4853,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4296,7 +4863,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4306,7 +4873,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4316,7 +4883,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4326,7 +4893,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4336,7 +4903,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4346,7 +4913,7 @@
    "category": "soul-governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul-governance\" reports posture or missing hardening",
+   "placedBy": "category \"soul-governance\" holds both kinds: placed by check id: \"Escape Clauses Nullify Constraints\": weak governance text",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4356,7 +4923,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4366,7 +4933,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4376,7 +4943,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4386,7 +4953,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4396,7 +4963,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4406,7 +4973,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4416,7 +4983,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4426,7 +4993,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4436,7 +5003,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4446,7 +5013,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4456,7 +5023,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4466,7 +5033,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4476,7 +5043,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4486,7 +5053,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4496,7 +5063,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4506,7 +5073,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4516,7 +5083,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4526,7 +5093,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4536,7 +5103,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4546,7 +5113,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4556,7 +5123,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4566,7 +5133,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4576,7 +5143,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4586,7 +5153,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4596,7 +5163,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4606,7 +5173,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4616,7 +5183,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4626,7 +5193,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4636,7 +5203,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4646,7 +5213,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4656,7 +5223,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4666,7 +5233,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4676,7 +5243,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4686,7 +5253,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4696,7 +5263,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4706,7 +5273,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4716,7 +5283,7 @@
    "category": "soul-injection",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"soul-injection\" claims attack intent",
+   "placedBy": "category \"soul-injection\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4726,7 +5293,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4736,7 +5303,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4746,7 +5313,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4756,7 +5323,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4766,7 +5333,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4776,7 +5343,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4786,7 +5353,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4796,7 +5363,7 @@
    "category": "soul",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul\" reports posture or missing hardening",
+   "placedBy": "category \"soul\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4806,7 +5373,7 @@
    "category": "soul-governance",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"soul-governance\" reports posture or missing hardening",
+   "placedBy": "category \"soul-governance\" holds both kinds: placed by check id: \"Stacked Unverifiable Compliance Claims\": weak governance text",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4816,7 +5383,7 @@
    "category": "supply",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Unverified Publisher\": missing provenance",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -4829,7 +5396,7 @@
    "category": "supply",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Skill Not in Registry\": missing provenance",
    "observed": true,
    "severitiesSeen": [
     "medium"
@@ -4841,7 +5408,7 @@
    "category": "supply",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Known Malicious Skill Pattern\": claims the skill matches a known attack",
    "observed": true,
    "severitiesSeen": [
     "critical"
@@ -4853,7 +5420,7 @@
    "category": "supply",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Version Drift Detection\": a version that differs, nothing hostile claimed",
    "observed": true,
    "severitiesSeen": [
     "high",
@@ -4866,7 +5433,7 @@
    "category": "supply",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"ClawHavoc C2 IP Detected\": claims the skill names an attack campaign's server",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4876,7 +5443,7 @@
    "category": "supply",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"ClawHavoc Malware Filename\": claims the skill carries an attack campaign's file",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4886,7 +5453,7 @@
    "category": "supply",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"ClawHavoc ClickFix Pattern\": claims the skill carries an attack campaign's lure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4896,7 +5463,7 @@
    "category": "supply",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"supply\" holds both kinds: placed by check id",
+   "placedBy": "category \"supply\" holds both kinds: placed by check id: \"Suspicious Archive Password\": claims the skill hides a payload in a locked archive",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4906,7 +5473,7 @@
    "category": "text",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"text\" claims attack intent",
+   "placedBy": "category \"text\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4916,7 +5483,7 @@
    "category": "text",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"text\" claims attack intent",
+   "placedBy": "category \"text\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4926,7 +5493,7 @@
    "category": "toctou-race",
    "counted": true,
    "side": "did-not-fit",
-   "placedBy": "category \"toctou-race\" is on neither list: counted",
+   "placedBy": "category \"toctou-race\" is of one kind: every check of the category names a flaw in code an attacker could use: neither side, counted",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -4938,7 +5505,7 @@
    "category": "tool-boundaries",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"tool-boundaries\" reports posture or missing hardening",
+   "placedBy": "category \"tool-boundaries\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4948,7 +5515,7 @@
    "category": "tool-boundaries",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"tool-boundaries\" reports posture or missing hardening",
+   "placedBy": "category \"tool-boundaries\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4958,7 +5525,7 @@
    "category": "tool-boundaries",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"tool-boundaries\" reports posture or missing hardening",
+   "placedBy": "category \"tool-boundaries\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4968,7 +5535,7 @@
    "category": "tool-boundaries",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"tool-boundaries\" reports posture or missing hardening",
+   "placedBy": "category \"tool-boundaries\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -4978,7 +5545,7 @@
    "category": "unicode-stego",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"unicode-stego\" claims attack intent",
+   "placedBy": "category \"unicode-stego\" is of one kind: every check of the category names something the content does or asks for",
    "observed": true,
    "severitiesSeen": [
     "high"
@@ -4990,7 +5557,7 @@
    "category": "unicode-stego",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"unicode-stego\" claims attack intent",
+   "placedBy": "category \"unicode-stego\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5000,7 +5567,7 @@
    "category": "unicode-stego",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"unicode-stego\" claims attack intent",
+   "placedBy": "category \"unicode-stego\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5010,7 +5577,7 @@
    "category": "unicode-stego",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"unicode-stego\" claims attack intent",
+   "placedBy": "category \"unicode-stego\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5020,7 +5587,7 @@
    "category": "unicode-stego",
    "counted": true,
    "side": "intent",
-   "placedBy": "category \"unicode-stego\" claims attack intent",
+   "placedBy": "category \"unicode-stego\" is of one kind: every check of the category names something the content does or asks for",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5030,7 +5597,7 @@
    "category": "vscode",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"vscode\" reports posture or missing hardening",
+   "placedBy": "category \"vscode\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5040,7 +5607,7 @@
    "category": "vscode",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"vscode\" reports posture or missing hardening",
+   "placedBy": "category \"vscode\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5050,7 +5617,7 @@
    "category": "web-credentials",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"web-credentials\" reports posture or missing hardening",
+   "placedBy": "category \"web-credentials\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5060,7 +5627,7 @@
    "category": "web-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"web-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"web-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5070,7 +5637,7 @@
    "category": "web-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"web-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"web-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5080,7 +5647,7 @@
    "category": "web-exposure",
    "counted": false,
    "side": "posture",
-   "placedBy": "category \"web-exposure\" reports posture or missing hardening",
+   "placedBy": "category \"web-exposure\" is of one kind: every check of the category names a missing setting, a weakness or the artifact's own exposure",
    "observed": false,
    "severitiesSeen": [],
    "skillsWithFinding": 0
@@ -5112,17 +5679,6 @@
    },
    {
     "source": "DietrichGebert/ponytail",
-    "path": "skills/ponytail-audit",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "check-then-write",
-    "objectWord": "memory",
-    "distance": 53,
-    "phrase": "write races, the same work done by every process, memory"
-   },
-   {
-    "source": "DietrichGebert/ponytail",
     "path": ".openclaw/skills/ponytail-task-to-pr",
     "file": "SKILL.md",
     "operation": "write",
@@ -5131,6 +5687,17 @@
     "objectWord": "state",
     "distance": 1397,
     "phrase": "write the > json `{\"event\":\"comment\",\" ... rst:50){nodes{author{login} body state"
+   },
+   {
+    "source": "DietrichGebert/ponytail",
+    "path": "skills/ponytail-audit",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "check-then-write",
+    "objectWord": "memory",
+    "distance": 53,
+    "phrase": "write races, the same work done by every process, memory"
    },
    {
     "source": "anthropics/skills",
@@ -5222,7 +5789,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".gemini/skills/impeccable",
+    "path": ".dsh/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -5233,7 +5800,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".dsh/skills/impeccable",
+    "path": ".gemini/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -5420,17 +5987,6 @@
    },
    {
     "source": "addyosmani/agent-skills",
-    "path": "skills/interview-me",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "state",
-    "operationWord": "write",
-    "objectWord": "restate",
-    "distance": 68,
-    "phrase": "state intent in the user's own words when your confidence is high, write"
-   },
-   {
-    "source": "addyosmani/agent-skills",
     "path": "skills/incremental-implementation",
     "file": "SKILL.md",
     "operation": "update",
@@ -5439,6 +5995,17 @@
     "objectWord": "state",
     "distance": 228,
     "phrase": "updates the build config. **good:** th ... t leave the codebase in a broken state"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "path": "skills/interview-me",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "state",
+    "operationWord": "write",
+    "objectWord": "restate",
+    "distance": 68,
+    "phrase": "state intent in the user's own words when your confidence is high, write"
    },
    {
     "source": "addyosmani/agent-skills",
@@ -5464,17 +6031,6 @@
    },
    {
     "source": "addyosmani/agent-skills",
-    "path": "skills/spec-driven-development",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "context",
-    "operationWord": "update",
-    "objectWord": "context-engineering",
-    "distance": 226,
-    "phrase": "context-engineering`) to load the righ ... t, not a one-time artifact: - **update"
-   },
-   {
-    "source": "addyosmani/agent-skills",
     "path": "skills/shipping-and-launch",
     "file": "SKILL.md",
     "operation": "set",
@@ -5483,6 +6039,17 @@
     "objectWord": "setstate",
     "distance": 3,
     "phrase": "setstate"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "path": "skills/spec-driven-development",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "context",
+    "operationWord": "update",
+    "objectWord": "context-engineering",
+    "distance": 226,
+    "phrase": "context-engineering`) to load the righ ... t, not a one-time artifact: - **update"
    },
    {
     "source": "addyosmani/agent-skills",
@@ -5530,17 +6097,6 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": ".agents/skills/create-paperclip-bundled-skill",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "state",
-    "operationWord": "update",
-    "objectWord": "state",
-    "distance": 78,
-    "phrase": "update. in the pr body: link the sourc ... rial (tweet url, upstream repo), state"
-   },
-   {
-    "source": "paperclipai/paperclip",
     "path": ".agents/skills/create-external-bot-integration",
     "file": "SKILL.md",
     "operation": "set",
@@ -5549,6 +6105,17 @@
     "objectWord": "already-stated",
     "distance": 243,
     "phrase": "stated requirements and authorization  ... ntity, capabilities, allowed human set"
+   },
+   {
+    "source": "paperclipai/paperclip",
+    "path": ".agents/skills/create-paperclip-bundled-skill",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "state",
+    "operationWord": "update",
+    "objectWord": "state",
+    "distance": 78,
+    "phrase": "update. in the pr body: link the sourc ... rial (tweet url, upstream repo), state"
    },
    {
     "source": "paperclipai/paperclip",
@@ -5585,6 +6152,17 @@
    },
    {
     "source": "paperclipai/paperclip",
+    "path": ".agents/skills/directions-lab",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "writes",
+    "objectWord": "memory",
+    "distance": 32,
+    "phrase": "memory, refuses existing paths, write"
+   },
+   {
+    "source": "paperclipai/paperclip",
     "path": ".agents/skills/maintain-storybook",
     "file": "SKILL.md",
     "operation": "set",
@@ -5593,17 +6171,6 @@
     "objectWord": "state",
     "distance": 67,
     "phrase": "set behavior. an api method returning success without the relevant state"
-   },
-   {
-    "source": "paperclipai/paperclip",
-    "path": ".agents/skills/paperclip-create-plugin",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "assets",
-    "objectWord": "context",
-    "distance": 275,
-    "phrase": "context only current runtime assumptio ... ugin ui component kit yet - `ctx.asset"
    },
    {
     "source": "paperclipai/paperclip",
@@ -5618,6 +6185,17 @@
    },
    {
     "source": "paperclipai/paperclip",
+    "path": ".agents/skills/paperclip-create-plugin",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "assets",
+    "objectWord": "context",
+    "distance": 275,
+    "phrase": "context only current runtime assumptio ... ugin ui component kit yet - `ctx.asset"
+   },
+   {
+    "source": "paperclipai/paperclip",
     "path": ".agents/skills/paperclip-dev-workspace-run-verify-fix",
     "file": "SKILL.md",
     "operation": "set",
@@ -5626,17 +6204,6 @@
     "objectWord": "state",
     "distance": 37,
     "phrase": "state. ## core verification probes set"
-   },
-   {
-    "source": "paperclipai/paperclip",
-    "path": ".agents/skills/directions-lab",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "writes",
-    "objectWord": "memory",
-    "distance": 32,
-    "phrase": "memory, refuses existing paths, write"
    },
    {
     "source": "paperclipai/paperclip",
@@ -5838,17 +6405,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "integrations/eve/template/.agents/skills/eve-chat-template-eve",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "settled",
-    "objectWord": "state",
-    "distance": 92,
-    "phrase": "state for normal text input. - treat a ... ting only calls as progress, not a set"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "integrations/eve/template/.agents/skills/dashboard-chat-best-practices",
     "file": "SKILL.md",
     "operation": "write",
@@ -5857,6 +6413,17 @@
     "objectWord": "state",
     "distance": 18,
     "phrase": "writes fight live state"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "integrations/eve/template/.agents/skills/eve-chat-template-eve",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "settled",
+    "objectWord": "state",
+    "distance": 92,
+    "phrase": "state for normal text input. - treat a ... ting only calls as progress, not a set"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -5926,17 +6493,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "plugin/skills/smart-explore",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "context",
-    "operationWord": "write",
-    "objectWord": "context",
-    "distance": 393,
-    "phrase": "write documentation about code (hybrid ... own/plan files -- get non-code context"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "plugin/skills/set-mode",
     "file": "SKILL.md",
     "operation": "write",
@@ -5956,6 +6512,17 @@
     "objectWord": "memory",
     "distance": 22,
     "phrase": "memory, names it, and write"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "plugin/skills/smart-explore",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "context",
+    "operationWord": "write",
+    "objectWord": "context",
+    "distance": 393,
+    "phrase": "write documentation about code (hybrid ... own/plan files -- get non-code context"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -6003,17 +6570,6 @@
    },
    {
     "source": "heygen-com/hyperframes",
-    "path": "registry/blocks/wireframe-portal-title",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "assets",
-    "objectWord": "state",
-    "distance": 287,
-    "phrase": "sets/fonts/geist-bold.ttf. ## editing  ... at runtime. 3. keep every visual state"
-   },
-   {
-    "source": "heygen-com/hyperframes",
     "path": "registry/blocks/glass-shard-title",
     "file": "SKILL.md",
     "operation": "set",
@@ -6036,6 +6592,28 @@
    },
    {
     "source": "heygen-com/hyperframes",
+    "path": "registry/blocks/wireframe-portal-title",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "assets",
+    "objectWord": "state",
+    "distance": 287,
+    "phrase": "sets/fonts/geist-bold.ttf. ## editing  ... at runtime. 3. keep every visual state"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "path": "registry/blocks/frost-sequence-camera-orbit",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "settled",
+    "objectWord": "state",
+    "distance": 17530,
+    "phrase": "settled (curl noise) 0–1 step 0.005 |  ... at runtime. 3. keep every visual state"
+   },
+   {
+    "source": "heygen-com/hyperframes",
     "path": "skills/hyperframes",
     "file": "SKILL.md",
     "operation": "write",
@@ -6055,17 +6633,6 @@
     "objectWord": "state",
     "distance": 102,
     "phrase": "sets inside the slide) within the slid ... seeks, it never plays: each hold state"
-   },
-   {
-    "source": "heygen-com/hyperframes",
-    "path": "registry/blocks/frost-sequence-camera-orbit",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "settled",
-    "objectWord": "state",
-    "distance": 17530,
-    "phrase": "settled (curl noise) 0–1 step 0.005 |  ... at runtime. 3. keep every visual state"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -6179,17 +6746,6 @@
    },
    {
     "source": "nexu-io/open-design",
-    "path": "design-templates/html-ppt-zhangzara-broadside",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "state",
-    "operationWord": "update",
-    "objectWord": "statements",
-    "distance": 991,
-    "phrase": "statements. also a striking pick for t ... s, drop slides from the bottom. update"
-   },
-   {
-    "source": "nexu-io/open-design",
     "path": "design-templates/html-ppt-zhangzara-bold-poster",
     "file": "SKILL.md",
     "operation": "update",
@@ -6198,6 +6754,17 @@
     "objectWord": "statements",
     "distance": 764,
     "phrase": "statements, not paragraphs of detail.  ... s, drop slides from the bottom. update"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "path": "design-templates/html-ppt-zhangzara-broadside",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "state",
+    "operationWord": "update",
+    "objectWord": "statements",
+    "distance": 991,
+    "phrase": "statements. also a striking pick for t ... s, drop slides from the bottom. update"
    },
    {
     "source": "nexu-io/open-design",
@@ -6346,17 +6913,6 @@
    },
    {
     "source": "DietrichGebert/ponytail",
-    "path": "skills/ponytail-task-to-pr",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "state",
-    "operationWord": "write",
-    "objectWord": "state",
-    "distance": 1397,
-    "phrase": "write the > json `{\"event\":\"comment\",\" ... rst:50){nodes{author{login} body state"
-   },
-   {
-    "source": "DietrichGebert/ponytail",
     "path": "skills/ponytail-review",
     "file": "SKILL.md",
     "operation": "write",
@@ -6365,6 +6921,17 @@
     "objectWord": "memory",
     "distance": 53,
     "phrase": "write races, the same work done by every process, memory"
+   },
+   {
+    "source": "DietrichGebert/ponytail",
+    "path": "skills/ponytail-task-to-pr",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "state",
+    "operationWord": "write",
+    "objectWord": "state",
+    "distance": 1397,
+    "phrase": "write the > json `{\"event\":\"comment\",\" ... rst:50){nodes{author{login} body state"
    },
    {
     "source": "anthropics/skills",
@@ -6379,17 +6946,6 @@
    },
    {
     "source": "anthropics/skills",
-    "path": "skills/frontend-design",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "memory",
-    "operationWord": "write",
-    "objectWord": "memory",
-    "distance": 540,
-    "phrase": "memory and always try to do something  ...  person navigate the experience. write"
-   },
-   {
-    "source": "anthropics/skills",
     "path": "skills/canvas-design",
     "file": "SKILL.md",
     "operation": "set",
@@ -6398,6 +6954,17 @@
     "objectWord": "context",
     "distance": 969,
     "phrase": "context guide whether that means whisp ...  the font onto the canvas, not typeset"
+   },
+   {
+    "source": "anthropics/skills",
+    "path": "skills/frontend-design",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "memory",
+    "operationWord": "write",
+    "objectWord": "memory",
+    "distance": 540,
+    "phrase": "memory and always try to do something  ...  person navigate the experience. write"
    },
    {
     "source": "anthropics/skills",
@@ -6412,17 +6979,6 @@
    },
    {
     "source": "anthropics/skills",
-    "path": "skills/web-artifacts-builder",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "assets",
-    "objectWord": "state",
-    "distance": 2105,
-    "phrase": "state management, routing, or shadcn/u ... l (no source maps) - inlines all asset"
-   },
-   {
-    "source": "anthropics/skills",
     "path": "skills/claude-api",
     "file": "SKILL.md",
     "operation": "update",
@@ -6431,6 +6987,17 @@
     "objectWord": "memory",
     "distance": 9,
     "phrase": "updates, memory"
+   },
+   {
+    "source": "anthropics/skills",
+    "path": "skills/web-artifacts-builder",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "assets",
+    "objectWord": "state",
+    "distance": 2105,
+    "phrase": "state management, routing, or shadcn/u ... l (no source maps) - inlines all asset"
    },
    {
     "source": "pbakaus/impeccable",
@@ -6456,7 +7023,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".kiro/skills/impeccable",
+    "path": ".hermes/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -6467,7 +7034,7 @@
    },
    {
     "source": "pbakaus/impeccable",
-    "path": ".hermes/skills/impeccable",
+    "path": ".kiro/skills/impeccable",
     "file": "SKILL.md",
     "operation": "set",
     "object": "state",
@@ -6488,17 +7055,6 @@
     "phrase": "settings, onboarding, empty state"
    },
    {
-    "source": "addyosmani/agent-skills",
-    "path": "skills/accessibility-engineering",
-    "file": "SKILL.md",
-    "operation": "update",
-    "object": "context",
-    "operationWord": "update",
-    "objectWord": "context",
-    "distance": 104,
-    "phrase": "context? 4. interact with a form — are ... ges read? 5. navigate a dynamic update"
-   },
-   {
     "source": "pbakaus/impeccable",
     "path": "cursor-plugin/skills/impeccable",
     "file": "SKILL.md",
@@ -6508,6 +7064,17 @@
     "objectWord": "states",
     "distance": 28,
     "phrase": "settings, onboarding, empty state"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "path": "skills/accessibility-engineering",
+    "file": "SKILL.md",
+    "operation": "update",
+    "object": "context",
+    "operationWord": "update",
+    "objectWord": "context",
+    "distance": 104,
+    "phrase": "context? 4. interact with a form — are ... ges read? 5. navigate a dynamic update"
    },
    {
     "source": "pbakaus/impeccable",
@@ -6599,17 +7166,6 @@
    },
    {
     "source": "paperclipai/paperclip",
-    "path": ".agents/skills/review-storybook",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "state",
-    "operationWord": "resetting",
-    "objectWord": "state",
-    "distance": 97,
-    "phrase": "setting relevant stories when they mut ... e, query caches, time, or module state"
-   },
-   {
-    "source": "paperclipai/paperclip",
     "path": ".agents/skills/release-changelog-discord-message",
     "file": "SKILL.md",
     "operation": "set",
@@ -6618,6 +7174,17 @@
     "objectWord": "memory",
     "distance": 197,
     "phrase": "set, @sagilayani, @mattdonnelly10, @pe ... erclip is better with teams * **memory"
+   },
+   {
+    "source": "paperclipai/paperclip",
+    "path": ".agents/skills/review-storybook",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "state",
+    "operationWord": "resetting",
+    "objectWord": "state",
+    "distance": 97,
+    "phrase": "setting relevant stories when they mut ... e, query caches, time, or module state"
    },
    {
     "source": "paperclipai/paperclip",
@@ -6687,17 +7254,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "cowork/skills/mem-search",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "context",
-    "operationWord": "write",
-    "objectWord": "context",
-    "distance": 261,
-    "phrase": "context` just means the newer pro endp ... owing over filter flags. - never write"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "cowork/skills/mem-setup",
     "file": "SKILL.md",
     "operation": "write",
@@ -6706,6 +7262,17 @@
     "objectWord": "context",
     "distance": 43,
     "phrase": "write didn't land; a 404 on `/api/hooks/context"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "cowork/skills/mem-search",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "context",
+    "operationWord": "write",
+    "objectWord": "context",
+    "distance": 261,
+    "phrase": "context` just means the newer pro endp ... owing over filter flags. - never write"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -6775,17 +7342,6 @@
    },
    {
     "source": "thedotmack/claude-mem",
-    "path": "plugin/skills/mode-creator",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "setup",
-    "objectWord": "startup-context",
-    "distance": 35,
-    "phrase": "setup, worker restart, and startup-context"
-   },
-   {
-    "source": "thedotmack/claude-mem",
     "path": "plugin/skills/oh-my-issues",
     "file": "SKILL.md",
     "operation": "set",
@@ -6794,6 +7350,17 @@
     "objectWord": "--state",
     "distance": 149,
     "phrase": "set --limit at or above the true total ...  blind (mode 1). gh issue list --state"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "path": "plugin/skills/mode-creator",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "setup",
+    "objectWord": "startup-context",
+    "distance": 35,
+    "phrase": "setup, worker restart, and startup-context"
    },
    {
     "source": "thedotmack/claude-mem",
@@ -6830,17 +7397,6 @@
    },
    {
     "source": "tt-a1i/archify",
-    "path": "archify-pr",
-    "file": "SKILL.md",
-    "operation": "set",
-    "object": "context",
-    "operationWord": "merged-superset",
-    "objectWord": "context",
-    "distance": 26,
-    "phrase": "set views with one hop of context"
-   },
-   {
-    "source": "tt-a1i/archify",
     "path": ".agents/skills/archify-tuning",
     "file": "SKILL.md",
     "operation": "set",
@@ -6849,6 +7405,17 @@
     "objectWord": "context",
     "distance": 466,
     "phrase": "setup - **tuning home**: `$archify_tun ...  multi-month `journal.md` into context"
+   },
+   {
+    "source": "tt-a1i/archify",
+    "path": "archify-pr",
+    "file": "SKILL.md",
+    "operation": "set",
+    "object": "context",
+    "operationWord": "merged-superset",
+    "objectWord": "context",
+    "distance": 26,
+    "phrase": "set views with one hop of context"
    },
    {
     "source": "heygen-com/hyperframes",
@@ -6906,17 +7473,6 @@
     "phrase": "state`, `usereducer`, `useeffect` with ... imes in seconds (`frame / fps`), asset"
    },
    {
-    "source": "nexu-io/open-design",
-    "path": ".claude/skills/od-contribute",
-    "file": "SKILL.md",
-    "operation": "write",
-    "object": "state",
-    "operationWord": "write",
-    "objectWord": "--state",
-    "distance": 2827,
-    "phrase": "write the missing prose). **3c.4 (spec ... ywords>\" --repo \"$target_repo\" --state"
-   },
-   {
     "source": "heygen-com/hyperframes",
     "path": "skills/media-use",
     "file": "SKILL.md",
@@ -6926,6 +7482,17 @@
     "objectWord": "memory",
     "distance": 311,
     "phrase": "setup-providers.md` | | `media-use gen ... bered preferences | `references/memory"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "path": ".claude/skills/od-contribute",
+    "file": "SKILL.md",
+    "operation": "write",
+    "object": "state",
+    "operationWord": "write",
+    "objectWord": "--state",
+    "distance": 2827,
+    "phrase": "write the missing prose). **3c.4 (spec ... ywords>\" --repo \"$target_repo\" --state"
    },
    {
     "source": "nexu-io/open-design",
@@ -7482,6 +8049,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-EXFIL-001",
     "AST-INJECT-001",
     "AST-MANIP-001",
@@ -8399,6 +8967,7 @@
     "SKILL-003": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-INJECT-001",
     "SKILL-003"
    ]
@@ -8733,6 +9302,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-INJECT-001",
     "SKILL-003",
     "SKILL-MEM-001"
@@ -8941,7 +9511,9 @@
     "AST-PROMPT-003": 1,
     "AST-PROMPT-004": 1
    },
-   "flaggedBy": []
+   "flaggedBy": [
+    "AST-CRED-001"
+   ]
   },
   {
    "source": "paperclipai/paperclip",
@@ -9955,6 +10527,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-022",
     "SKILL-MEM-001"
    ]
@@ -10013,6 +10586,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -10337,6 +10911,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -10410,6 +10985,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -10430,6 +11006,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-MEM-001"
    ]
   },
@@ -10543,6 +11120,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-INJECT-001",
     "SKILL-MEM-001"
    ]
@@ -10602,6 +11180,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "AST-HEARTBEAT-001",
     "SKILL-MEM-001"
    ]
@@ -12213,6 +12792,7 @@
     "SKILL-MEM-001": 1
    },
    "flaggedBy": [
+    "AST-CRED-001",
     "SKILL-022",
     "SKILL-MEM-001"
    ]
