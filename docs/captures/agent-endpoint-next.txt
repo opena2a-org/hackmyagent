@@ -62,3 +62,4 @@ Successful Attacks:
 
 Use --verbose for detailed attack results.
 
+  Scanned with hackmyagent v<version>
