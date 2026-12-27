@@ -10,7 +10,8 @@
  * says where it is, what it protects and for how long, and how its algorithm
  * would be replaced; a call planted in a copy of the source, and a committed
  * row that points at no call, are reported by file and line; and text that
- * only names an algorithm is listed apart, not as a use.
+ * only names an algorithm, or a rule that looks for an API key or a token of
+ * another party, is listed apart, not as a use.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -209,6 +210,80 @@ describe('the committed cryptography inventory', () => {
   });
 });
 
+describe('the rules that look for an API key or a token of another party', () => {
+  const apartIn = (cbom: Cbom): Map<string, Component> => new Map(cbom.components.filter((c) => c.type === 'file').map((c) => [c.name, c]));
+  const namesOf = (component: Component | undefined): string[] => (component ? (property(component, 'names') ?? '').split('; ') : []);
+
+  it('are listed apart in the committed inventory, each file with the keys and tokens it looks for', () => {
+    const apart = apartIn(readCbom(REPO_ROOT));
+    const expected: Record<string, string[]> = {
+      'src/scanner/external-scanner.ts': ['AWS access key', 'Anthropic API key', 'GitHub token', 'OpenAI API key'],
+      'src/semantic/structural/mcp-config.ts': ['AWS access key', 'GitHub token', 'OpenAI API key', 'bearer token'],
+      'src/nanomind-core/security/defense-in-depth.ts': [
+        'AWS access key', 'Anthropic API key', 'GitHub token', 'GitLab token', 'Google API key', 'Hugging Face token', 'OpenAI API key',
+        'Slack token', 'npm token', 'password, secret, token or key named by word',
+      ],
+      'src/types/credential-format.ts': ['AWS access key', 'Anthropic API key', 'GitHub token', 'SendGrid API key', 'Stripe key'],
+      'src/semantic/structural/secret-args.ts': ['bearer token', 'password, secret, token or key named by word'],
+    };
+    for (const [file, names] of Object.entries(expected)) {
+      expect(apart.get(file), file).toBeDefined();
+      expect(property(apart.get(file) as Component, 'listed-apart'), file).toBe('detection rule or message');
+      for (const name of names) expect(namesOf(apart.get(file)), file).toContain(name);
+    }
+    const page = fs.readFileSync(path.join(REPO_ROOT, TABLE_PATH), 'utf-8');
+    for (const file of Object.keys(expected)) expect(page).toContain(`| \`${file}\` | ${namesOf(apart.get(file)).join('; ')} |`);
+  });
+
+  it('are listed apart for every file of the source that holds a pattern with the start of a key or token', () => {
+    // Read here with a search of the text, not with the generator's parser: each
+    // file under src with one of these starts in a regular expression is listed.
+    const starts = /\/[^\n]*(?:sk-ant-|sk-proj-|sk-\[|AKIA\[|gh[pousr]_\[|github_pat_\[|glpat-\[|hf_\[|npm_\[|AIza\[|xox\[)/;
+    const apart = apartIn(readCbom(REPO_ROOT));
+    const holding: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(path.join(REPO_ROOT, dir), { withFileTypes: true })) {
+        const child = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) walk(child);
+        else if (/\.ts$/.test(entry.name) && !/\.(test|d)\.ts$/.test(entry.name)) {
+          const code = fs.readFileSync(path.join(REPO_ROOT, child), 'utf-8').split('\n').filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line));
+          if (code.some((line) => starts.test(line))) holding.push(child);
+        }
+      }
+    };
+    walk('src');
+    expect(holding.length).toBeGreaterThanOrEqual(8);
+    for (const file of holding) {
+      expect(property(apart.get(file) as Component, 'listed-apart'), file).toBe('detection rule or message');
+      expect(namesOf(apart.get(file)).some((name) => / (key|token)$/.test(name)), file).toBe(true);
+    }
+  });
+
+  it('are read from a pattern and from a text, are not uses, and a word for a secret counts in a pattern only', () => {
+    const root = rootWith({
+      'src/rules.ts': [
+        'export const RULES = [',
+        '  /sk-ant-api\\d{2}-[a-zA-Z0-9_-]{20,}/, /sk-proj-[a-zA-Z0-9]{20,}/, /AKIA[0-9A-Z]{16}/, /ghp_[a-zA-Z0-9]{36}/,',
+        '  /glpat-[a-zA-Z0-9_-]{20,}/, /hf_[a-zA-Z0-9]{34,}/, /npm_[a-zA-Z0-9]{36}/, /AIza[0-9A-Za-z_-]{35}/,',
+        '  /xox[baprs]-[a-zA-Z0-9-]{10,}/, /sk_live_[0-9a-zA-Z]{24,}/, /SG\\.[a-zA-Z0-9_-]{22}/, /Bearer\\s+[a-zA-Z0-9._-]{20,}/,',
+        '];',
+      ].join('\n'),
+      'src/heads.ts': "export const HEADS = ['github_pat_', 'sk-', 'xox[abprs]-'];\nexport const env = process.env.npm_config_registry ?? 'npm_config_registry';\n",
+      'src/words.ts': "export const NAMED = /(?:password|api[_-]?key)\\s*[=:]/i;\n",
+      'src/message.ts': "export const text = 'Enter the password, then the token and the API key.';\n",
+    });
+    expect(run(['--root', root]).status).toBe(0);
+    const cbom = readCbom(root);
+    expect(usesIn(cbom)).toEqual([]);
+    expect(cbom.components.map((c) => `${c.name}: ${property(c, 'listed-apart')}: ${property(c, 'names')}`)).toEqual([
+      'src/heads.ts: detection rule or message: GitHub token; OpenAI API key; Slack token',
+      'src/rules.ts: detection rule or message: AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; ' +
+        'OpenAI API key; SendGrid API key; Slack token; Stripe key; bearer token; npm token',
+      'src/words.ts: detection rule or message: password, secret, token or key named by word',
+    ]);
+  });
+});
+
 describe('a change that is not in the committed inventory', () => {
   let root: string;
   beforeAll(() => {
@@ -280,6 +355,24 @@ describe('a change that is not in the committed inventory', () => {
         expect(failed.stderr).toContain('listed apart with other names: src/plugins/skillguard.ts (ECDSA at line ');
       });
     });
+  });
+
+  it('a new rule that looks for a token fails the check, which names its file, the token and the line', () => {
+    const planted = 'export const plantedRule = /glpat-[a-zA-Z0-9_-]{20,}/;';
+    // One file that is listed apart for nothing yet, and one that is listed with other names.
+    for (const [file, message] of [
+      ['src/store/project-store.ts', 'not in the inventory, to list apart: src/store/project-store.ts (GitLab token at line '],
+      ['src/scanner/external-scanner.ts', 'listed apart with other names: src/scanner/external-scanner.ts ('],
+    ]) {
+      withChange(file, (text) => `${text}${text.endsWith('\n') ? '' : '\n'}${planted}\n`, (changed) => {
+        const line = changed.split('\n').indexOf(planted) + 1;
+        const failed = run(['--check', '--root', root]);
+        expect(failed.status).toBe(1);
+        expect(failed.stderr).toContain(message);
+        expect(failed.stderr).toContain(`GitLab token at line ${line}`);
+        expect(failed.stderr).toContain(REGENERATE_COMMAND);
+      });
+    }
   });
 
   it('two runs write the same bytes, and they are the committed ones', () => {

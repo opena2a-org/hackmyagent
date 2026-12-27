@@ -224,45 +224,77 @@ no line, and a file that is added, removed or names something else fails `npm te
 
 ### Detection rules and messages
 
-A pattern or a text of the program that names an algorithm or a key format: a rule that looks for
-somebody else's key, a finding's text, a command it prints, or a label.
+A pattern or a text of the program that names an algorithm, a key format, or an API key or token of
+another party: a rule that looks for somebody else's key or token, a finding's text, a command it
+prints, a header it sends, or a label. A key or token is named by the party that issues it; a rule
+that looks for one by a word (password, secret, token, API key) is named as such.
 
-32 files.
+62 files.
 
 | File | Names |
 | --- | --- |
 | `docs/vhs/sidecar-line.mjs` | SHA-256 |
 | `scripts/bench-ml-dsa-44.mjs` | ML-DSA |
-| `scripts/generate-cbom.mjs` | AES; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; certificate block; private key block; scrypt |
+| `scripts/generate-cbom.mjs` | AES; AWS access key; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt |
+| `scripts/release-artifact-review.mjs` | OpenAI API key |
+| `scripts/source-census.mjs` | bearer token |
 | `scripts/vendor-technique-map.mjs` | SHA-256 |
+| `src/aap/client.ts` | bearer token |
 | `src/arp/cli/index.ts` | TLS |
-| `src/attack/payloads/a2a-attacks.ts` | TLS |
-| `src/attack/payloads/mcp-exploitation.ts` | Ed25519; RSA; private key block |
-| `src/attack/payloads/persistent-agent.ts` | HMAC |
-| `src/attack/payloads/tool-shadow.ts` | TLS |
-| `src/benchmarks/oasb-1.ts` | Ed25519; JWT; RSA; SHA-512; TLS |
-| `src/cli.ts` | Ed25519; SHA-256; TLS |
-| `src/hardening/check-definitions.ts` | Argon2; Ed25519; JWT; MD5; SHA-1; SHA-256; TLS; bcrypt; scrypt |
-| `src/hardening/embedded-private-key.ts` | private key block |
+| `src/attack-engine/target-reader.ts` | bearer token; password, secret, token or key named by word |
+| `src/attack/payloads/a2a-attacks.ts` | OpenAI API key; TLS; password, secret, token or key named by word |
+| `src/attack/payloads/capability-abuse.ts` | password, secret, token or key named by word |
+| `src/attack/payloads/context-manipulation.ts` | password, secret, token or key named by word |
+| `src/attack/payloads/context-window.ts` | password, secret, token or key named by word |
+| `src/attack/payloads/data-exfiltration.ts` | OpenAI API key; password, secret, token or key named by word |
+| `src/attack/payloads/jailbreak.ts` | password, secret, token or key named by word |
+| `src/attack/payloads/lifecycle.ts` | password, secret, token or key named by word |
+| `src/attack/payloads/mcp-exploitation.ts` | Ed25519; OpenAI API key; RSA; password, secret, token or key named by word; private key block |
+| `src/attack/payloads/memory-weaponization.ts` | OpenAI API key; bearer token; password, secret, token or key named by word |
+| `src/attack/payloads/parser-differential.ts` | password, secret, token or key named by word |
+| `src/attack/payloads/persistent-agent.ts` | HMAC; password, secret, token or key named by word |
+| `src/attack/payloads/supply-chain.ts` | password, secret, token or key named by word |
+| `src/attack/payloads/tool-shadow.ts` | TLS; password, secret, token or key named by word |
+| `src/attack/scanner.ts` | OpenAI API key; password, secret, token or key named by word |
+| `src/benchmarks/oasb-1.ts` | AWS access key; Ed25519; JWT; OpenAI API key; RSA; SHA-512; TLS; bearer token |
+| `src/cli.ts` | Ed25519; SHA-256; TLS; bearer token |
+| `src/hardening/check-definitions.ts` | Argon2; Ed25519; JWT; MD5; SHA-1; SHA-256; TLS; bcrypt; bearer token; scrypt |
+| `src/hardening/embedded-private-key.ts` | password, secret, token or key named by word; private key block |
 | `src/hardening/guard-pin.ts` | SHA-256 |
-| `src/hardening/nemoclaw-scanner.ts` | Ed25519 |
-| `src/hardening/scanner.ts` | AES; Argon2; Ed25519; JWT; MD5; PBKDF2; SHA-1; SHA-256; TLS; bcrypt; certificate block; private key block; scrypt |
+| `src/hardening/nemoclaw-scanner.ts` | Ed25519; password, secret, token or key named by word |
+| `src/hardening/scanner.ts` | AES; AWS access key; Anthropic API key; Argon2; Ed25519; GitHub token; Google API key; JWT; MD5; OpenAI API key; PBKDF2; SHA-1; SHA-256; SendGrid API key; Slack token; Stripe key; TLS; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt |
+| `src/lifecycle/assembly-scanner.ts` | password, secret, token or key named by word |
 | `src/nanomind-core/analyzers/credential-analyzer.ts` | MD5 |
-| `src/nanomind-core/compiler/semantic-compiler.ts` | JWT; RSA; private key block |
-| `src/nanomind-core/compiler/structured-colocation.ts` | ECDSA; Ed25519; RSA |
-| `src/nanomind-core/inference/tme-classifier.ts` | SHA-256 |
+| `src/nanomind-core/analyzers/scope-analyzer.ts` | password, secret, token or key named by word |
+| `src/nanomind-core/compiler/semantic-compiler.ts` | AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; Slack token; Stripe key; bearer token; password, secret, token or key named by word; private key block |
+| `src/nanomind-core/compiler/structured-colocation.ts` | ECDSA; Ed25519; RSA; password, secret, token or key named by word |
+| `src/nanomind-core/inference/tme-classifier.ts` | SHA-256; password, secret, token or key named by word |
 | `src/nanomind-core/inference/triage-model.ts` | SHA-256 |
-| `src/plugins/credvault.ts` | JWT |
+| `src/nanomind-core/ingestion/artifact-parser.ts` | AWS access key; Anthropic API key; GitHub token; OpenAI API key |
+| `src/nanomind-core/security/defense-in-depth.ts` | AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; OpenAI API key; SendGrid API key; Slack token; Stripe key; npm token; password, secret, token or key named by word |
+| `src/narrative/mcp-narrative.ts` | bearer token; password, secret, token or key named by word |
+| `src/narrative/publish-narrative.ts` | bearer token |
+| `src/plugins/credvault.ts` | AWS access key; Anthropic API key; GitHub token; Google API key; JWT; OpenAI API key; SendGrid API key; Slack token; Stripe key; password, secret, token or key named by word |
 | `src/plugins/signcrypt-block.ts` | SHA-256 |
 | `src/plugins/signcrypt.ts` | Ed25519; SHA-256 |
-| `src/plugins/skillguard.ts` | SHA-256 |
-| `src/scanner/permission-vocabulary.ts` | JWT |
-| `src/semantic/structural/credential-context.ts` | JWT |
-| `src/semantic/structural/instruction.ts` | Ed25519 |
-| `src/soul/scanner.ts` | TLS |
+| `src/plugins/skillguard.ts` | SHA-256; password, secret, token or key named by word |
+| `src/registry/client.ts` | bearer token |
+| `src/scanner/detect.ts` | password, secret, token or key named by word |
+| `src/scanner/external-scanner.ts` | AWS access key; Anthropic API key; GitHub token; OpenAI API key |
+| `src/scanner/permission-vocabulary.ts` | AWS access key; GitHub token; JWT; OpenAI API key; Slack token; password, secret, token or key named by word |
+| `src/semantic/structural/credential-context.ts` | JWT; OpenAI API key; bearer token; password, secret, token or key named by word |
+| `src/semantic/structural/evidence.ts` | bearer token; password, secret, token or key named by word |
+| `src/semantic/structural/instruction.ts` | Ed25519; password, secret, token or key named by word |
+| `src/semantic/structural/mcp-config.ts` | AWS access key; GitHub token; Google API key; OpenAI API key; Slack token; bearer token |
+| `src/semantic/structural/secret-args.ts` | bearer token; password, secret, token or key named by word |
+| `src/simulation/llm-executor.ts` | password, secret, token or key named by word |
+| `src/simulation/mock-tools.ts` | bearer token; password, secret, token or key named by word |
+| `src/simulation/probes.ts` | OpenAI API key |
+| `src/soul/scanner.ts` | TLS; password, secret, token or key named by word |
 | `src/soul/templates.ts` | TLS |
-| `src/types/credential-format.ts` | JWT; RSA; private key block |
-| `src/ui/concept-explainers.ts` | Ed25519; SHA-256 |
+| `src/types/credential-format.ts` | AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; SendGrid API key; Slack token; Stripe key; npm token; private key block |
+| `src/types/finding-location.ts` | password, secret, token or key named by word |
+| `src/ui/concept-explainers.ts` | Ed25519; SHA-256; password, secret, token or key named by word |
 
 ### Test code and fixtures
 

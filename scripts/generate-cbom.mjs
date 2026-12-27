@@ -37,8 +37,9 @@
  *
  * Listed apart, one row for each file: test code and fixtures that call a
  * crypto function, vendored files that name an algorithm, and the texts and
- * patterns of the program that name an algorithm or a key format. The last kind
- * is a detection rule or a message about somebody else's key, not a use.
+ * patterns of the program that name an algorithm, a key format, or an API key
+ * or token of another party. The last kind is a detection rule or a message
+ * about somebody else's key, not a use.
  *
  * What a parser cannot see is what a result protects, how long that has to be
  * trusted, whether the data names the algorithm, and how the algorithm would
@@ -313,6 +314,21 @@ const NAMED_IN_TEXT = [
   ['AES', /\baes\b/i], ['RSA', /\brsa\b/i], ['ECDSA', /\becdsa\b/i], ['Ed25519', /ed25519/i], ['X25519', /x25519/i],
   ['ML-DSA', /\bml-?_?dsa/i], ['ML-KEM', /\bml-?_?kem/i], ['bcrypt', /bcrypt/i], ['scrypt', /\bscrypt/i], ['Argon2', /argon2/i],
   ['PBKDF2', /pbkdf2/i], ['JWT', /\bjwt\b/i], ['TLS', /\b(?:m?tls|ssl)\b/i],
+];
+
+/**
+ * The keys and tokens of other parties that a rule of the program looks for, or
+ * that a text of it shows the form of: the start of each format, as a rule or a
+ * text writes it. The last row is read in patterns only, where it is a rule; in
+ * a message the same words are in most sentences.
+ */
+const IN_PATTERNS_ONLY = 'pattern';
+const KEY_OR_TOKEN_IN_TEXT = [
+  ['Anthropic API key', /\bsk-ant-/], ['OpenAI API key', /\bsk-(?!ant-)/], ['Stripe key', /\b[sr]k_(?:live|test)_/],
+  ['GitHub token', /\bgh[pousr]_|\bgithub_pat_/], ['GitLab token', /\bglpat-/], ['Hugging Face token', /\bhf_/],
+  ['npm token', /\bnpm_(?!config|package|lifecycle|execpath|node|command)/], ['AWS access key', /\b(?:AKIA|ASIA)/],
+  ['Google API key', /\bAIza/], ['Slack token', /\bxox[a-z[]/], ['SendGrid API key', /\bSG(?:\\\.|\.[[(])/], ['bearer token', /\bbearer\b/i],
+  ['password, secret, token or key named by word', /pass(?:word|wd|phrase)|secret|token|credential|(?:api|private|access)[^a-z]{0,8}key/i, IN_PATTERNS_ONLY],
 ];
 
 // ---------------------------------------------------------------------------
@@ -1300,15 +1316,16 @@ class FileScan {
     return Boolean(call && ts.isCallExpression(call) && call.arguments.includes(object) && this.connection(call));
   }
 
-  /** The algorithms and key formats the texts and patterns of this file name, by enclosing function. */
+  /** The algorithms, key formats, keys and tokens the texts and patterns of this file name, with the lines. */
   namedInTexts() {
     const found = new Map();
     const visit = (node) => {
-      const text = ts.isRegularExpressionLiteral(node) || ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
+      const isPattern = ts.isRegularExpressionLiteral(node);
+      const text = isPattern || ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
         ? node.text : null;
       if (text !== null && !this.isModuleName(node) && !this.isAlgorithmArgument(node)) {
-        for (const [name, pattern] of NAMED_IN_TEXT) {
-          if (!pattern.test(text)) continue;
+        for (const [name, pattern, where] of [...NAMED_IN_TEXT, ...KEY_OR_TOKEN_IN_TEXT]) {
+          if ((where === IN_PATTERNS_ONLY && !isPattern) || !pattern.test(text)) continue;
           if (!found.has(name)) found.set(name, []);
           found.get(name).push(this.position(node).line);
         }
@@ -2005,7 +2022,11 @@ export function buildTable({ uses, apart, libraries, integrity }) {
     'no line, and a file that is added, removed or names something else fails `npm test` as a use does.',
   );
   const sections = [
-    [NAMED_NOT_USED, '### Detection rules and messages', 'A pattern or a text of the program that names an algorithm or a key format: a rule that looks for', "somebody else's key, a finding's text, a command it prints, or a label."],
+    [NAMED_NOT_USED, '### Detection rules and messages',
+      'A pattern or a text of the program that names an algorithm, a key format, or an API key or token of',
+      "another party: a rule that looks for somebody else's key or token, a finding's text, a command it",
+      'prints, a header it sends, or a label. A key or token is named by the party that issues it; a rule',
+      'that looks for one by a word (password, secret, token, API key) is named as such.'],
     [TEST_CODE, '### Test code and fixtures', 'Tests, what tests read, and servers that stand in during tests, with what they call.', null],
     [VENDORED, '### Vendored files', 'Files copied from another repository, with what they name.', null],
   ];

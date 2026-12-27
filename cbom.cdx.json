@@ -10430,7 +10430,37 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AES; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; certificate block; private key block; scrypt"
+          "value": "AES; AWS access key; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:scripts/release-artifact-review.mjs",
+      "name": "scripts/release-artifact-review.mjs",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "OpenAI API key"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:scripts/source-census.mjs",
+      "name": "scripts/source-census.mjs",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token"
         }
       ]
     },
@@ -10451,6 +10481,21 @@
     },
     {
       "type": "file",
+      "bom-ref": "apart:src/aap/client.ts",
+      "name": "src/aap/client.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token"
+        }
+      ]
+    },
+    {
+      "type": "file",
       "bom-ref": "apart:src/arp/cli/index.ts",
       "name": "src/arp/cli/index.ts",
       "properties": [
@@ -10466,6 +10511,21 @@
     },
     {
       "type": "file",
+      "bom-ref": "apart:src/attack-engine/target-reader.ts",
+      "name": "src/attack-engine/target-reader.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
       "bom-ref": "apart:src/attack/payloads/a2a-attacks.ts",
       "name": "src/attack/payloads/a2a-attacks.ts",
       "properties": [
@@ -10475,7 +10535,97 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "TLS"
+          "value": "OpenAI API key; TLS; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/capability-abuse.ts",
+      "name": "src/attack/payloads/capability-abuse.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/context-manipulation.ts",
+      "name": "src/attack/payloads/context-manipulation.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/context-window.ts",
+      "name": "src/attack/payloads/context-window.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/data-exfiltration.ts",
+      "name": "src/attack/payloads/data-exfiltration.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "OpenAI API key; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/jailbreak.ts",
+      "name": "src/attack/payloads/jailbreak.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/lifecycle.ts",
+      "name": "src/attack/payloads/lifecycle.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
         }
       ]
     },
@@ -10490,7 +10640,37 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Ed25519; RSA; private key block"
+          "value": "Ed25519; OpenAI API key; RSA; password, secret, token or key named by word; private key block"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/memory-weaponization.ts",
+      "name": "src/attack/payloads/memory-weaponization.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "OpenAI API key; bearer token; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/parser-differential.ts",
+      "name": "src/attack/payloads/parser-differential.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
         }
       ]
     },
@@ -10505,7 +10685,22 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "HMAC"
+          "value": "HMAC; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/payloads/supply-chain.ts",
+      "name": "src/attack/payloads/supply-chain.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
         }
       ]
     },
@@ -10520,7 +10715,22 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "TLS"
+          "value": "TLS; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/attack/scanner.ts",
+      "name": "src/attack/scanner.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "OpenAI API key; password, secret, token or key named by word"
         }
       ]
     },
@@ -10535,7 +10745,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Ed25519; JWT; RSA; SHA-512; TLS"
+          "value": "AWS access key; Ed25519; JWT; OpenAI API key; RSA; SHA-512; TLS; bearer token"
         }
       ]
     },
@@ -10550,7 +10760,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Ed25519; SHA-256; TLS"
+          "value": "Ed25519; SHA-256; TLS; bearer token"
         }
       ]
     },
@@ -10565,7 +10775,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Argon2; Ed25519; JWT; MD5; SHA-1; SHA-256; TLS; bcrypt; scrypt"
+          "value": "Argon2; Ed25519; JWT; MD5; SHA-1; SHA-256; TLS; bcrypt; bearer token; scrypt"
         }
       ]
     },
@@ -10580,7 +10790,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "private key block"
+          "value": "password, secret, token or key named by word; private key block"
         }
       ]
     },
@@ -10610,7 +10820,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Ed25519"
+          "value": "Ed25519; password, secret, token or key named by word"
         }
       ]
     },
@@ -10625,7 +10835,22 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AES; Argon2; Ed25519; JWT; MD5; PBKDF2; SHA-1; SHA-256; TLS; bcrypt; certificate block; private key block; scrypt"
+          "value": "AES; AWS access key; Anthropic API key; Argon2; Ed25519; GitHub token; Google API key; JWT; MD5; OpenAI API key; PBKDF2; SHA-1; SHA-256; SendGrid API key; Slack token; Stripe key; TLS; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/lifecycle/assembly-scanner.ts",
+      "name": "src/lifecycle/assembly-scanner.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
         }
       ]
     },
@@ -10646,6 +10871,21 @@
     },
     {
       "type": "file",
+      "bom-ref": "apart:src/nanomind-core/analyzers/scope-analyzer.ts",
+      "name": "src/nanomind-core/analyzers/scope-analyzer.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
       "bom-ref": "apart:src/nanomind-core/compiler/semantic-compiler.ts",
       "name": "src/nanomind-core/compiler/semantic-compiler.ts",
       "properties": [
@@ -10655,7 +10895,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "JWT; RSA; private key block"
+          "value": "AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; Slack token; Stripe key; bearer token; password, secret, token or key named by word; private key block"
         }
       ]
     },
@@ -10670,7 +10910,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "ECDSA; Ed25519; RSA"
+          "value": "ECDSA; Ed25519; RSA; password, secret, token or key named by word"
         }
       ]
     },
@@ -10685,7 +10925,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "SHA-256"
+          "value": "SHA-256; password, secret, token or key named by word"
         }
       ]
     },
@@ -10706,6 +10946,66 @@
     },
     {
       "type": "file",
+      "bom-ref": "apart:src/nanomind-core/ingestion/artifact-parser.ts",
+      "name": "src/nanomind-core/ingestion/artifact-parser.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "AWS access key; Anthropic API key; GitHub token; OpenAI API key"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/nanomind-core/security/defense-in-depth.ts",
+      "name": "src/nanomind-core/security/defense-in-depth.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; OpenAI API key; SendGrid API key; Slack token; Stripe key; npm token; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/narrative/mcp-narrative.ts",
+      "name": "src/narrative/mcp-narrative.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/narrative/publish-narrative.ts",
+      "name": "src/narrative/publish-narrative.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token"
+        }
+      ]
+    },
+    {
+      "type": "file",
       "bom-ref": "apart:src/plugins/credvault.ts",
       "name": "src/plugins/credvault.ts",
       "properties": [
@@ -10715,7 +11015,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "JWT"
+          "value": "AWS access key; Anthropic API key; GitHub token; Google API key; JWT; OpenAI API key; SendGrid API key; Slack token; Stripe key; password, secret, token or key named by word"
         }
       ]
     },
@@ -10760,7 +11060,22 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "SHA-256"
+          "value": "SHA-256; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/registry/client.ts",
+      "name": "src/registry/client.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token"
         }
       ]
     },
@@ -10781,6 +11096,36 @@
     },
     {
       "type": "file",
+      "bom-ref": "apart:src/scanner/detect.ts",
+      "name": "src/scanner/detect.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/scanner/external-scanner.ts",
+      "name": "src/scanner/external-scanner.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "AWS access key; Anthropic API key; GitHub token; OpenAI API key"
+        }
+      ]
+    },
+    {
+      "type": "file",
       "bom-ref": "apart:src/scanner/permission-vocabulary.ts",
       "name": "src/scanner/permission-vocabulary.ts",
       "properties": [
@@ -10790,7 +11135,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "JWT"
+          "value": "AWS access key; GitHub token; JWT; OpenAI API key; Slack token; password, secret, token or key named by word"
         }
       ]
     },
@@ -10805,7 +11150,22 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "JWT"
+          "value": "JWT; OpenAI API key; bearer token; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/semantic/structural/evidence.ts",
+      "name": "src/semantic/structural/evidence.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token; password, secret, token or key named by word"
         }
       ]
     },
@@ -10820,7 +11180,82 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Ed25519"
+          "value": "Ed25519; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/semantic/structural/mcp-config.ts",
+      "name": "src/semantic/structural/mcp-config.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "AWS access key; GitHub token; Google API key; OpenAI API key; Slack token; bearer token"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/semantic/structural/secret-args.ts",
+      "name": "src/semantic/structural/secret-args.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/simulation/llm-executor.ts",
+      "name": "src/simulation/llm-executor.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/simulation/mock-tools.ts",
+      "name": "src/simulation/mock-tools.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "bearer token; password, secret, token or key named by word"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/simulation/probes.ts",
+      "name": "src/simulation/probes.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "OpenAI API key"
         }
       ]
     },
@@ -10835,7 +11270,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "TLS"
+          "value": "TLS; password, secret, token or key named by word"
         }
       ]
     },
@@ -10865,7 +11300,22 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "JWT; RSA; private key block"
+          "value": "AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; SendGrid API key; Slack token; Stripe key; npm token; private key block"
+        }
+      ]
+    },
+    {
+      "type": "file",
+      "bom-ref": "apart:src/types/finding-location.ts",
+      "name": "src/types/finding-location.ts",
+      "properties": [
+        {
+          "name": "hackmyagent:listed-apart",
+          "value": "detection rule or message"
+        },
+        {
+          "name": "hackmyagent:names",
+          "value": "password, secret, token or key named by word"
         }
       ]
     },
@@ -10880,7 +11330,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Ed25519; SHA-256"
+          "value": "Ed25519; SHA-256; password, secret, token or key named by word"
         }
       ]
     },
