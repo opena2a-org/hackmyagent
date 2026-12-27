@@ -12,15 +12,32 @@ type: fixed
   cause. `package.json` now declares `onnxruntime-node` in
   `optionalDependencies`, at the same exact version, 1.30.0. npm finishes the
   install when that script fails and removes that one package.
-- A scan from an install without the package runs to its end, with the exit
-  code it has with the package, and writes one line to stderr, once per run
-  and in every output mode: `NanoMind: local model inference is off: the
-  onnxruntime-node package is not installed. This scan runs without the neural
-  classifier and its results can differ. To get it, install hackmyagent again
-  with ONNXRUNTIME_NODE_INSTALL=skip set:` followed by the address of
-  `docs/install.md`. When the package is on disk and does not load, the line
-  reads `is installed but did not load` with the error code. With the package
-  present nothing is printed and inference runs as before.
+- A scan from an install without the package runs to its end and writes one
+  line to stderr, once per run and in every output mode: `NanoMind: local
+  model inference is off: the onnxruntime-node package is not installed. This
+  scan runs without the neural classifier and its results can differ. To get
+  it, install hackmyagent again with ONNXRUNTIME_NODE_INSTALL=skip set:`
+  followed by the address of `docs/install.md`. When the package is on disk
+  and does not load, the line reads `is installed but did not load` with the
+  error code. With the package present nothing is printed and inference runs
+  as before.
+- Without the package, vocabulary scoring gives the intent verdict the
+  classifier gives with it, and the two can differ. The checks that read the
+  verdict can then differ too. `AST-EXFIL-001` reaches critical on a malicious
+  verdict only, and is high otherwise (low in an SDK project on every
+  verdict). `AST-MANIP-001` is raised on a suspicious verdict only. A strongly
+  benign verdict, which vocabulary scoring does not give, satisfies
+  `AST-PROMPT-001`, `AST-PROMPT-003` and `AST-PROMPT-004`; on a skill it also
+  satisfies `AST-GOV-004` and `AST-GOV-005`, and `AST-GOV-001` and
+  `AST-GOV-003` are then medium where they are high otherwise. So the
+  findings, their severities, the score and the exit code can differ from
+  those of a scan with the package.
+- The `secure --json` and `check --json` report of a scan the classifier did
+  not read says so: `modelRuleDisagreement.modelVersion` is `heuristic-v1`, and
+  no finding carries `nanomindIntent`. A verdict from vocabulary scoring was
+  reported under the classifier's version, `nanomind-tme-v0.5.0`, whenever the
+  runtime or the model could not be loaded. The statistics sent when
+  contribution is on name the same version as the report.
 - An install with `ONNXRUNTIME_NODE_INSTALL=skip` downloads nothing and keeps
   local inference: the CPU library and its binding ship inside the npm
   package. `docs/install.md` has what each case leaves, how to get the runtime

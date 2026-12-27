@@ -322,8 +322,9 @@ TMEClassifier.computeHash = async function (p) {
       expect(present.stderr).toContain('ORT-STUB created 1');
       expect(present.stderr).not.toContain(NOTICE_START);
 
-      // Without one: the same exit code as the scan with it, the whole
-      // report, and the notice exactly once, as a line of its own.
+      // Without one: on this tree the same exit code as the scan with it (it
+      // can differ on others, see report-without-classifier.test.ts), the
+      // whole report, and the notice exactly once, as a line of its own.
       expect(without.stderr).not.toContain('ORT-STUB');
       expect(count(without.stderr, NOTICE_START)).toBe(1);
       expect(without.stderr.split('\n')).toContain(ABSENT_NOTICE);

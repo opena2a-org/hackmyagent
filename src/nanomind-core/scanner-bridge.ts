@@ -79,6 +79,7 @@ import { enrichFindings, scanEvasionFix } from './fix-generator.js';
 import { enforceSeverityFloor, validateEnhancement } from './security/defense-in-depth.js';
 import type { SeverityLevel } from './security/defense-in-depth.js';
 import { verifyAll } from './security/integrity-verifier.js';
+import { watchForModelFallback } from './inference/tme-classifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
 import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
@@ -303,6 +304,15 @@ export interface NanoMindScanResult {
 }
 
 /**
+ * The version reported for an artifact the classifier did not read, the one
+ * the compiler gives its own fallback. The compiler stamps the classifier's
+ * version on a verdict vocabulary scoring gave (no runtime to load, no model),
+ * and the AST is signed over that field, so the report corrects it here and
+ * leaves the AST as signed.
+ */
+const FALLBACK_READER_VERSION = 'heuristic-v1';
+
+/**
  * Run the NanoMind AST-based scan and merge results with existing static
  * findings. This is the main entry point called from the scanner flow.
  *
@@ -426,13 +436,21 @@ export async function runNanoMindScan(
   let downgradesRefused = 0;
   let classifierVersion: string | null = null;
   let fallbackVersion: string | null = null;
+  // The ASTs whose verdict the classifier did not give, although the compiler
+  // stamped its version on them. Kept for the whole scan because the compiler
+  // serves a byte-identical file the same AST again.
+  const readWithoutClassifier = new WeakSet<SecurityAST>();
 
   for (const filePath of files) {
     try {
       const content = await readFile(filePath, 'utf-8');
       const relativePath = relative(targetDir, filePath);
 
-      const result = attributedTo(await compiler.compile(content, relativePath), relativePath);
+      const { value: compiled, fellBack } = await watchForModelFallback(() => compiler.compile(content, relativePath));
+      if (fellBack) readWithoutClassifier.add(compiled.ast);
+      const classifierRead = compiled.nanomindUsed && !fellBack;
+      const readerVersion = readWithoutClassifier.has(compiled.ast) ? FALLBACK_READER_VERSION : compiled.ast.modelVersion;
+      const result = attributedTo(compiled, relativePath);
       compiledCount++;
       coverageCandidates.push({ path: relativePath, artifactType: result.ast.artifactType, provenance: 'compiled' });
       const familyCoverage = {
@@ -449,8 +467,8 @@ export async function runNanoMindScan(
       }
       downgradesGranted += result.verdictAdjustments?.length ?? 0;
       downgradesRefused += result.refusedAdjustments?.length ?? 0;
-      if (result.nanomindUsed) classifierVersion ??= result.ast.modelVersion;
-      else fallbackVersion ??= result.ast.modelVersion;
+      if (classifierRead) classifierVersion ??= readerVersion;
+      else fallbackVersion ??= readerVersion;
 
       // Queue classification telemetry (anonymous, opt-in via contribute.enabled)
       queueClassificationStat(
@@ -458,7 +476,7 @@ export async function runNanoMindScan(
         content,
         result.ast.intentClassification,
         result.ast.intentConfidence,
-        result.ast.modelVersion,
+        readerVersion,
       );
 
       // Capture a compact summary for the CLI Observations block. Only
@@ -472,8 +490,8 @@ export async function runNanoMindScan(
         // finding on it carries the classifier's read (trust score / ARIA /
         // ATM signal). The gate lives in intentSignalFromCompilation: a
         // heuristic-fallback label is not a model verdict and must not
-        // masquerade as one.
-        const intent = intentSignalFromCompilation(result);
+        // masquerade as one, and neither is a vocabulary score.
+        const intent = intentSignalFromCompilation({ ...result, nanomindUsed: classifierRead });
         if (intent) intentByPath.set(relativePath, intent);
       }
 
