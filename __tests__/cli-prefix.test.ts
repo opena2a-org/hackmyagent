@@ -33,8 +33,11 @@ function helpOutput(command: string, withPrefix: boolean): string {
   const env = { ...process.env };
   if (withPrefix) env.HMA_CLI_PREFIX = 'opena2a';
   else delete env.HMA_CLI_PREFIX;
+  // The top-level help is `--help` alone. An empty command name is an
+  // argument of its own, and one the CLI refuses as an unknown command (#1111).
+  const commandArgs = command === '' ? [] : command.split(' ');
   // Strip ANSI so the regex sees raw text.
-  const raw = execFileSync('node', [CLI_PATH, ...command.split(' '), '--help'], {
+  const raw = execFileSync('node', [CLI_PATH, ...commandArgs, '--help'], {
     env,
     encoding: 'utf8',
   });
