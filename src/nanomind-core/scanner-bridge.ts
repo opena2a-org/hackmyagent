@@ -82,6 +82,7 @@ import { verifyAll } from './security/integrity-verifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
 import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
+import { canonicalReadOf } from '../hardening/shell-reassembly.js';
 
 // ============================================================================
 // Constants
@@ -1322,6 +1323,9 @@ export function mergeFindings(
   // Index static findings by match key for O(1) lookup
   const staticIndex = new Map<string, number[]>();
   for (let i = 0; i < merged.length; i++) {
+    // A finding made from the second read of a command stands for no other
+    // finding: an AST finding it would have absorbed is added on its own.
+    if (canonicalReadOf(merged[i]) !== undefined) continue;
     const key = findingMatchKey(merged[i].file, merged[i].attackClass, merged[i].checkId);
     const indices = staticIndex.get(key) ?? [];
     indices.push(i);

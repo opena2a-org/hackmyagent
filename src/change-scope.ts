@@ -37,6 +37,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { usageError } from './checker/errors';
+import { canonicalReadOf } from './hardening/shell-reassembly';
 
 export type ChangeScopeRequest = { kind: 'range'; spec: string } | { kind: 'staged' };
 
@@ -244,6 +245,7 @@ export interface ScopedFinding {
   message?: string;
   passed?: boolean;
   notApplicable?: unknown;
+  details?: Record<string, unknown>;
 }
 
 function relFile(file: string, root: string): string {
@@ -295,6 +297,11 @@ export function classifyAgainstBase<T extends ScopedFinding>(
   const identity = (f: ScopedFinding, root: string, side: 'base' | 'head'): string => {
     const rel = f.file ? relFile(f.file, root) : '';
     const file = side === 'base' ? (renameInScope.get(rel) ?? rel) : rel;
+    // A finding made from the second read of a command is identified by the
+    // command it read, in a form no other finding has: at the base it answers
+    // only a finding of the same kind, never one made from the source text.
+    const canonical = canonicalReadOf(f);
+    if (canonical !== undefined) return `${f.checkId}\0${file}\0C\0${canonical.command}`;
     const content = f.file && typeof f.line === 'number' ? lineAt(root, rel, f.line) : undefined;
     const subject = content !== undefined ? `L\0${content.trim()}` : `M\0${normalizeMessage(f.message)}`;
     return `${f.checkId}\0${file}\0${subject}`;

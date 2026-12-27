@@ -281,6 +281,19 @@ class Canonicalizer {
   readonly unresolved: string[] = [];
   private readonly unresolvedSeen = new Set<string>();
   halted = false;
+  /**
+   * The line breaks of the text itself (none of a quoted word, a `$(..)` or a
+   * here-document's body), as pairs: where the break is in the result, where
+   * it is in the source.
+   */
+  readonly breaks: number[] = [];
+
+  constructor(private readonly limit: number = MAX_EXPANDED_CHARS) {}
+
+  /** Characters the expansions added or read so far. */
+  get spent(): number {
+    return this.expanded;
+  }
 
   run(source: string): string {
     this.src = source;
@@ -330,7 +343,7 @@ class Canonicalizer {
 
   /** False when the expansion budget is spent. */
   private spend(chars: number): boolean {
-    if (this.expanded + chars > MAX_EXPANDED_CHARS) {
+    if (this.expanded + chars > this.limit) {
       this.halted = true;
       return false;
     }
@@ -913,8 +926,10 @@ class Canonicalizer {
     // which is all the spacing decisions below need to look at.
     const pieces: string[] = [];
     let tail = '';
+    let written = 0;
     const write = (piece: string): void => {
       pieces.push(piece);
+      written += piece.length;
       tail = (tail + piece).slice(-12);
     };
     const midLine = (): boolean => tail !== '' && !tail.endsWith('\n');
@@ -961,6 +976,7 @@ class Canonicalizer {
       duplication = false;
       redirect = false;
       if (c === '\n') {
+        if (this.depth === 0) this.breaks.push(written, this.i);
         write('\n');
         this.i++;
         endCommand();
@@ -1196,4 +1212,57 @@ export function canonicalizeShell(source: string): ShellCanonicalization {
     unresolved: canonicalizer.unresolved,
     haltedAtBound: canonicalizer.halted,
   };
+}
+
+/** One command line of the canonical spelling, with the source lines it was written on. */
+export interface CanonicalSegment {
+  /** The canonical text. It holds a line break only where a quoted word or a here-document does. */
+  text: string;
+  /** The same lines as the source wrote them. */
+  source: string;
+  /** First and last source line, counted from 1. */
+  line: number;
+  endLine: number;
+}
+
+export interface SegmentedCanonicalization {
+  segments: CanonicalSegment[];
+  /** True when a bound was reached and some expansion was kept as written. */
+  haltedAtBound: boolean;
+  /** Characters the expansions added or read, out of `expansionBudget`. */
+  expanded: number;
+}
+
+/**
+ * `canonicalizeShell`, cut at the line breaks of the text itself, so that each
+ * piece of the canonical spelling is handed out with the source lines it came
+ * from. Lines that a backslash-newline joins, a quoted word that runs over
+ * several lines and a here-document's body with its closing line are one
+ * segment each. `expansionBudget` replaces `MAX_EXPANDED_CHARS` for this text,
+ * so that several texts cut from one file can share one budget.
+ */
+export function canonicalizeShellSegments(
+  source: string,
+  expansionBudget: number = MAX_EXPANDED_CHARS
+): SegmentedCanonicalization {
+  const canonicalizer = new Canonicalizer(Math.max(0, expansionBudget));
+  const text = canonicalizer.run(source);
+  const breaks = canonicalizer.breaks;
+  const segments: CanonicalSegment[] = [];
+  let textFrom = 0;
+  let sourceFrom = 0;
+  let line = 1;
+  for (let n = 0; n <= breaks.length; n += 2) {
+    const last = n === breaks.length;
+    const textTo = last ? text.length : breaks[n];
+    const sourceTo = last ? source.length : breaks[n + 1];
+    const written = source.slice(sourceFrom, sourceTo);
+    let inside = 0;
+    for (let at = written.indexOf('\n'); at !== -1; at = written.indexOf('\n', at + 1)) inside++;
+    segments.push({ text: text.slice(textFrom, textTo), source: written, line, endLine: line + inside });
+    line += inside + 1;
+    textFrom = textTo + 1;
+    sourceFrom = sourceTo + 1;
+  }
+  return { segments, haltedAtBound: canonicalizer.halted, expanded: canonicalizer.spent };
 }

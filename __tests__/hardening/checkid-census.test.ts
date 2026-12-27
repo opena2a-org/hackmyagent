@@ -161,6 +161,10 @@ function collectExpressionSites(): Set<string> {
  *   written as constants rather than as literals at the emission site, so a
  *   literal-only census cannot see them; the cell below resolves the
  *   constants and holds them to the inventory.
+ * - skill-command-bank: ids are the `checkId: '…'` literals of
+ *   `SKILL_COMMAND_BANK` in scanner.ts, the rules the second read of skill
+ *   commands runs. Each is also emitted by a literal site; the cell below
+ *   reads the table and holds its ids to the inventory.
  */
 const EXPRESSION_SITES: Record<string, string> = {
   'cli.ts :: f.checkId': 'pass-through',
@@ -174,6 +178,7 @@ const EXPRESSION_SITES: Record<string, string> = {
   'hardening/scanner.ts :: check.id': 'scanner-id-literals',
   'hardening/scanner.ts :: f.checkId': 'pass-through',
   'hardening/scanner.ts :: pattern.toUpperCase()': 'user-input',
+  'hardening/scanner.ts :: rule.checkId': 'skill-command-bank',
   'hardening/scanner.ts :: suffix.toUpperCase()': 'user-input',
   'hardening/semantic-refilter.ts :: r.checkId': 'pass-through',
   'mcp-server.ts :: f.checkId': 'pass-through',
@@ -370,6 +375,13 @@ describe('the emission shapes a literal-only census misses', () => {
     expect(scannerIds.has('AITOOL-001')).toBe(true);
     const scannerGap = censusGap(scannerIds, inventory, isDeclaredExcludedCheckId);
     expect(scannerGap, 'scanner check.id populations must be keyed or excluded').toEqual([]);
+
+    // rule.checkId → the `checkId: '…'` literals of SKILL_COMMAND_BANK.
+    const bank = /const SKILL_COMMAND_BANK[\s\S]*?\n\];/.exec(scannerText);
+    expect(bank, 'SKILL_COMMAND_BANK must be readable as a table').not.toBeNull();
+    const bankIds = new Set([...bank![0].matchAll(/checkId: '([A-Z][A-Z0-9-]+)'/g)].map((m) => m[1]));
+    expect([...bankIds].sort()).toEqual(['SKILL-002', 'SKILL-006', 'SKILL-007', 'SKILL-008']);
+    expect(censusGap(bankIds, inventory, isDeclaredExcludedCheckId), 'the command bank ids must be keyed or excluded').toEqual([]);
 
     // r.payload.id → the payload counter templates; every family declared.
     const payloadFamilies = templates.get('attack-engine/payload-generator.ts');
