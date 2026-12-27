@@ -74,10 +74,10 @@ describe('#757: the Claude Code target is <dir>/.mcp.json', () => {
     expect(Object.keys(parsed.mcpServers).sort()).toEqual(['hackmyagent', 'other']);
   });
 
-  it('the default target (nothing detected) is .mcp.json, not .claude/settings.json', () => {
-    const result = initMcp(dir);
+  it('nothing detected and no tool named: no client is assumed, and nothing is written', () => {
+    expect(() => initMcp(dir)).toThrow(/No supported MCP client was detected/);
 
-    expect(result.configPath).toBe('.mcp.json');
+    expect(existsSync(join(dir, '.mcp.json'))).toBe(false);
     expect(existsSync(join(dir, '.claude'))).toBe(false);
   });
 

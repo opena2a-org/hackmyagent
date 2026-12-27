@@ -10985,6 +10985,25 @@ program
     }
   });
 
+/**
+ * One line typed at the terminal in answer to `question`. Empty when the
+ * input ends before a line is typed.
+ */
+function askLine(question: string): Promise<string> {
+  const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    let answered = false;
+    rl.question(question, (answer: string) => {
+      answered = true;
+      rl.close();
+      resolve(answer);
+    });
+    rl.on('close', () => {
+      if (!answered) resolve('');
+    });
+  });
+}
+
 // Init MCP command
 program
   .command('init-mcp')
@@ -10992,6 +11011,10 @@ program
 
 Detects your IDE (Claude Code, Cursor, VS Code) and configures
 HackMyAgent as an MCP server for LLM-powered security analysis.
+
+When the directory shows none of them and --tool is not given, the command
+asks which client to configure. Without a terminal it writes no file, lists
+the supported clients and exits 1: run it again with --tool.
 
 Once configured, ask your AI assistant:
   "Run a deep security scan on this project"
@@ -11028,8 +11051,29 @@ Examples:
         if (verify) console.error(verify);
         await exitRecorded(refusal.exitCode, 'unmeasured');
       }
-      const { initMcp } = await import('./init-mcp');
-      const result = initMcp(targetDir, options.tool, options.root ?? []);
+      const { initMcp, NoClientDetectedError, supportedMcpClients, mcpClientFromAnswer } = await import('./init-mcp');
+      let result: ReturnType<typeof initMcp>;
+      // How the client was settled, for the line that names it below.
+      let clientSource = 'Detected';
+      try {
+        result = initMcp(targetDir, options.tool, options.root ?? []);
+      } catch (error) {
+        // No client detected and none named: nothing has been written. On a
+        // terminal the person is asked; anywhere else the refusal is printed
+        // by the handler below, with the supported clients and the option.
+        if (!(error instanceof NoClientDetectedError)) throw error;
+        if (process.stdin.isTTY !== true || globalCiMode) throw error;
+        const clients = supportedMcpClients();
+        console.log('\n  No supported MCP client was detected in this directory.\n');
+        clients.forEach((client, i) => {
+          console.log(`    ${i + 1}. ${escapeForDisplay(client.name)}  (writes ${escapePathForDisplay(client.configPath)})`);
+        });
+        const choice = mcpClientFromAnswer(await askLine(`\n  Which client? [1-${clients.length}, or its name] `));
+        // An answer that selects no client writes nothing, the same as no answer.
+        if (!choice) throw error;
+        result = initMcp(targetDir, choice.toolOption, options.root ?? []);
+        clientSource = 'Selected';
+      }
 
       if (!result.created && !result.updated) {
         console.log(`\n  HackMyAgent MCP server already configured in ${escapePathForDisplay(result.configPath)}`);
@@ -11037,7 +11081,7 @@ Examples:
         return;
       }
 
-      console.log(`\n  Detected: ${result.tool}\n`);
+      console.log(`\n  ${clientSource}: ${result.tool}\n`);
       console.log(
         result.updated
           ? `  Updated the HackMyAgent MCP server in ${escapePathForDisplay(result.configPath)}\n`
@@ -11058,8 +11102,12 @@ Examples:
       // errors embed a raw path: a directory named `proj\n  Roots it may read: /`
       // forged a line that read like ours when this escaped per line.
       const msg = error instanceof Error ? error.message : String(error);
+      // The no-client refusal is the same kind of text: fixed lines built from
+      // the client table, with no path from the target in them.
+      const ownText = error instanceof RootRefusalError
+        || (error instanceof Error && error.name === 'NoClientDetectedError');
       console.error(
-        error instanceof RootRefusalError
+        ownText
           ? `Error: ${msg}`
           : `Error: ${escapeForDisplay(msg)}`,
       );
