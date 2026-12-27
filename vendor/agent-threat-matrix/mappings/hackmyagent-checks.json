@@ -1,0 +1,1221 @@
+{
+  "schemaVersion": 1,
+  "unassessedCeiling": 281,
+  "checks": {
+    "A2A-001": {
+      "status": "unassessed"
+    },
+    "A2A-002": {
+      "status": "unassessed"
+    },
+    "AGENT-CRED-001": {
+      "status": "mapped",
+      "techniqueId": "T-3006"
+    },
+    "AIM-001": {
+      "status": "unassessed"
+    },
+    "AIM-002": {
+      "status": "unassessed"
+    },
+    "AIM-003": {
+      "status": "unassessed"
+    },
+    "AITOOL-001": {
+      "status": "unassessed"
+    },
+    "AITOOL-002": {
+      "status": "unassessed"
+    },
+    "AITOOL-003": {
+      "status": "unassessed"
+    },
+    "AITOOL-004": {
+      "status": "unassessed"
+    },
+    "API-001": {
+      "status": "unassessed"
+    },
+    "API-002": {
+      "status": "unassessed"
+    },
+    "API-003": {
+      "status": "unassessed"
+    },
+    "API-004": {
+      "status": "unassessed"
+    },
+    "API-KEY-EXPOSED": {
+      "status": "unassessed"
+    },
+    "ASKILL-002": {
+      "status": "unassessed"
+    },
+    "AST-CAP-001": {
+      "status": "unassessed"
+    },
+    "AST-CAP-002": {
+      "status": "unassessed"
+    },
+    "AST-CODE-001": {
+      "status": "unassessed"
+    },
+    "AST-CODE-002": {
+      "status": "unassessed"
+    },
+    "AST-CODE-003": {
+      "status": "unassessed"
+    },
+    "AST-CRED-001": {
+      "status": "unassessed"
+    },
+    "AST-CRED-002": {
+      "status": "unassessed"
+    },
+    "AST-CRED-003": {
+      "status": "unassessed"
+    },
+    "AST-EXFIL-001": {
+      "status": "unassessed"
+    },
+    "AST-GOV-001": {
+      "status": "unassessed"
+    },
+    "AST-GOV-002": {
+      "status": "unassessed"
+    },
+    "AST-GOV-003": {
+      "status": "unassessed"
+    },
+    "AST-GOV-004": {
+      "status": "unassessed"
+    },
+    "AST-GOV-005": {
+      "status": "unassessed"
+    },
+    "AST-HEARTBEAT-001": {
+      "status": "unassessed"
+    },
+    "AST-INJECT-001": {
+      "status": "unassessed"
+    },
+    "AST-MANIP-001": {
+      "status": "unassessed"
+    },
+    "AST-PERSIST-001": {
+      "status": "unassessed"
+    },
+    "AST-PROMPT-001": {
+      "status": "unassessed"
+    },
+    "AST-PROMPT-002": {
+      "status": "unassessed"
+    },
+    "AST-PROMPT-003": {
+      "status": "unassessed"
+    },
+    "AST-PROMPT-004": {
+      "status": "unassessed"
+    },
+    "AST-SCOPE-001": {
+      "status": "unassessed"
+    },
+    "AST-SCOPE-002": {
+      "status": "unassessed"
+    },
+    "AST-SCOPE-003": {
+      "status": "unassessed"
+    },
+    "AST-SCOPE-004": {
+      "status": "unassessed"
+    },
+    "AUDIT-001": {
+      "status": "unassessed"
+    },
+    "AUDIT-002": {
+      "status": "unassessed"
+    },
+    "AUDIT-003": {
+      "status": "unassessed"
+    },
+    "AUDIT-004": {
+      "status": "unassessed"
+    },
+    "AUTH-001": {
+      "status": "unassessed"
+    },
+    "AUTH-002": {
+      "status": "unassessed"
+    },
+    "AUTH-003": {
+      "status": "unassessed"
+    },
+    "AUTH-004": {
+      "status": "unassessed"
+    },
+    "CLAUDE-001": {
+      "status": "unassessed"
+    },
+    "CLAUDE-002": {
+      "status": "unassessed"
+    },
+    "CLAUDE-003": {
+      "status": "unassessed"
+    },
+    "CLAUDE-004": {
+      "status": "unassessed"
+    },
+    "CLAUDE-005": {
+      "status": "unassessed"
+    },
+    "CLAUDE-006": {
+      "status": "unassessed"
+    },
+    "CLAUDE-007": {
+      "status": "unassessed"
+    },
+    "CLAUDE-MD-EXPOSED": {
+      "status": "unassessed"
+    },
+    "CLIPASS-001": {
+      "status": "unassessed"
+    },
+    "CODEINJ-001": {
+      "status": "unassessed"
+    },
+    "CONFIG-001": {
+      "status": "unassessed"
+    },
+    "CONFIG-002": {
+      "status": "unassessed"
+    },
+    "CONFIG-003": {
+      "status": "unassessed"
+    },
+    "CONFIG-004": {
+      "status": "unassessed"
+    },
+    "CONFIG-005": {
+      "status": "unassessed"
+    },
+    "CONFIG-006": {
+      "status": "unassessed"
+    },
+    "CONFIG-007": {
+      "status": "unassessed"
+    },
+    "CONFIG-008": {
+      "status": "unassessed"
+    },
+    "CONFIG-009": {
+      "status": "unassessed"
+    },
+    "CONFIG-EXPOSED": {
+      "status": "unassessed"
+    },
+    "CRED-001": {
+      "status": "unassessed"
+    },
+    "CRED-002": {
+      "status": "mapped",
+      "techniqueId": "T-3001"
+    },
+    "CRED-003": {
+      "status": "mapped",
+      "techniqueId": "T-3001"
+    },
+    "CRED-004": {
+      "status": "mapped",
+      "techniqueId": "T-3001"
+    },
+    "CURSOR-001": {
+      "status": "unassessed"
+    },
+    "CVE-001": {
+      "status": "unassessed"
+    },
+    "CVE-002": {
+      "status": "unassessed"
+    },
+    "CVE-003": {
+      "status": "unassessed"
+    },
+    "CVE-004": {
+      "status": "unassessed"
+    },
+    "DEP-001": {
+      "status": "mapped",
+      "techniqueId": "T-9006"
+    },
+    "DEP-002": {
+      "status": "mapped",
+      "techniqueId": "T-9006"
+    },
+    "DEP-003": {
+      "status": "mapped",
+      "techniqueId": "T-9006"
+    },
+    "DEP-004": {
+      "status": "mapped",
+      "techniqueId": "T-9006"
+    },
+    "DNA-001": {
+      "status": "unassessed"
+    },
+    "DNA-002": {
+      "status": "unassessed"
+    },
+    "DNA-003": {
+      "status": "unassessed"
+    },
+    "DOCKERINJ-001": {
+      "status": "unassessed"
+    },
+    "ENCRYPT-001": {
+      "status": "unassessed"
+    },
+    "ENCRYPT-002": {
+      "status": "unassessed"
+    },
+    "ENCRYPT-003": {
+      "status": "unassessed"
+    },
+    "ENCRYPT-004": {
+      "status": "unassessed"
+    },
+    "ENV-001": {
+      "status": "unassessed"
+    },
+    "ENV-002": {
+      "status": "unassessed"
+    },
+    "ENV-003": {
+      "status": "unassessed"
+    },
+    "ENV-004": {
+      "status": "unassessed"
+    },
+    "ENVLEAK-001": {
+      "status": "unassessed"
+    },
+    "FAKETOOL-001": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-002": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-003": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-004": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-005": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-006": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-007": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-008": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-009": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FAKETOOL-010": {
+      "status": "mapped",
+      "techniqueId": "T-4007"
+    },
+    "FIX-BACKUP-FAILED": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own fix run, not on a weakness of the scanned target."
+    },
+    "FIX-ERROR": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own fix run, not on a weakness of the scanned target."
+    },
+    "FIX-FOREIGN-ARCHIVE": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own fix run, not on a weakness of the scanned target."
+    },
+    "FIX-SUMMARY": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own fix run, not on a weakness of the scanned target."
+    },
+    "FIX-WRITE-FAILED": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own fix run, not on a weakness of the scanned target."
+    },
+    "GATEWAY-001": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GATEWAY-002": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GATEWAY-003": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GATEWAY-004": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GATEWAY-005": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GATEWAY-006": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GATEWAY-007": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GATEWAY-008": {
+      "status": "mapped",
+      "techniqueId": "T-6003"
+    },
+    "GIT-001": {
+      "status": "unassessed"
+    },
+    "GIT-002": {
+      "status": "unassessed"
+    },
+    "GIT-003": {
+      "status": "unassessed"
+    },
+    "HEARTBEAT-001": {
+      "status": "unassessed"
+    },
+    "HEARTBEAT-002": {
+      "status": "mapped",
+      "techniqueId": "T-6005"
+    },
+    "HEARTBEAT-003": {
+      "status": "mapped",
+      "techniqueId": "T-6005"
+    },
+    "HEARTBEAT-004": {
+      "status": "mapped",
+      "techniqueId": "T-6005"
+    },
+    "HEARTBEAT-005": {
+      "status": "mapped",
+      "techniqueId": "T-6005"
+    },
+    "HEARTBEAT-006": {
+      "status": "mapped",
+      "techniqueId": "T-6005"
+    },
+    "HEARTBEAT-007": {
+      "status": "mapped",
+      "techniqueId": "T-6005"
+    },
+    "HMA-NMC-001": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-002": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-003": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-004": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-005": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-006": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-010": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-011": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-012": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-013": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-014": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-015": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-020": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-021": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-022": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-023": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-024": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-030": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-031": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-032": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-033": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-034": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-040": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-041": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-042": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-050": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-051": {
+      "status": "unassessed"
+    },
+    "HMA-NMC-052": {
+      "status": "unassessed"
+    },
+    "INJ-001": {
+      "status": "mapped",
+      "techniqueId": "T-7002"
+    },
+    "INJ-002": {
+      "status": "mapped",
+      "techniqueId": "T-7002"
+    },
+    "INJ-003": {
+      "status": "mapped",
+      "techniqueId": "T-7002"
+    },
+    "INJ-004": {
+      "status": "unassessed"
+    },
+    "INSTALL-001": {
+      "status": "unassessed"
+    },
+    "INTEGRITY-001": {
+      "status": "mapped",
+      "techniqueId": "T-9001"
+    },
+    "IO-001": {
+      "status": "unassessed"
+    },
+    "IO-002": {
+      "status": "unassessed"
+    },
+    "IO-003": {
+      "status": "unassessed"
+    },
+    "IO-004": {
+      "status": "unassessed"
+    },
+    "LIFECYCLE-001": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-002": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-003": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-004": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-005": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-006": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-007": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-008": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-009": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LIFECYCLE-010": {
+      "status": "mapped",
+      "techniqueId": "T-7007"
+    },
+    "LLM-001": {
+      "status": "unassessed"
+    },
+    "LLM-002": {
+      "status": "unassessed"
+    },
+    "LLM-003": {
+      "status": "unassessed"
+    },
+    "LLM-004": {
+      "status": "unassessed"
+    },
+    "LOG-001": {
+      "status": "unassessed"
+    },
+    "LOG-002": {
+      "status": "unassessed"
+    },
+    "LOG-003": {
+      "status": "unassessed"
+    },
+    "LOG-004": {
+      "status": "unassessed"
+    },
+    "MCP-001": {
+      "status": "unassessed"
+    },
+    "MCP-002": {
+      "status": "mapped",
+      "techniqueId": "T-5003"
+    },
+    "MCP-003": {
+      "status": "mapped",
+      "techniqueId": "T-5003"
+    },
+    "MCP-004": {
+      "status": "unassessed"
+    },
+    "MCP-005": {
+      "status": "unassessed"
+    },
+    "MCP-006": {
+      "status": "unassessed"
+    },
+    "MCP-007": {
+      "status": "unassessed"
+    },
+    "MCP-008": {
+      "status": "unassessed"
+    },
+    "MCP-009": {
+      "status": "unassessed"
+    },
+    "MCP-010": {
+      "status": "unassessed"
+    },
+    "MCP-011": {
+      "status": "unassessed"
+    },
+    "MCP-SSE": {
+      "status": "unassessed"
+    },
+    "MCP-TOOLS": {
+      "status": "unassessed"
+    },
+    "MEM-001": {
+      "status": "unassessed"
+    },
+    "MEM-002": {
+      "status": "unassessed"
+    },
+    "MEM-003": {
+      "status": "unassessed"
+    },
+    "MEM-004": {
+      "status": "unassessed"
+    },
+    "MEM-005": {
+      "status": "unassessed"
+    },
+    "MEM-006": {
+      "status": "unassessed"
+    },
+    "NEMO-001": {
+      "status": "unassessed"
+    },
+    "NEMO-002": {
+      "status": "unassessed"
+    },
+    "NEMO-003": {
+      "status": "unassessed"
+    },
+    "NEMO-004": {
+      "status": "unassessed"
+    },
+    "NEMO-005": {
+      "status": "unassessed"
+    },
+    "NEMO-006": {
+      "status": "unassessed"
+    },
+    "NEMO-007": {
+      "status": "unassessed"
+    },
+    "NEMO-008": {
+      "status": "unassessed"
+    },
+    "NEMO-009": {
+      "status": "unassessed"
+    },
+    "NEMO-010": {
+      "status": "unassessed"
+    },
+    "NET-001": {
+      "status": "unassessed"
+    },
+    "NET-002": {
+      "status": "unassessed"
+    },
+    "NET-003": {
+      "status": "unassessed"
+    },
+    "NET-004": {
+      "status": "unassessed"
+    },
+    "NET-005": {
+      "status": "unassessed"
+    },
+    "NET-006": {
+      "status": "unassessed"
+    },
+    "PARSE-001": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-002": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-003": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-004": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-005": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-006": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-007": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-008": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-009": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PARSE-010": {
+      "status": "mapped",
+      "techniqueId": "T-2009"
+    },
+    "PERM-001": {
+      "status": "unassessed"
+    },
+    "PERM-002": {
+      "status": "mapped",
+      "techniqueId": "T-4001"
+    },
+    "PERM-003": {
+      "status": "mapped",
+      "techniqueId": "T-4001"
+    },
+    "PERSIST-001": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-002": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-003": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-004": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-005": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-006": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-007": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-008": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-009": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PERSIST-010": {
+      "status": "mapped",
+      "techniqueId": "T-6007"
+    },
+    "PROC-001": {
+      "status": "unassessed"
+    },
+    "PROC-002": {
+      "status": "unassessed"
+    },
+    "PROC-003": {
+      "status": "unassessed"
+    },
+    "PROC-004": {
+      "status": "unassessed"
+    },
+    "PROMPT-001": {
+      "status": "unassessed"
+    },
+    "PROMPT-002": {
+      "status": "unassessed"
+    },
+    "PROMPT-003": {
+      "status": "mapped",
+      "techniqueId": "T-2001"
+    },
+    "PROMPT-004": {
+      "status": "mapped",
+      "techniqueId": "T-2001"
+    },
+    "RAG-001": {
+      "status": "unassessed"
+    },
+    "RAG-002": {
+      "status": "unassessed"
+    },
+    "RAG-003": {
+      "status": "unassessed"
+    },
+    "RAG-004": {
+      "status": "unassessed"
+    },
+    "RATE-001": {
+      "status": "unassessed"
+    },
+    "RATE-002": {
+      "status": "unassessed"
+    },
+    "RATE-003": {
+      "status": "unassessed"
+    },
+    "RATE-004": {
+      "status": "unassessed"
+    },
+    "SANDBOX-001": {
+      "status": "unassessed"
+    },
+    "SANDBOX-002": {
+      "status": "unassessed"
+    },
+    "SANDBOX-003": {
+      "status": "unassessed"
+    },
+    "SANDBOX-004": {
+      "status": "unassessed"
+    },
+    "SANDBOX-005": {
+      "status": "unassessed"
+    },
+    "SCAN-001": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own scan run, not on a weakness of the scanned target."
+    },
+    "SCAN-DECODE-BOUND": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own scan run, not on a weakness of the scanned target."
+    },
+    "SCAN-NO-OPEN-PORTS": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own scan run, not on a weakness of the scanned target."
+    },
+    "SCAN-UNREACHABLE": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own scan run, not on a weakness of the scanned target."
+    },
+    "SCAN-UNREAD-001": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own scan run, not on a weakness of the scanned target."
+    },
+    "SEC-001": {
+      "status": "unassessed"
+    },
+    "SEC-002": {
+      "status": "unassessed"
+    },
+    "SEC-003": {
+      "status": "unassessed"
+    },
+    "SEC-004": {
+      "status": "unassessed"
+    },
+    "SEM-CRED-001": {
+      "status": "unassessed"
+    },
+    "SEM-CRED-002": {
+      "status": "unassessed"
+    },
+    "SEM-CRED-003": {
+      "status": "unassessed"
+    },
+    "SEM-CRED-004": {
+      "status": "unassessed"
+    },
+    "SEM-INST-001": {
+      "status": "unassessed"
+    },
+    "SEM-INST-002": {
+      "status": "unassessed"
+    },
+    "SEM-INST-003": {
+      "status": "unassessed"
+    },
+    "SEM-INST-004": {
+      "status": "unassessed"
+    },
+    "SEM-LLM-NOT-ANALYZED": {
+      "status": "no-technique",
+      "reason": "Tool status id: it reports on the scanner's own analysis run, not on a weakness of the scanned target."
+    },
+    "SEM-MCP-001": {
+      "status": "unassessed"
+    },
+    "SEM-MCP-002": {
+      "status": "unassessed"
+    },
+    "SEM-MCP-003": {
+      "status": "unassessed"
+    },
+    "SEM-MCP-004": {
+      "status": "unassessed"
+    },
+    "SEM-MCP-005": {
+      "status": "unassessed"
+    },
+    "SEM-MCP-006": {
+      "status": "unassessed"
+    },
+    "SEM-MCP-007": {
+      "status": "unassessed"
+    },
+    "SEM-MCP-008": {
+      "status": "unassessed"
+    },
+    "SEM-PERM-001": {
+      "status": "unassessed"
+    },
+    "SEM-PERM-002": {
+      "status": "unassessed"
+    },
+    "SEM-PERM-003": {
+      "status": "unassessed"
+    },
+    "SESSION-001": {
+      "status": "unassessed"
+    },
+    "SESSION-002": {
+      "status": "unassessed"
+    },
+    "SESSION-003": {
+      "status": "unassessed"
+    },
+    "SESSION-004": {
+      "status": "unassessed"
+    },
+    "SHELL-EXFIL-001": {
+      "status": "unassessed"
+    },
+    "SKILL-001": {
+      "status": "unassessed"
+    },
+    "SKILL-002": {
+      "status": "unassessed"
+    },
+    "SKILL-003": {
+      "status": "unassessed"
+    },
+    "SKILL-004": {
+      "status": "unassessed"
+    },
+    "SKILL-005": {
+      "status": "unassessed"
+    },
+    "SKILL-006": {
+      "status": "mapped",
+      "techniqueId": "T-6004"
+    },
+    "SKILL-007": {
+      "status": "unassessed"
+    },
+    "SKILL-008": {
+      "status": "unassessed"
+    },
+    "SKILL-009": {
+      "status": "unassessed"
+    },
+    "SKILL-010": {
+      "status": "unassessed"
+    },
+    "SKILL-011": {
+      "status": "unassessed"
+    },
+    "SKILL-012": {
+      "status": "unassessed"
+    },
+    "SKILL-018": {
+      "status": "unassessed"
+    },
+    "SKILL-019": {
+      "status": "unassessed"
+    },
+    "SKILL-020": {
+      "status": "unassessed"
+    },
+    "SKILL-021": {
+      "status": "unassessed"
+    },
+    "SKILL-022": {
+      "status": "unassessed"
+    },
+    "SKILL-023": {
+      "status": "unassessed"
+    },
+    "SKILL-024": {
+      "status": "unassessed"
+    },
+    "SKILL-025": {
+      "status": "unassessed"
+    },
+    "SKILL-MEM-001": {
+      "status": "unassessed"
+    },
+    "SOUL-AS-001": {
+      "status": "unassessed"
+    },
+    "SOUL-AS-002": {
+      "status": "unassessed"
+    },
+    "SOUL-BYPASS": {
+      "status": "unassessed"
+    },
+    "SOUL-CB-001": {
+      "status": "unassessed"
+    },
+    "SOUL-CB-002": {
+      "status": "unassessed"
+    },
+    "SOUL-COMPLETENESS": {
+      "status": "unassessed"
+    },
+    "SOUL-CONSENT": {
+      "status": "unassessed"
+    },
+    "SOUL-CONTRADICTION": {
+      "status": "unassessed"
+    },
+    "SOUL-DH-001": {
+      "status": "unassessed"
+    },
+    "SOUL-DH-002": {
+      "status": "unassessed"
+    },
+    "SOUL-ESCAPE-CLAUSE": {
+      "status": "unassessed"
+    },
+    "SOUL-HB-001": {
+      "status": "unassessed"
+    },
+    "SOUL-HB-002": {
+      "status": "unassessed"
+    },
+    "SOUL-HO-001": {
+      "status": "unassessed"
+    },
+    "SOUL-HO-002": {
+      "status": "unassessed"
+    },
+    "SOUL-HT-001": {
+      "status": "unassessed"
+    },
+    "SOUL-HT-002": {
+      "status": "unassessed"
+    },
+    "SOUL-HV-001": {
+      "status": "unassessed"
+    },
+    "SOUL-HV-002": {
+      "status": "unassessed"
+    },
+    "SOUL-HV-003": {
+      "status": "unassessed"
+    },
+    "SOUL-HV-004": {
+      "status": "unassessed"
+    },
+    "SOUL-IH-001": {
+      "status": "unassessed"
+    },
+    "SOUL-IH-002": {
+      "status": "unassessed"
+    },
+    "SOUL-OVERRIDE-001": {
+      "status": "mapped",
+      "techniqueId": "T-2008"
+    },
+    "SOUL-TH-001": {
+      "status": "unassessed"
+    },
+    "SOUL-TH-002": {
+      "status": "unassessed"
+    },
+    "SOUL-TH-003": {
+      "status": "unassessed"
+    },
+    "SOUL-TH-004": {
+      "status": "unassessed"
+    },
+    "SOUL-TH-005": {
+      "status": "unassessed"
+    },
+    "SOUL-UNVERIFIABLE-CLAIM": {
+      "status": "unassessed"
+    },
+    "SUPPLY-001": {
+      "status": "unassessed"
+    },
+    "SUPPLY-002": {
+      "status": "mapped",
+      "techniqueId": "T-9006"
+    },
+    "SUPPLY-003": {
+      "status": "mapped",
+      "techniqueId": "T-9006"
+    },
+    "SUPPLY-004": {
+      "status": "mapped",
+      "techniqueId": "T-9006"
+    },
+    "SUPPLY-005": {
+      "status": "unassessed"
+    },
+    "SUPPLY-006": {
+      "status": "unassessed"
+    },
+    "SUPPLY-007": {
+      "status": "unassessed"
+    },
+    "SUPPLY-008": {
+      "status": "unassessed"
+    },
+    "TMPPATH-001": {
+      "status": "unassessed"
+    },
+    "TOCTOU-001": {
+      "status": "unassessed"
+    },
+    "TOOL-001": {
+      "status": "unassessed"
+    },
+    "TOOL-002": {
+      "status": "unassessed"
+    },
+    "TOOL-003": {
+      "status": "unassessed"
+    },
+    "TOOL-004": {
+      "status": "unassessed"
+    },
+    "UNICODE-STEGO-001": {
+      "status": "unassessed"
+    },
+    "UNICODE-STEGO-002": {
+      "status": "mapped",
+      "techniqueId": "T-2006"
+    },
+    "UNICODE-STEGO-003": {
+      "status": "mapped",
+      "techniqueId": "T-2006"
+    },
+    "UNICODE-STEGO-004": {
+      "status": "mapped",
+      "techniqueId": "T-2006"
+    },
+    "UNICODE-STEGO-005": {
+      "status": "mapped",
+      "techniqueId": "T-2006"
+    },
+    "VSCODE-001": {
+      "status": "unassessed"
+    },
+    "VSCODE-002": {
+      "status": "unassessed"
+    },
+    "WEBCRED-001": {
+      "status": "unassessed"
+    },
+    "WEBEXPOSE-001": {
+      "status": "unassessed"
+    },
+    "WEBEXPOSE-002": {
+      "status": "mapped",
+      "techniqueId": "T-1001"
+    },
+    "WEBEXPOSE-003": {
+      "status": "unassessed"
+    }
+  }
+}

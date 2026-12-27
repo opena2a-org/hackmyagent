@@ -378,6 +378,7 @@ function governanceVerdict(result: SoulScanResult): CheckVerdict {
 // Per-invocation start times keyed by subcommand name (preAction → postAction).
 const telemetryStartedAt = new Map<string, number>();
 import { getTaxonomyMap, getCheckCounts } from './hardening/taxonomy';
+import { getTechniqueIds, techniqueMapInfo } from './hardening/technique-map';
 import {
   deriveCheckVerdict,
   unmeasured,
@@ -4691,6 +4692,9 @@ function generateScanSarif(
                             severity === 'high' ? '7.0' :
                             severity === 'medium' ? '5.0' : '3.0',
         tags: ['security', 'ai-agent', f.category],
+        // The matrix technique ids of the rule's check, the primary id
+        // first; an empty list for a check the vendored mapping gives none.
+        techniqueIds: getTechniqueIds(f.checkId),
       },
     };
   });
@@ -7001,6 +7005,10 @@ Backups (--fix):
           // #983 — what the `--deep` simulation observed. Advisory: nothing
           // above moves with it. Absent without `--deep`.
           ...(simulationReport ? { simulation: simulationReport } : {}),
+          // Which mapping the `techniqueIds` of the findings came from: the
+          // matrix version, and the commit and sha256 of the vendored
+          // mapping file. A constant of the build, after every key above.
+          techniqueMap: techniqueMapInfo(),
         };
         // Where the intent reader and the rules disagreed in this scan, as
         // five values: two label counts, two downgrade counts and the
@@ -13318,7 +13326,7 @@ program
 
     // Build static registry from taxonomy map (covers all known checks)
     const taxMap = getTaxonomyMap();
-    const metadata: Record<string, { checkId: string; name: string; category: string; attackClass: string; canonicalClass: string; severity: string }> = {};
+    const metadata: Record<string, { checkId: string; name: string; category: string; attackClass: string; canonicalClass: string; severity: string; techniqueIds: string[] }> = {};
     // `attackClass` stays the family code; `canonicalClass` is the one of the
     // ten classes that family belongs to. An unknown family throws here
     // rather than being published as if it were a class.
@@ -13339,6 +13347,7 @@ program
         attackClass,
         canonicalClass: canonicalOf(attackClass),
         severity: getCheckSeverity(checkId),
+        techniqueIds: getTechniqueIds(checkId),
       };
     }
 
@@ -13364,6 +13373,7 @@ program
             attackClass,
             canonicalClass: canonicalOf(attackClass),
             severity: finding.severity,
+            techniqueIds: getTechniqueIds(finding.checkId),
           };
         }
       }
