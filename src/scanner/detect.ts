@@ -419,10 +419,18 @@ const MCP_CONFIG_LOCATIONS: { path: string; label: string; tool: string; rootIsS
       })),
   );
 
-// The project MCP files `detect` reads: the root spellings, then every
-// assistant's project MCP config from the assistant table.
+// The project MCP files whose presence marks a folder as an agent project:
+// the three root spellings, and no other. This list decides which report a
+// target gets (its own, or the list of the projects below it), so it is kept
+// apart from the list of files read and does not grow with the assistant
+// table.
+const PROJECT_MARKER_MCP_FILES = ['mcp.json', CLAUDE_PROJECT_MCP_FILE, '.mcp/config.json'];
+
+// The project MCP files `detect` reads in a project it scans: the root
+// spellings, then every assistant's project MCP config from the assistant
+// table.
 const PROJECT_MCP_FILES = [
-  ...new Set(['mcp.json', CLAUDE_PROJECT_MCP_FILE, '.mcp/config.json', ...ASSISTANT_PROJECT_MCP_FILES]),
+  ...new Set([...PROJECT_MARKER_MCP_FILES, ...ASSISTANT_PROJECT_MCP_FILES]),
 ];
 
 const HIGH_RISK_CAPABILITIES   = ['execute', 'shell', 'bash', 'terminal', 'run', 'eval'];
@@ -468,15 +476,17 @@ const WALK_SKIP_DIRS = new Set([
 const WALK_MAX_DIRS = 20_000;
 
 /**
- * The files whose presence makes a directory an agent project: anything the
- * per-project scan would read. One list, derived from the three tables the
- * scans use, so a new config name cannot be scanned in one place and missed
- * by discovery.
+ * The files whose presence makes a directory an agent project: the AI config
+ * files, the root MCP files and the governance files the per-project scan
+ * reads. An assistant's own project MCP file (`PROJECT_MCP_FILES` beyond the
+ * root spellings) is read in a project and is not a marker: a workspace root
+ * that holds one still gets the list of the projects below it.
+ * Held by __tests__/scanner/detect-workspace-root-assistant-mcp-file.test.ts.
  */
 function projectMarkerFiles(): string[] {
   return [
     ...AI_CONFIG_PATTERNS.flatMap((p) => p.files),
-    ...PROJECT_MCP_FILES,
+    ...PROJECT_MARKER_MCP_FILES,
     ...GOVERNANCE_FILES,
     path.join('.opena2a', 'SOUL.md'),
     path.join('.opena2a', 'policy.yml'),
