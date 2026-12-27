@@ -217,15 +217,20 @@ describe('the rules that look for an API key or a token of another party', () =>
   it('are listed apart in the committed inventory, each file with the keys and tokens it looks for', () => {
     const apart = apartIn(readCbom(REPO_ROOT));
     const expected: Record<string, string[]> = {
-      'src/scanner/external-scanner.ts': ['AWS access key', 'Anthropic API key', 'GitHub token', 'OpenAI API key'],
-      'src/semantic/structural/mcp-config.ts': ['AWS access key', 'GitHub token', 'OpenAI API key', 'bearer token'],
+      'src/scanner/external-scanner.ts': ['AWS access key ID', 'Anthropic API key', 'GitHub personal access token', 'OpenAI legacy key', 'OpenAI project key'],
+      'src/semantic/structural/mcp-config.ts': ['AWS access key ID', 'GitHub personal access token', 'Google API key', 'OpenAI legacy key', 'Slack token', 'bearer token'],
       'src/nanomind-core/security/defense-in-depth.ts': [
-        'AWS access key', 'Anthropic API key', 'GitHub token', 'GitLab token', 'Google API key', 'Hugging Face token', 'OpenAI API key',
-        'Slack token', 'npm token', 'password, secret, token or key named by word',
+        'AWS access key ID', 'AWS secret access key', 'Anthropic API key', 'GitHub personal access token', 'GitLab personal access token', 'Google API key',
+        'Hugging Face token', 'OpenAI legacy key', 'OpenAI project key', 'Slack token', 'npm access token', 'password, secret, token or key named by word',
       ],
-      'src/types/credential-format.ts': ['AWS access key', 'Anthropic API key', 'GitHub token', 'SendGrid API key', 'Stripe key'],
       'src/semantic/structural/secret-args.ts': ['bearer token', 'password, secret, token or key named by word'],
     };
+    // The names are the labels of the registry of credential shapes, which lists itself with every one of them.
+    const registry = fs.readFileSync(path.join(REPO_ROOT, 'src/types/credential-format.ts'), 'utf-8');
+    const labels = [...registry.slice(registry.indexOf('export const CREDENTIAL_SHAPES')).matchAll(/^ {4}label: '([^']+)',$/gm)].map((m) => m[1]);
+    expect(labels.length).toBeGreaterThanOrEqual(20);
+    expected['src/types/credential-format.ts'] = labels;
+    for (const names of Object.values(expected)) for (const name of names) expect(name === 'bearer token' || / named by word$/.test(name) || labels.includes(name), name).toBe(true);
     for (const [file, names] of Object.entries(expected)) {
       expect(apart.get(file), file).toBeDefined();
       expect(property(apart.get(file) as Component, 'listed-apart'), file).toBe('detection rule or message');
@@ -255,30 +260,40 @@ describe('the rules that look for an API key or a token of another party', () =>
     expect(holding.length).toBeGreaterThanOrEqual(8);
     for (const file of holding) {
       expect(property(apart.get(file) as Component, 'listed-apart'), file).toBe('detection rule or message');
-      expect(namesOf(apart.get(file)).some((name) => / (key|token)$/.test(name)), file).toBe(true);
+      expect(namesOf(apart.get(file)).some((name) => /\b(key|token)\b/.test(name)), file).toBe(true);
     }
   });
 
-  it('are read from a pattern and from a text, are not uses, and a word for a secret counts in a pattern only', () => {
-    const root = rootWith({
-      'src/rules.ts': [
-        'export const RULES = [',
-        '  /sk-ant-api\\d{2}-[a-zA-Z0-9_-]{20,}/, /sk-proj-[a-zA-Z0-9]{20,}/, /AKIA[0-9A-Z]{16}/, /ghp_[a-zA-Z0-9]{36}/,',
-        '  /glpat-[a-zA-Z0-9_-]{20,}/, /hf_[a-zA-Z0-9]{34,}/, /npm_[a-zA-Z0-9]{36}/, /AIza[0-9A-Za-z_-]{35}/,',
-        '  /xox[baprs]-[a-zA-Z0-9-]{10,}/, /sk_live_[0-9a-zA-Z]{24,}/, /SG\\.[a-zA-Z0-9_-]{22}/, /Bearer\\s+[a-zA-Z0-9._-]{20,}/,',
-        '];',
-      ].join('\n'),
-      'src/heads.ts': "export const HEADS = ['github_pat_', 'sk-', 'xox[abprs]-'];\nexport const env = process.env.npm_config_registry ?? 'npm_config_registry';\n",
+  it('are read by the shapes of the registry in a pattern and in a text, are not uses, and a word for a secret counts in a pattern only', () => {
+    const shape = (label: string, guards: string[]): string => `  { kind: 'vendor', label: ${JSON.stringify(label)}, guards: ${JSON.stringify(guards)} },`;
+    const registry = [
+      'export const CREDENTIAL_SHAPES: readonly unknown[] = [',
+      shape('Anthropic API key', ['sk-ant']), shape('OpenAI legacy key', ['sk-[']), shape('GitLab personal access token', ['glpat-']),
+      shape('npm access token', ['npm_']), shape('Slack token', ['xox']), shape('A shape added tomorrow', ['zz9_']),
+      '];',
+    ].join('\n');
+    const files = {
+      'src/rules.ts': 'export const RULES = [/sk-ant-api\\d{2}-[a-zA-Z0-9_-]{20,}/, /sk-[a-zA-Z0-9]{48,}/, /glpat-[a-zA-Z0-9_-]{20,}/, /Bearer\\s+[a-zA-Z0-9._-]{20,}/];\n',
+      'src/heads.ts': "export const HEADS = ['xox[abprs]-', 'zz9_'];\nexport const other = 'pnpm_ and boxox are longer words';\n",
       'src/words.ts': "export const NAMED = /(?:password|api[_-]?key)\\s*[=:]/i;\n",
       'src/message.ts': "export const text = 'Enter the password, then the token and the API key.';\n",
-    });
-    expect(run(['--root', root]).status).toBe(0);
-    const cbom = readCbom(root);
-    expect(usesIn(cbom)).toEqual([]);
-    expect(cbom.components.map((c) => `${c.name}: ${property(c, 'listed-apart')}: ${property(c, 'names')}`)).toEqual([
-      'src/heads.ts: detection rule or message: GitHub token; OpenAI API key; Slack token',
-      'src/rules.ts: detection rule or message: AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; ' +
-        'OpenAI API key; SendGrid API key; Slack token; Stripe key; bearer token; npm token',
+    };
+    const listed = (root: string): string[] => {
+      expect(run(['--root', root]).status).toBe(0);
+      const cbom = readCbom(root);
+      expect(usesIn(cbom)).toEqual([]);
+      return cbom.components.map((c) => `${c.name}: ${property(c, 'listed-apart')}: ${property(c, 'names')}`);
+    };
+    expect(listed(rootWith({ ...files, 'src/types/credential-format.ts': registry }))).toEqual([
+      'src/heads.ts: detection rule or message: A shape added tomorrow; Slack token',
+      'src/rules.ts: detection rule or message: Anthropic API key; GitLab personal access token; OpenAI legacy key; bearer token',
+      'src/types/credential-format.ts: detection rule or message: A shape added tomorrow; Anthropic API key; GitLab personal access token; ' +
+        'OpenAI legacy key; Slack token; npm access token',
+      'src/words.ts: detection rule or message: password, secret, token or key named by word',
+    ]);
+    // A tree with no registry names no shape: the generator itself holds none.
+    expect(listed(rootWith(files))).toEqual([
+      'src/rules.ts: detection rule or message: bearer token',
       'src/words.ts: detection rule or message: password, secret, token or key named by word',
     ]);
   });
@@ -361,7 +376,7 @@ describe('a change that is not in the committed inventory', () => {
     const planted = 'export const plantedRule = /glpat-[a-zA-Z0-9_-]{20,}/;';
     // One file that is listed apart for nothing yet, and one that is listed with other names.
     for (const [file, message] of [
-      ['src/store/project-store.ts', 'not in the inventory, to list apart: src/store/project-store.ts (GitLab token at line '],
+      ['src/store/project-store.ts', 'not in the inventory, to list apart: src/store/project-store.ts (GitLab personal access token at line '],
       ['src/scanner/external-scanner.ts', 'listed apart with other names: src/scanner/external-scanner.ts ('],
     ]) {
       withChange(file, (text) => `${text}${text.endsWith('\n') ? '' : '\n'}${planted}\n`, (changed) => {
@@ -369,7 +384,7 @@ describe('a change that is not in the committed inventory', () => {
         const failed = run(['--check', '--root', root]);
         expect(failed.status).toBe(1);
         expect(failed.stderr).toContain(message);
-        expect(failed.stderr).toContain(`GitLab token at line ${line}`);
+        expect(failed.stderr).toContain(`GitLab personal access token at line ${line}`);
         expect(failed.stderr).toContain(REGENERATE_COMMAND);
       });
     }

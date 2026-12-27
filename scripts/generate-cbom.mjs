@@ -317,19 +317,53 @@ const NAMED_IN_TEXT = [
 ];
 
 /**
- * The keys and tokens of other parties that a rule of the program looks for, or
- * that a text of it shows the form of: the start of each format, as a rule or a
- * text writes it. The last row is read in patterns only, where it is a rule; in
- * a message the same words are in most sentences.
+ * The keys and tokens of other parties that the rules of the program look for
+ * are not written here: they are read from the registry of credential shapes,
+ * the one place of the source that names them, so a shape added there is read
+ * here in the same change. Each shape has a label and its `guards`, the pieces
+ * of text that mark a rule or a text written for that shape.
  */
+const SHAPE_REGISTRY = 'src/types/credential-format.ts';
+const SHAPE_LIST = 'CREDENTIAL_SHAPES';
+
+/** A token of another party that no shape of the registry stands for, and a secret a pattern names by a word. */
 const IN_PATTERNS_ONLY = 'pattern';
-const KEY_OR_TOKEN_IN_TEXT = [
-  ['Anthropic API key', /\bsk-ant-/], ['OpenAI API key', /\bsk-(?!ant-)/], ['Stripe key', /\b[sr]k_(?:live|test)_/],
-  ['GitHub token', /\bgh[pousr]_|\bgithub_pat_/], ['GitLab token', /\bglpat-/], ['Hugging Face token', /\bhf_/],
-  ['npm token', /\bnpm_(?!config|package|lifecycle|execpath|node|command)/], ['AWS access key', /\b(?:AKIA|ASIA)/],
-  ['Google API key', /\bAIza/], ['Slack token', /\bxox[a-z[]/], ['SendGrid API key', /\bSG(?:\\\.|\.[[(])/], ['bearer token', /\bbearer\b/i],
+const SECRET_IN_TEXT = [
+  ['bearer token', /\bbearer\b/i],
   ['password, secret, token or key named by word', /pass(?:word|wd|phrase)|secret|token|credential|(?:api|private|access)[^a-z]{0,8}key/i, IN_PATTERNS_ONLY],
 ];
+
+/** [label, guards] of each shape of the registry under `root`, in its order; none where the tree has no registry. */
+function shapesOfRegistry(root) {
+  const file = path.join(root, SHAPE_REGISTRY);
+  if (!fs.existsSync(file)) return [];
+  const source = ts.createSourceFile(SHAPE_REGISTRY, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const shapes = [];
+  const visit = (node) => {
+    const list = ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === SHAPE_LIST ? unwrap(node.initializer) : undefined;
+    if (list && ts.isArrayLiteralExpression(list)) {
+      for (const element of list.elements) {
+        if (!ts.isObjectLiteralExpression(element)) continue;
+        const member = (name) => unwrap(element.properties.find((p) => ts.isPropertyAssignment(p) && p.name.getText(source) === name)?.initializer);
+        const label = member('label');
+        const guards = member('guards');
+        if (!label || !ts.isStringLiteralLike(label) || !guards || !ts.isArrayLiteralExpression(guards)) continue;
+        shapes.push([label.text, guards.elements.filter((guard) => ts.isStringLiteralLike(guard)).map((guard) => guard.text)]);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return shapes;
+}
+
+/** Whether a text holds a guard where no letter or digit stands before it, so a longer word that ends the same is not read as one. */
+function holdsGuard(text, guard) {
+  for (let at = text.indexOf(guard); at >= 0; at = text.indexOf(guard, at + 1)) {
+    if (at === 0 || !/[A-Za-z0-9]/.test(guard[0]) || !/[A-Za-z0-9]/.test(text[at - 1])) return true;
+  }
+  return false;
+}
 
 // ---------------------------------------------------------------------------
 // Reading one file
@@ -1317,18 +1351,21 @@ class FileScan {
   }
 
   /** The algorithms, key formats, keys and tokens the texts and patterns of this file name, with the lines. */
-  namedInTexts() {
+  namedInTexts(shapes = []) {
     const found = new Map();
+    const note = (name, node) => {
+      if (!found.has(name)) found.set(name, []);
+      found.get(name).push(this.position(node).line);
+    };
     const visit = (node) => {
       const isPattern = ts.isRegularExpressionLiteral(node);
       const text = isPattern || ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)
         ? node.text : null;
       if (text !== null && !this.isModuleName(node) && !this.isAlgorithmArgument(node)) {
-        for (const [name, pattern, where] of [...NAMED_IN_TEXT, ...KEY_OR_TOKEN_IN_TEXT]) {
-          if ((where === IN_PATTERNS_ONLY && !isPattern) || !pattern.test(text)) continue;
-          if (!found.has(name)) found.set(name, []);
-          found.get(name).push(this.position(node).line);
+        for (const [name, pattern, where] of [...NAMED_IN_TEXT, ...SECRET_IN_TEXT]) {
+          if ((where !== IN_PATTERNS_ONLY || isPattern) && pattern.test(text)) note(name, node);
         }
+        for (const [label, guards] of shapes) if (guards.some((guard) => holdsGuard(text, guard))) note(label, node);
       }
       ts.forEachChild(node, visit);
     };
@@ -1548,6 +1585,7 @@ export function scan(root = REPO_ROOT) {
   bindAll();
   const uses = [];
   const apart = [];
+  const shapes = shapesOfRegistry(root);
   const setApart = (file, role, found) => {
     if (found.size === 0) return;
     const names = [...found.keys()].sort();
@@ -1556,7 +1594,7 @@ export function scan(root = REPO_ROOT) {
   for (const [file, fileScan] of scans) {
     if (roleOf(file) === 'program') {
       uses.push(...fileScan.uses());
-      setApart(file, NAMED_NOT_USED, fileScan.namedInTexts());
+      setApart(file, NAMED_NOT_USED, fileScan.namedInTexts(shapes));
       continue;
     }
     const calls = new Map();
@@ -2025,8 +2063,10 @@ export function buildTable({ uses, apart, libraries, integrity }) {
     [NAMED_NOT_USED, '### Detection rules and messages',
       'A pattern or a text of the program that names an algorithm, a key format, or an API key or token of',
       "another party: a rule that looks for somebody else's key or token, a finding's text, a command it",
-      'prints, a header it sends, or a label. A key or token is named by the party that issues it; a rule',
-      'that looks for one by a word (password, secret, token, API key) is named as such.'],
+      'prints, a header it sends, or a label. A key or token has the name the registry of credential shapes',
+      'in `src/types/credential-format.ts` gives it, and is read by the pieces of text that registry marks',
+      'a rule for it with; a rule that looks for a secret by a word (password, secret, token, API key) is',
+      'named as such.'],
     [TEST_CODE, '### Test code and fixtures', 'Tests, what tests read, and servers that stand in during tests, with what they call.', null],
     [VENDORED, '### Vendored files', 'Files copied from another repository, with what they name.', null],
   ];

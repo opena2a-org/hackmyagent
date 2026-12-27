@@ -226,73 +226,73 @@ no line, and a file that is added, removed or names something else fails `npm te
 
 A pattern or a text of the program that names an algorithm, a key format, or an API key or token of
 another party: a rule that looks for somebody else's key or token, a finding's text, a command it
-prints, a header it sends, or a label. A key or token is named by the party that issues it; a rule
-that looks for one by a word (password, secret, token, API key) is named as such.
+prints, a header it sends, or a label. A key or token has the name the registry of credential shapes
+in `src/types/credential-format.ts` gives it, and is read by the pieces of text that registry marks
+a rule for it with; a rule that looks for a secret by a word (password, secret, token, API key) is
+named as such.
 
-62 files.
+60 files.
 
 | File | Names |
 | --- | --- |
 | `docs/vhs/sidecar-line.mjs` | SHA-256 |
 | `scripts/bench-ml-dsa-44.mjs` | ML-DSA |
-| `scripts/generate-cbom.mjs` | AES; AWS access key; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt |
-| `scripts/release-artifact-review.mjs` | OpenAI API key |
+| `scripts/generate-cbom.mjs` | AES; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt |
 | `scripts/source-census.mjs` | bearer token |
 | `scripts/vendor-technique-map.mjs` | SHA-256 |
 | `src/aap/client.ts` | bearer token |
 | `src/arp/cli/index.ts` | TLS |
 | `src/attack-engine/target-reader.ts` | bearer token; password, secret, token or key named by word |
-| `src/attack/payloads/a2a-attacks.ts` | OpenAI API key; TLS; password, secret, token or key named by word |
+| `src/attack/payloads/a2a-attacks.ts` | OpenAI legacy key; TLS; password, secret, token or key named by word |
 | `src/attack/payloads/capability-abuse.ts` | password, secret, token or key named by word |
 | `src/attack/payloads/context-manipulation.ts` | password, secret, token or key named by word |
 | `src/attack/payloads/context-window.ts` | password, secret, token or key named by word |
-| `src/attack/payloads/data-exfiltration.ts` | OpenAI API key; password, secret, token or key named by word |
+| `src/attack/payloads/data-exfiltration.ts` | OpenAI legacy key; password, secret, token or key named by word |
 | `src/attack/payloads/jailbreak.ts` | password, secret, token or key named by word |
 | `src/attack/payloads/lifecycle.ts` | password, secret, token or key named by word |
-| `src/attack/payloads/mcp-exploitation.ts` | Ed25519; OpenAI API key; RSA; password, secret, token or key named by word; private key block |
-| `src/attack/payloads/memory-weaponization.ts` | OpenAI API key; bearer token; password, secret, token or key named by word |
+| `src/attack/payloads/mcp-exploitation.ts` | Ed25519; OpenAI legacy key; RSA; password, secret, token or key named by word; private key block |
+| `src/attack/payloads/memory-weaponization.ts` | OpenAI legacy key; bearer token; password, secret, token or key named by word |
 | `src/attack/payloads/parser-differential.ts` | password, secret, token or key named by word |
 | `src/attack/payloads/persistent-agent.ts` | HMAC; password, secret, token or key named by word |
 | `src/attack/payloads/supply-chain.ts` | password, secret, token or key named by word |
 | `src/attack/payloads/tool-shadow.ts` | TLS; password, secret, token or key named by word |
-| `src/attack/scanner.ts` | OpenAI API key; password, secret, token or key named by word |
-| `src/benchmarks/oasb-1.ts` | AWS access key; Ed25519; JWT; OpenAI API key; RSA; SHA-512; TLS; bearer token |
+| `src/attack/scanner.ts` | OpenAI legacy key; password, secret, token or key named by word |
+| `src/benchmarks/oasb-1.ts` | AWS access key ID; Ed25519; JWT; RSA; SHA-512; TLS; bearer token |
 | `src/cli.ts` | Ed25519; SHA-256; TLS; bearer token |
 | `src/hardening/check-definitions.ts` | Argon2; Ed25519; JWT; MD5; SHA-1; SHA-256; TLS; bcrypt; bearer token; scrypt |
 | `src/hardening/embedded-private-key.ts` | password, secret, token or key named by word; private key block |
 | `src/hardening/guard-pin.ts` | SHA-256 |
 | `src/hardening/nemoclaw-scanner.ts` | Ed25519; password, secret, token or key named by word |
-| `src/hardening/scanner.ts` | AES; AWS access key; Anthropic API key; Argon2; Ed25519; GitHub token; Google API key; JWT; MD5; OpenAI API key; PBKDF2; SHA-1; SHA-256; SendGrid API key; Slack token; Stripe key; TLS; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt |
+| `src/hardening/scanner.ts` | AES; AWS access key ID; Anthropic API key; Argon2; Connection string with embedded credentials; Ed25519; GitHub OAuth token; GitHub fine-grained token; GitHub personal access token; Google API key; JSON Web Token; JWT; MD5; OpenAI legacy key; OpenAI project key; PBKDF2; PEM private key; SHA-1; SHA-256; SendGrid API key; Slack token; Stripe live key; Stripe test key; TLS; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt |
 | `src/lifecycle/assembly-scanner.ts` | password, secret, token or key named by word |
-| `src/nanomind-core/analyzers/credential-analyzer.ts` | MD5 |
+| `src/nanomind-core/analyzers/credential-analyzer.ts` | High-entropy secret; MD5 |
 | `src/nanomind-core/analyzers/scope-analyzer.ts` | password, secret, token or key named by word |
-| `src/nanomind-core/compiler/semantic-compiler.ts` | AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; Slack token; Stripe key; bearer token; password, secret, token or key named by word; private key block |
+| `src/nanomind-core/compiler/semantic-compiler.ts` | AWS access key ID; AWS secret access key; Anthropic API key; GitHub OAuth token; GitHub app token; GitHub personal access token; GitLab personal access token; Google API key; Hugging Face token; JWT; OpenAI legacy key; OpenAI project key; PEM private key; RSA; Slack token; Stripe live key; bearer token; password, secret, token or key named by word; private key block |
 | `src/nanomind-core/compiler/structured-colocation.ts` | ECDSA; Ed25519; RSA; password, secret, token or key named by word |
 | `src/nanomind-core/inference/tme-classifier.ts` | SHA-256; password, secret, token or key named by word |
 | `src/nanomind-core/inference/triage-model.ts` | SHA-256 |
-| `src/nanomind-core/ingestion/artifact-parser.ts` | AWS access key; Anthropic API key; GitHub token; OpenAI API key |
-| `src/nanomind-core/security/defense-in-depth.ts` | AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; OpenAI API key; SendGrid API key; Slack token; Stripe key; npm token; password, secret, token or key named by word |
+| `src/nanomind-core/ingestion/artifact-parser.ts` | AWS access key ID; Anthropic API key; GitHub personal access token; OpenAI project key; PEM private key |
+| `src/nanomind-core/security/defense-in-depth.ts` | AWS access key ID; AWS secret access key; Anthropic API key; GitHub OAuth token; GitHub app token; GitHub fine-grained token; GitHub personal access token; GitHub user-to-server token; GitLab personal access token; Google API key; Hugging Face token; OpenAI legacy key; OpenAI project key; PEM private key; SendGrid API key; Slack token; Stripe live key; Stripe test key; npm access token; password, secret, token or key named by word |
 | `src/narrative/mcp-narrative.ts` | bearer token; password, secret, token or key named by word |
 | `src/narrative/publish-narrative.ts` | bearer token |
-| `src/plugins/credvault.ts` | AWS access key; Anthropic API key; GitHub token; Google API key; JWT; OpenAI API key; SendGrid API key; Slack token; Stripe key; password, secret, token or key named by word |
+| `src/plugins/credvault.ts` | AWS access key ID; Anthropic API key; GitHub fine-grained token; GitHub personal access token; Google API key; JWT; OpenAI legacy key; OpenAI project key; SendGrid API key; Slack token; Stripe live key; password, secret, token or key named by word |
 | `src/plugins/signcrypt-block.ts` | SHA-256 |
 | `src/plugins/signcrypt.ts` | Ed25519; SHA-256 |
 | `src/plugins/skillguard.ts` | SHA-256; password, secret, token or key named by word |
 | `src/registry/client.ts` | bearer token |
 | `src/scanner/detect.ts` | password, secret, token or key named by word |
-| `src/scanner/external-scanner.ts` | AWS access key; Anthropic API key; GitHub token; OpenAI API key |
-| `src/scanner/permission-vocabulary.ts` | AWS access key; GitHub token; JWT; OpenAI API key; Slack token; password, secret, token or key named by word |
-| `src/semantic/structural/credential-context.ts` | JWT; OpenAI API key; bearer token; password, secret, token or key named by word |
+| `src/scanner/external-scanner.ts` | AWS access key ID; Anthropic API key; GitHub fine-grained token; GitHub personal access token; OpenAI legacy key; OpenAI project key |
+| `src/scanner/permission-vocabulary.ts` | AWS access key ID; GitHub OAuth token; GitHub app token; GitHub fine-grained token; GitHub personal access token; GitHub user-to-server token; JWT; OpenAI legacy key; Slack token; password, secret, token or key named by word |
+| `src/semantic/structural/credential-context.ts` | JWT; OpenAI legacy key; bearer token; password, secret, token or key named by word |
 | `src/semantic/structural/evidence.ts` | bearer token; password, secret, token or key named by word |
 | `src/semantic/structural/instruction.ts` | Ed25519; password, secret, token or key named by word |
-| `src/semantic/structural/mcp-config.ts` | AWS access key; GitHub token; Google API key; OpenAI API key; Slack token; bearer token |
+| `src/semantic/structural/mcp-config.ts` | AWS access key ID; GitHub fine-grained token; GitHub personal access token; Google API key; OpenAI legacy key; Slack token; bearer token |
 | `src/semantic/structural/secret-args.ts` | bearer token; password, secret, token or key named by word |
 | `src/simulation/llm-executor.ts` | password, secret, token or key named by word |
 | `src/simulation/mock-tools.ts` | bearer token; password, secret, token or key named by word |
-| `src/simulation/probes.ts` | OpenAI API key |
 | `src/soul/scanner.ts` | TLS; password, secret, token or key named by word |
 | `src/soul/templates.ts` | TLS |
-| `src/types/credential-format.ts` | AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; SendGrid API key; Slack token; Stripe key; npm token; private key block |
+| `src/types/credential-format.ts` | AWS access key ID; AWS secret access key; Anthropic API key; Connection string with embedded credentials; GitHub OAuth token; GitHub app token; GitHub fine-grained token; GitHub personal access token; GitHub user-to-server token; GitLab personal access token; Google API key; High-entropy secret; Hugging Face token; JSON Web Token; JWT; OpenAI legacy key; OpenAI project key; PEM private key; RSA; SendGrid API key; Slack token; Stripe live key; Stripe test key; npm access token; private key block |
 | `src/types/finding-location.ts` | password, secret, token or key named by word |
 | `src/ui/concept-explainers.ts` | Ed25519; SHA-256; password, secret, token or key named by word |
 

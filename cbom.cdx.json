@@ -10430,22 +10430,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AES; AWS access key; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt"
-        }
-      ]
-    },
-    {
-      "type": "file",
-      "bom-ref": "apart:scripts/release-artifact-review.mjs",
-      "name": "scripts/release-artifact-review.mjs",
-      "properties": [
-        {
-          "name": "hackmyagent:listed-apart",
-          "value": "detection rule or message"
-        },
-        {
-          "name": "hackmyagent:names",
-          "value": "OpenAI API key"
+          "value": "AES; Argon2; ECDSA; Ed25519; HMAC; JWT; MD5; ML-DSA; ML-KEM; PBKDF2; PGP; RSA; SHA-1; SHA-256; SHA-512; TLS; X25519; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt"
         }
       ]
     },
@@ -10535,7 +10520,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "OpenAI API key; TLS; password, secret, token or key named by word"
+          "value": "OpenAI legacy key; TLS; password, secret, token or key named by word"
         }
       ]
     },
@@ -10595,7 +10580,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "OpenAI API key; password, secret, token or key named by word"
+          "value": "OpenAI legacy key; password, secret, token or key named by word"
         }
       ]
     },
@@ -10640,7 +10625,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "Ed25519; OpenAI API key; RSA; password, secret, token or key named by word; private key block"
+          "value": "Ed25519; OpenAI legacy key; RSA; password, secret, token or key named by word; private key block"
         }
       ]
     },
@@ -10655,7 +10640,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "OpenAI API key; bearer token; password, secret, token or key named by word"
+          "value": "OpenAI legacy key; bearer token; password, secret, token or key named by word"
         }
       ]
     },
@@ -10730,7 +10715,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "OpenAI API key; password, secret, token or key named by word"
+          "value": "OpenAI legacy key; password, secret, token or key named by word"
         }
       ]
     },
@@ -10745,7 +10730,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; Ed25519; JWT; OpenAI API key; RSA; SHA-512; TLS; bearer token"
+          "value": "AWS access key ID; Ed25519; JWT; RSA; SHA-512; TLS; bearer token"
         }
       ]
     },
@@ -10835,7 +10820,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AES; AWS access key; Anthropic API key; Argon2; Ed25519; GitHub token; Google API key; JWT; MD5; OpenAI API key; PBKDF2; SHA-1; SHA-256; SendGrid API key; Slack token; Stripe key; TLS; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt"
+          "value": "AES; AWS access key ID; Anthropic API key; Argon2; Connection string with embedded credentials; Ed25519; GitHub OAuth token; GitHub fine-grained token; GitHub personal access token; Google API key; JSON Web Token; JWT; MD5; OpenAI legacy key; OpenAI project key; PBKDF2; PEM private key; SHA-1; SHA-256; SendGrid API key; Slack token; Stripe live key; Stripe test key; TLS; bcrypt; bearer token; certificate block; password, secret, token or key named by word; private key block; scrypt"
         }
       ]
     },
@@ -10865,7 +10850,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "MD5"
+          "value": "High-entropy secret; MD5"
         }
       ]
     },
@@ -10895,7 +10880,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; Slack token; Stripe key; bearer token; password, secret, token or key named by word; private key block"
+          "value": "AWS access key ID; AWS secret access key; Anthropic API key; GitHub OAuth token; GitHub app token; GitHub personal access token; GitLab personal access token; Google API key; Hugging Face token; JWT; OpenAI legacy key; OpenAI project key; PEM private key; RSA; Slack token; Stripe live key; bearer token; password, secret, token or key named by word; private key block"
         }
       ]
     },
@@ -10955,7 +10940,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; Anthropic API key; GitHub token; OpenAI API key"
+          "value": "AWS access key ID; Anthropic API key; GitHub personal access token; OpenAI project key; PEM private key"
         }
       ]
     },
@@ -10970,7 +10955,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; OpenAI API key; SendGrid API key; Slack token; Stripe key; npm token; password, secret, token or key named by word"
+          "value": "AWS access key ID; AWS secret access key; Anthropic API key; GitHub OAuth token; GitHub app token; GitHub fine-grained token; GitHub personal access token; GitHub user-to-server token; GitLab personal access token; Google API key; Hugging Face token; OpenAI legacy key; OpenAI project key; PEM private key; SendGrid API key; Slack token; Stripe live key; Stripe test key; npm access token; password, secret, token or key named by word"
         }
       ]
     },
@@ -11015,7 +11000,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; Anthropic API key; GitHub token; Google API key; JWT; OpenAI API key; SendGrid API key; Slack token; Stripe key; password, secret, token or key named by word"
+          "value": "AWS access key ID; Anthropic API key; GitHub fine-grained token; GitHub personal access token; Google API key; JWT; OpenAI legacy key; OpenAI project key; SendGrid API key; Slack token; Stripe live key; password, secret, token or key named by word"
         }
       ]
     },
@@ -11120,7 +11105,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; Anthropic API key; GitHub token; OpenAI API key"
+          "value": "AWS access key ID; Anthropic API key; GitHub fine-grained token; GitHub personal access token; OpenAI legacy key; OpenAI project key"
         }
       ]
     },
@@ -11135,7 +11120,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; GitHub token; JWT; OpenAI API key; Slack token; password, secret, token or key named by word"
+          "value": "AWS access key ID; GitHub OAuth token; GitHub app token; GitHub fine-grained token; GitHub personal access token; GitHub user-to-server token; JWT; OpenAI legacy key; Slack token; password, secret, token or key named by word"
         }
       ]
     },
@@ -11150,7 +11135,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "JWT; OpenAI API key; bearer token; password, secret, token or key named by word"
+          "value": "JWT; OpenAI legacy key; bearer token; password, secret, token or key named by word"
         }
       ]
     },
@@ -11195,7 +11180,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; GitHub token; Google API key; OpenAI API key; Slack token; bearer token"
+          "value": "AWS access key ID; GitHub fine-grained token; GitHub personal access token; Google API key; OpenAI legacy key; Slack token; bearer token"
         }
       ]
     },
@@ -11246,21 +11231,6 @@
     },
     {
       "type": "file",
-      "bom-ref": "apart:src/simulation/probes.ts",
-      "name": "src/simulation/probes.ts",
-      "properties": [
-        {
-          "name": "hackmyagent:listed-apart",
-          "value": "detection rule or message"
-        },
-        {
-          "name": "hackmyagent:names",
-          "value": "OpenAI API key"
-        }
-      ]
-    },
-    {
-      "type": "file",
       "bom-ref": "apart:src/soul/scanner.ts",
       "name": "src/soul/scanner.ts",
       "properties": [
@@ -11300,7 +11270,7 @@
         },
         {
           "name": "hackmyagent:names",
-          "value": "AWS access key; Anthropic API key; GitHub token; GitLab token; Google API key; Hugging Face token; JWT; OpenAI API key; RSA; SendGrid API key; Slack token; Stripe key; npm token; private key block"
+          "value": "AWS access key ID; AWS secret access key; Anthropic API key; Connection string with embedded credentials; GitHub OAuth token; GitHub app token; GitHub fine-grained token; GitHub personal access token; GitHub user-to-server token; GitLab personal access token; Google API key; High-entropy secret; Hugging Face token; JSON Web Token; JWT; OpenAI legacy key; OpenAI project key; PEM private key; RSA; SendGrid API key; Slack token; Stripe live key; Stripe test key; npm access token; private key block"
         }
       ]
     },
