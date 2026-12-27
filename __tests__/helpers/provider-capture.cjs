@@ -26,6 +26,23 @@
 // one was sent. The preload refuses to load without a log path, because a
 // capture nobody can read proves nothing.
 //
+// One more request to the capture host is answered and not recorded: a `GET
+// /api/ps` with no body and no query, Ollama's list of loaded models, which
+// carries nothing of the scan. It lists the model the last `/api/chat` request
+// named, with a `context_length` of $HMA_TEST_CAPTURE_CONTEXT_TOKENS, or of
+// the `num_ctx` that request asked for when the variable is not set. A request
+// to that path with a body, a query or another method is refused like any
+// other. Every chat answer reports a prompt token count of one token for
+// every four bytes of message text the request holds, rounded up, which is a
+// count a whole read gives. $HMA_TEST_CAPTURE_PROMPT_TOKENS, when set, takes
+// its place: a number is the count every chat answer reports, and `none`
+// leaves the count out of every chat answer. With
+// $HMA_TEST_CAPTURE_READ_TOKENS set to a number, the endpoint reads at most
+// that many tokens of a request and cuts what is over: no count it reports is
+// larger. $HMA_TEST_CAPTURE_SHRINK_AFTER, a number of chat requests, and
+// $HMA_TEST_CAPTURE_SHRINK_TO, a number of tokens, load the model again with
+// that smaller window once that many requests were answered.
+//
 // Each line also lists the send notices (`[Label] Sending N files to ...`) the
 // process had written to stderr before that request, so a test can show the
 // notice came first rather than only that it appeared somewhere.
@@ -42,6 +59,34 @@ if (!LOG) {
 const PROVIDER = /(^|\.)anthropic\.com$/i;
 const CAPTURE_HOST = (process.env.HMA_TEST_CAPTURE_HOST || '').toLowerCase();
 const NOTICE = /^(\[[^\]]+\]) Sending \d+ files? to \S+ in \d+ requests?, because (?:\S+ is set|--llm-provider \S+ is chosen)\./gm;
+
+const LOADED_CONTEXT = Number(process.env.HMA_TEST_CAPTURE_CONTEXT_TOKENS || 0);
+const PROMPT_TOKENS_SET = process.env.HMA_TEST_CAPTURE_PROMPT_TOKENS || '';
+
+/** The prompt token count a chat answer to `parsed` reports, or `undefined` when it reports none. */
+function promptTokensFor(parsed) {
+  if (PROMPT_TOKENS_SET === 'none') return undefined;
+  if (PROMPT_TOKENS_SET !== '') return Number(PROMPT_TOKENS_SET);
+  const messages = parsed && Array.isArray(parsed.messages) ? parsed.messages : [];
+  const bytes = messages.reduce(
+    (sum, message) => sum + Buffer.byteLength(typeof (message && message.content) === 'string' ? message.content : '', 'utf8'),
+    0,
+  );
+  return Math.max(1, Math.min(readsAtMost(), Math.ceil(bytes / 4)));
+}
+
+const READ_TOKENS = Number(process.env.HMA_TEST_CAPTURE_READ_TOKENS || 0);
+const SHRINK_AFTER = Number(process.env.HMA_TEST_CAPTURE_SHRINK_AFTER || 0);
+const SHRINK_TO = Number(process.env.HMA_TEST_CAPTURE_SHRINK_TO || 0);
+let chatsAnswered = 0;
+
+/** The most tokens of a request the endpoint reads now. */
+function readsAtMost() {
+  if (SHRINK_AFTER > 0 && chatsAnswered > SHRINK_AFTER) return SHRINK_TO;
+  return READ_TOKENS > 0 ? READ_TOKENS : Infinity;
+}
+// The model and the context size the last `/api/chat` request named.
+let lastOllama = null;
 
 const noticesSeen = [];
 const stderrWrite = process.stderr.write;
@@ -70,6 +115,18 @@ globalThis.fetch = async function capturedFetch(input, init = {}) {
     if (url.pathname.endsWith('/chat/completions')) shape = 'chat-completions';
     else if (url.pathname === '/api/chat') shape = 'ollama-chat';
   }
+  if (
+    shape === null && CAPTURE_HOST !== '' && url.host.toLowerCase() === CAPTURE_HOST
+    && url.pathname === '/api/ps' && url.search === ''
+    && String(init.method || 'GET').toUpperCase() === 'GET' && (init.body === undefined || init.body === null)
+  ) {
+    const models = lastOllama === null ? [] : [{
+      name: lastOllama.model,
+      model: lastOllama.model,
+      context_length: LOADED_CONTEXT || lastOllama.asked,
+    }];
+    return new Response(JSON.stringify({ models }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
   if (shape === null) {
     throw new TypeError('fetch failed', {
       cause: Object.assign(new Error(`connect ECONNREFUSED ${url.host} (only the provider is answered under this preload)`), {
@@ -96,21 +153,30 @@ globalThis.fetch = async function capturedFetch(input, init = {}) {
     noticesBefore: [...noticesSeen],
   });
 
+  if (shape === 'ollama-chat') {
+    lastOllama = {
+      model: String((parsed && parsed.model) || 'capture'),
+      asked: Number(parsed && parsed.options && parsed.options.num_ctx) || 0,
+    };
+  }
   if (shape !== 'messages') {
     const text = jsonAsked ? JSON.stringify({ findings: [] }) : 'NO';
+    // `undefined` is left out by JSON.stringify, so the answer then carries no count.
+    chatsAnswered++;
+    const promptTokens = promptTokensFor(parsed);
     const answer = shape === 'chat-completions'
       ? {
         id: 'chatcmpl-capture',
         object: 'chat.completion',
         model: (parsed && parsed.model) || 'capture',
         choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        usage: { prompt_tokens: promptTokens, completion_tokens: 1, total_tokens: promptTokens === undefined ? undefined : promptTokens + 1 },
       }
       : {
         model: (parsed && parsed.model) || 'capture',
         message: { role: 'assistant', content: text },
         done: true,
-        prompt_eval_count: 1,
+        prompt_eval_count: promptTokens,
         eval_count: 1,
       };
     return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } });

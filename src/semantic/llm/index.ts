@@ -9,11 +9,11 @@
  */
 
 import type { SemanticFinding, AnalysisFile, LLMAnalysisOptions } from '../types';
-import { AnthropicClient, type AnthropicToolResponse, type DeepProvider } from './client';
+import { AnthropicClient, requestBytes, type AnthropicToolResponse, type DeepProvider, type ProviderMessage, type ProviderReply } from './client';
 import { LLMCache, layer3CacheDir } from './cache';
 import { BudgetTracker } from './budget';
 import { getPromptForFileType, buildFileAnalysisMessage, REPORT_FINDINGS_TOOL } from './prompts';
-import { describeAnalysisFailure } from './failure';
+import { describeAnalysisFailure, withFileSize } from './failure';
 import {
   partitionForEgress,
   redactForEgress,
@@ -120,6 +120,23 @@ export class LLMAnalyzer {
         unanalyzed.push({ path: file.path, reason: OVER_REDACTION_LIMIT_REASON });
         continue;
       }
+      // A provider whose context window this tool knows is sent a request
+      // only when the tool can count that all of it fits. A longer one is not
+      // sent and nothing is kept for it: the file is reported, with its size.
+      const limit = this.chosen?.provider.requestByteLimit;
+      if (this.chosen && limit !== undefined) {
+        const bytes = requestBytes(
+          findingsRequest(prompt.systemPrompt, buildFileAnalysisMessage(file.path, text, file.type)),
+        );
+        if (bytes > limit) {
+          unanalyzed.push({
+            path: file.path,
+            reason: `it is ${Buffer.byteLength(file.content, 'utf8')} bytes and its request ${bytes} bytes, `
+              + `more than the ${limit} bytes the ${this.chosen.provider.id} provider is asked to read whole, so it was not sent`,
+          });
+          continue;
+        }
+      }
       // The cache key is the REDACTED text with the prompt and the tool schema:
       // the three together are what the cached answer was given in reply to.
       // An answer from a chosen provider is kept under that provider, the
@@ -135,6 +152,15 @@ export class LLMAnalyzer {
 
     const toSend = plan.filter((p) => !isUsableCacheEntry(p.cached)).length;
     if (toSend > 0) this.onSend?.({ files: toSend, requests: toSend });
+
+    // Answers of a provider that shows the size it reads (`settle`) wait here
+    // until the size is shown once more after the last of them. Nothing is
+    // reported or kept for one before that.
+    const settle = this.chosen?.provider.settle?.bind(this.chosen.provider);
+    const held: Array<{
+      file: AnalysisFile; contentHash: string; findings: SemanticFinding[]; reply: ProviderReply | undefined;
+      inputTokens: number; outputTokens: number;
+    }> = [];
 
     for (let i = 0; i < plan.length; i++) {
       const { file, text, systemPrompt, model, contentHash, cached } = plan[i];
@@ -210,6 +236,15 @@ export class LLMAnalyzer {
           continue;
         }
 
+        if (settle) {
+          held.push({
+            file, contentHash, findings: outcome.findings, reply: (result as { reply?: ProviderReply }).reply,
+            inputTokens: result.inputTokens, outputTokens: result.outputTokens,
+          });
+          this.onProgress?.(' answered');
+          continue;
+        }
+
         await this.cache.set(contentHash, {
           hash: contentHash,
           findings: outcome.findings,
@@ -227,12 +262,39 @@ export class LLMAnalyzer {
       } catch (error) {
         // A fixed phrase for a failed call to the provider, and bounded text
         // for anything else: never the error's own message as it came (#918).
-        const reason = describeAnalysisFailure(error);
+        // A cause that says the file may not have been read whole carries the
+        // file's size, and nothing is kept for the file.
+        const reason = withFileSize(describeAnalysisFailure(error), file.content);
         this.onProgress?.(` error: ${reason}`);
         // A file whose analysis errored is not a clean file. Degrading
         // gracefully means continuing with the OTHER files, not reporting this
         // one as examined.
         unanalyzed.push({ path: file.path, reason });
+      }
+    }
+
+    if (settle && this.chosen && held.length > 0) {
+      const refusal = await settle();
+      for (const answer of held) {
+        const refused = answer.reply ? refusal(answer.reply) : null;
+        if (refused) {
+          const reason = withFileSize(describeAnalysisFailure(refused), answer.file.content);
+          this.onProgress?.(`${answer.file.path} not analyzed: ${reason}`);
+          unanalyzed.push({ path: answer.file.path, reason });
+          continue;
+        }
+        await this.cache.set(answer.contentHash, {
+          hash: answer.contentHash,
+          findings: answer.findings,
+          model: this.chosen.model,
+          timestamp: new Date().toISOString(),
+          inputTokens: answer.inputTokens,
+          outputTokens: answer.outputTokens,
+        });
+        allFindings.push(...answer.findings);
+        this.onProgress?.(
+          `${answer.file.path} ${answer.findings.length} finding${answer.findings.length === 1 ? '' : 's'}`
+        );
       }
     }
 
@@ -342,6 +404,14 @@ const FINDINGS_AS_JSON_INSTRUCTION =
   + JSON.stringify(REPORT_FINDINGS_TOOL.input_schema)
   + '\nWhen there is nothing to report, answer {"findings": []}.';
 
+/** The messages a chosen provider is sent for one file. */
+function findingsRequest(systemPrompt: string, userMessage: string): ProviderMessage[] {
+  return [
+    { role: 'system', content: systemPrompt + FINDINGS_AS_JSON_INSTRUCTION },
+    { role: 'user', content: userMessage },
+  ];
+}
+
 /**
  * Ask a chosen provider for the findings report and carry its answer in the
  * shape `readToolResponse` reads.
@@ -356,22 +426,15 @@ async function askForFindingsAsText(
   chosen: { provider: DeepProvider; model: string },
   systemPrompt: string,
   userMessage: string,
-): Promise<AnthropicToolResponse> {
-  const reply = await chosen.provider.complete(
-    [
-      { role: 'system', content: systemPrompt + FINDINGS_AS_JSON_INSTRUCTION },
-      { role: 'user', content: userMessage },
-    ],
-    chosen.model,
-    { json: true },
-  );
+): Promise<AnthropicToolResponse & { reply: ProviderReply }> {
+  const reply = await chosen.provider.complete(findingsRequest(systemPrompt, userMessage), chosen.model, { json: true });
   const toolCalls: AnthropicToolResponse['toolCalls'] = [];
   try {
     toolCalls.push({ name: REPORT_FINDINGS_TOOL.name, input: JSON.parse(reply.text) as unknown });
   } catch {
     // No report: `toolCalls` stays empty.
   }
-  return { stopReason: 'tool_use', toolCalls, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens };
+  return { stopReason: 'tool_use', toolCalls, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens, reply };
 }
 
 /**

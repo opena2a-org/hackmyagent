@@ -110,9 +110,10 @@ const TRACKED_FS_SHA256 = 'bf6566fa2dfab6877ebed88b67b0d28e518e013d2ca164d5640aa
  * walk opt-in.
  *
  * SCOPE DECISION, taken with the choice of deep-analysis provider
- * (`--llm-provider`, `--llm-base-url`, `--llm-model`, `--llm-key-variable` on
- * `secure` and `scan-soul`), on the same rule: that change adds four flags,
- * recorded here. They choose where `--deep` sends the files it already sends;
+ * (`--llm-provider`, `--llm-base-url`, `--llm-model`, `--llm-key-variable`,
+ * `--llm-context-tokens` on `secure` and `scan-soul`), on the same rule: that
+ * change adds five flags, recorded here. They choose where `--deep` sends the
+ * files it already sends, and how long a request to that provider may be;
  * they do not touch the walk or the files it reads, so they cannot make the
  * skills walk opt-in.
  */
@@ -124,7 +125,7 @@ const REGISTERED_LONG_FLAGS = [
   '--export-csv', '--export-training', '--fail-below', '--fail-on-gate',
   '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id',
   '--header', '--ignore', '--include-dist', '--intensity', '--iterations', '--json', '--level',
-  '--llm-base-url', '--llm-key-variable', '--llm-model', '--llm-provider',
+  '--llm-base-url', '--llm-context-tokens', '--llm-key-variable', '--llm-model', '--llm-provider',
   '--local', '--mcp-tool', '--min-trust', '--model', '--name', '--nanomind',
   '--no-color', '--no-contribute', '--no-machine-posture', '--no-registry',
   '--no-scan', '--no-sign', '--offline', '--output', '--payload-file', '--ports', '--profile',

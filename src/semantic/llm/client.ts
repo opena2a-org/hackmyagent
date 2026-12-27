@@ -9,7 +9,22 @@
  * nothing a scanned file holds.
  */
 
-import { httpStatusFailure, transportFailure, unreadableAnswerFailure } from './failure';
+import {
+  answerCutFailure,
+  contextWindowUnknownFailure,
+  httpStatusFailure,
+  Layer3CallError,
+  overLoadedWindowFailure,
+  overRequestLimitFailure,
+  promptCountMissingFailure,
+  promptCountUnderFloorFailure,
+  promptFilledWindowFailure,
+  promptNotShownFailure,
+  sizingFailedFailure,
+  sizingUsedUpFailure,
+  transportFailure,
+  unreadableAnswerFailure,
+} from './failure';
 import { DEFAULT_PROVIDER, isLoopbackHost, PROVIDER_KEY_VARIABLE, type ProviderInfo } from '../egress';
 import {
   OllamaBackend,
@@ -46,10 +61,30 @@ export interface ProviderReply {
  * and an answer cached from one never stands for the other. `complete` takes
  * the messages and a model id and returns the answer's text. A failure leaves
  * it as a `Layer3CallError`, whose message is a fixed phrase.
+ *
+ * `requestByteLimit` is the most bytes of message text one request may hold
+ * (`requestBytes`), where this tool knows the context window the provider
+ * reads with: the one its request asks for (`ollama`) or the one the person
+ * running the scan states (`chat-completions`). A request that holds more is
+ * not sent. The default provider is the one without the member, and no
+ * request to it is held back for its size.
  */
 export interface DeepProvider extends ProviderInfo {
   readonly endpoint: string;
+  readonly requestByteLimit?: number;
   complete(messages: ProviderMessage[], model: string, options?: ProviderCallOptions): Promise<ProviderReply>;
+  /**
+   * A provider that shows the size it reads with sizing requests has this
+   * member. Called once after the last answer of a run, it shows the size
+   * once more and returns what tells, for each answer `complete` returned,
+   * whether it is still kept: `null`, or the cause it is not.
+   */
+  settle?(): Promise<(reply: ProviderReply) => Layer3CallError | null>;
+}
+
+/** The bytes of message text a request holds, as UTF-8, which is how it is sent. */
+export function requestBytes(messages: ProviderMessage[]): number {
+  return messages.reduce((bytes, message) => bytes + Buffer.byteLength(message.content, 'utf8'), 0);
 }
 
 /** The ids `--llm-provider` takes. */
@@ -282,6 +317,46 @@ function isMessageBody(body: unknown): body is AnthropicResponse {
   );
 }
 
+/**
+ * Tokens kept free for the answer of a chosen provider. Ollama is asked for at
+ * most this many (`options.num_predict`); a chat-completions request names no
+ * limit, and an answer that stops at one is a failed call.
+ */
+const CHOSEN_ANSWER_TOKENS = 4096;
+
+/**
+ * Tokens left for what the model's chat template puts around the messages.
+ * Unverified: neither product's documents give a number, and a template
+ * differs by model. This is an allowance of this tool's own.
+ */
+const CHOSEN_TEMPLATE_TOKENS = 512;
+
+/**
+ * The context window every request to Ollama asks for, in tokens
+ * (`options.num_ctx`). The request names it, so the size Ollama would use for
+ * a request that names none decides nothing here.
+ */
+export const OLLAMA_CONTEXT_TOKENS = 32768;
+
+/** The most tokens an answer from Ollama may hold (`options.num_predict`). */
+export const OLLAMA_ANSWER_TOKENS = CHOSEN_ANSWER_TOKENS;
+
+/**
+ * The most bytes of message text one request to Ollama may hold.
+ *
+ * This tool has no tokenizer for the model, so it counts bytes: a token
+ * stands for at least one byte of the text it was made from, so a request of
+ * this many bytes is at most this many tokens, and with the answer and the
+ * template it is within the context window the request asks for. A request
+ * that holds more is not sent, because the tool could not say that all of it
+ * would be read.
+ *
+ * A model can be loaded with a smaller window than the request asks for.
+ * `OllamaClient.complete` reads the window the model was loaded with after
+ * each answer and keeps the answer only when the request fits that one too.
+ */
+export const OLLAMA_REQUEST_BYTE_LIMIT = OLLAMA_CONTEXT_TOKENS - OLLAMA_ANSWER_TOKENS - CHOSEN_TEMPLATE_TOKENS;
+
 /** How long a request to a chosen provider may take. A model on this machine can be slow to load. */
 const CHOSEN_PROVIDER_TIMEOUT_MS = 120_000;
 
@@ -310,20 +385,85 @@ const CHOSEN_PROVIDER_TEMPERATURE = 0;
  * temperature answers with an error status, which is a failed call.
  *
  * A redirect is an error, so a request goes to the named host or nowhere.
+ *
+ * The request names no context size, because this API has no field for one,
+ * and the API has no call that tells the size a model reads with. So the
+ * person running the scan states it (`contextTokens`), and this client holds
+ * every request to it: a request of more bytes than that window has room for
+ * (`requestByteLimit`) is not sent, and an answer is kept only when it says
+ * how many tokens of the request the model read (`usage.prompt_tokens`), that
+ * count is not under the floor the bytes sent give (`promptTokenFloor`), it
+ * leaves the answer's room in the stated window, and the answer did not
+ * stop at a length limit (`finish_reason` is `length` "if the maximum number
+ * of tokens specified in the request was reached", same specification, same
+ * date). Anything else is a failed call that says the file may not have been
+ * read whole.
+ *
+ * The stated window and the floor do not decide alone that an answer is
+ * kept. This client keeps an answer only when the endpoint's own token count
+ * has shown, in the same run, that it reads requests of that size. Before a
+ * request is sent, a sizing request goes to the same endpoint: one user
+ * message of filler text (`sizingFiller`), at least twice the bytes of the
+ * request or as many as the request limit allows, with the same model and
+ * temperature.
+ * The count the endpoint gives for it is the size shown. An answer is kept
+ * when its own count is under the size shown. `settle` shows the size once
+ * more after the last answer, and an answer is kept only when its count is
+ * under that showing too, so an endpoint whose model is loaded again with a
+ * smaller window while the run goes on is covered. The deep analysis calls
+ * `settle`; the simulation and `scan-soul` hold each answer to the showing
+ * before it. A sizing request holds
+ * nothing of a file: no text, no name and no path. A larger request than the
+ * last showing covers gets a larger sizing request first, and a run sends at
+ * most `SIZING_REQUESTS_AT_MOST` of them. A sizing request that fails or
+ * gives no count ends the sending: no later request is sent.
+ *
+ * Unverified: that the count an endpoint gives is the count of tokens it
+ * read. Everything above rests on it. Unverified too: what an endpoint does
+ * with a request longer than its model reads, whether its model reads with
+ * the window the person states, and how many tokens a tokenizer makes of the
+ * filler; the rule compares the endpoint's counts with each other and needs
+ * none of the three.
  */
 export class ChatCompletionsClient implements DeepProvider {
   readonly id = 'chat-completions';
   readonly host: string;
   readonly keyVariable: string | null;
   readonly endpoint: string;
+  /** The context window the person states, in tokens. 0 when none was stated, and then nothing is sent. */
+  readonly contextTokens: number;
+  readonly requestByteLimit: number;
+  /** What the notice says of the sizing requests: how many at most, and the most bytes one holds. */
+  readonly sizing: { requestsAtMost: number; bytesAtMost: number };
   private apiKey: string;
+  /** The bytes of filler the last sizing request held, and the tokens the endpoint counted for it. */
+  private shownBytes = 0;
+  private shownTokens = 0;
+  private shownModel = '';
+  private sizingRequests = 0;
+  /** Set by a sizing request that failed or gave no count. Nothing is sent after it. */
+  private sizingFailure: Layer3CallError | null = null;
+  /** One sizing request at a time, whatever the caller runs side by side. */
+  private sizingQueue: Promise<void> = Promise.resolve();
+  /** The answers returned since the last `settle`, and the ones a later showing was not over. */
+  private open: ProviderReply[] = [];
+  private refused = new WeakMap<ProviderReply, number>();
 
-  /** `baseUrl` ends where the API's paths begin (`https://host/v1`). `apiKey` is empty when none is sent. */
-  constructor(baseUrl: URL, apiKey: string, keyVariable: string) {
+  /**
+   * `baseUrl` ends where the API's paths begin (`https://host/v1`). `apiKey`
+   * is empty when none is sent. `contextTokens` is the context window of the
+   * model, in tokens, as the person running the scan states it.
+   */
+  constructor(baseUrl: URL, apiKey: string, keyVariable: string, contextTokens?: number) {
     this.host = baseUrl.host;
     this.endpoint = `${baseUrl.origin}${baseUrl.pathname.replace(/\/+$/, '')}/chat/completions`;
     this.apiKey = apiKey;
     this.keyVariable = apiKey === '' ? null : keyVariable;
+    this.contextTokens = typeof contextTokens === 'number' && Number.isInteger(contextTokens) && contextTokens > 0
+      ? contextTokens
+      : 0;
+    this.requestByteLimit = Math.max(0, this.contextTokens - CHOSEN_ANSWER_TOKENS - CHOSEN_TEMPLATE_TOKENS);
+    this.sizing = { requestsAtMost: SIZING_REQUESTS_AT_MOST, bytesAtMost: this.requestByteLimit };
   }
 
   async complete(
@@ -331,6 +471,102 @@ export class ChatCompletionsClient implements DeepProvider {
     model: string,
     options: ProviderCallOptions = {},
   ): Promise<ProviderReply> {
+    // Decided here for every caller, before anything is sent.
+    const bytes = requestBytes(messages);
+    if (bytes > this.requestByteLimit) throw overRequestLimitFailure(this.requestByteLimit);
+    await this.showSize(bytes, model);
+    const answer = await this.post(messages, model, options);
+    if (typeof answer.content !== 'string') throw unreadableAnswerFailure();
+    if (answer.finishReason === 'length') throw answerCutFailure();
+    const promptTokens = readPromptCount(answer.promptTokens, this.contextTokens, bytes);
+    // Kept only under the size the endpoint has shown it reads. A request
+    // that was cut counts as many tokens as the endpoint reads, which is not
+    // under any count the endpoint gave for a sizing request.
+    if (promptTokens >= this.shownTokens) throw promptNotShownFailure(promptTokens, this.shownTokens);
+    const reply: ProviderReply = {
+      text: answer.content,
+      inputTokens: promptTokens,
+      outputTokens: typeof answer.completionTokens === 'number' ? answer.completionTokens : 0,
+    };
+    this.open.push(reply);
+    return reply;
+  }
+
+  /**
+   * Show the size once more after the last answer, with a sizing request of
+   * the bytes the last one held. The answers returned since the last call are
+   * kept only when their count is under this showing too, and under every
+   * showing made since they were given. When the sizing request fails, or the
+   * run's sizing requests are used up, none of them is kept.
+   */
+  async settle(): Promise<(reply: ProviderReply) => Layer3CallError | null> {
+    const open = new Set(this.open);
+    this.open = [];
+    let failure: Layer3CallError | null = null;
+    if (open.size > 0) {
+      const closing = this.sizingQueue.then(() => this.size(this.shownBytes, this.shownModel, open));
+      this.sizingQueue = closing.catch(() => undefined);
+      try {
+        await closing;
+      } catch (error) {
+        failure = error instanceof Layer3CallError ? error : sizingFailedFailure('');
+      }
+    }
+    return (reply) => {
+      if (!open.has(reply)) return null;
+      if (failure) return failure;
+      const shown = this.refused.get(reply);
+      return shown === undefined ? null : promptNotShownFailure(reply.inputTokens, shown);
+    };
+  }
+
+  /** Make sure a showing covers a request of `bytes` bytes, with a larger sizing request when the last does not. */
+  private showSize(bytes: number, model: string): Promise<void> {
+    const shown = this.sizingQueue.then(async () => {
+      if (this.sizingFailure) throw this.sizingFailure;
+      const wanted = Math.min(this.requestByteLimit, bytes * SIZING_BYTES_PER_REQUEST_BYTE);
+      if (wanted <= this.shownBytes) return;
+      const filler = Math.min(
+        this.requestByteLimit,
+        Math.max(wanted, this.shownBytes * SIZING_GROWTH, SIZING_FIRST_BYTES),
+      );
+      await this.size(filler, model, new Set(this.open));
+    });
+    this.sizingQueue = shown.catch(() => undefined);
+    return shown;
+  }
+
+  /** Send one sizing request of `bytes` bytes of filler and take the endpoint's count for it as the size shown. */
+  private async size(bytes: number, model: string, given: ReadonlySet<ProviderReply>): Promise<void> {
+    if (this.sizingFailure) throw this.sizingFailure;
+    if (this.sizingRequests >= SIZING_REQUESTS_AT_MOST) throw sizingUsedUpFailure(SIZING_REQUESTS_AT_MOST);
+    this.sizingRequests++;
+    let count: unknown;
+    try {
+      count = (await this.post([{ role: 'user', content: sizingFiller(bytes) }], model, {})).promptTokens;
+    } catch (error) {
+      this.sizingFailure = sizingFailedFailure(error instanceof Layer3CallError ? error.message : '');
+      throw this.sizingFailure;
+    }
+    if (typeof count !== 'number' || !Number.isInteger(count) || count <= 0) {
+      this.sizingFailure = sizingFailedFailure('the provider gave no count of the tokens it read');
+      throw this.sizingFailure;
+    }
+    this.shownBytes = bytes;
+    this.shownTokens = count;
+    this.shownModel = model;
+    // An answer given before this showing is kept only when it is under this one too.
+    for (const reply of given) {
+      if (reply.inputTokens >= count) this.refused.set(reply, Math.min(count, this.refused.get(reply) ?? count));
+    }
+  }
+
+  /** One request, as the comment on the class describes it, and what the answer holds, unread. */
+  private async post(
+    messages: ProviderMessage[],
+    model: string,
+    options: ProviderCallOptions,
+  ): Promise<{ content: unknown; finishReason: unknown; promptTokens: unknown; completionTokens: unknown }> {
     let response: Response;
     try {
       response = await fetch(this.endpoint, {
@@ -361,17 +597,91 @@ export class ChatCompletionsClient implements DeepProvider {
       throw transportFailure(error, 'receive');
     }
     const { choices, usage } = (body ?? {}) as {
-      choices?: Array<{ message?: { content?: unknown } } | null>;
+      choices?: Array<{ message?: { content?: unknown }; finish_reason?: unknown } | null>;
       usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null;
     };
-    const content = Array.isArray(choices) ? choices[0]?.message?.content : undefined;
-    if (typeof content !== 'string') throw unreadableAnswerFailure();
+    const first = Array.isArray(choices) ? choices[0] : undefined;
     return {
-      text: content,
-      inputTokens: typeof usage?.prompt_tokens === 'number' ? usage.prompt_tokens : 0,
-      outputTokens: typeof usage?.completion_tokens === 'number' ? usage.completion_tokens : 0,
+      content: first?.message?.content,
+      finishReason: first?.finish_reason,
+      promptTokens: usage?.prompt_tokens,
+      completionTokens: usage?.completion_tokens,
     };
   }
+}
+
+/**
+ * The most sizing requests one run sends to a chat-completions endpoint. A
+ * chosen number: with the first size and the growth below, five showings
+ * reach a request limit of four million bytes, and three are left for
+ * showing the size again after the answers.
+ */
+export const SIZING_REQUESTS_AT_MOST = 8;
+
+/** The fewest bytes of filler the first sizing request of a run holds, where the request limit allows. A chosen number. */
+const SIZING_FIRST_BYTES = 16384;
+
+/** How many times the bytes of the last sizing request a larger one holds at least. A chosen number. */
+const SIZING_GROWTH = 4;
+
+/**
+ * The bytes of filler a sizing request holds for each byte of the request it
+ * is sent for. A chosen number: a request of this many bytes is at most this
+ * many tokens, and filler of twice the bytes gives room for a count over it.
+ */
+const SIZING_BYTES_PER_REQUEST_BYTE = 2;
+
+const SIZING_FILLER_UNIT = '0 1 2 3 4 5 6 7 8 9 ';
+
+/** The text of a sizing request: `bytes` bytes of digits and spaces, the same for every run. */
+export function sizingFiller(bytes: number): string {
+  return SIZING_FILLER_UNIT.repeat(Math.ceil(bytes / SIZING_FILLER_UNIT.length)).slice(0, bytes);
+}
+
+/**
+ * The most bytes of text one token stands for, as this tool counts it.
+ *
+ * Measured 2026-12-27 in the vocabularies `cl100k_base`, `o200k_base` and
+ * `gpt2` as the npm package js-tiktoken 1.0.21 holds them
+ * (https://registry.npmjs.org/js-tiktoken/-/js-tiktoken-1.0.21.tgz,
+ * `dist/ranks`): the longest token of each is 128 bytes. Unverified for any
+ * other tokenizer: no document read for these clients gives a longest token.
+ */
+export const BYTES_PER_TOKEN_AT_MOST = 128;
+
+/**
+ * The fewest tokens a request of `bytes` bytes of message text reads as when
+ * all of it is read.
+ *
+ * The rule: one token for every `BYTES_PER_TOKEN_AT_MOST` bytes sent, rounded
+ * up. A model whose tokens each stand for that many bytes or fewer counts at
+ * least this many when it read the whole request, and what its chat template
+ * adds only raises the count. So with a count under it the tool cannot say
+ * that all of the request was read.
+ */
+export function promptTokenFloor(bytes: number): number {
+  return Math.ceil(bytes / BYTES_PER_TOKEN_AT_MOST);
+}
+
+/**
+ * The number of tokens of the request the model says it read, held from both
+ * sides: to the bytes that were sent and to the context window the request
+ * was read with.
+ *
+ * An answer that gives no count says nothing about what was read. With a
+ * count under the floor of the `bytes` sent (`promptTokenFloor`) the tool
+ * cannot say all of the request was read. A request this tool sends holds at most the window
+ * less the answer's room and the template's, counted in bytes, and a token
+ * stands for at least one byte, so a count that leaves less than the answer's
+ * room says the request filled the window, and the tool cannot say all of it
+ * was read. Each is a failed call, for every provider that is held to a
+ * window: no answer is returned, so none is reported or kept.
+ */
+function readPromptCount(count: unknown, windowTokens: number, bytes: number): number {
+  if (typeof count !== 'number' || !Number.isInteger(count) || count <= 0) throw promptCountMissingFailure();
+  if (count < promptTokenFloor(bytes)) throw promptCountUnderFloorFailure(BYTES_PER_TOKEN_AT_MOST);
+  if (count + CHOSEN_ANSWER_TOKENS > windowTokens) throw promptFilledWindowFailure(count, windowTokens);
+  return count;
 }
 
 /**
@@ -384,6 +694,7 @@ export class OllamaClient implements DeepProvider {
   readonly host: string;
   readonly keyVariable = null;
   readonly endpoint: string;
+  readonly requestByteLimit = OLLAMA_REQUEST_BYTE_LIMIT;
   private backend: OllamaBackend;
 
   constructor(baseUrl: URL) {
@@ -398,15 +709,29 @@ export class OllamaClient implements DeepProvider {
     model: string,
     options: ProviderCallOptions = {},
   ): Promise<ProviderReply> {
+    // Decided here for every caller, before anything is sent.
+    const bytes = requestBytes(messages);
+    if (bytes > this.requestByteLimit) throw overRequestLimitFailure(this.requestByteLimit);
     try {
       const reply = await this.backend.chat(messages, {
         model,
         json: options.json,
         temperature: CHOSEN_PROVIDER_TEMPERATURE,
         timeoutMs: CHOSEN_PROVIDER_TIMEOUT_MS,
+        contextTokens: OLLAMA_CONTEXT_TOKENS,
+        answerTokens: OLLAMA_ANSWER_TOKENS,
       });
       if (typeof reply.content !== 'string') throw unreadableAnswerFailure();
-      return { text: reply.content, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens };
+      // The window the model was loaded with, as Ollama reports it now that
+      // the model has answered. It can be smaller than the one asked for, and
+      // the answer is kept only when the request fits the smaller of the two.
+      const loaded = await this.backend.loadedContextTokens(model);
+      if (loaded === null) throw contextWindowUnknownFailure();
+      const windowTokens = Math.min(loaded, OLLAMA_CONTEXT_TOKENS);
+      const room = Math.max(0, windowTokens - OLLAMA_ANSWER_TOKENS - CHOSEN_TEMPLATE_TOKENS);
+      if (bytes > room) throw overLoadedWindowFailure(room, windowTokens);
+      const promptTokens = readPromptCount(reply.inputTokens, windowTokens, bytes);
+      return { text: reply.content, inputTokens: promptTokens, outputTokens: reply.outputTokens };
     } catch (error) {
       if (error instanceof OllamaStatusError) throw httpStatusFailure(error.status);
       // A reply with no `message` throws a TypeError while it is read.
@@ -420,6 +745,8 @@ export const PROVIDER_VARIABLE = 'HMA_LLM_PROVIDER';
 export const BASE_URL_VARIABLE = 'HMA_LLM_BASE_URL';
 export const MODEL_VARIABLE = 'HMA_LLM_MODEL';
 export const KEY_VARIABLE_VARIABLE = 'HMA_LLM_KEY_VARIABLE';
+/** The context window of the model a chat-completions endpoint answers with, in tokens, as the person states it. */
+export const CONTEXT_TOKENS_VARIABLE = 'HMA_LLM_CONTEXT_TOKENS';
 /** The variable a chat-completions key is read from when no other is named. */
 export const DEFAULT_CHOSEN_KEY_VARIABLE = 'HMA_LLM_API_KEY';
 
@@ -489,7 +816,25 @@ export function resolveProvider(env: NodeJS.ProcessEnv = process.env): ProviderC
         cause: `${BASE_URL_VARIABLE} (--llm-base-url) is an http URL whose host is not the loopback address`,
       };
     }
-    return { kind: 'chosen', provider: new ChatCompletionsClient(url, key, keyVariable), model };
+    // The API has no field that tells the context window of a model, so the
+    // person states it. Without it no request could be held to a size, so
+    // none is sent.
+    const stated = (env[CONTEXT_TOKENS_VARIABLE] ?? '').trim();
+    if (stated === '') {
+      return { kind: 'unusable', cause: `${CONTEXT_TOKENS_VARIABLE} (--llm-context-tokens) is not set` };
+    }
+    if (!/^[1-9][0-9]{0,8}$/.test(stated)) {
+      return { kind: 'unusable', cause: `${CONTEXT_TOKENS_VARIABLE} (--llm-context-tokens) is not a whole number of tokens` };
+    }
+    const contextTokens = Number(stated);
+    if (contextTokens <= CHOSEN_ANSWER_TOKENS + CHOSEN_TEMPLATE_TOKENS) {
+      return {
+        kind: 'unusable',
+        cause: `${CONTEXT_TOKENS_VARIABLE} (--llm-context-tokens) is not more than the `
+          + `${CHOSEN_ANSWER_TOKENS + CHOSEN_TEMPLATE_TOKENS} tokens kept for the answer and the chat template`,
+      };
+    }
+    return { kind: 'chosen', provider: new ChatCompletionsClient(url, key, keyVariable, contextTokens), model };
   }
 
   if (id === 'ollama') {

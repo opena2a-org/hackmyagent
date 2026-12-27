@@ -193,11 +193,33 @@ export class OllamaBackend implements LLMBackend {
    * travels under `options`. Confirmed from Ollama's API document, "Generate a
    * chat completion",
    * https://github.com/ollama/ollama/blob/main/docs/api.md, read 2026-12-27.
+   *
+   * `contextTokens` travels as `options.num_ctx`, the size of the context
+   * window in tokens, and `answerTokens` as `options.num_predict`, the most
+   * tokens the answer may hold. Confirmed from Ollama's Modelfile document,
+   * "Valid Parameters and Values",
+   * https://github.com/ollama/ollama/blob/main/docs/modelfile.mdx, and its
+   * FAQ, "How can I specify the context window size?" ("When using the API,
+   * specify the `num_ctx` parameter"),
+   * https://github.com/ollama/ollama/blob/main/docs/faq.mdx, both read
+   * 2026-12-27. Left out, the request names neither, as before.
    */
   async chat(
     messages: OllamaChatMessage[],
-    options: { model?: string; json?: boolean; temperature?: number; timeoutMs?: number } = {},
+    options: {
+      model?: string;
+      json?: boolean;
+      temperature?: number;
+      timeoutMs?: number;
+      contextTokens?: number;
+      answerTokens?: number;
+    } = {},
   ): Promise<{ content: string; inputTokens: number; outputTokens: number }> {
+    const modelOptions = {
+      ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+      ...(options.contextTokens !== undefined ? { num_ctx: options.contextTokens } : {}),
+      ...(options.answerTokens !== undefined ? { num_predict: options.answerTokens } : {}),
+    };
     const resp = await fetch(`${this.url}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -206,7 +228,7 @@ export class OllamaBackend implements LLMBackend {
         messages,
         stream: false,
         ...(options.json ? { format: 'json' } : {}),
-        ...(options.temperature !== undefined ? { options: { temperature: options.temperature } } : {}),
+        ...(Object.keys(modelOptions).length > 0 ? { options: modelOptions } : {}),
       }),
       signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
     });
@@ -221,6 +243,49 @@ export class OllamaBackend implements LLMBackend {
       inputTokens: typeof result.prompt_eval_count === 'number' ? result.prompt_eval_count : 0,
       outputTokens: typeof result.eval_count === 'number' ? result.eval_count : 0,
     };
+  }
+
+  /**
+   * The context window `model` is loaded with now, in tokens, or `null` when
+   * Ollama does not say.
+   *
+   * `GET /api/ps` lists the models loaded into memory; each entry has `name`
+   * and `model`, and `context_length`, the "Context length for the running
+   * model". Confirmed from Ollama's API document, "List Running Models",
+   * https://github.com/ollama/ollama/blob/main/docs/api.md, and its API
+   * specification, schema `Ps`,
+   * https://github.com/ollama/ollama/blob/main/docs/openapi.yaml, both read
+   * 2026-12-27. A model named without a tag is the one tagged `latest` ("The
+   * tag is optional and, if not provided, will default to `latest`", the API
+   * document, "Model names", same date).
+   *
+   * `null` is every case with no number to stand on: an error status, a body
+   * with no list, no entry for the model, or an entry whose `context_length`
+   * is not a whole number above zero. Of several entries for the model, the
+   * smallest is returned.
+   *
+   * Unverified: whether a server that answers several requests at once
+   * reports the window of one request or of all together. The caller also
+   * holds the count of tokens the model read to the window returned here.
+   */
+  async loadedContextTokens(model: string = this.model): Promise<number | null> {
+    const resp = await fetch(`${this.url}/api/ps`, { signal: AbortSignal.timeout(5000) });
+    if (!resp.ok) return null;
+    const body = await resp.json() as { models?: unknown } | null;
+    const entries = Array.isArray(body?.models) ? body.models as unknown[] : [];
+    const tagged = model.slice(model.lastIndexOf('/') + 1).includes(':') ? model : `${model}:latest`;
+    let smallest: number | null = null;
+    for (const entry of entries) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const { name, model: id, context_length: length } = entry as {
+        name?: unknown; model?: unknown; context_length?: unknown;
+      };
+      if (name !== model && name !== tagged && id !== model && id !== tagged) continue;
+      // An entry for the model that gives no usable number leaves the window unknown.
+      if (typeof length !== 'number' || !Number.isInteger(length) || length <= 0) return null;
+      if (smallest === null || length < smallest) smallest = length;
+    }
+    return smallest;
   }
 }
 

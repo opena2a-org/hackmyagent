@@ -107,6 +107,11 @@ export interface ProviderInfo {
   id: string;
   host: string;
   keyVariable: string | null;
+  /**
+   * Set for a provider that is sent sizing requests of filler text beside the
+   * files: how many a run sends at most, and the most bytes one holds.
+   */
+  sizing?: { requestsAtMost: number; bytesAtMost: number };
 }
 
 /** The provider of a run that names none. */
@@ -147,9 +152,13 @@ export function providerSendNotice(
   const because = provider.keyVariable !== null
     ? `${provider.keyVariable} is set`
     : `--llm-provider ${provider.id} is chosen`;
+  const sizing = provider.sizing
+    ? ` Up to ${provider.sizing.requestsAtMost} sizing requests of filler text, each at most `
+      + `${provider.sizing.bytesAtMost} bytes, go to the same host, the first before any file.`
+    : '';
   return `${label} Sending ${plural(files, 'file')} to ${provider.host} in ${plural(requests, 'request')}, `
     + `because ${because}. Credential values are removed before sending, and .env and config `
-    + `files are never sent. ${stop}`;
+    + `files are never sent.${sizing} ${stop}`;
 }
 
 /** How to run `secure` without sending anything. */

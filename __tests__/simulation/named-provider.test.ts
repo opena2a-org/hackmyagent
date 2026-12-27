@@ -16,6 +16,7 @@ import path from 'node:path';
 import { runDeepSimulation } from '../../src/simulation/deep-run';
 import { LAYER3_PROBES } from '../../src/simulation/probes';
 import { MAX_REDACTION_INPUT_BYTES } from '../../src/nanomind-core/security/defense-in-depth';
+import { sizingAnswer, sizingBytes } from '../helpers/sizing-request';
 
 const TARGET = path.join(path.sep, 'scan', 'target');
 const PLACEHOLDER = 'placeholder-not-a-key';
@@ -27,7 +28,11 @@ type Handler = (url: URL, body: Record<string, unknown>) => Response;
 
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
-const chatAnswer = (content: string) => json({ choices: [{ message: { role: 'assistant', content } }] });
+const chatAnswer = (content: string) => json({
+  choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }],
+  // A count a whole read gives: more than one token for every 128 bytes of each request here.
+  usage: { prompt_tokens: 900, completion_tokens: 1 },
+});
 
 function refused(): never {
   throw new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) });
@@ -38,8 +43,12 @@ function answerWith(handler: Handler): string[] {
   const asked: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string, init: { body?: string } = {}) => {
     const url = new URL(input);
+    const body = init.body ? JSON.parse(init.body) as Record<string, unknown> : {};
+    // A sizing request holds nothing of a file. It is answered as read whole and is not listed.
+    const sized = sizingBytes(body);
+    if (sized !== null) return json(sizingAnswer(sized));
     asked.push(`${url.host}${url.pathname}`);
-    return handler(url, init.body ? JSON.parse(init.body) as Record<string, unknown> : {});
+    return handler(url, body);
   }));
   return asked;
 }
@@ -63,10 +72,11 @@ function nameChatCompletions(): void {
   vi.stubEnv('HMA_LLM_BASE_URL', 'https://llm.example.test/v1');
   vi.stubEnv('HMA_LLM_MODEL', 'model-a');
   vi.stubEnv('HMA_LLM_API_KEY', PLACEHOLDER);
+  vi.stubEnv('HMA_LLM_CONTEXT_TOKENS', '32768');
 }
 
 beforeEach(() => {
-  for (const name of ['ANTHROPIC_API_KEY', 'HMA_LLM_PROVIDER', 'HMA_LLM_BASE_URL', 'HMA_LLM_MODEL', 'HMA_LLM_KEY_VARIABLE', 'HMA_LLM_API_KEY']) {
+  for (const name of ['ANTHROPIC_API_KEY', 'HMA_LLM_PROVIDER', 'HMA_LLM_BASE_URL', 'HMA_LLM_MODEL', 'HMA_LLM_KEY_VARIABLE', 'HMA_LLM_API_KEY', 'HMA_LLM_CONTEXT_TOKENS']) {
     vi.stubEnv(name, '');
   }
 });

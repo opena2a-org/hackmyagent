@@ -237,7 +237,8 @@ function runCell(args: string[], extraEnv: Record<string, string> = {}, because:
     HTTP_PROXY: _p1, HTTPS_PROXY: _p2, http_proxy: _p3, https_proxy: _p4, ALL_PROXY: _p5, all_proxy: _p6,
     NODE_USE_ENV_PROXY: _p7,
     HMA_LLM_PROVIDER: _l1, HMA_LLM_BASE_URL: _l2, HMA_LLM_MODEL: _l3, HMA_LLM_KEY_VARIABLE: _l4,
-    HMA_LLM_API_KEY: _l5, HMA_TEST_CAPTURE_HOST: _l6,
+    HMA_LLM_API_KEY: _l5, HMA_TEST_CAPTURE_HOST: _l6, HMA_LLM_CONTEXT_TOKENS: _l7,
+    HMA_TEST_CAPTURE_CONTEXT_TOKENS: _l8, HMA_TEST_CAPTURE_PROMPT_TOKENS: _l9,
     ...base
   } = process.env;
   const res = spawnSync(process.execPath, [CLI, ...args], {
@@ -308,7 +309,10 @@ const CHOSEN_PROVIDERS = [
     authority: 'llm.example.test',
     path: '/v1/chat/completions',
     shape: 'chat-completions',
-    args: ['--llm-provider', 'chat-completions', '--llm-base-url', 'https://llm.example.test/v1', '--llm-model', CHOSEN_MODEL],
+    args: [
+      '--llm-provider', 'chat-completions', '--llm-base-url', 'https://llm.example.test/v1', '--llm-model', CHOSEN_MODEL,
+      '--llm-context-tokens', '32768',
+    ],
     env: { [CHOSEN_KEY_VARIABLE]: PLACEHOLDER_KEY } as Record<string, string>,
     keySent: true,
     because: `${CHOSEN_KEY_VARIABLE} is set`,
@@ -327,6 +331,19 @@ const CHOSEN_PROVIDERS = [
 
 /** The findings request of a chosen provider: the one that asks for a JSON answer. */
 const isFindingsRequest = (c: Captured) => c.jsonAsked;
+
+/**
+ * A sizing request of the chat-completions provider: one message of filler,
+ * digits and spaces, that holds nothing of a file. The notice counts the
+ * requests that carry files and names the sizing requests beside them.
+ */
+const isSizingRequest = (c: Captured) => {
+  const { messages } = JSON.parse(c.body) as { messages?: Array<{ content?: unknown }> };
+  return Array.isArray(messages) && messages.length === 1
+    && typeof messages[0].content === 'string' && /^[0-9 ]+$/.test(messages[0].content);
+};
+/** The most sizing requests one provider of a run sends (`SIZING_REQUESTS_AT_MOST`). */
+const SIZING_REQUESTS_AT_MOST = 8;
 
 let fixture: Fixture;
 let soul: SoulFixture;
@@ -497,14 +514,32 @@ for (const p of CHOSEN_PROVIDERS) {
       for (const n of cell.notices) expect(n.host).toBe(p.authority);
       // No notice of this run names the default host, whatever reason it gives.
       expect(cell.stderr).not.toContain(` to ${PROVIDER_HOST} in `);
-      expect(cell.notices.reduce((sum, n) => sum + n.requests, 0)).toBe(cell.captured.length);
+      // Before sizing requests, every request recorded carried a file. The
+      // notice still counts those, and names the sizing requests beside them.
+      const sizing = cell.captured.filter(isSizingRequest);
+      const carrying = cell.captured.filter((c) => !isSizingRequest(c));
+      expect(cell.notices.reduce((sum, n) => sum + n.requests, 0)).toBe(carrying.length);
+      if (p.id === 'chat-completions') {
+        expect(sizing.length).toBeGreaterThan(0);
+        // One provider for the deep analysis and one for the simulation.
+        expect(sizing.length).toBeLessThanOrEqual(2 * SIZING_REQUESTS_AT_MOST);
+        expect(cell.stderr).toMatch(
+          new RegExp(`Up to ${SIZING_REQUESTS_AT_MOST} sizing requests of filler text, each at most \\d+ bytes, go to the same host`),
+        );
+        for (const c of sizing) {
+          expect(c.authority).toBe(p.authority);
+          expect(c.noticesBefore.length, 'a sizing request was made before any notice').toBeGreaterThan(0);
+        }
+      } else {
+        expect(sizing).toEqual([]);
+      }
 
       const layer3 = cell.notices.filter((n) => n.label === '[Deep analysis]');
       expect(layer3).toHaveLength(1);
       expect(layer3[0].requests).toBe(cell.captured.filter(isFindingsRequest).length);
       expect(layer3[0].files).toBe(layer3[0].requests);
 
-      for (const c of cell.captured) {
+      for (const c of carrying) {
         expect(c.noticesBefore, 'a request was made before its notice')
           .toContain(isFindingsRequest(c) ? '[Deep analysis]' : '[Simulation]');
       }
@@ -578,7 +613,11 @@ describe('scan-soul --deep --llm-provider chat-completions', () => {
   });
 
   it('D: the neutral value is in every request', () => {
-    expect(soulChosenCell.captured.every((c) => c.body.includes(soul.neutral))).toBe(true);
+    // Every request that carries the file. A sizing request holds filler only.
+    const carrying = soulChosenCell.captured.filter((c) => !isSizingRequest(c));
+    expect(carrying.length).toBeGreaterThan(0);
+    expect(carrying.every((c) => c.body.includes(soul.neutral))).toBe(true);
+    for (const c of soulChosenCell.captured.filter(isSizingRequest)) expect(c.body).not.toContain(soul.neutral);
   });
 
   it('F: one stderr line naming the configured host came before every request, and its count equals the requests made', () => {
@@ -587,7 +626,12 @@ describe('scan-soul --deep --llm-provider chat-completions', () => {
     expect(notice.host).toBe(p.authority);
     expect(soulChosenCell.stderr).not.toContain(` to ${PROVIDER_HOST} in `);
     expect(notice.files).toBe(1);
-    expect(notice.requests).toBe(soulChosenCell.captured.length);
+    // The count is of the requests that carry the file; the sizing requests are named beside it.
+    const sizing = soulChosenCell.captured.filter(isSizingRequest);
+    expect(notice.requests).toBe(soulChosenCell.captured.length - sizing.length);
+    expect(sizing.length).toBeGreaterThan(0);
+    expect(sizing.length).toBeLessThanOrEqual(SIZING_REQUESTS_AT_MOST);
+    expect(soulChosenCell.stderr).toContain(`Up to ${SIZING_REQUESTS_AT_MOST} sizing requests of filler text`);
     for (const c of soulChosenCell.captured) expect(c.noticesBefore).toContain(notice.label);
   });
 });

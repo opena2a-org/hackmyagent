@@ -160,6 +160,7 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
     // The default provider named with that option is a chosen one here too.
     const { resolveProvider, defaultProviderNamed } = await import('../semantic/llm/client.js');
     const { AnthropicBackend } = await import('./llm-executor.js');
+    const { withFileSize } = await import('../semantic/llm/failure.js');
     const choice = input.engine ? ({ kind: 'default' } as const) : resolveProvider();
     const chosen = choice.kind === 'chosen' ? choice : undefined;
     const defaultNamed = !input.engine && defaultProviderNamed();
@@ -261,7 +262,8 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
       // probed: a failure can belong to one file and not to the provider.
       const unanswered = providerNamed ? result.failedProbes.filter((p) => p.unanswered !== undefined) : [];
       const causes = [...new Set(unanswered.map((p) => p.unanswered as string))];
-      const unansweredReason = causes.join('; ');
+      // A probe not sent because its request was too long says how long the file is.
+      const unansweredReason = causes.map((cause) => withFileSize(cause, content)).join('; ');
       if (unanswered.length > 0 && unanswered.length === result.probeCount) {
         const reason = `none of its ${result.probeCount} probes got an answer: ${unansweredReason}`;
         write(`  [Simulation] ${escapePathForDisplay(relative)} — NOT MEASURED: ${reason}; the Findings block is the verdict.\n`);

@@ -118,6 +118,127 @@ export function unreadableAnswerFailure(): Layer3CallError {
   return new Layer3CallError(UNREADABLE_ANSWER);
 }
 
+const OVER_REQUEST_LIMIT = /^the request holds more than the \d+ bytes the provider is asked to read whole, so it was not sent$/;
+
+/**
+ * The request holds more bytes than the provider is asked to read whole, so
+ * it was not sent. `limit` is this tool's own number. The phrase names no
+ * size of the request, so every request one file is too long for gives the
+ * same cause; the caller, which knows the file, adds the file's size.
+ */
+export function overRequestLimitFailure(limit: number): Layer3CallError {
+  return new Layer3CallError(
+    `the request holds more than the ${limit} bytes the provider is asked to read whole, so it was not sent`,
+  );
+}
+
+const NOT_READ_WHOLE = /, so the file may not have been read whole$/;
+
+/**
+ * The provider did not say what context window the model was loaded with, so
+ * this tool cannot say that all of the request was read.
+ */
+export function contextWindowUnknownFailure(): Layer3CallError {
+  return new Layer3CallError(
+    'the provider did not say what context window the model was loaded with, so the file may not have been read whole',
+  );
+}
+
+/**
+ * The request was sent, and the context window the model was loaded with is
+ * smaller than the request, its answer and the template may need. `limit`
+ * and `windowTokens` are whole numbers this tool computed or read as numbers.
+ */
+export function overLoadedWindowFailure(limit: number, windowTokens: number): Layer3CallError {
+  return new Layer3CallError(
+    `the request holds more than the ${limit} bytes a context window of ${windowTokens} tokens has room for, `
+    + 'so the file may not have been read whole',
+  );
+}
+
+/** The answer does not say how many tokens of the request the model read. */
+export function promptCountMissingFailure(): Layer3CallError {
+  return new Layer3CallError(
+    'the provider did not say how many tokens of the request the model read, so the file may not have been read whole',
+  );
+}
+
+/**
+ * The model read fewer tokens of the request than one for every
+ * `bytesPerToken` bytes that were sent, which is the fewest a whole read
+ * counts. `bytesPerToken` is this tool's own number. The phrase names no size
+ * and no count, so every request of one file gives the same cause; the
+ * caller, which knows the file, adds the file's size.
+ */
+export function promptCountUnderFloorFailure(bytesPerToken: number): Layer3CallError {
+  return new Layer3CallError(
+    `the model read fewer tokens of the request than one for every ${bytesPerToken} bytes sent, `
+    + 'so the file may not have been read whole',
+  );
+}
+
+/**
+ * The model read `promptTokens` tokens of the request, which leaves less than
+ * the answer's room in a context window of `windowTokens` tokens: the request
+ * filled the window.
+ */
+export function promptFilledWindowFailure(promptTokens: number, windowTokens: number): Layer3CallError {
+  return new Layer3CallError(
+    `the model read ${promptTokens} tokens of the request, which with the answer is more than its context window of `
+    + `${windowTokens} tokens, so the file may not have been read whole`,
+  );
+}
+
+/**
+ * The model read `promptTokens` tokens of the request, which is not under the
+ * `shownTokens` the provider's count for a sizing request showed, in this
+ * run, that it reads. Both are whole numbers read as numbers.
+ */
+export function promptNotShownFailure(promptTokens: number, shownTokens: number): Layer3CallError {
+  return new Layer3CallError(
+    `the model read ${promptTokens} tokens of the request, not under the ${shownTokens} the provider showed it reads, `
+    + 'so the file may not have been read whole',
+  );
+}
+
+/**
+ * A sizing request failed or gave no count, so the provider has not shown
+ * what size it reads and nothing more is sent. `cause` is a fixed phrase of
+ * this module, or empty.
+ */
+export function sizingFailedFailure(cause: string): Layer3CallError {
+  return new Layer3CallError(
+    `the sizing request failed${cause === '' ? '' : ` (${cause})`} and nothing was sent after it, `
+    + 'so the file may not have been read whole',
+  );
+}
+
+/** The run has sent `atMost` sizing requests, this tool's own number, and sends no more. */
+export function sizingUsedUpFailure(atMost: number): Layer3CallError {
+  return new Layer3CallError(
+    `the run's ${atMost} sizing requests were used before the provider showed that it reads a request of this size, `
+    + 'so the file may not have been read whole',
+  );
+}
+
+/** The answer stopped at a length limit, so it is not the whole answer. */
+export function answerCutFailure(): Layer3CallError {
+  return new Layer3CallError(
+    "the provider's answer stopped at a length limit, so the file may not have been read whole",
+  );
+}
+
+/**
+ * A cause that says the file was not sent for its size, or may not have been
+ * read whole, with the size of the file the request was for, in bytes as the
+ * file was read. Any other cause is returned as it is.
+ */
+export function withFileSize(cause: string, content: string): string {
+  return OVER_REQUEST_LIMIT.test(cause) || NOT_READ_WHOLE.test(cause)
+    ? `${cause} (the file is ${Buffer.byteLength(content, 'utf8')} bytes)`
+    : cause;
+}
+
 interface ErrorFacts {
   names: string[];
   codes: string[];

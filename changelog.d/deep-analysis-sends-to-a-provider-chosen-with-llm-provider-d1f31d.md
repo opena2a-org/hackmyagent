@@ -7,11 +7,12 @@ type: added
   `ANTHROPIC_API_KEY`. `--llm-provider <id>` (or `HMA_LLM_PROVIDER`) now
   chooses the one provider a run sends to: `anthropic` (the default; a run
   that names none behaves as before), `chat-completions` (an endpoint you
-  already have, named with `--llm-base-url` and `--llm-model`, its key read
-  from `HMA_LLM_API_KEY` or the variable `--llm-key-variable` names) or
+  already have, named with `--llm-base-url` and `--llm-model`, the context
+  window of that model stated in tokens with `--llm-context-tokens`, its key
+  read from `HMA_LLM_API_KEY` or the variable `--llm-key-variable` names) or
   `ollama` (Ollama on this machine, `http://127.0.0.1:11434` by default).
-  `HMA_LLM_BASE_URL`, `HMA_LLM_MODEL` and `HMA_LLM_KEY_VARIABLE` set the same
-  as the options.
+  `HMA_LLM_BASE_URL`, `HMA_LLM_MODEL`, `HMA_LLM_KEY_VARIABLE` and
+  `HMA_LLM_CONTEXT_TOKENS` set the same as the options.
 - A run sends to one host. The stderr line written before the first request
   names that host and what enabled it (the key variable that is set, or
   the option when the provider takes no key), for Layer 3, for the
@@ -33,6 +34,46 @@ type: added
   endpoint address and model. Every request to `chat-completions` or `ollama`
   asks for temperature 0. The daily budget (`HACKMYAGENT_LLM_BUDGET`) counts the default
   provider's requests only, since no price is known for another.
+- Every request to `ollama` asks for a context window of 32768 tokens
+  (`num_ctx`) and an answer of at most 4096 (`num_predict`), and holds at
+  most 28160 bytes of prompt and file text, counted before it is sent. A
+  longer request is not sent: Layer 3 reports that file under
+  `SEM-LLM-NOT-ANALYZED` with its size, and the simulation lists it under
+  `notSimulated` with its size.
+- After each answer from `ollama` the run reads the context window the model
+  was loaded with (`GET /api/ps`), which can be smaller than the one asked
+  for. The answer counts only when Ollama gives that window, the request's
+  bytes fit it less 4608 tokens kept for the answer and the chat template,
+  and the answer's count of tokens read (`prompt_eval_count`) is given and
+  leaves 4096 tokens in it. Otherwise the file is reported in the same two
+  ways as one that may not have been read whole, with its size, and no
+  answer is kept for it.
+- A `chat-completions` request names no context size, so the run holds each
+  request to the window `--llm-context-tokens` states. Without that option
+  the provider cannot be used and nothing is sent. A request of more bytes
+  than the stated window less 4608 tokens is not sent, and an answer counts
+  only when its `usage.prompt_tokens` is given and leaves 4096 tokens in the
+  stated window and its `finish_reason` is not `length`. Otherwise the file
+  is reported in the same two ways, with its size, and no answer is kept
+  for it.
+- For both of those providers the answer's count of tokens read must also be
+  at least one token for every 128 bytes the request holds. An answer with a
+  lower count is not kept, and the file is reported in the same two ways as
+  one that may not have been read whole, with its size.
+- A `chat-completions` endpoint is also sent sizing requests: one message of
+  filler text that holds nothing of a file, at most 8 for each stage of a
+  run, each at most the stated window less 4608 bytes, the first before any
+  file. The stderr line printed before the first request says so. The run
+  keeps an answer only when the endpoint's own token count has shown, in the
+  same run, that it reads requests of that size: the answer's count of
+  tokens read is under the count the endpoint gave for a sizing request. The
+  LLM analysis shows the size once more after its last answer and keeps an
+  answer only when it is under that count too. An answer that is not is
+  reported in the same two ways, with the file's size, and is not kept. When
+  a sizing request fails or gives no count, nothing is sent after it.
+- The fix line of a file that was not analyzed names the provider the run
+  chose (`--deep --llm-provider <id>`), so running it again sends to the
+  same provider.
 - When calls to the provider named with `--llm-provider` fail, the run says so
   with the cause. A file whose simulation probes all went unanswered is `NOT
   MEASURED` and is listed under `notSimulated` in `--json`; a file with some

@@ -499,6 +499,7 @@ import {
   BASE_URL_VARIABLE,
   MODEL_VARIABLE,
   KEY_VARIABLE_VARIABLE,
+  CONTEXT_TOKENS_VARIABLE,
 } from './semantic/llm/client';
 
 /**
@@ -509,12 +510,14 @@ import {
  */
 function applyProviderOptions(options: {
   llmProvider?: unknown; llmBaseUrl?: unknown; llmModel?: unknown; llmKeyVariable?: unknown;
+  llmContextTokens?: unknown;
 }): void {
   const pairs: Array<[unknown, string]> = [
     [options.llmProvider, PROVIDER_VARIABLE],
     [options.llmBaseUrl, BASE_URL_VARIABLE],
     [options.llmModel, MODEL_VARIABLE],
     [options.llmKeyVariable, KEY_VARIABLE_VARIABLE],
+    [options.llmContextTokens, CONTEXT_TOKENS_VARIABLE],
   ];
   for (const [value, variable] of pairs) {
     if (typeof value === 'string') process.env[variable] = value;
@@ -5704,10 +5707,11 @@ Backups (--fix):
   .option('-l, --level <level>', 'Benchmark level: L1 (Essential), L2 (Standard), L3 (Hardened)', 'L1')
   .option('-c, --category <name>', 'Filter to specific benchmark category')
   .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first; .env and config files are never sent')
-  .option('--llm-provider <id>', 'With --deep or --scan-depth deep: the one provider deep analysis and the simulation send to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url and --llm-model) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-provider <id>', 'With --deep or --scan-depth deep: the one provider deep analysis and the simulation send to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
   .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
   .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
   .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 for each stage of a run and each at most the stated window less 4608 bytes, the first before any file. An answer is kept only when the endpoint\'s own token count has shown, in the same run, that it reads requests of that size: its count of tokens read is under the count the endpoint gave for a sizing request. The deep analysis shows the size once more after its last answer and keeps an answer that is under that count too. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
@@ -11583,10 +11587,11 @@ Examples:
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
   .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the governance file, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first')
-  .option('--llm-provider <id>', 'With --deep: the one provider the governance file is sent to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url and --llm-model) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-provider <id>', 'With --deep: the one provider the governance file is sent to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
   .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
   .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
   .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 in a run and each at most the stated window less 4608 bytes, the first before the file. An answer is kept only when the endpoint\'s own token count has shown, in the same run, that it reads requests of that size: its count of tokens read is under the count the endpoint gave for a sizing request. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
   .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))

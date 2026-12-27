@@ -6646,6 +6646,9 @@ export class HardeningScanner {
     if (isDeepScan || options.deep) {
       let notRunCause: string | undefined;
       let providerWasChosen = false;
+      // The option that names the provider this run chose, for a command the
+      // user is told to run again. Empty when the run named none.
+      let sameProvider = '';
       let discoveredCount: number | undefined;
       try {
         const structural = new StructuralAnalyzer();
@@ -6672,6 +6675,7 @@ export class HardeningScanner {
           notRunCause = DEFAULT_KEY_NOT_SET;
         } else if (files.length > 0) {
           const chosen = choice.kind === 'chosen' ? choice : undefined;
+          if (chosen) sameProvider = ` --llm-provider ${chosen.provider.id}`;
           const llm = new LLMAnalyzer({
             apiKey: process.env.ANTHROPIC_API_KEY ?? '',
             provider: chosen,
@@ -6719,7 +6723,7 @@ export class HardeningScanner {
               guidance: `This file was ${outcome}`,
               fixable: false,
               file: missed.path,
-              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
+              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep${sameProvider}${sameProvider === '' ? '' : ', with the other --llm-* options or HMA_LLM_* variables this run had'}. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
             } as SecurityFindingDraft);
           }
         }

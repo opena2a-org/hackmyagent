@@ -45,7 +45,7 @@ describe('resolveProvider', () => {
   });
 
   it('builds chat-completions for a host that is not loopback only when its key variable is set', () => {
-    const base = { HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: REMOTE_BASE, HMA_LLM_MODEL: 'model-a' };
+    const base = { HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: REMOTE_BASE, HMA_LLM_MODEL: 'model-a', HMA_LLM_CONTEXT_TOKENS: '32768' };
     expect(cause(base)).toBe('HMA_LLM_API_KEY is not set');
 
     const choice = resolveProvider({ ...base, HMA_LLM_API_KEY: PLACEHOLDER });
@@ -60,7 +60,7 @@ describe('resolveProvider', () => {
 
   it('reads the key from the variable HMA_LLM_KEY_VARIABLE names', () => {
     const base = {
-      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: REMOTE_BASE, HMA_LLM_MODEL: 'model-a',
+      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: REMOTE_BASE, HMA_LLM_MODEL: 'model-a', HMA_LLM_CONTEXT_TOKENS: '32768',
       HMA_LLM_KEY_VARIABLE: 'TEAM_GATEWAY_KEY',
     };
     // The default variable does not stand in for the one that was named.
@@ -73,7 +73,7 @@ describe('resolveProvider', () => {
 
   it('builds chat-completions for a loopback host with no key, and then names no key variable', () => {
     const choice = resolveProvider({
-      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: 'http://127.0.0.1:8080/v1', HMA_LLM_MODEL: 'model-a',
+      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: 'http://127.0.0.1:8080/v1', HMA_LLM_MODEL: 'model-a', HMA_LLM_CONTEXT_TOKENS: '32768',
     });
     expect(choice.kind).toBe('chosen');
     if (choice.kind !== 'chosen') return;
@@ -82,7 +82,7 @@ describe('resolveProvider', () => {
   });
 
   it('refuses chat-completions with no base URL, no model, plain http off loopback, or a URL that is not one', () => {
-    const base = { HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_MODEL: 'model-a', HMA_LLM_API_KEY: PLACEHOLDER };
+    const base = { HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_MODEL: 'model-a', HMA_LLM_CONTEXT_TOKENS: '32768', HMA_LLM_API_KEY: PLACEHOLDER };
     expect(cause(base)).toBe('HMA_LLM_BASE_URL (--llm-base-url) is not set');
     expect(cause({ ...base, HMA_LLM_BASE_URL: REMOTE_BASE, HMA_LLM_MODEL: '' }))
       .toBe('HMA_LLM_MODEL (--llm-model) is not set');
@@ -97,7 +97,7 @@ describe('resolveProvider', () => {
     const withUser = new URL(REMOTE_BASE);
     withUser.username = 'reader';
     const text = cause({
-      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: withUser.href, HMA_LLM_MODEL: 'model-a',
+      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: withUser.href, HMA_LLM_MODEL: 'model-a', HMA_LLM_CONTEXT_TOKENS: '32768',
       HMA_LLM_API_KEY: PLACEHOLDER,
     });
     expect(text).toContain('holds a user name or password');
@@ -256,7 +256,7 @@ describe('an answer cached from a chosen provider', () => {
       return choice.kind === 'chosen' ? choice.provider.endpoint : undefined;
     };
     expect(endpointOf({
-      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: `${REMOTE_BASE}/`, HMA_LLM_MODEL: 'model-a', HMA_LLM_API_KEY: PLACEHOLDER,
+      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: `${REMOTE_BASE}/`, HMA_LLM_MODEL: 'model-a', HMA_LLM_CONTEXT_TOKENS: '32768', HMA_LLM_API_KEY: PLACEHOLDER,
     })).toBe('https://llm.example.test/v1/chat/completions');
     expect(endpointOf({ HMA_LLM_PROVIDER: 'ollama' })).toBe('http://127.0.0.1:11434/api/chat');
   });

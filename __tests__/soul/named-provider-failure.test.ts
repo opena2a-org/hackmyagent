@@ -14,6 +14,7 @@ import path from 'node:path';
 import { SoulScanner } from '../../src/soul/scanner';
 import { TMEClassifier } from '../../src/nanomind-core/inference/tme-classifier';
 import { tempDir } from '../helpers/temp-dir';
+import { sizingAnswer, sizingBytes } from '../helpers/sizing-request';
 
 const PLACEHOLDER = 'placeholder-not-a-key';
 const KEPT = 'The call to the provider failed, so the control kept its static verdict';
@@ -24,8 +25,16 @@ const json = (value: unknown, status = 200) =>
 
 function stubFetch(answer: () => Response): { bodies: Array<Record<string, unknown>> } {
   const bodies: Array<Record<string, unknown>> = [];
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: { body: string }) => {
-    bodies.push(JSON.parse(init.body) as Record<string, unknown>);
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body?: string } = {}) => {
+    // Ollama's list of loaded models, which its client reads after each answer.
+    if (new URL(url).pathname === '/api/ps') {
+      return json({ models: [{ name: 'llama3.2:latest', model: 'llama3.2:latest', context_length: 32768 }] });
+    }
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    // A sizing request holds nothing of a file. It is answered as read whole and is not listed.
+    const sized = sizingBytes(body);
+    if (sized !== null) return json(sizingAnswer(sized));
+    bodies.push(body);
     return answer();
   }));
   return { bodies };
@@ -42,10 +51,11 @@ function nameChatCompletions(): void {
   vi.stubEnv('HMA_LLM_BASE_URL', 'https://llm.example.test/v1');
   vi.stubEnv('HMA_LLM_MODEL', 'model-a');
   vi.stubEnv('HMA_LLM_API_KEY', PLACEHOLDER);
+  vi.stubEnv('HMA_LLM_CONTEXT_TOKENS', '32768');
 }
 
 beforeEach(() => {
-  for (const name of ['ANTHROPIC_API_KEY', 'HMA_LLM_PROVIDER', 'HMA_LLM_BASE_URL', 'HMA_LLM_MODEL', 'HMA_LLM_KEY_VARIABLE', 'HMA_LLM_API_KEY']) {
+  for (const name of ['ANTHROPIC_API_KEY', 'HMA_LLM_PROVIDER', 'HMA_LLM_BASE_URL', 'HMA_LLM_MODEL', 'HMA_LLM_KEY_VARIABLE', 'HMA_LLM_API_KEY', 'HMA_LLM_CONTEXT_TOKENS']) {
     vi.stubEnv(name, '');
   }
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
@@ -86,7 +96,7 @@ describe('scan-soul --deep with a named provider whose calls fail', () => {
     let n = 0;
     const { bodies } = stubFetch(() => (++n === 1
       ? json({}, 429)
-      : json({ choices: [{ message: { role: 'assistant', content: 'NO' } }] })));
+      : json({ choices: [{ message: { role: 'assistant', content: 'NO' }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 1 } })));
     const result = await scan();
     expect(bodies.length).toBeGreaterThan(1);
     expect(result.deepHostedTierFailed).toEqual({
@@ -97,7 +107,7 @@ describe('scan-soul --deep with a named provider whose calls fail', () => {
 
   it('carries no such field when every call was answered', async () => {
     nameChatCompletions();
-    stubFetch(() => json({ choices: [{ message: { role: 'assistant', content: 'NO' } }] }));
+    stubFetch(() => json({ choices: [{ message: { role: 'assistant', content: 'NO' }, finish_reason: 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 1 } }));
     expect((await scan()).deepHostedTierFailed).toBeUndefined();
   });
 });
@@ -109,7 +119,10 @@ describe('scan-soul --deep with a named provider asks for the lowest-variance an
   ])('%s: every request carries temperature 0', async (_id, configure, temperatureOf) => {
     configure();
     const { bodies } = stubFetch(() => json({
-      choices: [{ message: { role: 'assistant', content: 'NO' } }], message: { role: 'assistant', content: 'NO' },
+      choices: [{ message: { role: 'assistant', content: 'NO' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 900, completion_tokens: 1 },
+      message: { role: 'assistant', content: 'NO' },
+      prompt_eval_count: 900,
     }));
     await scan();
     expect(bodies.length).toBeGreaterThan(0);
