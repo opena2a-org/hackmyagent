@@ -484,6 +484,7 @@ import { shouldShowDeepProgress } from './ui/progress-gate';
 import { generateVerifyCommand, rebaseOwnFileCitation } from './ui/verify-command';
 import { commandSucceeded, type ExitReason } from './telemetry/command-success';
 import { automationOffReason, automationOptOut, DO_NOT_TRACK, initWithAutomationOptOut } from './telemetry/automation';
+import { withholdClassificationStatsForRun } from './telemetry/nanomind-telemetry';
 import {
   getPendingScansPath,
   readPendingScans,
@@ -17023,6 +17024,15 @@ async function checkNpmPackage(
   // events.
   program
     .hook('preAction', (_thisCommand, actionCommand) => {
+      // The classifier's statistics follow the run's contribution switches,
+      // for every command: `--no-contribute` turns them off, and so does
+      // `--ci` unless `--contribute` is given. The stored setting stays a
+      // condition of its own, so `--contribute` alone sends none.
+      const { contribute } = actionCommand.opts() as { contribute?: boolean };
+      if (contribute === false || (globalCiMode && contribute !== true)) {
+        withholdClassificationStatsForRun();
+      }
+
       // Version footer (#202). Registered on 'exit' rather than emitted from
       // postAction because the scan commands call process.exit(1) when they
       // find something — the common case — and that skips postAction

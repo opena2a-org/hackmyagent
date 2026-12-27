@@ -18,7 +18,9 @@
  * time the batch is posted, set per stat. No file paths, no source
  * code, no raw content, no PII.
  *
- * Respects the same contribute.enabled opt-in as scan contributions.
+ * Respects the same contribute.enabled opt-in as scan contributions, and the
+ * same per-run switches: a run with `--no-contribute`, or with `--ci` and no
+ * `--contribute`, sends none (withholdClassificationStatsForRun).
  */
 
 import { createHash } from 'node:crypto';
@@ -41,6 +43,18 @@ export interface ClassificationStat {
 
 // In-memory queue to batch telemetry submissions
 let queue: ClassificationStat[] = [];
+
+// Set once by withholdClassificationStatsForRun, never cleared.
+let withheldForRun = false;
+
+/**
+ * Turn classification stats off for the rest of this process, whatever the
+ * stored setting says: nothing more is queued, and the next flush empties
+ * the queue without posting it.
+ */
+export function withholdClassificationStatsForRun(): void {
+  withheldForRun = true;
+}
 
 /**
  * Hash content for telemetry (privacy-preserving identifier).
@@ -70,7 +84,7 @@ export function queueClassificationStat(
   confidence: number,
   modelVersion: string,
 ): void {
-  if (!isContributeEnabled()) return;
+  if (withheldForRun || !isContributeEnabled()) return;
 
   queue.push({
     contentType,
@@ -92,7 +106,7 @@ export async function flushNanoMindTelemetry(
   verbose?: boolean,
 ): Promise<boolean> {
   if (queue.length === 0) return true;
-  if (!isContributeEnabled()) {
+  if (withheldForRun || !isContributeEnabled()) {
     queue = [];
     return true;
   }
