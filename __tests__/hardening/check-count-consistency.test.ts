@@ -170,7 +170,7 @@ describe('check-count single source of truth', () => {
     const mcpSource = readFileSync(join(root, 'src/mcp-server.ts'), 'utf8');
     expect(cliSource).toMatch(/const CHECK_COUNTS = getCheckCounts\(\);/);
     expect(mcpSource).toMatch(/const MCP_CHECK_COUNTS = getCheckCounts\(\);/);
-    expect(mcpSource).toMatch(/Runs \$\{MCP_CHECK_COUNTS\.total\} security checks across \$\{MCP_CHECK_COUNTS\.totalCategories\} categories/);
+    expect(mcpSource).toMatch(/Runs \$\{MCP_CHECK_COUNTS\.static\} static checks across \$\{MCP_CHECK_COUNTS\.staticCategories\} categories/);
     for (const source of [cliSource, mcpSource]) {
       expect(source).not.toMatch(/\b\d{3} (?:static |security )?checks across \d+ categories/);
     }

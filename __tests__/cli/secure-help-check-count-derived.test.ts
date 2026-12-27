@@ -61,7 +61,7 @@ function renderSecureHelp(): string {
 }
 
 /** The claim under test, as a user reads it. */
-const COUNT_SENTENCE = /Performs\s+(\d+)\s+security checks across\s+(\d+)\s+categories/;
+const COUNT_SENTENCE = /Performs\s+(\d+)\s+static checks across\s+(\d+)\s+categories and\s+(\d+)\s+semantic checks/;
 /** The tail of the same block: "And N more categories...". */
 const MORE_CATEGORIES = /And\s+(\d+)\s+more categories/;
 
@@ -77,21 +77,24 @@ describe('HMA-02: secure --help check counts derive from the registry', () => {
     const m = help.match(COUNT_SENTENCE);
     expect(
       m,
-      'secure --help no longer renders a "Performs N security checks across M categories" '
+      'secure --help no longer renders a "Performs N static checks across M categories and K semantic checks" '
       + 'sentence. If the sentence was deliberately removed, replace this case with the '
       + 'print-no-number assertion below rather than deleting the gate.',
     ).not.toBeNull();
     // Compared against counts this test computed itself from the registry — not
     // against a second copy of the printed literal.
-    expect(Number(m![1])).toBe(counts.total);
-    expect(Number(m![2])).toBe(counts.totalCategories);
+    // Static and semantic checks are named apart, each from its own count; the
+    // categories are the static checks' categories, as the sentence says.
+    expect(Number(m![1])).toBe(counts.static);
+    expect(Number(m![2])).toBe(counts.staticCategories);
+    expect(Number(m![3])).toBe(counts.semantic);
   });
 
   it('HMA-02.AC1 the "and N more categories" tail derives from the same registry count', () => {
     const m = help.match(MORE_CATEGORIES);
     expect(m, 'the category-list tail vanished from secure --help').not.toBeNull();
     // Five categories are named individually above the tail.
-    expect(Number(m![1])).toBe(counts.totalCategories - 5);
+    expect(Number(m![1])).toBe(counts.staticCategories - 5);
   });
 
   it('HMA-02.AC2 the rendered counts move with the registry, so a frozen literal cannot pass', () => {
@@ -103,11 +106,12 @@ describe('HMA-02: secure --help check counts derive from the registry', () => {
     const cliSource = readFileSync(SRC_CLI, 'utf8');
     const line = cliSource
       .split('\n')
-      .find((l) => l.includes('security checks across'));
+      .find((l) => l.includes('static checks across'));
     expect(line, 'the count sentence left src/cli.ts entirely').toBeDefined();
     expect(line!).not.toMatch(/\d/);
-    expect(line!).toContain('${CHECK_COUNT}');
-    expect(line!).toContain('${CATEGORY_COUNT}');
+    expect(line!).toContain('${STATIC_CHECK_COUNT}');
+    expect(line!).toContain('${STATIC_CATEGORY_COUNT}');
+    expect(line!).toContain('${SEMANTIC_CHECK_COUNT}');
   });
 
   it('HMA-02.AC3 no hand-typed check/category count literal remains on the CLI\'s own help surfaces', () => {

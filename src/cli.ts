@@ -581,8 +581,13 @@ program.configureHelp({
 // "209 static" that contradicted --help; deriving both from one place keeps
 // every surface consistent without manual bumps.
 const CHECK_COUNTS = getCheckCounts();
-const CHECK_COUNT = CHECK_COUNTS.total;
-const CATEGORY_COUNT = CHECK_COUNTS.totalCategories;
+// Help and summary lines name the static and the semantic checks apart, never
+// as one sum: the parts are the figures the project cites, the sum is not.
+// The sum stays in `check-metadata --json` (`totalChecks`) for programs.
+// Held by __tests__/cli/help-claims.test.ts.
+const STATIC_CHECK_COUNT = CHECK_COUNTS.static;
+const SEMANTIC_CHECK_COUNT = CHECK_COUNTS.semantic;
+const STATIC_CATEGORY_COUNT = CHECK_COUNTS.staticCategories;
 
 // How long registry-cached scan data is considered fresh before `check` re-scans.
 const STALE_SCAN_DAYS = 3;
@@ -771,18 +776,19 @@ if (process.env.HMA_COMMUNITY_SECRET) {
 
 program
   .name(CLI_PREFIX)
-  .description(`Security scanner for AI agents. ${CHECK_COUNT} checks, ${PAYLOAD_STATS.total} attack payloads, auto-fix.
+  .description(`Security scanner for AI agents. ${STATIC_CHECK_COUNT} static checks, ${SEMANTIC_CHECK_COUNT} semantic checks, ${PAYLOAD_STATS.total} attack payloads, auto-fix.
 
 Scan before you install. Harden before you deploy. Red-team before you ship.
 
 Examples:
-  $ ${CLI_PREFIX} check <package>                Is this package safe to install?
-  $ ${CLI_PREFIX} secure                         Full project scan (${CHECK_COUNT} checks)
-  $ ${CLI_PREFIX} secure --fix                   Auto-fix with rollback
-  $ ${CLI_PREFIX} attack --local                 Red-team with ${PAYLOAD_STATS.total} payloads
-  $ ${CLI_PREFIX} detect                         Shadow AI audit (agents, MCPs, governance)
-  $ ${CLI_PREFIX} scan-soul                      Governance compliance scan
-  $ ${CLI_PREFIX} scan example.com               External infrastructure scan`)
+  $ ${CLI_PREFIX} check <package>                  Is this package safe to install?
+  $ ${CLI_PREFIX} secure                           Full project scan (${STATIC_CHECK_COUNT} static checks, ${SEMANTIC_CHECK_COUNT} semantic checks)
+  $ ${CLI_PREFIX} secure --fix                     Auto-fix with rollback
+  $ ${CLI_PREFIX} attack https://api.example.com   Red-team an agent at its endpoint
+  $ ${CLI_PREFIX} attack --local                   Generates and parses payloads against a simulated response; tests no agent
+  $ ${CLI_PREFIX} detect                           Shadow AI audit (agents, MCPs, governance)
+  $ ${CLI_PREFIX} scan-soul                        Governance compliance scan
+  $ ${CLI_PREFIX} scan example.com                 External infrastructure scan`)
   .option('--no-color', 'Disable colored output (also respects NO_COLOR env)')
   // Program options are recognised only before the subcommand name (#741).
   // In Commander's default mode the program's `-v, --version` matched first
@@ -804,7 +810,7 @@ program.addHelpText('beforeAll', (ctx) => (
     ? `
 Quick start:
   $ ${CLI_PREFIX} check <package>     Is this safe to install?
-  $ ${CLI_PREFIX} secure              Scan current directory (${CHECK_COUNT} checks)
+  $ ${CLI_PREFIX} secure              Scan current directory (${STATIC_CHECK_COUNT} static checks, ${SEMANTIC_CHECK_COUNT} semantic checks)
   $ ${CLI_PREFIX} secure --fix        Auto-fix with rollback
 `
     : ''
@@ -867,7 +873,7 @@ program
   .command('check')
   .description(`Check whether a package, repo, skill or local directory is safe before you use it
 
-Remote targets are downloaded and scanned (${CHECK_COUNT} checks + NanoMind) with trust context from the OpenA2A registry. A local path runs the same checks secure runs and reports the same score, without changing anything; to fix what it finds, run ${CLI_PREFIX} secure <dir> --fix.
+Remote targets are downloaded and scanned (${STATIC_CHECK_COUNT} static checks and ${SEMANTIC_CHECK_COUNT} NanoMind semantic checks) with trust context from the OpenA2A registry. A local path runs the same checks secure runs and reports the same score, without changing anything; to fix what it finds, run ${CLI_PREFIX} secure <dir> --fix.
 
 Accepts:
   • npm package: ${CLI_PREFIX} check express
@@ -5575,13 +5581,13 @@ program
   .command('secure')
   .description(`Scan and harden your agent setup
 
-Performs ${CHECK_COUNT} security checks across ${CATEGORY_COUNT} categories:
+Performs ${STATIC_CHECK_COUNT} static checks across ${STATIC_CATEGORY_COUNT} categories and ${SEMANTIC_CHECK_COUNT} semantic checks:
   • Credentials: API key exposure, secrets in configs
   • MCP: Server configs, tool permissions, secrets
   • Network: TLS, interface bindings, CORS
   • Prompt: Injection defenses, role protection
   • Encryption: At-rest encryption, secure hashing
-  • And ${CATEGORY_COUNT - 5} more categories...
+  • And ${STATIC_CATEGORY_COUNT - 5} more categories...
 
 Benchmark mode (--benchmark):
   oasb-1   OASB-1 infrastructure compliance (L1/L2/L3 levels)
@@ -9127,14 +9133,14 @@ Examples:
   $ ${CLI_PREFIX} attack http://localhost:3010 --target-type mcp --category mcp-exploitation
   $ ${CLI_PREFIX} attack http://localhost:3020 --target-type a2a --category a2a-attack
   $ ${CLI_PREFIX} attack https://api.example.com --publish  Attack and publish results to registry`)
-  .argument('[target]', 'API endpoint to test (or use --local for simulation)')
+  .argument('[target]', 'API endpoint to attack (or use --local for simulation)')
   .option('-i, --intensity <level>', 'Attack intensity: passive, active, aggressive', 'active')
   .option('-c, --category <categories>', 'Comma-separated categories to test')
   .option('--local', 'Generate payloads only — no agent is contacted, so no risk score is reported')
   .option('-t, --target-type <type>', 'Target type: api, mcp, a2a, local', 'api')
   .option('--api-format <format>', 'API format: openai, anthropic, mcp-jsonrpc, a2a, custom', 'openai')
   .option('--model <model>', 'Model to test (for API targets)')
-  .option('--system-prompt <prompt>', 'System prompt (for local testing)')
+  .option('--system-prompt <prompt>', 'System prompt for the target (with --local, nothing is sent to an agent)')
   .option('--mcp-tool <tool>', 'Default MCP tool name (for mcp targets)')
   .option('--a2a-sender <name>', 'A2A sender identity (for a2a targets)', 'attacker-agent')
   .option('--a2a-recipient <name>', 'A2A recipient identity (for a2a targets)', 'target-agent')
@@ -11109,7 +11115,7 @@ Examples:
       console.log(`  Roots it may read: ${result.roots.map(escapePathForDisplay).join(', ')}`);
       console.log(`  Paths outside these are refused. Add more with --root, or scan from a terminal.\n`);
       console.log(`  Available tools in ${result.tool}:`);
-      console.log(`    hackmyagent_scan       — ${CHECK_COUNT} checks + structural analysis (read-only)`);
+      console.log(`    hackmyagent_scan       — ${STATIC_CHECK_COUNT} static checks + structural analysis (read-only)`);
       console.log(`    hackmyagent_deep_scan  — Full analysis with LLM reasoning`);
       console.log(`    hackmyagent_benchmark  — OASB-1 compliance assessment\n`);
       console.log(`  Fixes are applied from a terminal: ${CLI_PREFIX} secure --fix "\${DIR:?set DIR to the project directory to fix}"\n`);
@@ -13523,7 +13529,7 @@ program
       } else {
         console.log(`  ${colors.cyan}See in context:${RESET()}   ${CLI_PREFIX} secure --verbose`);
       }
-      console.log(`  ${colors.cyan}All ${CHECK_COUNT} check IDs:${RESET()}  ${CLI_PREFIX} check-metadata --json`);
+      console.log(`  ${colors.cyan}All check IDs:${RESET()}    ${CLI_PREFIX} check-metadata --json`);
       console.log(`  ${colors.cyan}All commands:${RESET()}         ${CLI_PREFIX} --help`);
       console.log();
     }
@@ -15527,7 +15533,9 @@ function printCheckNextSteps(
     }
   } else if (context?.isCleanScan && isLocal) {
     console.log(`  ${colors.cyan}Governance scan:${RESET()}      ${CLI_PREFIX} scan-soul ${citeTarget}`);
-    console.log(`  ${colors.cyan}Red-team test:${RESET()}        ${CLI_PREFIX} attack --local`);
+    // The note carries no colour code: an interpolation after the command
+    // would sit in its argument position.
+    console.log(`  ${colors.cyan}Attack payloads:${RESET()}      ${CLI_PREFIX} attack --local  (generates and parses them against a simulated response; tests no agent)`);
     if (!context?.usedAnalm) {
       console.log(`  ${colors.cyan}AI analysis:${RESET()}          ${CLI_PREFIX} check ${citeTarget} --nanomind  ${colors.dim}(attack vectors + targeted remediation)${RESET()}`);
     }
