@@ -75,6 +75,12 @@ export interface OrchestrationResult {
    */
   compileSetTruncated: boolean;
   /**
+   * How many files the pass skipped on a throw and reported nothing for. A
+   * count only, kept beside the result and written to no report. Absent
+   * when the pass did not run.
+   */
+  artifactsFailed?: number;
+  /**
    * #456 — which of the seven analyzer families examined the compiled set.
    * `compiledArtifacts` is a compile count; this is the examination count that
    * belongs beside it, and they differ on every non-agent artifact.
@@ -272,6 +278,7 @@ export async function orchestrateNanoMind(
       nanomindUsed: nmResult.nanomindAvailable,
       compiledArtifacts: nmResult.compiledArtifacts,
       compileSetTruncated: nmResult.compileSetTruncated,
+      artifactsFailed: nmResult.artifactsFailed ?? 0,
       semanticFamilyCoverage: nmResult.semanticFamilyCoverage,
       artifactSummaries: nmResult.artifactSummaries,
       // The rule findings are read here, before any caller narrows or

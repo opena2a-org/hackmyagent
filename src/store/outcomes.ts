@@ -7,8 +7,9 @@
  * the project's user store (`project-store.ts` spells both names), outside
  * the scanned tree:
  *
- *   - the snapshot: the last scan's findings that did not pass, replaced by
- *     every scan;
+ *   - the snapshot: the last scan's findings that did not pass, and how far
+ *     each layer of that scan ran, replaced by every scan that ran no layer
+ *     in part;
  *   - the outcomes file: one JSON line per earlier finding per later scan.
  *
  * What a snapshot entry holds, field by field: `checkId`, `file` (as the
@@ -38,6 +39,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { deepScanIncomplete, deepScanNotRunLines, unreadInputCount } from '../hardening/settled-outcome';
 
 export const OUTCOME_KINDS = ['gone', 'fixed_by_tool', 'suppressed', 'still_there', 'file_gone'] as const;
 export type OutcomeKind = (typeof OUTCOME_KINDS)[number];
@@ -63,9 +65,29 @@ export interface SnapshotEntry {
 }
 
 /**
+ * How far one layer of a scan ran, read off the scan after it ended:
+ *   `full`  it ran over everything it had to read;
+ *   `part`  it ran and left something unread (an input it could not read, a
+ *           cap, a file it got no answer for);
+ *   `none`  it was asked for and did not run (no key, a failed call, a model
+ *           that is not there);
+ *   `off`   it was not asked for.
+ */
+export const LAYER_RUNS = ['full', 'part', 'none', 'off'] as const;
+export type LayerRun = (typeof LAYER_RUNS)[number];
+
+/** The layers that report findings. */
+export const LAYERS = ['static', 'structural', 'semantic', 'deep'] as const;
+export type LayersRun = Record<(typeof LAYERS)[number], LayerRun>;
+
+/**
  * Which checks a scan ran. Two scans are compared only when these agree: a
- * quick scan runs a fraction of the checks, and a finding it did not look for
- * is not a finding that went away.
+ * finding the later scan did not look for is not a finding that went away.
+ *
+ * The first five say what was asked for. The last three say what ran, and are
+ * measured: asking for `--deep` and running it are two facts, and only the
+ * second lets a missing finding be called `gone`. `scanModeOf` is the one
+ * place they are derived.
  */
 export interface ScanMode {
   scanDepth: string;
@@ -74,6 +96,88 @@ export interface ScanMode {
   includeDist: boolean;
   /** The detected project type decides which checks apply to the tree. */
   projectType: string;
+  /** How far each layer ran. */
+  layers: LayersRun;
+  /** The static checks the scan left out, by method name, sorted. */
+  checksLeftOut: string[];
+  /** What the semantic pass said of its own files: it decides which analysis runs. */
+  semanticIntegrity: string;
+}
+
+/** The parts of a scan result that say what ran. No finding text is read. */
+export interface ScanRunRecord {
+  findings?: unknown[];
+  suppressed?: Parameters<typeof deepScanIncomplete>[0]['suppressed'];
+  projectType?: unknown;
+  coverage?: {
+    executions?: ReadonlyArray<{ method: string; completed: boolean; skipReason?: string; error?: string }>;
+    truncations?: readonly unknown[];
+    unreadableInputs?: { count: number };
+    decode?: { haltedAtBound?: boolean } | null;
+  };
+}
+
+/**
+ * The mode of one scan, from what was asked and from the scan's own record of
+ * what ran. A layer is `full` only when the scan says so: a result with no
+ * coverage record is `part`, never `full`.
+ *
+ *   static      `part` when an input was found and not read, a check did not
+ *               complete and was not left out on purpose, a pass threw and
+ *               the scan went on without it, a cap stopped a walk short, or
+ *               the decode pass stopped at its bound;
+ *   structural  `off` at quick depth, `none` when the pass threw;
+ *   semantic    `off` with --static-only, `none` when the pass did not run,
+ *               `part` when its file set was capped or it skipped a file
+ *               whose analysis threw;
+ *   deep        `off` when not asked for, `none` when it could not run at
+ *               all, `part` when a file got no answer. Read where the exit
+ *               code reads it, so `--ignore` of the record changes nothing.
+ */
+export function scanModeOf(scan: {
+  asked: { scanDepth: string; staticOnly: boolean; deep: boolean; includeDist: boolean };
+  result: ScanRunRecord;
+  semantic: { nanomindUsed: boolean; compileSetTruncated: boolean; integrityStatus: string; artifactsFailed?: number };
+  /** The passes the scan says threw and were carried on from (`scanner.lastPassesFailed`). */
+  passesFailed: readonly string[];
+}): ScanMode {
+  const { asked, result, semantic } = scan;
+  const coverage = result.coverage;
+  const executions = coverage?.executions;
+  const structuralFailed = scan.passesFailed.includes('structural');
+  const staticRanInFull = coverage !== undefined
+    && scan.passesFailed.every((p) => p === 'structural')
+    && Array.isArray(executions)
+    && executions.every((e) => e.error === undefined && (e.completed === true || typeof e.skipReason === 'string'))
+    && unreadInputCount(result) === 0
+    && (coverage.truncations?.length ?? 0) === 0
+    && coverage.decode?.haltedAtBound !== true;
+  const layers: LayersRun = {
+    static: staticRanInFull ? 'full' : 'part',
+    structural: asked.scanDepth === 'quick' ? 'off' : structuralFailed ? 'none' : 'full',
+    semantic: asked.staticOnly ? 'off'
+      : !semantic.nanomindUsed || semantic.integrityStatus === 'UNAVAILABLE' || semantic.integrityStatus === 'QUARANTINE' ? 'none'
+        : semantic.compileSetTruncated || (semantic.artifactsFailed ?? 0) > 0 ? 'part' : 'full',
+    deep: !asked.deep ? 'off'
+      : deepScanNotRunLines(result).length > 0 ? 'none'
+        : deepScanIncomplete(result) ? 'part' : 'full',
+  };
+  return {
+    scanDepth: asked.scanDepth,
+    staticOnly: asked.staticOnly,
+    deep: asked.deep,
+    includeDist: asked.includeDist,
+    projectType: String(result.projectType ?? ''),
+    layers,
+    checksLeftOut: (executions ?? []).filter((e) => typeof e.skipReason === 'string').map((e) => e.method).sort(),
+    semanticIntegrity: semantic.integrityStatus,
+  };
+}
+
+/** True when no layer of the scan ran in part: each ran over all it had to read, did not run, or was not asked for. */
+export function noLayerInPart(mode: ScanMode): boolean {
+  const layers = mode?.layers;
+  return !!layers && LAYERS.every((l) => layers[l] === 'full' || layers[l] === 'none' || layers[l] === 'off');
 }
 
 export interface FindingsSnapshot {
@@ -171,7 +275,22 @@ export function buildSnapshot(
 
 export function sameMode(a: ScanMode, b: ScanMode): boolean {
   return a.scanDepth === b.scanDepth && a.staticOnly === b.staticOnly && a.deep === b.deep
-    && a.includeDist === b.includeDist && a.projectType === b.projectType;
+    && a.includeDist === b.includeDist && a.projectType === b.projectType
+    && !!a.layers && !!b.layers && LAYERS.every((l) => a.layers[l] === b.layers[l])
+    && Array.isArray(a.checksLeftOut) && Array.isArray(b.checksLeftOut)
+    && a.checksLeftOut.length === b.checksLeftOut.length
+    && a.checksLeftOut.every((m, i) => m === b.checksLeftOut[i])
+    && a.semanticIntegrity === b.semanticIntegrity;
+}
+
+/**
+ * True when a finding of `earlier` that `later` does not report can be said
+ * to have gone: the same layers ran in both scans, each over all it had to
+ * read. A layer that ran in neither (`none` twice) reported nothing in
+ * either, so it is no obstacle; a layer that ran in one only is.
+ */
+export function comparable(earlier: ScanMode, later: ScanMode): boolean {
+  return noLayerInPart(earlier) && noLayerInPart(later) && sameMode(earlier, later);
 }
 
 /**
@@ -179,9 +298,14 @@ export function sameMode(a: ScanMode, b: ScanMode): boolean {
  * finding; a finding of this scan with no earlier match is counted as `new`
  * and gets no line.
  *
- * `fileExists` answers for a `file` of the earlier snapshot. A finding whose
- * file is no longer there is `file_gone`, never `gone`: deleting a file is
- * not the same act as repairing it, and is counted apart.
+ * `mode` is this scan's. When the two scans are not `comparable` there are no
+ * lines and no summary: this is the one place an outcome is decided, so no
+ * caller can write `gone` for a finding the later scan did not look for.
+ *
+ * `fileExists` answers for a `file` of the earlier snapshot (`stillInTree`
+ * in a scan). A finding whose file is no longer there is `file_gone`, never
+ * `gone`: deleting a file is not the same act as repairing it, and is counted
+ * apart.
  */
 export function compareWithEarlier(
   earlier: FindingsSnapshot,
@@ -189,11 +313,13 @@ export function compareWithEarlier(
   opts: {
     scanAt: string;
     toolVersion: string;
+    mode: ScanMode;
     fileExists: (file: string) => boolean;
     /** The person's own verdict on that identity, when a local file of them exists. */
     verdictFor?: (identity: { checkId: string; file: string; place: number }) => string | undefined;
   },
-): { lines: OutcomeLine[]; summary: OutcomesSummary } {
+): { lines: OutcomeLine[]; summary?: OutcomesSummary } {
+  if (!comparable(earlier.mode, opts.mode)) return { lines: [] };
   const now = new Map<string, FindingLocation>();
   for (const { at, place } of placeFindings(current)) {
     now.set(identityKey({ checkId: at.checkId, file: at.file, place }), at);
@@ -266,6 +392,11 @@ export function readSnapshot(snapshotPath: string): FindingsSnapshot | undefined
   if (typeof parsed.scanAt !== 'string' || typeof parsed.toolVersion !== 'string' || !Array.isArray(parsed.findings)) return undefined;
   const m = parsed.mode;
   if (!m || typeof m !== 'object' || typeof m.scanDepth !== 'string' || typeof m.projectType !== 'string') return undefined;
+  // A snapshot that does not say how far each layer ran cannot be compared.
+  const ml = m.layers;
+  if (!ml || typeof ml !== 'object' || !LAYERS.every((l) => (LAYER_RUNS as readonly unknown[]).includes(ml[l]))) return undefined;
+  if (!Array.isArray(m.checksLeftOut) || !m.checksLeftOut.every((c: unknown) => typeof c === 'string')) return undefined;
+  if (typeof m.semanticIntegrity !== 'string') return undefined;
   const findings: SnapshotEntry[] = [];
   for (const f of parsed.findings) {
     if (!f || typeof f.checkId !== 'string' || typeof f.file !== 'string') continue;
@@ -289,6 +420,9 @@ export function readSnapshot(snapshotPath: string): FindingsSnapshot | undefined
       deep: m.deep === true,
       includeDist: m.includeDist === true,
       projectType: m.projectType,
+      layers: { static: ml.static, structural: ml.structural, semantic: ml.semantic, deep: ml.deep },
+      checksLeftOut: [...m.checksLeftOut],
+      semanticIntegrity: m.semanticIntegrity,
     },
     findings,
   };
@@ -298,12 +432,17 @@ export function readSnapshot(snapshotPath: string): FindingsSnapshot | undefined
  * Write the snapshot under a temporary name in the same directory and rename
  * it into place, so a reader (or a second scan running at the same moment)
  * sees the earlier file or the new one, never part of one.
+ *
+ * A snapshot of a scan that ran a layer in part is not written, and the
+ * return says so: the next scan would read its missing findings as fixed.
  */
-export function writeSnapshot(snapshotPath: string, snapshot: FindingsSnapshot): void {
+export function writeSnapshot(snapshotPath: string, snapshot: FindingsSnapshot): boolean {
+  if (!noLayerInPart(snapshot.mode)) return false;
   const tmp = `${snapshotPath}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2) + '\n', { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
     fs.renameSync(tmp, snapshotPath);
+    return true;
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ }
     throw e;
@@ -316,6 +455,40 @@ export function appendOutcomes(outcomesPath: string, lines: readonly OutcomeLine
   fs.appendFileSync(outcomesPath, lines.map((l) => JSON.stringify(l)).join('\n') + '\n', { encoding: 'utf-8', mode: 0o600 });
 }
 
+/**
+ * Whether `file` of an earlier snapshot is still a file or a directory of the
+ * scanned tree. Asked without reading any content (`lstat`, and for a link
+ * `realpath` and `stat`).
+ *
+ * A link that leads out of the tree or nowhere, and a path that is now a
+ * pipe, socket or device, answer no: the scan did not read through them, so
+ * a finding that was reported there is counted with the deleted files, not
+ * as a repair. A link to a file or directory inside the tree answers yes.
+ */
+export function stillInTree(scannedDir: string, file: string): boolean {
+  const at = path.resolve(scannedDir, file);
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(at);
+  } catch (e: any) {
+    // Only "not there" means gone. A path that cannot be examined is treated
+    // as present here; a scan that could not read it is one that ran its
+    // static layer in part, and that scan records nothing at all.
+    return !(e?.code === 'ENOENT' || e?.code === 'ENOTDIR');
+  }
+  if (st.isFile() || st.isDirectory()) return true;
+  if (!st.isSymbolicLink()) return false;
+  try {
+    const root = fs.realpathSync.native(scannedDir);
+    const real = fs.realpathSync.native(at);
+    if (real !== root && !real.startsWith(root + path.sep)) return false;
+    const target = fs.statSync(real);
+    return target.isFile() || target.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** Just the two paths and the directory step, so this module spells no file name. */
 export interface OutcomesStore {
   findingsSnapshotPath: string;
@@ -325,8 +498,11 @@ export interface OutcomesStore {
 
 /**
  * The whole step for one scan: compare with the earlier snapshot when there is
- * one from a scan that ran the same checks, append the outcome lines, then
+ * one from a scan in which the same layers ran, append the outcome lines, then
  * replace the snapshot. Returns the counts when a comparison was made.
+ *
+ * A scan that ran a layer in part reads and writes nothing: the earlier
+ * snapshot stays for the next scan that runs in full.
  *
  * `scannedDir` is read only to ask whether a file of the earlier snapshot is
  * still there (`lstat`, no content). It is never written to.
@@ -341,23 +517,16 @@ export function recordOutcomes(args: {
   verdictFor?: (identity: { checkId: string; file: string; place: number }) => string | undefined;
 }): OutcomesSummary | undefined {
   const { store, scannedDir, current, scanAt, toolVersion, mode } = args;
+  if (!noLayerInPart(mode)) return undefined;
   const earlier = readSnapshot(store.findingsSnapshotPath);
   let summary: OutcomesSummary | undefined;
   store.ensure();
-  if (earlier && sameMode(earlier.mode, mode)) {
+  if (earlier && comparable(earlier.mode, mode)) {
     const compared = compareWithEarlier(earlier, current, {
       scanAt,
       toolVersion,
-      fileExists: (file) => {
-        try {
-          fs.lstatSync(path.resolve(scannedDir, file));
-          return true;
-        } catch (e: any) {
-          // Only "not there" means gone. A file that cannot be examined is
-          // treated as present, so its finding is never recorded as a deletion.
-          return !(e?.code === 'ENOENT' || e?.code === 'ENOTDIR');
-        }
-      },
+      mode,
+      fileExists: (file) => stillInTree(scannedDir, file),
       verdictFor: args.verdictFor,
     });
     appendOutcomes(store.outcomesPath, compared.lines);

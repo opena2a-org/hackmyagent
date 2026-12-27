@@ -478,7 +478,7 @@ import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, set
 // Up here, not beside the store import further down: the `secure` help text
 // reads the two file names when the command is declared.
 import { OUTCOME_FILE_NAMES } from './store/project-store';
-import { buildSnapshot, outcomesTextLine, outcomesTurnedOff, recordOutcomes, writeSnapshot, type FindingLocation, type OutcomesSummary } from './store/outcomes';
+import { buildSnapshot, outcomesTextLine, outcomesTurnedOff, recordOutcomes, scanModeOf, writeSnapshot, type FindingLocation, type OutcomesSummary } from './store/outcomes';
 import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
 import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
@@ -5659,11 +5659,16 @@ What became of earlier findings (local files, sent nowhere):
                              file_gone, with both scan times and the version
   Neither file holds a finding's name or message, or any text of a scanned
   file. The next scan prints the counts on one line, and --json carries them
-  as outcomes. Two scans are compared only when they ran the same checks (same
-  --scan-depth, --deep, --static-only, --include-dist and project type) and
-  the later one read every input. Not written for a single file, or with -b,
-  --range or --staged. Turn both off with --no-outcomes or HMA_OUTCOMES=off.
-  Delete the two files to start over.
+  as outcomes. Two scans are compared only when the same checks ran in both:
+  the same --scan-depth, --deep, --static-only, --include-dist and project
+  type, and the same layers (static, structural, semantic, deep) run in
+  full. The snapshot says how far each layer ran. A --deep scan with no key,
+  or a scan whose semantic pass did not run, is not compared with a scan
+  where that layer ran. A scan that left an input unread, reached a cap or
+  got no answer for a file records nothing and leaves the earlier snapshot
+  in place. Not written for a single file, or with -b, --range or --staged.
+  Turn both off with --no-outcomes or HMA_OUTCOMES=off. Delete the two files
+  to start over.
 
 Backups (--fix):
   Before a fix changes a file, --fix copies the file into a per-user backup
@@ -6365,8 +6370,11 @@ Backups (--fix):
       //
       // Not for a single file (its scanned directory is a temporary copy), a
       // benchmark, or a change-scoped run (a subset of the tree by design).
-      // Not when an input was discovered and not read: a scan that did not
-      // read everything cannot say a finding went away.
+      // Whether this scan may be compared with the earlier one is decided in
+      // the module, from `scanModeOf`: what ran, read off the scan, not what
+      // was asked for. A scan that left an input unread, or ran a layer in
+      // part, records nothing; one whose layers differ from the earlier
+      // scan's (`--deep` with no key after `--deep` with one) is not compared.
       let outcomesSummary: OutcomesSummary | undefined;
       // Set when a snapshot was written: rewrites it without the given
       // findings (the governance auto-fix of the text arm runs after it).
@@ -6376,7 +6384,6 @@ Backups (--fix):
         && !_isFileTarget
         && options.benchmark === undefined
         && !changeScope
-        && unreadInputCount(result) === 0
       ) {
         try {
           const outcomeStore = resolveProjectStore(targetDir);
@@ -6396,13 +6403,17 @@ Backups (--fix):
           const meta = {
             scanAt: scanEndedAt.toISOString(),
             toolVersion: VERSION,
-            mode: {
-              scanDepth,
-              staticOnly: isStaticOnly,
-              deep: isDeep === true,
-              includeDist: options.includeDist === true,
-              projectType: String(result.projectType ?? ''),
-            },
+            mode: scanModeOf({
+              asked: {
+                scanDepth,
+                staticOnly: isStaticOnly,
+                deep: isDeep === true,
+                includeDist: options.includeDist === true,
+              },
+              result,
+              semantic: nmResult,
+              passesFailed: scanner.lastPassesFailed,
+            }),
           };
           outcomesSummary = recordOutcomes({
             store: outcomeStore,

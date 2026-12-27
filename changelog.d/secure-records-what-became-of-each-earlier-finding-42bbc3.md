@@ -17,12 +17,21 @@ type: added
   counted as new. The text report prints the six counts on one line, and
   `--json` carries them as the optional top-level key `outcomes`. Both
   appear only when an earlier scan was compared.
-- Two scans are compared only when they ran the same checks (same
+- Two scans are compared only when the same checks ran in both: the same
   `--scan-depth`, `--deep`, `--static-only`, `--include-dist` and detected
-  project type) and the later one read every input. A finding that `--fix`
-  fixed is recorded as `fixed_by_tool` once and is not counted as `gone` by
-  a later scan. A scan of a single file, with `-b`, `--range` or `--staged`
-  writes neither file.
+  project type, and the same layers (static, structural, semantic, deep)
+  run in full. The snapshot records how far each layer ran, read off the
+  scan and not off the flags: a `--deep` scan with no key, a failed deep
+  call, or a semantic or structural pass that did not run is not compared
+  with a scan where that layer ran. A scan that left an input unread,
+  reached a cap, or got no answer for a file from the deep layer writes
+  neither file and leaves the earlier snapshot in place.
+- A finding whose path is now a link that leads out of the directory or
+  nowhere, or a pipe, socket or device, is counted as `file_gone`, not
+  `gone`.
+- A finding that `--fix` fixed is recorded as `fixed_by_tool` once and is
+  not counted as `gone` by a later scan. A scan of a single file, with
+  `-b`, `--range` or `--staged` writes neither file.
 - Neither file is sent anywhere or read by any code that sends. No finding,
   score or exit code changes. `--no-outcomes` or `HMA_OUTCOMES=off` writes
   and reads neither file; `secure --help` says where they are.

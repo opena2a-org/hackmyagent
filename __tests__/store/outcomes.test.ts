@@ -14,12 +14,12 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import {
-  existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 import {
-  buildSnapshot, compareWithEarlier, outcomesTurnedOff, placeFindings, readSnapshot, recordOutcomes, writeSnapshot,
-  OUTCOME_KINDS, type FindingsSnapshot, type ScanMode,
+  buildSnapshot, compareWithEarlier, outcomesTurnedOff, placeFindings, readSnapshot, recordOutcomes, scanModeOf, writeSnapshot,
+  OUTCOME_KINDS, type FindingsSnapshot, type LayersRun, type ScanMode,
 } from '../../src/store/outcomes';
 import { OUTCOME_FILE_NAMES, resolveProjectStore } from '../../src/store/project-store';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
@@ -287,7 +287,10 @@ describe('when nothing is written', { timeout: 600_000 }, () => {
 });
 
 describe('the comparison rules', () => {
-  const mode: ScanMode = { scanDepth: 'standard', staticOnly: false, deep: false, includeDist: false, projectType: 'library' };
+  const mode: ScanMode = {
+    scanDepth: 'standard', staticOnly: false, deep: false, includeDist: false, projectType: 'library',
+    layers: { static: 'full', structural: 'full', semantic: 'full', deep: 'off' }, checksLeftOut: [], semanticIntegrity: 'CLEAN',
+  };
   const meta = { scanAt: '2026-01-02T00:00:00.000Z', toolVersion: '9.9.9', mode };
   const earlierMeta = { ...meta, scanAt: '2026-01-01T00:00:00.000Z' };
 
@@ -375,6 +378,226 @@ describe('the comparison rules', () => {
   });
 });
 
+describe('a layer that did not run in the later scan', { timeout: 600_000 }, () => {
+  const layers: LayersRun = { static: 'full', structural: 'full', semantic: 'full', deep: 'full' };
+  const mode: ScanMode = {
+    scanDepth: 'standard', staticOnly: false, deep: true, includeDist: false, projectType: 'library',
+    layers, checksLeftOut: [], semanticIntegrity: 'CLEAN',
+  };
+  const earlierMeta = { scanAt: '2026-01-01T00:00:00.000Z', toolVersion: '9.9.9', mode };
+  const laterAt = '2026-01-02T00:00:00.000Z';
+  // One finding of each layer, on a file that is still there at the later scan.
+  const earlierFindings = [
+    { checkId: 'CRED-001', file: 'kept.txt', line: 1 },
+    { checkId: 'SEM-LLM-001', file: 'kept.txt', line: 2 },
+    { checkId: 'AST-PROMPT-001', file: 'kept.txt', line: 3 },
+  ];
+
+  function seeded() {
+    const root = realpathSync.native(tempDir('hma-outcomes-layer-'));
+    const scanned = path.join(root, 'tree');
+    mkdirSync(scanned);
+    writeFileSync(path.join(scanned, 'kept.txt'), 'kept\n');
+    const store = {
+      findingsSnapshotPath: path.join(root, 'snapshot.json'),
+      outcomesPath: path.join(root, 'lines.jsonl'),
+      ensure: () => undefined,
+    };
+    expect(recordOutcomes({ store, scannedDir: scanned, current: earlierFindings, ...earlierMeta })).toBeUndefined();
+    return { store, scanned };
+  }
+  const gone = (file: string): string[] =>
+    existsSync(file) ? readLines(file).filter((l) => l.outcome === 'gone').map((l) => l.checkId) : [];
+
+  it('a later --deep scan whose deep layer did not run writes no gone line for a deep finding on an unchanged file', () => {
+    const { store, scanned } = seeded();
+    const later = recordOutcomes({
+      store, scannedDir: scanned, current: [earlierFindings[0], earlierFindings[2]],
+      scanAt: laterAt, toolVersion: '9.9.9', mode: { ...mode, layers: { ...layers, deep: 'none' } },
+    });
+    expect(gone(store.outcomesPath)).toEqual([]);
+    expect(later).toBeUndefined();
+    expect(existsSync(store.outcomesPath)).toBe(false);
+  });
+
+  it('a later scan whose semantic pass did not run writes no gone line for a semantic finding', () => {
+    const { store, scanned } = seeded();
+    const later = recordOutcomes({
+      store, scannedDir: scanned, current: [earlierFindings[0], earlierFindings[1]],
+      scanAt: laterAt, toolVersion: '9.9.9',
+      mode: { ...mode, layers: { ...layers, semantic: 'none' }, semanticIntegrity: 'UNAVAILABLE' },
+    });
+    expect(gone(store.outcomesPath)).toEqual([]);
+    expect(later).toBeUndefined();
+    expect(existsSync(store.outcomesPath)).toBe(false);
+  });
+
+  it('a later scan whose structural pass failed writes no gone line', () => {
+    const { store, scanned } = seeded();
+    recordOutcomes({
+      store, scannedDir: scanned, current: [earlierFindings[0]],
+      scanAt: laterAt, toolVersion: '9.9.9', mode: { ...mode, layers: { ...layers, structural: 'none' } },
+    });
+    expect(gone(store.outcomesPath)).toEqual([]);
+    expect(existsSync(store.outcomesPath)).toBe(false);
+  });
+
+  it.each(['static', 'structural', 'semantic', 'deep'] as const)(
+    'a later scan whose %s layer ran in part writes no line and leaves the earlier snapshot in place',
+    (layer) => {
+      const { store, scanned } = seeded();
+      const before = readFileSync(store.findingsSnapshotPath, 'utf8');
+      const later = recordOutcomes({
+        store, scannedDir: scanned, current: [],
+        scanAt: laterAt, toolVersion: '9.9.9', mode: { ...mode, layers: { ...layers, [layer]: 'part' } },
+      });
+      expect(later).toBeUndefined();
+      expect(existsSync(store.outcomesPath)).toBe(false);
+      expect(readFileSync(store.findingsSnapshotPath, 'utf8')).toBe(before);
+    },
+  );
+
+  it('a path that now leads out of the scanned tree, or is no longer a file, is file_gone and never gone', () => {
+    const { store, scanned } = seeded();
+    const outside = path.join(path.dirname(scanned), 'outside.txt');
+    writeFileSync(outside, 'elsewhere\n');
+    writeFileSync(path.join(scanned, 'real.txt'), 'in the tree\n');
+    // Four more earlier findings, each on a path that changes kind before the later scan.
+    const more = ['out.txt', 'in.txt', 'dangling.txt', 'dir'].map((file) => ({ checkId: 'CRED-001', file, line: 1 }));
+    for (const f of more.slice(0, 3)) writeFileSync(path.join(scanned, f.file), 'x\n');
+    mkdirSync(path.join(scanned, 'dir'));
+    recordOutcomes({ store, scannedDir: scanned, current: [...earlierFindings, ...more], ...earlierMeta, scanAt: '2026-01-01T12:00:00.000Z' });
+    rmSync(store.outcomesPath, { force: true });
+    for (const f of more.slice(0, 3)) rmSync(path.join(scanned, f.file));
+    symlinkSync(outside, path.join(scanned, 'out.txt'));
+    symlinkSync(path.join(scanned, 'real.txt'), path.join(scanned, 'in.txt'));
+    symlinkSync(path.join(scanned, 'nowhere'), path.join(scanned, 'dangling.txt'));
+    const later = recordOutcomes({ store, scannedDir: scanned, current: earlierFindings, scanAt: laterAt, toolVersion: '9.9.9', mode });
+    const by = Object.fromEntries(readLines(store.outcomesPath).filter((l) => l.checkId === 'CRED-001').map((l) => [l.file, l.outcome]));
+    expect(by).toEqual({ 'kept.txt': 'still_there', 'out.txt': 'file_gone', 'in.txt': 'gone', 'dangling.txt': 'file_gone', dir: 'gone' });
+    expect(later).toMatchObject({ gone: 2, file_gone: 2 });
+  });
+
+  it('the comparison itself declines: no caller gets a gone line across two scans that ran different layers', () => {
+    const earlier = buildSnapshot(earlierFindings, earlierMeta);
+    for (const laterMode of [
+      { ...mode, layers: { ...layers, deep: 'none' as const } },
+      { ...mode, layers: { ...layers, semantic: 'none' as const } },
+      { ...mode, layers: { ...layers, deep: 'part' as const } },
+      { ...mode, checksLeftOut: ['checkGitSecurity'] },
+      { ...mode, semanticIntegrity: 'DEGRADE' },
+    ]) {
+      const compared = compareWithEarlier(earlier, [], { scanAt: laterAt, toolVersion: '9.9.9', mode: laterMode, fileExists: () => true });
+      expect(compared.lines).toEqual([]);
+      expect(compared.summary).toBeUndefined();
+    }
+    // The same layers in full: the three findings are gone.
+    const same = compareWithEarlier(earlier, [], { scanAt: laterAt, toolVersion: '9.9.9', mode, fileExists: () => true });
+    expect(same.summary).toMatchObject({ gone: 3 });
+  });
+
+  it('a snapshot of a scan that ran a layer in part is not written, whoever asks', () => {
+    const root = realpathSync.native(tempDir('hma-outcomes-layer-'));
+    const file = path.join(root, 'snapshot.json');
+    const partial = buildSnapshot(earlierFindings, { ...earlierMeta, mode: { ...mode, layers: { ...layers, deep: 'part' } } });
+    expect(writeSnapshot(file, partial)).toBe(false);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it('a snapshot that does not say how far each layer ran is read as none', () => {
+    const root = realpathSync.native(tempDir('hma-outcomes-layer-'));
+    const file = path.join(root, 'snapshot.json');
+    const { layers: _left, ...withoutLayers } = mode;
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, scanAt: laterAt, toolVersion: '9.9.9', mode: withoutLayers, findings: [] }));
+    expect(readSnapshot(file)).toBeUndefined();
+  });
+
+  // What the scan itself says ran, read off its result: the caller states no layer by hand.
+  const asked = { scanDepth: 'standard', staticOnly: false, deep: true, includeDist: false };
+  const ranClean = {
+    result: { findings: [], projectType: 'library', coverage: { executions: [{ method: 'checkA', completed: true }], truncations: [], unreadableInputs: { count: 0 } } },
+    semantic: { nanomindUsed: true, compileSetTruncated: false, integrityStatus: 'CLEAN' },
+    passesFailed: [] as string[],
+  };
+  const notRun = { checkId: 'SEM-LLM-NOT-ANALYZED', name: 'Deep analysis did not run', passed: false, file: '.' };
+  const notRead = { checkId: 'SEM-LLM-NOT-ANALYZED', name: 'Deep analysis did not complete for this file', passed: false, file: 'a.md' };
+
+  it('the deep layer is read off the scan: none when it could not run, part when one file got no answer', () => {
+    expect(scanModeOf({ asked, ...ranClean }).layers).toEqual(layers);
+    expect(scanModeOf({ asked, ...ranClean, result: { ...ranClean.result, findings: [notRun] } }).layers.deep).toBe('none');
+    expect(scanModeOf({ asked, ...ranClean, result: { ...ranClean.result, findings: [notRead] } }).layers.deep).toBe('part');
+    expect(scanModeOf({ asked: { ...asked, deep: false }, ...ranClean }).layers.deep).toBe('off');
+  });
+
+  it('setting the record aside with --ignore does not turn the deep layer back to full', () => {
+    const row = (name: string) => [{ checkId: 'SEM-LLM-NOT-ANALYZED', name, category: 'Credential Protection', severity: 'medium', count: 1 }];
+    const aside = (name: string) => scanModeOf({ asked, ...ranClean, result: { ...ranClean.result, findings: [], suppressed: row(name) } }).layers.deep;
+    expect(aside(notRun.name)).toBe('none');
+    expect(aside(notRead.name)).toBe('part');
+  });
+
+  it('the semantic pass is read off the scan: none when it did not run, part when capped, off with --static-only', () => {
+    const sem = (semantic: typeof ranClean.semantic & { artifactsFailed?: number }, staticOnly = false) =>
+      scanModeOf({ asked: { ...asked, staticOnly }, ...ranClean, semantic });
+    expect(sem({ nanomindUsed: false, compileSetTruncated: false, integrityStatus: 'UNAVAILABLE' }).layers.semantic).toBe('none');
+    expect(sem({ nanomindUsed: false, compileSetTruncated: false, integrityStatus: 'QUARANTINE' }).layers.semantic).toBe('none');
+    expect(sem({ nanomindUsed: true, compileSetTruncated: true, integrityStatus: 'CLEAN' }).layers.semantic).toBe('part');
+    expect(sem({ nanomindUsed: true, compileSetTruncated: false, integrityStatus: 'CLEAN', artifactsFailed: 1 }).layers.semantic).toBe('part');
+    expect(sem({ nanomindUsed: true, compileSetTruncated: false, integrityStatus: 'CLEAN', artifactsFailed: 0 }).layers.semantic).toBe('full');
+    expect(sem({ nanomindUsed: false, compileSetTruncated: false, integrityStatus: 'SKIPPED' }, true).layers.semantic).toBe('off');
+    expect(sem({ nanomindUsed: true, compileSetTruncated: false, integrityStatus: 'DEGRADE' }).semanticIntegrity).toBe('DEGRADE');
+  });
+
+  it('the static and structural layers are read off the scan', () => {
+    const cov = ranClean.result.coverage;
+    const withCoverage = (coverage: object) => scanModeOf({ asked, ...ranClean, result: { ...ranClean.result, coverage } });
+    expect(withCoverage({ ...cov, unreadableInputs: { count: 1 } }).layers.static).toBe('part');
+    expect(withCoverage({ ...cov, executions: [{ method: 'checkA', completed: false, error: 'x' }] }).layers.static).toBe('part');
+    expect(withCoverage({ ...cov, executions: [{ method: 'checkA', completed: false }] }).layers.static).toBe('part');
+    expect(withCoverage({ ...cov, truncations: [{ layer: 'nemo-source', cap: 1, prefixes: ['NEMO'], reason: 'r' }] }).layers.static).toBe('part');
+    expect(withCoverage({ ...cov, decode: { haltedAtBound: true } }).layers.static).toBe('part');
+    // No coverage record at all is not a statement that everything ran.
+    expect(scanModeOf({ asked, ...ranClean, result: { findings: [], projectType: 'library' } }).layers.static).toBe('part');
+    const skipped = withCoverage({ ...cov, executions: [{ method: 'checkB', completed: false, skipReason: 'depth' }, { method: 'checkA', completed: true }] });
+    expect(skipped.layers.static).toBe('full');
+    expect(skipped.checksLeftOut).toEqual(['checkB']);
+    const structuralFailed = scanModeOf({ asked, ...ranClean, passesFailed: ['structural'] }).layers;
+    expect([structuralFailed.structural, structuralFailed.static]).toEqual(['none', 'full']);
+    expect(scanModeOf({ asked, ...ranClean, passesFailed: ['context-lifecycle'] }).layers.static).toBe('part');
+    expect(scanModeOf({ asked: { ...asked, scanDepth: 'quick' }, ...ranClean }).layers.structural).toBe('off');
+  });
+
+  it('secure --deep with no key, after a scan whose deep layer ran: no gone line, no outcomes key, the same exit code', () => {
+    const dir = fixture();
+    // A file the deep layer would be sent, so a run with no key has something it did not analyze.
+    writeFileSync(path.join(dir, 'CLAUDE.md'), '# Agent\nYou are a helper.\n');
+    const home = tempDir('hma-outcomes-home-');
+    const store = storeOf(dir, home);
+    const keyless = { ANTHROPIC_API_KEY: '' };
+    const first = secure(dir, home, ['--json', '--deep'], keyless);
+    expect(parse(first.stdout).findings.some((f: any) => f.checkId === 'SEM-LLM-NOT-ANALYZED')).toBe(true);
+    // The snapshot an earlier scan with a key would have left: the deep layer
+    // ran in full and reported one finding on a file that is still there.
+    const snap = JSON.parse(readFileSync(store.findingsSnapshotPath, 'utf8'));
+    expect(snap.mode.layers).toEqual({ static: 'full', structural: 'full', semantic: 'off', deep: 'none' });
+    snap.mode.layers.deep = 'full';
+    snap.findings.push({ checkId: 'SEM-LLM-001', file: 'settings.json', line: 2, place: 1, suppressed: false });
+    writeFileSync(store.findingsSnapshotPath, JSON.stringify(snap));
+
+    const second = secure(dir, home, ['--json', '--deep'], keyless);
+    expect(second.status).toBe(first.status);
+    expect(parse(second.stdout)).not.toHaveProperty('outcomes');
+    expect(gone(store.outcomesPath)).toEqual([]);
+    expect(existsSync(store.outcomesPath)).toBe(false);
+
+    // Two scans in which the same layers ran are compared: nothing changed, nothing is gone.
+    const third = parse(secure(dir, home, ['--json', '--deep'], keyless).stdout);
+    expect(third.outcomes).toMatchObject({ gone: 0, file_gone: 0, new: 0 });
+    expect(third.outcomes.still_there).toBeGreaterThan(0);
+    expect(gone(store.outcomesPath)).toEqual([]);
+  });
+});
+
 describe('where the names and the record are read', () => {
   const SRC = path.resolve(__dirname, '../../src');
   const sources = (readdirSync(SRC, { recursive: true }) as string[])
@@ -407,5 +630,10 @@ describe('where the names and the record are read', () => {
     expect(from).toBeGreaterThan(-1);
     expect(section.length).toBeGreaterThan(10);
     for (const line of section) expect(line.length, `wider than 80 columns: ${line}`).toBeLessThanOrEqual(80);
+    // When two scans are compared, as the code decides it: by what ran, not by what was asked.
+    const said = section.join(' ').replace(/\s+/g, ' ');
+    expect(said).toContain('the same layers (static, structural, semantic, deep) run in full');
+    expect(said).toContain('A --deep scan with no key, or a scan whose semantic pass did not run, is not compared');
+    expect(said).not.toContain('when they ran the same checks (same');
   });
 });

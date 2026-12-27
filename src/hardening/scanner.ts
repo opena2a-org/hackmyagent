@@ -6088,6 +6088,17 @@ export class HardeningScanner {
   lastSetAsideLocations: Array<{ checkId: string; file: string; line?: number; suppressedBy: string }> = [];
 
   /**
+   * The passes of the most recent scan that threw and were carried on from
+   * with no finding of their own: `structural` (Layer 2), `context-lifecycle`,
+   * `decode-rescan`, and `decoded:<pass>` for one the rescan's own scan lost.
+   * A record only: no finding, score or exit code reads
+   * it. Its one reader is the local outcomes record of `secure`, which does
+   * not call a finding of an earlier scan gone when the pass that reports it
+   * did not run.
+   */
+  lastPassesFailed: string[] = [];
+
+  /**
    * The per-rule `.hmaignore` disclosure from the most recent
    * `reapplyIgnoreFilters` call, with `matched` recounted over the post-merge
    * array — the same array `lastOutOfScope`/`lastSuppressed` are counted
@@ -6250,6 +6261,7 @@ export class HardeningScanner {
   }
 
   private async scanInner(options: ScanOptions): Promise<ScanResult> {
+    this.lastPassesFailed = [];
     const { targetDir, autoFix = false, dryRun = false, ignore = [], cliName = 'hackmyagent', unreadRemedyCommand = 'secure' } = options;
     // The rest of the run's state starts fresh in `scan()` (see `ScanRun`):
     // no failed write, fix path, backup context or archive memo carries over
@@ -6631,6 +6643,7 @@ export class HardeningScanner {
       layer2Count = converted.length;
     } catch {
       // Structural analysis failure is non-fatal
+      this.lastPassesFailed.push('structural');
     }
     }
 
@@ -20859,6 +20872,7 @@ dist/
       return result.findings;
     } catch {
       // Assembly scan failure is non-fatal
+      this.lastPassesFailed.push('context-lifecycle');
       return [];
     }
   }
@@ -21015,6 +21029,8 @@ dist/
         // A decoded `.hmaignore` is the subject's bytes too (#455).
         readHmaIgnore: options.readHmaIgnore,
       });
+      // A pass the inner scan carried on without is one this scan lacks too.
+      for (const failed of inner.lastPassesFailed) this.lastPassesFailed.push(`decoded:${failed}`);
 
       const already = new Set<string>();
       for (const f of baseFindings) {
@@ -21039,6 +21055,7 @@ dist/
     } catch {
       // A rescan that throws reports nothing rather than taking the outer scan
       // down with it. The decode record already says payloads were found.
+      this.lastPassesFailed.push('decode-rescan');
     } finally {
       await fs.rm(scratch, { recursive: true, force: true }).catch(() => {});
     }
