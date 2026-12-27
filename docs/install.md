@@ -36,6 +36,42 @@ To install without that download, set `ONNXRUNTIME_NODE_INSTALL=skip` in the env
 
 `--ignore-scripts` is safe for a CI install of this package: this tree carries exactly one non-dev dependency that declares an install script, `onnxruntime-node`. In `package-lock.json`, exactly one `"hasInstallScript": true` entry has no `"dev": true` beside it, and it is `node_modules/onnxruntime-node`, read on 2026-09-20.
 
+## When that download fails or is left out
+
+`package.json` declares `onnxruntime-node` in `optionalDependencies`, at exactly 1.30.0. When the install script of an optional dependency fails, npm removes that one package and finishes the install. Through 0.33.2 the package was declared in `dependencies`, so a download from nuget.org that failed on Linux x64 failed the whole install of this tool, and under `npx` npm 10 printed no line naming the cause.
+
+What each case leaves on the machine:
+
+- **The download is skipped**, with `ONNXRUNTIME_NODE_INSTALL=skip`, the npm setting above or `--ignore-scripts`: `onnxruntime-node` is installed with the CPU runtime it ships, and local inference runs.
+- **The download fails**, or the install ran with `--omit=optional`: the install succeeds without `onnxruntime-node`. A scan from that install runs to its end and writes this line to stderr once, in every output mode:
+
+```text
+NanoMind: local model inference is off: the onnxruntime-node package is not installed. This scan runs without the neural classifier and its results can differ. To get it, install hackmyagent again with ONNXRUNTIME_NODE_INSTALL=skip set: https://github.com/opena2a-org/hackmyagent/blob/main/docs/install.md
+```
+
+When the package is on disk and its native library does not load, the same line reads `is installed but did not load`, followed by the error code Node gave.
+
+To get the runtime, install again with the variable set, so that the install makes no request to nuget.org:
+
+```bash
+ONNXRUNTIME_NODE_INSTALL=skip npm install -g hackmyagent    # a global install
+ONNXRUNTIME_NODE_INSTALL=skip npm install                   # a project that lists hackmyagent
+npm ls onnxruntime-node                                     # prints onnxruntime-node@1.30.0 when it is there
+```
+
+`npx` keeps the packages of an earlier run in the `_npx` folder of the npm cache (`npm config get cache` prints the cache folder) and can run them again as they are. After a run that printed the line above, remove that folder, then run `ONNXRUNTIME_NODE_INSTALL=skip npx hackmyagent secure`.
+
+To check on a Linux x64 machine that an install with the variable set runs local inference on the CPU runtime, from a clone of this repository:
+
+```bash
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
+ls node_modules/onnxruntime-node/bin/napi-v6/linux/x64    # libonnxruntime.so.1 and onnxruntime_binding.node, no providers library
+npm run build
+npx vitest run __tests__/nanomind-core/tme-classifier-verified-bytes.test.ts __tests__/nanomind-core/onnx-runtime-optional.test.ts
+```
+
+The first test file creates a session in the real runtime and runs a model through it. The second reads the package: the two CPU files are in it, the install script's list for Linux x64 names three provider libraries and neither of those files, and the script exits 0 and adds no file with the variable set. Read at `onnxruntime-node` 1.30.0 on 2026-12-27.
+
 ## Verifying what was installed
 
 Every release publishes via npm Trusted Publishing with SLSA v1 provenance. No long-lived `NPM_TOKEN`. GitHub Actions exchanges its OIDC token with npm at publish time.
