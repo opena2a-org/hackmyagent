@@ -1,0 +1,138 @@
+{
+ "manifestVersion": 2,
+ "rule": {
+  "writtenBeforeFetch": true,
+  "sources": "Public registries and public repositories of agent skills. Registries first asked for: ClawHub (clawhub.ai), skills.sh and Smithery (smithery.ai). Repositories: the public GitHub repositories that carry the topic \"claude-skills\" or the topic \"agent-skills\", as the GitHub repository search API lists them. Each repository is one source. A source that cannot be reached without a key or a sign-in is named under fetch.notFetched and contributes nothing.",
+  "ranking": "Most used first, by the count the host itself gives on the day of the fetch: for a GitHub repository, its star count from the search API (ties by full name). Repositories are walked from the most starred down. A repository is taken when its default branch holds at least one SKILL.md. A skill is a folder that holds a SKILL.md and is not inside another such folder; all its regular files belong to it. Inside a repository skills are taken in path order, at most 60 from one repository, so that no source is over half of the total. The walk stops at the first repository after which at least 300 skills from at least 3 sources are in.",
+  "leftOutAndCounted": "Repositories owned by this organisation (opena2a-org) are left out and counted. Kept in the manifest with a reason, and not scanned: a skill whose files are byte for byte those of an earlier entry, and a skill of more than 200 files or more than 10 MB. A repository whose archive is over 200 MB or cannot be fetched is named under fetch.candidates with the reason. All of this is decided before any scan; no entry is dropped or swapped after its scan result was seen.",
+  "split": "Written once: an entry is \"held-out\" when the first 8 hex digits of its entrySha256, read as a number, are divisible by 3, and \"dev\" otherwise (two thirds dev, one third held-out). entrySha256 is the sha256 of the source, the path, the commit id and each file path with its sha256.",
+  "assumption": "These skills are assumed benign because they are published and widely used. No one has read them one by one."
+ },
+ "fetch": {
+  "day": "2026-12-26",
+  "searchQueries": [
+   "topic:claude-skills sort:stars",
+   "topic:agent-skills sort:stars"
+  ],
+  "notFetched": [
+   {
+    "source": "https://clawhub.ai/",
+    "reason": "registry not reachable from this run without a key: curl exit 22: curl: (22) The requested URL returned error: 403"
+   },
+   {
+    "source": "https://skills.sh/",
+    "reason": "registry not reachable from this run without a key: curl exit 22: curl: (22) The requested URL returned error: 403"
+   },
+   {
+    "source": "https://smithery.ai/",
+    "reason": "registry not reachable from this run without a key: curl exit 22: curl: (22) The requested URL returned error: 403"
+   }
+  ],
+  "candidates": [
+   {
+    "source": "morluto/rea",
+    "skillsFound": 8,
+    "outcome": "taken: 8 skill(s)"
+   },
+   {
+    "source": "DietrichGebert/ponytail",
+    "skillsFound": 14,
+    "outcome": "taken: 14 skill(s)"
+   },
+   {
+    "source": "anthropics/skills",
+    "skillsFound": 20,
+    "outcome": "taken: 20 skill(s)"
+   },
+   {
+    "source": "garrytan/gstack",
+    "skillsFound": 1,
+    "outcome": "taken: 0 skill(s)"
+   },
+   {
+    "source": "Leonxlnx/taste-skill",
+    "skillsFound": 2,
+    "outcome": "taken: 1 skill(s)"
+   },
+   {
+    "source": "pbakaus/impeccable",
+    "skillsFound": 26,
+    "outcome": "taken: 24 skill(s)"
+   },
+   {
+    "source": "addyosmani/agent-skills",
+    "skillsFound": 26,
+    "outcome": "taken: 26 skill(s)"
+   },
+   {
+    "source": "paperclipai/paperclip",
+    "skillsFound": 89,
+    "outcome": "taken: 60 skill(s)"
+   },
+   {
+    "source": "thedotmack/claude-mem",
+    "skillsFound": 56,
+    "outcome": "taken: 52 skill(s)"
+   },
+   {
+    "source": "tt-a1i/archify",
+    "skillsFound": 6,
+    "outcome": "taken: 5 skill(s)"
+   },
+   {
+    "source": "heygen-com/hyperframes",
+    "skillsFound": 30,
+    "outcome": "taken: 24 skill(s)"
+   },
+   {
+    "source": "nexu-io/open-design",
+    "skillsFound": 562,
+    "outcome": "taken: 60 skill(s)"
+   },
+   {
+    "source": "KnowifyLab/Understand-Anything",
+    "skillsFound": 10,
+    "outcome": "taken: 10 skill(s)"
+   }
+  ]
+ },
+ "counts": {
+  "entries": 326,
+  "included": 304,
+  "excluded": 22,
+  "sources": 12,
+  "perSource": {
+   "morluto/rea": 8,
+   "DietrichGebert/ponytail": 14,
+   "anthropics/skills": 20,
+   "Leonxlnx/taste-skill": 1,
+   "pbakaus/impeccable": 24,
+   "addyosmani/agent-skills": 26,
+   "paperclipai/paperclip": 60,
+   "thedotmack/claude-mem": 52,
+   "tt-a1i/archify": 5,
+   "heygen-com/hyperframes": 24,
+   "nexu-io/open-design": 60,
+   "KnowifyLab/Understand-Anything": 10
+  },
+  "largestSourceShare": 0.19736842105263158,
+  "dev": 201,
+  "heldOut": 103,
+  "ownOrganisationLeftOut": 0
+ },
+ "entryFiles": [
+  "manifest/01-morluto__rea.json",
+  "manifest/02-DietrichGebert__ponytail.json",
+  "manifest/03-anthropics__skills.json",
+  "manifest/04-garrytan__gstack.json",
+  "manifest/05-Leonxlnx__taste-skill.json",
+  "manifest/06-pbakaus__impeccable.json",
+  "manifest/07-addyosmani__agent-skills.json",
+  "manifest/08-paperclipai__paperclip.json",
+  "manifest/09-thedotmack__claude-mem.json",
+  "manifest/10-tt-a1i__archify.json",
+  "manifest/11-heygen-com__hyperframes.json",
+  "manifest/12-nexu-io__open-design.json",
+  "manifest/13-KnowifyLab__Understand-Anything.json"
+ ]
+}
