@@ -2565,10 +2565,11 @@ export class SoulScanner {
       for (const def of failedControls) {
         options?.onProgress?.(analyzed, failedControls.length);
         analyzed++;
-        // With no usable provider nothing is asked: a chosen provider that
-        // cannot be used does not fall through to the default one.
+        // A chosen provider that cannot be used does not fall through to the
+        // default one: the control is asked about with nothing to send, which
+        // sends nothing and leaves it at its static verdict.
         const llmPassed = settled.has(def.id)
-          || (requests > 0 && await this.analyzeControlDeep(sendable, def, chosen));
+          || await this.analyzeControlDeep(choice.kind === 'unusable' ? null : sendable, def, chosen);
         deepAnalysisResults.push({
           controlId: def.id,
           llmPassed,
