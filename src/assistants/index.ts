@@ -71,6 +71,21 @@ export const ASSISTANTS: readonly Assistant[] = [
   AUGMENT_CODE,
 ];
 
+/**
+ * Every assistant, in the order `detect` probes a project's instruction and
+ * settings files in. The credential finding and the broad-permission finding
+ * cite the first file that carries one, so this order is part of what a run
+ * reports and is kept apart from the order of `ASSISTANTS`: Cursor's files
+ * come before Claude Code's, as in the list `detect` had before this table,
+ * and every other record follows in table order.
+ * Held by __tests__/scanner/detect-ai-config-probe-order.test.ts.
+ */
+export const ASSISTANTS_IN_CONFIG_PROBE_ORDER: readonly Assistant[] = [
+  CURSOR,
+  CLAUDE_CODE,
+  ...ASSISTANTS.filter((a) => a !== CURSOR && a !== CLAUDE_CODE),
+];
+
 /** The record with this id. Throws rather than returning one nobody named. */
 export function assistant(id: string): Assistant {
   const found = ASSISTANTS.find((a) => a.id === id);
