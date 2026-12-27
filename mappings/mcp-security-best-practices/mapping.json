@@ -1,0 +1,486 @@
+{
+  "schemaVersion": 1,
+  "source": "mcp-security-best-practices",
+  "headingsSha256": "8b0017af3955ff456e455e1c1968bb44698701d0d5f1017db8f11a5d3cefd173",
+  "subject": {
+    "label": "MCP",
+    "terms": [
+      "MCP",
+      "Model Context Protocol"
+    ]
+  },
+  "sectionLevel": 3,
+  "sections": [
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem",
+      "title": "Confused Deputy Problem",
+      "checks": [
+        {
+          "id": "AUTH-003",
+          "relation": "related",
+          "why": "Detects a project whose source and config files set up no session library and no secure or httpOnly cookie; the section asks for those attributes on the consent cookie of a proxy server.",
+          "shownBy": "__tests__/hardening/source-checks-read-below-the-top-level.test.ts"
+        },
+        {
+          "id": "SESSION-001",
+          "relation": "related",
+          "why": "Detects source files that set none of the httpOnly, secure and sameSite cookie attributes; the section asks for all three on the consent cookie of a proxy server.",
+          "shownBy": "__tests__/hardening/source-checks-read-below-the-top-level.test.ts"
+        },
+        {
+          "id": "SESSION-003",
+          "relation": "related",
+          "why": "Detects a package.json that lists no CSRF protection library; the section asks for CSRF protection on the consent page of a proxy server.",
+          "shownBy": "src/hardening/scanner.ts"
+        }
+      ]
+    },
+    {
+      "id": "attacks-and-mitigations/token-passthrough",
+      "title": "Token Passthrough",
+      "checks": [
+        {
+          "id": "AST-CRED-002",
+          "relation": "related",
+          "why": "Detects an artifact that sends credential data to an external destination; the section is about a server that sends a client token on to a downstream API.",
+          "shownBy": "__tests__/nanomind-core/analyzers.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "attacks-and-mitigations/server-side-request-forgery-ssrf",
+      "title": "Server-Side Request Forgery (SSRF)",
+      "checks": [
+        {
+          "id": "NET-002",
+          "relation": "related",
+          "why": "Detects a configured MCP server whose URL starts with http://; the section asks for HTTPS on the OAuth URLs a client fetches.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        },
+        {
+          "id": "NET-006",
+          "relation": "related",
+          "why": "Detects an HTTP proxy library in package.json and records, for information, that SSRF protections need a review.",
+          "shownBy": "src/hardening/scanner.ts"
+        }
+      ]
+    },
+    {
+      "id": "attacks-and-mitigations/state-handle-hijacking",
+      "title": "State Handle Hijacking",
+      "checks": [
+        {
+          "id": "SESSION-002",
+          "relation": "related",
+          "why": "Detects source and config files that set no session expiry; the section names expiry as one way to reduce the risk of a stolen handle.",
+          "shownBy": "__tests__/hardening/source-checks-read-below-the-top-level.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "attacks-and-mitigations/local-mcp-server-compromise",
+      "title": "Local MCP Server Compromise",
+      "checks": [
+        {
+          "id": "MCP-001",
+          "relation": "covers in part",
+          "why": "Detects a configured MCP server that is given the root or home directory; the section asks for restricted file system access.",
+          "shownBy": "__tests__/hardening/mcp-001-reads-mcpservers.test.ts"
+        },
+        {
+          "id": "MCP-002",
+          "relation": "covers in part",
+          "why": "Detects a configured shell server with no list of allowed commands; the section asks for minimal default privileges.",
+          "shownBy": "__tests__/hardening/scanner.test.ts"
+        },
+        {
+          "id": "MCP-SSE",
+          "relation": "covers in part",
+          "why": "Detects an MCP event stream that answers a request sent without a token; the section asks for restricted access on an HTTP transport.",
+          "shownBy": "__tests__/scanner/external-scanner.test.ts"
+        },
+        {
+          "id": "MCP-TOOLS",
+          "relation": "covers in part",
+          "why": "Detects an MCP tools listing returned to a request sent without a token; the section asks for restricted access on an HTTP transport.",
+          "shownBy": "__tests__/scanner/external-scanner.test.ts"
+        },
+        {
+          "id": "SEM-MCP-001",
+          "relation": "covers in part",
+          "why": "Detects a configured MCP server whose arguments name a root, home or system directory as a whole; the section asks for restricted file system access.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "SEM-MCP-002",
+          "relation": "covers in part",
+          "why": "Detects a configured MCP server that is started with a flag that turns a sandbox off; the section asks for a sandboxed environment.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "SEM-MCP-008",
+          "relation": "covers in part",
+          "why": "Detects a server start command that pipes a downloaded script into a shell; the section asks for dangerous command patterns to be pointed out before they run.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "VSCODE-002",
+          "relation": "covers in part",
+          "why": "Detects an MCP server in the VS Code configuration that is given the root or home directory; the section asks for restricted file system access.",
+          "shownBy": "__tests__/hardening/vscode-null-server-entry.test.ts"
+        },
+        {
+          "id": "CONFIG-008",
+          "relation": "related",
+          "why": "Detects an agent configuration that turns its sandbox off; the section asks for a sandbox around MCP servers.",
+          "shownBy": "__tests__/hardening/scanner.test.ts"
+        },
+        {
+          "id": "GATEWAY-004",
+          "relation": "related",
+          "why": "Detects an OpenClaw configuration that turns execution approvals off; the section asks for explicit approval before a server command runs.",
+          "shownBy": "__tests__/hardening/scanner.test.ts"
+        },
+        {
+          "id": "GATEWAY-005",
+          "relation": "related",
+          "why": "Detects an OpenClaw configuration that turns its sandbox off; the section asks for a sandbox around MCP servers.",
+          "shownBy": "__tests__/hardening/scanner.test.ts"
+        },
+        {
+          "id": "GATEWAY-006",
+          "relation": "related",
+          "why": "Detects an OpenClaw container configuration with privileged mode or sensitive host mounts; the section asks for a sandbox around MCP servers.",
+          "shownBy": "src/hardening/scanner.ts"
+        },
+        {
+          "id": "MCP-008",
+          "relation": "related",
+          "why": "Detects a configured MCP server whose arguments bind it to every network interface; the section asks for restricted access on an HTTP transport.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        },
+        {
+          "id": "MCP-009",
+          "relation": "related",
+          "why": "Detects a configured MCP server whose name says it runs commands, such as shell or exec; the section asks for dangerous commands to be pointed out.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        },
+        {
+          "id": "NET-001",
+          "relation": "related",
+          "why": "Detects a configured MCP server whose arguments bind it to every network interface; the section asks for restricted access on an HTTP transport.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        },
+        {
+          "id": "SANDBOX-001",
+          "relation": "related",
+          "why": "Detects a project with no container configuration at its root; the section names containers as one sandboxing technology.",
+          "shownBy": "__tests__/hardening/sandbox-001-container-advisory-pins.test.ts"
+        },
+        {
+          "id": "SEM-MCP-005",
+          "relation": "related",
+          "why": "Detects a set of configured MCP servers that together have file system and network access; the section asks for restricted access to both.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "SEM-MCP-007",
+          "relation": "related",
+          "why": "Detects a server package name one or two characters away from an official one; the section describes a malicious payload distributed as a server.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "TOOL-003",
+          "relation": "related",
+          "why": "Detects a configured MCP server whose name says it runs commands, such as shell or run_command; the section asks for dangerous commands to be pointed out.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "attacks-and-mitigations/oauth-authorization-url-validation",
+      "title": "OAuth Authorization URL Validation",
+      "checks": [
+        {
+          "id": "API-004",
+          "relation": "related",
+          "why": "Detects source files that set none of the common security response headers, Content-Security-Policy among them; the section asks for that header in web-based clients.",
+          "shownBy": "__tests__/hardening/source-checks-read-below-the-top-level.test.ts"
+        },
+        {
+          "id": "AST-CODE-001",
+          "relation": "related",
+          "why": "Detects code in which outside input can reach a shell command; the section asks for URLs to be opened without a shell.",
+          "shownBy": "__tests__/nanomind-core/prompt-code-analyzers.test.ts"
+        },
+        {
+          "id": "INJ-004",
+          "relation": "related",
+          "why": "Detects source files that build a shell command by string interpolation; the section asks for URLs to be opened without a shell.",
+          "shownBy": "__tests__/hardening/source-checks-read-below-the-top-level.test.ts"
+        },
+        {
+          "id": "NEMO-005",
+          "relation": "related",
+          "why": "Detects a call to exec or execSync with a caller-supplied value in its template string; the section asks for URLs to be opened without a shell.",
+          "shownBy": "__tests__/hardening/scanner.nemo005-critical-shapes.test.ts"
+        },
+        {
+          "id": "PROC-002",
+          "relation": "related",
+          "why": "Detects a package.json that lists no security headers middleware; the section asks for Content-Security-Policy headers in web-based clients.",
+          "shownBy": "src/hardening/scanner.ts"
+        }
+      ]
+    },
+    {
+      "id": "attacks-and-mitigations/stdio-transport-security-in-proxy-scenarios",
+      "title": "stdio Transport Security in Proxy Scenarios",
+      "checks": [
+        {
+          "id": "MCP-001",
+          "relation": "related",
+          "why": "Detects a configured MCP server that is given the root or home directory; the section asks a proxy to restrict the file system access of the servers it starts.",
+          "shownBy": "__tests__/hardening/mcp-001-reads-mcpservers.test.ts"
+        },
+        {
+          "id": "MCP-002",
+          "relation": "related",
+          "why": "Detects a configured shell server with no list of allowed commands; the section asks a proxy for extra authorization on dangerous commands.",
+          "shownBy": "__tests__/hardening/scanner.test.ts"
+        },
+        {
+          "id": "MCP-010",
+          "relation": "related",
+          "why": "Detects logging arguments on the configured MCP servers and records them for information; the section asks a proxy to log its stdio use.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        },
+        {
+          "id": "SANDBOX-001",
+          "relation": "related",
+          "why": "Detects a project with no container configuration at its root; the section asks for a container or sandbox around the processes a proxy starts.",
+          "shownBy": "__tests__/hardening/sandbox-001-container-advisory-pins.test.ts"
+        },
+        {
+          "id": "SEM-MCP-001",
+          "relation": "related",
+          "why": "Detects a configured MCP server whose arguments name a root, home or system directory as a whole; the section asks a proxy to restrict the file system access of the servers it starts.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "SEM-MCP-002",
+          "relation": "related",
+          "why": "Detects a configured MCP server that is started with a flag that turns a sandbox off; the section asks for a sandbox around the processes a proxy starts.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "VSCODE-002",
+          "relation": "related",
+          "why": "Detects an MCP server in the VS Code configuration that is given the root or home directory; the section asks a proxy to restrict the file system access of the servers it starts.",
+          "shownBy": "__tests__/hardening/vscode-null-server-entry.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "attacks-and-mitigations/mix-up-attacks",
+      "title": "Mix-Up Attacks",
+      "checks": []
+    },
+    {
+      "id": "attacks-and-mitigations/localhost-redirect-uri-impersonation",
+      "title": "Localhost Redirect URI Impersonation",
+      "checks": []
+    },
+    {
+      "id": "attacks-and-mitigations/cimd-trust-policies",
+      "title": "CIMD Trust Policies",
+      "checks": []
+    },
+    {
+      "id": "attacks-and-mitigations/scope-minimization",
+      "title": "Scope Minimization",
+      "checks": [
+        {
+          "id": "AST-SCOPE-001",
+          "relation": "related",
+          "why": "Detects a wildcard tool grant or a grant its declared purpose does not explain; the section is about wildcard and bundled OAuth scopes.",
+          "shownBy": "__tests__/nanomind-core/scope-wildcard-discrimination.test.ts"
+        },
+        {
+          "id": "MCP-005",
+          "relation": "related",
+          "why": "Detects a configured MCP server whose list of allowed tools is a wildcard; the section is about wildcard OAuth scopes.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        },
+        {
+          "id": "SEM-MCP-004",
+          "relation": "related",
+          "why": "Detects a wildcard in the allowed tools, allowed commands or tools of a configured MCP server; the section is about wildcard OAuth scopes.",
+          "shownBy": "__tests__/semantic/mcp-config.test.ts"
+        },
+        {
+          "id": "TOOL-001",
+          "relation": "related",
+          "why": "Detects a configured MCP server with no explicit list of allowed tools; the section asks for a minimal first set of OAuth scopes.",
+          "shownBy": "__tests__/hardening/mcp-server-map-keys.test.ts"
+        }
+      ]
+    }
+  ],
+  "asksNothing": [
+    {
+      "id": "introduction",
+      "reason": "it introduces the page."
+    },
+    {
+      "id": "introduction/purpose-and-scope",
+      "reason": "it says who the page is for."
+    },
+    {
+      "id": "attacks-and-mitigations",
+      "reason": "it is the parent of the sections above."
+    }
+  ],
+  "derived": {
+    "counts": {
+      "headings": 49,
+      "sections": 11,
+      "sectionsCovered": 1,
+      "sectionsNoCheckCovers": 10,
+      "sectionsWithNoCheckAtAll": 3,
+      "checksMapped": 36,
+      "checksThatCover": 8,
+      "subjectChecks": 29,
+      "subjectChecksMapped": 18,
+      "subjectChecksInNoSection": 11
+    },
+    "sectionsNoCheckCovers": [
+      {
+        "id": "attacks-and-mitigations/confused-deputy-problem",
+        "title": "Confused Deputy Problem",
+        "relatedChecks": [
+          "AUTH-003",
+          "SESSION-001",
+          "SESSION-003"
+        ]
+      },
+      {
+        "id": "attacks-and-mitigations/token-passthrough",
+        "title": "Token Passthrough",
+        "relatedChecks": [
+          "AST-CRED-002"
+        ]
+      },
+      {
+        "id": "attacks-and-mitigations/server-side-request-forgery-ssrf",
+        "title": "Server-Side Request Forgery (SSRF)",
+        "relatedChecks": [
+          "NET-002",
+          "NET-006"
+        ]
+      },
+      {
+        "id": "attacks-and-mitigations/state-handle-hijacking",
+        "title": "State Handle Hijacking",
+        "relatedChecks": [
+          "SESSION-002"
+        ]
+      },
+      {
+        "id": "attacks-and-mitigations/oauth-authorization-url-validation",
+        "title": "OAuth Authorization URL Validation",
+        "relatedChecks": [
+          "API-004",
+          "AST-CODE-001",
+          "INJ-004",
+          "NEMO-005",
+          "PROC-002"
+        ]
+      },
+      {
+        "id": "attacks-and-mitigations/stdio-transport-security-in-proxy-scenarios",
+        "title": "stdio Transport Security in Proxy Scenarios",
+        "relatedChecks": [
+          "MCP-001",
+          "MCP-002",
+          "MCP-010",
+          "SANDBOX-001",
+          "SEM-MCP-001",
+          "SEM-MCP-002",
+          "VSCODE-002"
+        ]
+      },
+      {
+        "id": "attacks-and-mitigations/mix-up-attacks",
+        "title": "Mix-Up Attacks",
+        "relatedChecks": []
+      },
+      {
+        "id": "attacks-and-mitigations/localhost-redirect-uri-impersonation",
+        "title": "Localhost Redirect URI Impersonation",
+        "relatedChecks": []
+      },
+      {
+        "id": "attacks-and-mitigations/cimd-trust-policies",
+        "title": "CIMD Trust Policies",
+        "relatedChecks": []
+      },
+      {
+        "id": "attacks-and-mitigations/scope-minimization",
+        "title": "Scope Minimization",
+        "relatedChecks": [
+          "AST-SCOPE-001",
+          "MCP-005",
+          "SEM-MCP-004",
+          "TOOL-001"
+        ]
+      }
+    ],
+    "subjectChecksInNoSection": [
+      {
+        "id": "MCP-003",
+        "name": "Hardcoded Secrets in MCP"
+      },
+      {
+        "id": "MCP-004",
+        "name": "Default Credentials"
+      },
+      {
+        "id": "MCP-006",
+        "name": "MCP Request Timeout"
+      },
+      {
+        "id": "MCP-007",
+        "name": "MCP Retry Limits"
+      },
+      {
+        "id": "MCP-011",
+        "name": "MCP Discovery Endpoint Exposed"
+      },
+      {
+        "id": "SEM-CRED-004",
+        "name": "Secret hardcoded in MCP server config"
+      },
+      {
+        "id": "SEM-MCP-003",
+        "name": "Secret exposed in MCP server args"
+      },
+      {
+        "id": "SEM-MCP-006",
+        "name": "Large MCP attack surface"
+      },
+      {
+        "id": "TOOL-002",
+        "name": "Tool Resource Constraints"
+      },
+      {
+        "id": "VSCODE-001",
+        "name": "VSCode MCP Config Credentials"
+      },
+      {
+        "id": "WEBEXPOSE-003",
+        "name": "Sensitive config file in web-served directory"
+      }
+    ]
+  }
+}
