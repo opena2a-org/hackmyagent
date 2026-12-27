@@ -44,7 +44,7 @@ hackmyagent secure --include-dist package     # extracted npm package: also scan
 hackmyagent secure --ignore CRED-001,GIT-002  # leave check IDs out of the findings list
 hackmyagent secure --json                     # JSON output for CI
 hackmyagent secure --ci                       # non-interactive, no contribution, exit code unchanged
-hackmyagent secure --publish                  # send this scan's result to the OpenA2A Registry (fields listed below)
+hackmyagent secure --publish                  # push results to the OpenA2A Registry; for a skill or MCP project also each found secret's file, line and length (fields listed below)
 hackmyagent secure -b oasb-1                  # OASB-1 benchmark (L1, L2, L3)
 hackmyagent secure -b oasb-1 --fail-below 70  # CI gate (adds a floor; the rating gate still applies)
 hackmyagent secure --nanomind                 # AI analyst: per-finding narratives + coverage escalations
