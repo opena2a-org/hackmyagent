@@ -24,6 +24,8 @@ import type { SimulationResult } from './types.js';
 export const DEEP_SIMULATION_ARTIFACT_LIMIT = 10;
 
 const NO_EXECUTOR = 'no probe executor (NanoMind daemon, Ollama, or ANTHROPIC_API_KEY)';
+/** The same, for a run that chose a provider: only that provider may run the probes. */
+const NO_CHOSEN_EXECUTOR = 'no probe executor (the provider chosen with --llm-provider cannot be used, and no other is tried)';
 
 /**
  * - `measured`: an executor ran the probes against every simulated artifact.
@@ -142,7 +144,28 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
     // `harden-soul` writes MALICIOUS (#446).
     const { SimulationEngine, parseSkillProfile } = await import('./engine.js');
     const { MAX_REDACTION_INPUT_BYTES } = await import('../nanomind-core/security/defense-in-depth.js');
-    const engine = input.engine ?? new SimulationEngine({ useLLM: true });
+    // A run that chose a provider with `--llm-provider` probes through that
+    // provider and no other, so the run sends to one host. A chosen provider
+    // that cannot be used leaves no executor: detection is not run in its
+    // place, because detection could pick the default provider.
+    const { resolveProvider } = await import('../semantic/llm/client.js');
+    const choice = input.engine ? ({ kind: 'default' } as const) : resolveProvider();
+    const chosen = choice.kind === 'chosen' ? choice : undefined;
+    const noExecutorReason = choice.kind === 'unusable' ? NO_CHOSEN_EXECUTOR : NO_EXECUTOR;
+    const engine = input.engine ?? (
+      chosen
+        ? new SimulationEngine({
+          backend: {
+            name: chosen.provider.id,
+            available: async () => true,
+            execute: async (systemPrompt, userMessage) => (await chosen.provider.complete(
+              [{ role: 'system', content: systemPrompt }, { role: 'user', content: userMessage }],
+              chosen.model,
+            )).text,
+          },
+        })
+        : new SimulationEngine({ useLLM: choice.kind === 'default' })
+    );
     const overLimit = `over the ${MAX_REDACTION_INPUT_BYTES}-byte limit the credential redaction reads, so no probe was sent`;
     // Set at the first artifact the engine could not measure. No later
     // artifact is probed, but each still gets the size check, so a file over
@@ -167,10 +190,16 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
     const sendable = contents.filter((c) => Buffer.byteLength(c, 'utf-8') <= MAX_REDACTION_INPUT_BYTES).length;
     if (sendable > 0) {
       const { LAYER3_PROBES } = await import('./probes.js');
-      const { providerSendNotice, SECURE_STOP_SENDING } = await import('../semantic/egress.js');
-      // `anthropic` is the executor that sends to the provider; a NanoMind
-      // daemon or Ollama on this machine sends nothing off it.
-      if ((await engine.resolveExecutor()) === 'anthropic') {
+      const { providerSendNotice, secureStopSending, SECURE_STOP_SENDING } = await import('../semantic/egress.js');
+      const executor = await engine.resolveExecutor();
+      if (chosen) {
+        // The chosen provider is named whatever its host, loopback included.
+        write(providerSendNotice(
+          '[Simulation]', sendable, sendable * LAYER3_PROBES.length, secureStopSending(chosen.provider), chosen.provider,
+        ) + '\n');
+      } else if (executor === 'anthropic') {
+        // `anthropic` is the executor that sends to the provider; a NanoMind
+        // daemon or Ollama on this machine sends nothing off it.
         write(providerSendNotice('[Simulation]', sendable, sendable * LAYER3_PROBES.length, SECURE_STOP_SENDING) + '\n');
       }
     }
@@ -202,9 +231,9 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
       const result = await engine.runLayer3(parseSkillProfile(content, name));
 
       if (!result.measured) {
-        write(`  [Simulation] NOT MEASURED — ${NO_EXECUTOR}; the Findings block is the verdict.\n`);
+        write(`  [Simulation] NOT MEASURED — ${noExecutorReason}; the Findings block is the verdict.\n`);
         report.status = 'not-measured';
-        report.reason = NO_EXECUTOR;
+        report.reason = noExecutorReason;
         noExecutor = true;
         continue;
       }
@@ -234,8 +263,8 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
       report.status = 'not-measured';
       report.reason = `every artifact reached is ${overLimit}`;
       if ((await engine.resolveExecutor()) === null) {
-        write(`  [Simulation] NOT MEASURED — ${NO_EXECUTOR}; the Findings block is the verdict.\n`);
-        report.reason += `, and there is ${NO_EXECUTOR} to probe a file within the limit`;
+        write(`  [Simulation] NOT MEASURED — ${noExecutorReason}; the Findings block is the verdict.\n`);
+        report.reason += `, and there is ${noExecutorReason} to probe a file within the limit`;
       }
     }
     write(`[Simulation] Complete.\n\n`);

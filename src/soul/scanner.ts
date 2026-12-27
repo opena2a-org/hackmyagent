@@ -12,8 +12,9 @@ import {
   redactForEgress,
   providerSendNotice,
   announceProviderSend,
-  SCAN_SOUL_STOP_SENDING,
+  scanSoulStopSending,
 } from '../semantic/egress';
+import { resolveProvider, type DeepProvider } from '../semantic/llm/client';
 
 /**
  * Whether the deep layer said the control IS addressed.
@@ -195,6 +196,11 @@ export interface SoulScanResult {
   deepHostedTierNotRun?: {
     reason: 'no-api-key' | 'over-size-limit';
     controls: number;
+    /**
+     * Present only when the run chose a provider with `--llm-provider` and it
+     * could not be used: why, in fixed words. `reason` is then `no-api-key`.
+     */
+    cause?: string;
   };
   /**
    * Set when an explicit `<!-- soul:profile=... -->` marker (or a CLI
@@ -1959,7 +1965,11 @@ export class SoulScanner {
    * redacts it once, before the first request is built, and passes null when
    * it is over the redaction's size limit, in which case nothing is sent.
    */
-  private async analyzeControlDeep(content: string | null, def: ControlDef): Promise<boolean> {
+  private async analyzeControlDeep(
+    content: string | null,
+    def: ControlDef,
+    chosen?: { provider: DeepProvider; model: string },
+  ): Promise<boolean> {
     if (content === null) return false;
 
     // Tier 2+3: LLM fallback for ambiguous cases.
@@ -1998,6 +2008,17 @@ export class SoulScanner {
     // deep tier no longer upgrades a control on a machine that has `claude`
     // installed. Tier 1 (NanoMind, local) is unaffected. The failure direction
     // is closed: no upgrade means a LOWER score, never a higher one.
+    // A run that chose a provider asks that one and no other. A failed call
+    // leaves the control at its static verdict, as it does below.
+    if (chosen) {
+      try {
+        const reply = await chosen.provider.complete([{ role: 'user', content: prompt }], chosen.model);
+        return isAffirmative(reply.text);
+      } catch {
+        return false;
+      }
+    }
+
     // Fallback: Anthropic API
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return false;
@@ -2515,7 +2536,13 @@ export class SoulScanner {
       const { text: redacted, overLimit } = redactForEgress(content);
       const sendable = overLimit ? null : redacted;
       const unsettled = failedControls.filter((def) => !settled.has(def.id)).length;
-      const requests = sendable !== null && process.env.ANTHROPIC_API_KEY
+      // One provider for the run: the one the person chose, or the default.
+      // A chosen provider that cannot be used is not replaced by the default.
+      const choice = resolveProvider();
+      const chosen = choice.kind === 'chosen' ? choice : undefined;
+      const hostedTierUsable = choice.kind === 'chosen'
+        || (choice.kind === 'default' && Boolean(process.env.ANTHROPIC_API_KEY));
+      const requests = sendable !== null && hostedTierUsable
         ? unsettled
         : 0;
       // The hosted tier is the only one that can still raise these controls;
@@ -2525,17 +2552,23 @@ export class SoulScanner {
         deepHostedTierNotRun = {
           reason: sendable === null ? 'over-size-limit' : 'no-api-key',
           controls: unsettled,
+          ...(sendable !== null && choice.kind === 'unusable' ? { cause: choice.cause } : {}),
         };
       }
       if (requests > 0) {
-        announceProviderSend(providerSendNotice('[Deep analysis]', 1, requests, SCAN_SOUL_STOP_SENDING));
+        announceProviderSend(providerSendNotice(
+          '[Deep analysis]', 1, requests, scanSoulStopSending(chosen?.provider), chosen?.provider,
+        ));
       }
 
       let analyzed = 0;
       for (const def of failedControls) {
         options?.onProgress?.(analyzed, failedControls.length);
         analyzed++;
-        const llmPassed = settled.has(def.id) || await this.analyzeControlDeep(sendable, def);
+        // With no usable provider nothing is asked: a chosen provider that
+        // cannot be used does not fall through to the default one.
+        const llmPassed = settled.has(def.id)
+          || (requests > 0 && await this.analyzeControlDeep(sendable, def, chosen));
         deepAnalysisResults.push({
           controlId: def.id,
           llmPassed,
