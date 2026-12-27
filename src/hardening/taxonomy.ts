@@ -1152,3 +1152,20 @@ export function enrichWithTaxonomy(findings: SecurityFindingDraft[]): void {
     finding.techniqueIds = getTechniqueIds(finding.checkId);
   }
 }
+
+/**
+ * Set `techniqueIds` on every finding of a list and touch no other field:
+ * the ids the vendored mapping gives the finding's check id, the primary id
+ * first, or an empty list.
+ *
+ * `enrichWithTaxonomy` runs in the middle of a scan, and the scan adds
+ * findings after it: the semantic pass, the git history pass, the inputs it
+ * could not read and the fixes that did not land. The scan calls this once
+ * its list is final, so those findings carry the key too. It sets no
+ * `attackClass`, so a finding added late keeps the class it was given.
+ */
+export function setTechniqueIds(findings: SecurityFindingDraft[]): void {
+  for (const finding of findings) {
+    finding.techniqueIds = getTechniqueIds(finding.checkId);
+  }
+}
