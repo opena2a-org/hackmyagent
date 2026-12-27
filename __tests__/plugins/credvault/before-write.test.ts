@@ -192,6 +192,67 @@ describe('Credential Protection and a config file reached through a link', () =>
   });
 });
 
+// Two listed names can be one file. Each write replaces one key of a kind, so
+// a file holding two is written under each name in turn, and a name is judged
+// on the file as the last write left it.
+describe('Credential Protection and one file under two listed names', () => {
+  function pair(realName: string, linkName: string, keys: string[]): { dir: string; real: string } {
+    const dir = tempDir('credvault-pair-');
+    const real = path.join(dir, realName);
+    const body: Record<string, string> = {};
+    keys.forEach((k, i) => { body[`KEY_${i}`] = k; });
+    fs.writeFileSync(real, JSON.stringify(body, null, 2) + '\n');
+    fs.symlinkSync(realName, path.join(dir, linkName));
+    return { dir, real };
+  }
+
+  it.each([
+    ['config.json a link to mcp.json', 'mcp.json', 'config.json'],
+    ['mcp.json a link to config.json', 'config.json', 'mcp.json'],
+  ])('%s, two keys of one kind: both names lose both findings, and two credentials are counted', async (_title, realName, linkName) => {
+    const { dir, real } = pair(realName, linkName, [KEY_A, KEY_B]);
+
+    const { remaining, remediations, failures } = await fix(dir, {});
+
+    // Precondition: the two writes removed both keys.
+    const text = fs.readFileSync(real, 'utf-8');
+    expect(text).not.toContain(KEY_A);
+    expect(text).not.toContain(KEY_B);
+    expect(failures).toEqual([]);
+    expect(remaining.filter((f) => f.id === 'CRED-001').map((f) => `${f.filePath}:${f.line}`)).toEqual([]);
+    const cred = remediations.filter((r) => r.findingId === 'CRED-001');
+    expect(cred).toHaveLength(1);
+    expect(cred[0].description).toBe('Replaced 2 hardcoded credential(s) with environment variable references');
+  });
+
+  it('three keys of one kind: the two writes remove two, and the third stays listed under both names', async () => {
+    const third = ['sk', '-ant-api03-', 'c'.repeat(30)].join('');
+    const { dir, real } = pair('mcp.json', 'config.json', [KEY_A, KEY_B, third]);
+
+    const { remaining, remediations } = await fix(dir, {});
+
+    // Precondition: the key no write reached is still in the file.
+    const text = fs.readFileSync(real, 'utf-8');
+    expect(text).not.toContain(KEY_A);
+    expect(text).not.toContain(KEY_B);
+    expect(text).toContain(third);
+    expect(remaining.filter((f) => f.id === 'CRED-001').map((f) => `${f.filePath}:${f.line}`).sort())
+      .toEqual(['config.json:4', 'mcp.json:4']);
+    expect(remediations.find((r) => r.findingId === 'CRED-001')?.description)
+      .toBe('Replaced 2 hardcoded credential(s) with environment variable references');
+  });
+
+  it('two names, one key: one credential is counted', async () => {
+    const { dir } = pair('mcp.json', 'config.json', [KEY_A]);
+
+    const { remaining, remediations } = await fix(dir, {});
+
+    expect(remaining.filter((f) => f.id === 'CRED-001')).toEqual([]);
+    expect(remediations.find((r) => r.findingId === 'CRED-001')?.description)
+      .toBe('Replaced 1 hardcoded credential(s) with environment variable references');
+  });
+});
+
 describe('a JWT secret finding is fixed only in the file that was written', () => {
   it('one file written in the JWT pass, another refused: the refused file keeps its CRED-004 finding', async () => {
     const dir = tempDir('credvault-jwt-');

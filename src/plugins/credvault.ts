@@ -411,7 +411,8 @@ async function writeDestination(filePath: string, agentDir: string, options?: Fi
 }
 
 /**
- * Replace every credential shape in `filePath` with a variable reference.
+ * Replace the first match of each credential shape in `filePath` with a
+ * variable reference: one key of a kind for each write.
  * Returns the relative path when the file was written. A write that fails, or
  * that `options.beforeWrite` refuses, is passed to `options.onWriteFailed`
  * with its reason, and the file is left as it was, so its findings stay
@@ -603,48 +604,49 @@ export class CredVaultPlugin implements OpenA2APlugin {
     if (credFindings.length > 0) {
       const allModified: string[] = [];
       const resolved: Finding[] = [];
-      // Where each write landed (a link resolved), and the names counted.
+      // Where each write landed (a link resolved), and the names written.
       const destinations = new Set<string>();
-      const accounted = new Set<string>();
-      // Findings fixed under a second name of a file already counted.
-      let sameFileAgain = 0;
+      const writtenNames = new Set<string>();
 
       for (const file of CONFIG_FILES) {
         const filePath = path.join(agentDir, file);
         if (fs.existsSync(filePath)) {
           const written = await fixCredentialsInFile(filePath, agentDir, options, destinations);
           allModified.push(...written);
-          // A finding is fixed only in a file this run wrote, and only where
-          // the written file no longer holds it. A file whose write failed, or
-          // a line the replacement does not reach (a `.env` value flagged by
-          // its key name), keeps its finding outstanding.
-          for (const rel of written) {
-            resolved.push(...resolvedInFile(agentDir, rel, credFindings));
-            accounted.add(rel);
-          }
+          for (const rel of written) writtenNames.add(rel);
         }
       }
 
+      // Judged once every write is made, on the files as the last write left
+      // them. A finding is fixed only in a file this run wrote, and only where
+      // the written file no longer holds it. A file whose write failed, or a
+      // line the replacement does not reach (a `.env` value flagged by its key
+      // name, a key of a kind each write to the file already used its one
+      // replacement on), keeps its finding outstanding.
+      //
       // Two listed names can be one file: `config.json` a link to `mcp.json`
-      // in the same directory. The file is written once, under whichever name
-      // comes first, and the other name then reads clean and is not written
-      // again. Its findings are fixed by that one write: counted here for a
-      // name that resolves to a file this run wrote, and only on the lines a
-      // rescan under that name no longer reports.
-      if (destinations.size > 0) {
-        const writtenReal = new Set<string>();
-        for (const d of destinations) {
-          try { writtenReal.add(fs.realpathSync(d)); } catch { /* gone since the write: proves nothing */ }
-        }
-        for (const file of CONFIG_FILES) {
-          if (accounted.has(file)) continue;
-          let real: string;
-          try { real = fs.realpathSync(path.join(agentDir, file)); } catch { continue; }
-          if (writtenReal.has(real)) {
-            const again = resolvedInFile(agentDir, file, credFindings);
-            resolved.push(...again);
-            sameFileAgain += again.length;
-          }
+      // in the same directory. Each write replaces one key of a kind, so the
+      // file is written under the first name, and again under the second only
+      // when it still holds a key. Either way every name that resolves to a
+      // file this run wrote is judged here, written under that name or not,
+      // and after the last write: a key removed under the second name is gone
+      // from the first name too.
+      const writtenReal = new Set<string>();
+      for (const d of destinations) {
+        try { writtenReal.add(fs.realpathSync(d)); } catch { /* gone since the write: proves nothing */ }
+      }
+      // One entry for each line of each file that lost its finding, whatever
+      // number of names reach the file: the credentials replaced.
+      const replacedLines = new Set<string>();
+      for (const file of CONFIG_FILES) {
+        // The name as the findings and the writes spell it.
+        const rel = path.relative(agentDir, path.join(agentDir, file));
+        let real: string | null = null;
+        try { real = fs.realpathSync(path.join(agentDir, file)); } catch { /* not there */ }
+        if (!writtenNames.has(rel) && !(real !== null && writtenReal.has(real))) continue;
+        for (const f of resolvedInFile(agentDir, rel, credFindings)) {
+          resolved.push(f);
+          replacedLines.add(`${real ?? rel}\0${f.line}`);
         }
       }
 
@@ -655,7 +657,7 @@ export class CredVaultPlugin implements OpenA2APlugin {
 
         remediations.push({
           findingId: 'CRED-001',
-          description: `Replaced ${resolved.length - sameFileAgain} hardcoded credential(s) with environment variable references`,
+          description: `Replaced ${replacedLines.size} hardcoded credential(s) with environment variable references`,
           filesModified: allModified,
           rollbackAvailable: false,
           resolved: resolved.map((f) => ({ filePath: f.filePath!, line: f.line })),

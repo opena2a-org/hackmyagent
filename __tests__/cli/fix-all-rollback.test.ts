@@ -347,6 +347,88 @@ describe('fix-all and a config file reached through a symbolic link', { timeout:
     expect(rolled.status).toBe(0);
   });
 
+  // One file under two listed names, holding two keys of one kind on separate
+  // lines. Each write replaces one key of a kind, so the write under the first
+  // name removes one and the write under the second name removes the other.
+  function linkedPairTwoKeys(realName: string, linkName: string): { dir: string; home: string; real: string; link: string; original: string } {
+    const dir = tempDir('hma-fixall-rollback-');
+    const home = tempDir('hma-fixall-rollback-home-');
+    const real = join(dir, realName);
+    const original = JSON.stringify({ env: { FIRST: KEY_A, SECOND: KEY_B } }, null, 2) + '\n';
+    writeFileSync(real, original);
+    const link = join(dir, linkName);
+    symlinkSync(realName, link);
+    return { dir, home, real, link, original };
+  }
+
+  it.each([
+    ['config.json a link to mcp.json', 'mcp.json', 'config.json'],
+    ['mcp.json a link to config.json', 'config.json', 'mcp.json'],
+  ])('%s, two keys of one kind on separate lines: both are removed and neither name keeps a CRED-001 in Remaining Issues', (_title, realName, linkName) => {
+    const { dir, home, real, link } = linkedPairTwoKeys(realName, linkName);
+
+    // Precondition: the scan reports each key under both names.
+    const scanned = JSON.parse(cli(home, ['fix-all', dir, '--scan-only', '--json']).stdout);
+    const before = scanned.remainingFindings
+      .filter((f: { id: string }) => f.id === 'CRED-001')
+      .map((f: { filePath?: string; line?: number }) => `${f.filePath}:${f.line}`)
+      .sort();
+    expect(before).toEqual(['config.json:3', 'config.json:4', 'mcp.json:3', 'mcp.json:4']);
+
+    const r = cli(home, ['fix-all', dir, '--json']);
+    const payload = JSON.parse(r.stdout);
+
+    // Precondition: both keys are gone from the one file, and the link is a link.
+    const text = readFileSync(real, 'utf8');
+    expect(text).not.toContain(KEY_A);
+    expect(text).not.toContain(KEY_B);
+    expect(text.match(/\$\{[A-Z0-9_]+\}/g)).toHaveLength(2);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(payload.writeFailures ?? []).toEqual([]);
+
+    const remaining = payload.remainingFindings
+      .filter((f: { id: string }) => f.id === 'CRED-001')
+      .map((f: { filePath?: string; line?: number }) => `${f.filePath}:${f.line}`);
+    expect(remaining).toEqual([]);
+    // No critical or high finding is left in this tree, so nothing holds the exit code up.
+    expect(payload.remainingFindings.filter((f: { severity: string }) => f.severity === 'critical' || f.severity === 'high')).toEqual([]);
+    expect(r.status).toBe(0);
+  });
+
+  it('config.json a link to mcp.json, two keys of one kind: the text summary counts two credentials and lists no CRED-001 as remaining', () => {
+    const { dir, home, real } = linkedPairTwoKeys('mcp.json', 'config.json');
+
+    const r = cli(home, ['fix-all', dir]);
+
+    // Precondition: both keys are gone.
+    const text = readFileSync(real, 'utf8');
+    expect(text).not.toContain(KEY_A);
+    expect(text).not.toContain(KEY_B);
+    const remaining = (r.stdout.split('Remaining Issues')[1] ?? '').split('Fixes Applied')[0];
+    expect(remaining).not.toContain('CRED-001');
+    // Two keys in one file, whatever number of names reach it.
+    expect(r.stdout).toContain('Replaced 2 hardcoded credential(s)');
+  });
+
+  it('rollback after a linked pair was written under both names restores the file as it was before the first write', () => {
+    const { dir, home, real, link, original } = linkedPairTwoKeys('mcp.json', 'config.json');
+
+    cli(home, ['fix-all', dir]);
+    // Precondition: both writes landed, and the backup holds one copy of the one file.
+    expect(readFileSync(real, 'utf8')).not.toContain(KEY_A);
+    expect(readFileSync(real, 'utf8')).not.toContain(KEY_B);
+    const runs = backupRuns(home);
+    expect(runs).toHaveLength(1);
+    expect(readdirSync(runs[0]).filter((n) => n !== '.manifest.json')).toEqual(['mcp.json']);
+
+    const rolled = cli(home, ['rollback', dir]);
+
+    expect(readFileSync(real, 'utf8')).toBe(original);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(link)).toBe('mcp.json');
+    expect(rolled.status).toBe(0);
+  });
+
   it('a later-listed name linked to an earlier one: .mcp.json a link to config.json is cleaned by the one write', () => {
     const dir = tempDir('hma-fixall-rollback-');
     const home = tempDir('hma-fixall-rollback-home-');

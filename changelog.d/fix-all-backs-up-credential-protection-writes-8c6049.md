@@ -32,11 +32,17 @@ breaking: true
   `--json` the new `backup` field holds the directory as `path`, and is
   `null` when the run kept no backup.
 - Two listed config names that are one file, such as `config.json` a link to
-  `mcp.json` in the same directory: the file is rewritten once, the backup
-  holds one copy, and the `CRED-001` findings under both names leave
-  Remaining Issues. The finding under the second name stayed listed before,
-  for a file that no longer held the key. `rollback` restores the file and
-  the link stays a link to it.
+  `mcp.json` in the same directory: the link stays a link, the backup holds
+  one copy of the file, and `rollback` restores the file as it was before the
+  first write. Before, the link was replaced by a regular file and each name
+  was rewritten on its own. Each write replaces one key of a kind. A file
+  holding one key is rewritten once, and the `CRED-001` findings under both
+  names leave Remaining Issues, as they did before. A file holding two keys of
+  one kind is rewritten under each name in turn, one key for each write: both
+  keys are removed, the findings for both leave Remaining Issues under both
+  names, and the fix line counts each key once (`Replaced 2 hardcoded
+  credential(s)`). A third key of that kind stays in the file and stays in
+  Remaining Issues under both names.
 - A `CRED-004` finding stays in Remaining Issues for a file that was not
   written, when another file with the same finding was.
 - `--dry-run`, `--scan-only` and a run that rewrites nothing take no backup.
