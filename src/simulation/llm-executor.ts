@@ -125,12 +125,34 @@ export class AnthropicBackend implements LLMBackend {
 // Ollama Backend (local, free)
 // ============================================================================
 
+/** The model the Ollama backend asks for when none is named. */
+export const OLLAMA_DEFAULT_MODEL = 'llama3.2';
+
+/** Where the Ollama backend looks when no address is named. */
+export const OLLAMA_DEFAULT_URL = 'http://127.0.0.1:11434';
+
+export interface OllamaChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** Ollama answered with an error status. `status` is the only fact carried. */
+export class OllamaStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Ollama returned ${status}`);
+    this.name = 'OllamaStatusError';
+    this.status = status;
+  }
+}
+
 export class OllamaBackend implements LLMBackend {
   name = 'ollama';
   private url: string;
   private model: string;
 
-  constructor(url = 'http://127.0.0.1:11434', model = 'llama3.2') {
+  constructor(url = OLLAMA_DEFAULT_URL, model = OLLAMA_DEFAULT_MODEL) {
     this.url = url;
     this.model = model;
   }
@@ -143,22 +165,48 @@ export class OllamaBackend implements LLMBackend {
   }
 
   async execute(systemPrompt: string, userMessage: string): Promise<string> {
+    const reply = await this.chat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userMessage },
+    ]);
+    return reply.content;
+  }
+
+  /**
+   * One chat request, answered whole.
+   *
+   * `POST /api/chat` with `model`, `messages` and `"stream": false`; the answer
+   * is `message.content`, and `prompt_eval_count` and `eval_count` are the
+   * token counts. `format: "json"` asks for a JSON answer. Confirmed from
+   * Ollama's API document, "Generate a chat completion",
+   * https://github.com/ollama/ollama/blob/main/docs/api.md, read 2026-12-27.
+   */
+  async chat(
+    messages: OllamaChatMessage[],
+    options: { model?: string; json?: boolean; timeoutMs?: number } = {},
+  ): Promise<{ content: string; inputTokens: number; outputTokens: number }> {
     const resp = await fetch(`${this.url}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: this.model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage },
-        ],
+        model: options.model ?? this.model,
+        messages,
         stream: false,
+        ...(options.json ? { format: 'json' } : {}),
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
     });
-    if (!resp.ok) throw new Error(`Ollama returned ${resp.status}`);
-    const result = await resp.json() as { message: { content: string } };
-    return result.message.content;
+    if (!resp.ok) throw new OllamaStatusError(resp.status);
+    const result = await resp.json() as {
+      message: { content: string };
+      prompt_eval_count?: unknown;
+      eval_count?: unknown;
+    };
+    return {
+      content: result.message.content,
+      inputTokens: typeof result.prompt_eval_count === 'number' ? result.prompt_eval_count : 0,
+      outputTokens: typeof result.eval_count === 'number' ? result.eval_count : 0,
+    };
   }
 }
 

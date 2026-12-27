@@ -11,13 +11,18 @@
 //   patch still cannot leave the machine; it fails as a refused connection.
 // - `globalThis.fetch` is replaced. A request to `*.anthropic.com` is answered
 //   here: a `report_findings` call with no findings when the request offers
-//   that tool, the text `NO` otherwise. Every other fetch, loopback included,
-//   fails as a refused connection does, so a NanoMind daemon or Ollama running
-//   on the machine that runs the suite cannot take the requests instead and
-//   change what is counted.
+//   that tool, the text `NO` otherwise. With $HMA_TEST_CAPTURE_HOST set to a
+//   `host` or `host:port`, a request to exactly that authority is answered here
+//   too, by its path: one ending in `/chat/completions` in the chat-completions
+//   shape, `/api/chat` in the Ollama shape. A request that asked for a JSON
+//   answer gets an empty findings report, any other the text `NO`. Every other
+//   fetch, loopback included, fails as a refused connection does, so a NanoMind
+//   daemon or Ollama running on the machine that runs the suite cannot take the
+//   requests instead and change what is counted.
 //
 // Each provider request is appended to $HMA_TEST_PROVIDER_LOG as one JSON line
-// holding the request body. The API key header is never recorded, only whether
+// holding the request body, the host, the authority (host and port), the path
+// and the shape answered. The API key header is never recorded, only whether
 // one was sent. The preload refuses to load without a log path, because a
 // capture nobody can read proves nothing.
 //
@@ -35,7 +40,8 @@ if (!LOG) {
 }
 
 const PROVIDER = /(^|\.)anthropic\.com$/i;
-const NOTICE = /^(\[[^\]]+\]) Sending \d+ files? to \S+ in \d+ requests?, because ANTHROPIC_API_KEY is set\./gm;
+const CAPTURE_HOST = (process.env.HMA_TEST_CAPTURE_HOST || '').toLowerCase();
+const NOTICE = /^(\[[^\]]+\]) Sending \d+ files? to \S+ in \d+ requests?, because (?:\S+ is set|--llm-provider \S+ is chosen)\./gm;
 
 const noticesSeen = [];
 const stderrWrite = process.stderr.write;
@@ -57,7 +63,14 @@ async function bodyText(body) {
 globalThis.fetch = async function capturedFetch(input, init = {}) {
   const href = typeof input === 'string' ? input : (input && input.url) || String(input);
   const url = new URL(href);
-  if (!PROVIDER.test(url.hostname)) {
+  // Which answer the request gets, or none.
+  let shape = null;
+  if (PROVIDER.test(url.hostname)) shape = 'messages';
+  else if (CAPTURE_HOST !== '' && url.host.toLowerCase() === CAPTURE_HOST) {
+    if (url.pathname.endsWith('/chat/completions')) shape = 'chat-completions';
+    else if (url.pathname === '/api/chat') shape = 'ollama-chat';
+  }
+  if (shape === null) {
     throw new TypeError('fetch failed', {
       cause: Object.assign(new Error(`connect ECONNREFUSED ${url.host} (only the provider is answered under this preload)`), {
         code: 'ECONNREFUSED',
@@ -70,14 +83,38 @@ globalThis.fetch = async function capturedFetch(input, init = {}) {
   try { parsed = JSON.parse(body); } catch { /* recorded as text */ }
   const headers = new Headers(init.headers || {});
   const tools = parsed && Array.isArray(parsed.tools) ? parsed.tools : [];
+  const jsonAsked = Boolean(parsed && (parsed.response_format || parsed.format));
   record({
     host: url.hostname,
+    authority: url.host,
     path: url.pathname,
-    keySent: Boolean(headers.get('x-api-key')),
+    shape,
+    keySent: Boolean(headers.get('x-api-key') || headers.get('authorization')),
     tool: tools.length > 0 ? String(tools[0].name) : null,
+    jsonAsked,
     body,
     noticesBefore: [...noticesSeen],
   });
+
+  if (shape !== 'messages') {
+    const text = jsonAsked ? JSON.stringify({ findings: [] }) : 'NO';
+    const answer = shape === 'chat-completions'
+      ? {
+        id: 'chatcmpl-capture',
+        object: 'chat.completion',
+        model: (parsed && parsed.model) || 'capture',
+        choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }
+      : {
+        model: (parsed && parsed.model) || 'capture',
+        message: { role: 'assistant', content: text },
+        done: true,
+        prompt_eval_count: 1,
+        eval_count: 1,
+      };
+    return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
 
   const content = tools.length > 0
     ? [{ type: 'tool_use', id: 'toolu_capture', name: tools[0].name, input: { findings: [] } }]
