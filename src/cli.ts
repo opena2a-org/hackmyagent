@@ -5693,7 +5693,7 @@ Backups (--fix):
   .option('--version-id <id>', 'Registry version ID to report against (not with -b)')
   .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
-  .option('--contribute', 'Share the counts, score and verdict of this scan with OpenA2A Registry, without the folder or project name (overrides config; not with -b)')
+  .option('--contribute', "Share this scan's summary with the OpenA2A Registry: tool version, scan time, check and severity counts, score, score before clamping, verdict, duration, exit code, and for each suppressed or out-of-scope check its id, name, category, severity, count and the kind of flag or ignore entry that set it aside. No folder or project name is sent. A contributor token made on this machine is sent when the contribution setting is on, a fixed word in its place when it is off (overrides config; not with -b)")
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Does not change the exit code')
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
@@ -11554,7 +11554,7 @@ Examples:
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
   .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
-  .option('--contribute', 'Share the counts, score and verdict of this scan with OpenA2A Registry, without the folder or project name (overrides config)')
+  .option('--contribute', "Share this scan's summary with the OpenA2A Registry: tool version, scan time, check and severity counts, score, verdict and duration. No folder or project name is sent. A contributor token made on this machine is sent when the contribution setting is on, a fixed word in its place when it is off (overrides config)")
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
   .option('--explain', 'Print the 9-domain governance model and exit (no scan)')
@@ -14012,7 +14012,7 @@ Examples:
   .option('--export-csv <file>', 'Export asset inventory as CSV (for ServiceNow, CMDB, etc.)')
   .option('--depth <levels>', 'Directory levels below the target to search for agent projects (0 scans the target only)', '4')
   .option('--workspace', 'List every agent project under the target, including the target itself when it is one')
-  .option('--contribute', 'Share the counts, score and verdict of this scan with OpenA2A Registry, without the folder or project name (overrides config)')
+  .option('--contribute', "Share this scan's summary with the OpenA2A Registry: tool version, scan time, severity counts, score, verdict and duration. No folder or project name is sent. A contributor token made on this machine is sent when the contribution setting is on, a fixed word in its place when it is off (overrides config)")
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .action(async (directory: string | undefined, options: {
     json?: boolean;
