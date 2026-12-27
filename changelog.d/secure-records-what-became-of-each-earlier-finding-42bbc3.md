@@ -30,8 +30,10 @@ type: added
   nowhere, or a pipe, socket or device, is counted as `file_gone`, not
   `gone`.
 - A finding that `--fix` fixed is recorded as `fixed_by_tool` once and is
-  not counted as `gone` by a later scan. A scan of a single file, with
-  `-b`, `--range` or `--staged` writes neither file.
+  not counted as `gone` by a later scan. This holds too when the same run
+  sets its check id aside with `--ignore` or a check id rule of the ignore
+  file: the line says `fixed_by_tool`, with no channel. A scan of a single
+  file, with `-b`, `--range` or `--staged` writes neither file.
 - Neither file is sent anywhere or read by any code that sends. No finding,
   score or exit code changes. `--no-outcomes` or `HMA_OUTCOMES=off` writes
   and reads neither file; `secure --help` says where they are.

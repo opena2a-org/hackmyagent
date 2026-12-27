@@ -6268,7 +6268,7 @@ Backups (--fix):
       let suppressedLocations: SuppressedLocation[] = [];
       // The findings `--ignore` set aside in the block below, by identity, for
       // the local outcomes record only.
-      let ignoredByFlag: Array<{ checkId: string; file: string; line?: number; suppressedBy: string }> = [];
+      let ignoredByFlag: Array<{ checkId: string; file: string; line?: number; suppressedBy: string; fixedByTool?: true }> = [];
       {
         // Re-apply all filters after NanoMind merge. Shared with `check`'s
         // local-directory arm (#740), which runs this same scan.
@@ -6299,13 +6299,16 @@ Backups (--fix):
             ]);
             // #1000 — the same findings the rows above count, with their paths.
             suppressedLocations = [...suppressedLocations, ...locateSuppressed(firstSeen)];
+            // A finding this run's `--fix` fixed is kept here, marked, so the
+            // record says the tool fixed it though its check is set aside.
             ignoredByFlag = firstSeen
-              .filter((f: any) => countsAgainstScore(f) && typeof f.file === 'string' && f.file.length > 0 && !f.commit)
+              .filter((f: any) => (countsAgainstScore(f) || confirmedFix(f)) && typeof f.file === 'string' && f.file.length > 0 && !f.commit)
               .map((f: any) => ({
                 checkId: f.checkId,
                 file: f.file,
                 ...(typeof f.line === 'number' ? { line: f.line } : {}),
                 suppressedBy: 'ignore-flag',
+                ...(confirmedFix(f) ? { fixedByTool: true as const } : {}),
               }));
           }
           result.findings = (result.findings || []).filter((f: any) => !hit(f));

@@ -14,7 +14,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import {
-  existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 import {
@@ -284,6 +284,72 @@ describe('when nothing is written', { timeout: 600_000 }, () => {
     const all = readLines(store.outcomesPath);
     expect(all.filter((l) => l.checkId === 'PERM-001').map((l) => l.outcome)).toEqual(['fixed_by_tool']);
   });
+
+  // The check id of the finding is set aside in the run that fixes it. The
+  // fix is still the tool's, so the line says so.
+  describe.each([
+    {
+      channel: '--ignore on the command line',
+      setAside: (_dir: string): string[] => ['--ignore', 'PERM-001'],
+    },
+    {
+      channel: 'a check id rule in the ignore file',
+      setAside: (dir: string): string[] => { writeFileSync(path.join(dir, '.hmaignore'), '!PERM-001\n'); return []; },
+    },
+  ])('a fix the tool made on a check set aside by $channel', ({ setAside }) => {
+    const modeOf = (file: string): number => statSync(file).mode & 0o777;
+
+    it('is recorded as fixed_by_tool, not as gone, when the earlier scan listed the finding', () => {
+      const dir = fixture();
+      const env = path.join(dir, '.env');
+      writeFileSync(env, `API_TOKEN=${token('E')}\n`, { mode: 0o644 });
+      chmodSync(env, 0o644);
+      const home = tempDir('hma-outcomes-home-');
+      const store = storeOf(dir, home);
+      secure(dir, home, ['--json']);
+      const before: FindingsSnapshot = JSON.parse(readFileSync(store.findingsSnapshotPath, 'utf8'));
+      expect(before.findings.filter((e) => e.checkId === 'PERM-001' && e.file === '.env').map((e) => e.suppressed)).toEqual([false]);
+
+      const fixRun = secure(dir, home, ['--json', '--fix', ...setAside(dir)]);
+      const fixDoc = parse(fixRun.stdout);
+      // The run did fix the file, and did not list the finding.
+      expect(modeOf(env)).toBe(0o600);
+      expect(fixDoc.findings.some((f: any) => f.checkId === 'PERM-001')).toBe(false);
+      const ofPerm = () => readLines(store.outcomesPath).filter((l) => l.checkId === 'PERM-001' && l.file === '.env').map((l) => l.outcome);
+      expect(ofPerm()).toEqual(['fixed_by_tool']);
+      // The count of the report is the count of the lines, this one among them.
+      const fixedLines = readLines(store.outcomesPath).filter((l) => l.outcome === 'fixed_by_tool');
+      expect(fixedLines.some((l) => l.checkId === 'PERM-001')).toBe(true);
+      expect(fixDoc.outcomes.fixed_by_tool).toBe(fixedLines.length);
+      // The fixed finding leaves the snapshot, so the next scan writes no second line for it.
+      const after: FindingsSnapshot = JSON.parse(readFileSync(store.findingsSnapshotPath, 'utf8'));
+      expect(after.findings.some((e) => e.checkId === 'PERM-001' && e.file === '.env')).toBe(false);
+      secure(dir, home, ['--json']);
+      expect(ofPerm()).toEqual(['fixed_by_tool']);
+    });
+
+    it('is recorded as fixed_by_tool when the earlier scan had it set aside too', () => {
+      const dir = fixture();
+      const env = path.join(dir, '.env');
+      writeFileSync(env, `API_TOKEN=${token('E')}\n`, { mode: 0o644 });
+      chmodSync(env, 0o644);
+      const home = tempDir('hma-outcomes-home-');
+      const store = storeOf(dir, home);
+      const flags = setAside(dir);
+      secure(dir, home, ['--json', ...flags]);
+      const before: FindingsSnapshot = JSON.parse(readFileSync(store.findingsSnapshotPath, 'utf8'));
+      expect(before.findings.filter((e) => e.checkId === 'PERM-001' && e.file === '.env').map((e) => e.suppressed)).toEqual([true]);
+
+      const fixDoc = parse(secure(dir, home, ['--json', '--fix', ...flags]).stdout);
+      expect(modeOf(env)).toBe(0o600);
+      const ofPerm = readLines(store.outcomesPath).filter((l) => l.checkId === 'PERM-001' && l.file === '.env');
+      expect(ofPerm.map((l) => l.outcome)).toEqual(['fixed_by_tool']);
+      // A fix is not a suppression: the line carries no channel.
+      expect(ofPerm[0]).not.toHaveProperty('suppressedBy');
+      expect(fixDoc.outcomes.suppressed).toBe(0);
+      expect(fixDoc.outcomes.fixed_by_tool).toBe(readLines(store.outcomesPath).filter((l) => l.outcome === 'fixed_by_tool').length);
+    });
+  });
 });
 
 describe('the comparison rules', () => {
@@ -325,6 +391,18 @@ describe('the comparison rules', () => {
     const { lines } = compareWithEarlier(earlier, current, { ...meta, fileExists: () => true });
     expect(lines.map((l) => [l.checkId, l.outcome])).toEqual([['A-1', 'fixed_by_tool'], ['B-1', 'still_there']]);
     expect(buildSnapshot(current, meta).findings.map((e) => e.checkId)).toEqual(['B-1']);
+  });
+
+  it('a finding fixed by the tool in this run while its check is set aside is fixed_by_tool, with no channel, and leaves the snapshot', () => {
+    const earlier = buildSnapshot([{ checkId: 'A-1', file: 'x' }, { checkId: 'A-1', file: 'y', suppressedBy: 'ignore-flag' }], earlierMeta);
+    const current = [
+      { checkId: 'A-1', file: 'x', suppressedBy: 'ignore-flag', fixedByTool: true },
+      { checkId: 'A-1', file: 'y', suppressedBy: 'ignore-flag' },
+    ];
+    const { lines, summary } = compareWithEarlier(earlier, current, { ...meta, fileExists: () => true });
+    expect(lines.map((l) => [l.file, l.outcome, l.suppressedBy])).toEqual([['x', 'fixed_by_tool', undefined], ['y', 'suppressed', 'ignore-flag']]);
+    expect(summary).toMatchObject({ fixed_by_tool: 1, suppressed: 1, gone: 0, still_there: 0, new: 0 });
+    expect(buildSnapshot(current, meta).findings.map((e) => e.file)).toEqual(['y']);
   });
 
   it('a verdict the caller holds for the same identity is copied into the line, and no other line gets one', () => {

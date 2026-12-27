@@ -6031,15 +6031,21 @@ export class HardeningScanner {
     // artifact a suppressed finding sits on. Never written to the result.
     this.lastSuppressedLocations = locateSuppressed(checkSuppressed.filter(reportable));
     // Both halves with the channel that set each aside, for the local record
-    // of what became of a finding (`src/store/outcomes.ts`). Same arrays, same
-    // gates as the rows above; a record only, nothing is filtered by it.
+    // of what became of a finding (`src/store/outcomes.ts`). Same arrays as
+    // the rows above, and the same gates but one: a finding this run's
+    // `--fix` fixed is kept, marked, though the rows do not count it. It is
+    // the tool's own fix whether or not its check is set aside, and without
+    // it here the record would read the fix as something the person did. A
+    // record only, nothing is filtered by it.
     this.lastSetAsideLocations = [...checkSuppressed, ...pathExcluded]
-      .filter((f) => reportable(f) && countsAgainstScore(f) && typeof f.file === 'string' && f.file.length > 0 && !f.commit)
+      .filter((f) => reportable(f) && (countsAgainstScore(f) || confirmedFix(f))
+        && typeof f.file === 'string' && f.file.length > 0 && !f.commit)
       .map((f) => ({
         checkId: f.checkId,
         file: f.file as string,
         ...(typeof f.line === 'number' ? { line: f.line } : {}),
         suppressedBy: f.suppressedBy || 'ignore-flag',
+        ...(confirmedFix(f) ? { fixedByTool: true as const } : {}),
       }));
     // Σ matched per rule ≡ the Row counts above: counted over the same arrays,
     // through the same reportable + countsAgainstScore gates the summaries use.
@@ -6082,10 +6088,11 @@ export class HardeningScanner {
   /**
    * Where every finding the most recent `reapplyIgnoreFilters` call set aside
    * sat, check-ID and path rules alike, with the channel. Identity only: check
-   * id, file, line, channel. Not a `ScanResult` field, for the reason above;
-   * its one reader is the local outcomes record of `secure`.
+   * id, file, line, channel, and whether this run's `--fix` fixed it (a fix
+   * the re-scan did not disprove). Not a `ScanResult` field, for the reason
+   * above; its one reader is the local outcomes record of `secure`.
    */
-  lastSetAsideLocations: Array<{ checkId: string; file: string; line?: number; suppressedBy: string }> = [];
+  lastSetAsideLocations: Array<{ checkId: string; file: string; line?: number; suppressedBy: string; fixedByTool?: true }> = [];
 
   /**
    * The passes of the most recent scan that threw and were carried on from
