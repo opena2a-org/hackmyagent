@@ -79,7 +79,6 @@ const KNOWN_UNEVIDENCED: ReadonlySet<string> = new Set([
   'DEP-002', 'DEP-003',
   'ENCRYPT-003',
   'ENV-001', 'ENV-002', 'ENV-003',
-  'IO-004',
   'LOG-003',
   'NET-004',
   'PERM-002', 'PERM-003',
