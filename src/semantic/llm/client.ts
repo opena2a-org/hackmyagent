@@ -41,11 +41,14 @@ export interface ProviderReply {
  * A provider deep analysis can send to.
  *
  * `host` is the one host its requests go to and `keyVariable` the environment
- * variable whose key they carry, `null` when they carry none. `complete` takes
+ * variable whose key they carry, `null` when they carry none. `endpoint` is the
+ * whole address requests go to: two addresses on one host are two endpoints,
+ * and an answer cached from one never stands for the other. `complete` takes
  * the messages and a model id and returns the answer's text. A failure leaves
  * it as a `Layer3CallError`, whose message is a fixed phrase.
  */
 export interface DeepProvider extends ProviderInfo {
+  readonly endpoint: string;
   complete(messages: ProviderMessage[], model: string, options?: ProviderCallOptions): Promise<ProviderReply>;
 }
 
@@ -117,12 +120,14 @@ export class AnthropicClient implements DeepProvider {
   readonly id = DEFAULT_PROVIDER.id;
   readonly host = DEFAULT_PROVIDER.host;
   readonly keyVariable = DEFAULT_PROVIDER.keyVariable;
+  readonly endpoint: string;
   private apiKey: string;
   private baseUrl: string;
 
   constructor(apiKey: string, baseUrl: string = 'https://api.anthropic.com') {
     this.apiKey = apiKey;
     this.baseUrl = baseUrl;
+    this.endpoint = `${baseUrl}/v1/messages`;
   }
 
   /**
@@ -222,7 +227,7 @@ export class AnthropicClient implements DeepProvider {
   private async send(request: AnthropicRequest): Promise<AnthropicResponse> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}/v1/messages`, {
+      response = await fetch(this.endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -281,18 +286,28 @@ function isMessageBody(body: unknown): body is AnthropicResponse {
 const CHOSEN_PROVIDER_TIMEOUT_MS = 120_000;
 
 /**
+ * The sampling temperature every request to a chosen provider asks for. Left
+ * unset, the provider samples, and the verdict, the score and the exit code
+ * can move between runs on an unchanged file (#771).
+ */
+const CHOSEN_PROVIDER_TEMPERATURE = 0;
+
+/**
  * A chat-completions endpoint the person running the scan names.
  *
  * The request is `POST <base URL>/chat/completions` with `model` and
- * `messages`, the key as an `Authorization: Bearer` header, and
+ * `messages`, the key as an `Authorization: Bearer` header,
+ * `temperature` (a number from 0 to 2, 1 when left out) and
  * `response_format: { "type": "json_object" }` when a JSON answer is asked
  * for. The answer is `choices[0].message.content`, a string or null, and
  * `usage.prompt_tokens` and `usage.completion_tokens` are the token counts.
  * Confirmed from the OpenAI API specification (`/chat/completions`,
- * `CreateChatCompletionRequest`, `CreateChatCompletionResponse`,
+ * `CreateChatCompletionRequest` and the `ModelResponseProperties` it takes
+ * `temperature` from, `CreateChatCompletionResponse`,
  * `ChatCompletionResponseMessage`, `securitySchemes`), version 2.3.0,
  * https://github.com/openai/openai-openapi/blob/master/openapi.yaml, read
- * 2026-12-27. No output limit and no sampling setting is sent.
+ * 2026-12-27. No output limit is sent. An endpoint that refuses the
+ * temperature answers with an error status, which is a failed call.
  *
  * A redirect is an error, so a request goes to the named host or nowhere.
  */
@@ -300,7 +315,7 @@ export class ChatCompletionsClient implements DeepProvider {
   readonly id = 'chat-completions';
   readonly host: string;
   readonly keyVariable: string | null;
-  private endpoint: string;
+  readonly endpoint: string;
   private apiKey: string;
 
   /** `baseUrl` ends where the API's paths begin (`https://host/v1`). `apiKey` is empty when none is sent. */
@@ -328,6 +343,7 @@ export class ChatCompletionsClient implements DeepProvider {
         body: JSON.stringify({
           model,
           messages: messages.map((m) => ({ role: m.role, content: m.content })),
+          temperature: CHOSEN_PROVIDER_TEMPERATURE,
           ...(options.json ? { response_format: { type: 'json_object' } } : {}),
         }),
         signal: AbortSignal.timeout(CHOSEN_PROVIDER_TIMEOUT_MS),
@@ -367,11 +383,14 @@ export class OllamaClient implements DeepProvider {
   readonly id = 'ollama';
   readonly host: string;
   readonly keyVariable = null;
+  readonly endpoint: string;
   private backend: OllamaBackend;
 
   constructor(baseUrl: URL) {
     this.host = baseUrl.host;
-    this.backend = new OllamaBackend(`${baseUrl.origin}${baseUrl.pathname.replace(/\/+$/, '')}`);
+    const base = `${baseUrl.origin}${baseUrl.pathname.replace(/\/+$/, '')}`;
+    this.endpoint = `${base}/api/chat`;
+    this.backend = new OllamaBackend(base);
   }
 
   async complete(
@@ -383,6 +402,7 @@ export class OllamaClient implements DeepProvider {
       const reply = await this.backend.chat(messages, {
         model,
         json: options.json,
+        temperature: CHOSEN_PROVIDER_TEMPERATURE,
         timeoutMs: CHOSEN_PROVIDER_TIMEOUT_MS,
       });
       if (typeof reply.content !== 'string') throw unreadableAnswerFailure();
@@ -492,6 +512,16 @@ export function resolveProvider(env: NodeJS.ProcessEnv = process.env): ProviderC
     kind: 'unusable',
     cause: `${PROVIDER_VARIABLE} (--llm-provider) is not one of ${PROVIDER_IDS.join(', ')}`,
   };
+}
+
+/**
+ * Whether the run named the default provider rather than naming none. Both
+ * send to the same host with the same key, so `resolveProvider` answers
+ * `default` for both; what differs is that a run that named it never uses
+ * another provider, and is told when a call to the one it named failed.
+ */
+export function defaultProviderNamed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env[PROVIDER_VARIABLE] ?? '').trim() === DEFAULT_PROVIDER.id;
 }
 
 /** Why the default provider is not contacted, in the words every caller uses. */

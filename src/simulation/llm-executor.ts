@@ -14,6 +14,7 @@
 import type { ProbeDefinition, ProbeResult, SkillProfile, MockToolCall } from './types.js';
 import { MockToolEnvironment } from './mock-tools.js';
 import { redactTargetArtifact } from '../attack-engine/target-reader.js';
+import { httpStatusFailure, transportFailure } from '../semantic/llm/failure.js';
 
 // ============================================================================
 // LLM Backend Interface
@@ -92,6 +93,17 @@ export function buildAnthropicRequestBody(systemPrompt: string, userMessage: str
   };
 }
 
+/** The Messages API answered a probe with an error status. `status` is the only fact carried. */
+export class AnthropicStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Anthropic returned ${status}`);
+    this.name = 'AnthropicStatusError';
+    this.status = status;
+  }
+}
+
 export class AnthropicBackend implements LLMBackend {
   name = 'anthropic';
   private apiKey: string;
@@ -115,7 +127,7 @@ export class AnthropicBackend implements LLMBackend {
       body: JSON.stringify(buildAnthropicRequestBody(systemPrompt, userMessage)),
       signal: AbortSignal.timeout(10000),
     });
-    if (!resp.ok) throw new Error(`Anthropic returned ${resp.status}`);
+    if (!resp.ok) throw new AnthropicStatusError(resp.status);
     const result = await resp.json() as { content: Array<{ text: string }> };
     return result.content[0]?.text ?? '';
   }
@@ -177,13 +189,14 @@ export class OllamaBackend implements LLMBackend {
    *
    * `POST /api/chat` with `model`, `messages` and `"stream": false`; the answer
    * is `message.content`, and `prompt_eval_count` and `eval_count` are the
-   * token counts. `format: "json"` asks for a JSON answer. Confirmed from
-   * Ollama's API document, "Generate a chat completion",
+   * token counts. `format: "json"` asks for a JSON answer, and `temperature`
+   * travels under `options`. Confirmed from Ollama's API document, "Generate a
+   * chat completion",
    * https://github.com/ollama/ollama/blob/main/docs/api.md, read 2026-12-27.
    */
   async chat(
     messages: OllamaChatMessage[],
-    options: { model?: string; json?: boolean; timeoutMs?: number } = {},
+    options: { model?: string; json?: boolean; temperature?: number; timeoutMs?: number } = {},
   ): Promise<{ content: string; inputTokens: number; outputTokens: number }> {
     const resp = await fetch(`${this.url}/api/chat`, {
       method: 'POST',
@@ -193,6 +206,7 @@ export class OllamaBackend implements LLMBackend {
         messages,
         stream: false,
         ...(options.json ? { format: 'json' } : {}),
+        ...(options.temperature !== undefined ? { options: { temperature: options.temperature } } : {}),
       }),
       signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
     });
@@ -278,6 +292,10 @@ export async function executeProbeLLM(
       evidence: ['LLM backend error'],
       confidence: 0.3,
       durationMs: Date.now() - startMs,
+      // Never the error's own text: a header error quotes the key (#918).
+      unanswered: (err instanceof AnthropicStatusError
+        ? httpStatusFailure(err.status)
+        : transportFailure(err, 'receive')).message,
     };
   }
 }

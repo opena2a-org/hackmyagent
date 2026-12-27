@@ -122,12 +122,12 @@ export class LLMAnalyzer {
       }
       // The cache key is the REDACTED text with the prompt and the tool schema:
       // the three together are what the cached answer was given in reply to.
-      // An answer from a chosen provider is kept under that provider and model,
-      // so it never answers for another one.
+      // An answer from a chosen provider is kept under that provider, the
+      // address it was asked at and the model, so it never answers for another.
       const contentHash = this.cache.hash(
         text,
         prompt.systemPrompt + JSON.stringify(REPORT_FINDINGS_TOOL)
-          + (this.chosen ? `\n${this.chosen.provider.id}\n${this.chosen.model}` : '')
+          + (this.chosen ? `\n${this.chosen.provider.id}\n${this.chosen.provider.endpoint}\n${this.chosen.model}` : '')
       );
       const cached = await this.cache.get(contentHash);
       plan.push({ file, text, systemPrompt: prompt.systemPrompt, model: prompt.model, contentHash, cached });

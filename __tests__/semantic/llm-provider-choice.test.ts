@@ -21,6 +21,7 @@ import {
 import { LLMAnalyzer } from '../../src/semantic/llm';
 import { isLoopbackHost, providerSendNotice, secureStopSending, DEFAULT_PROVIDER } from '../../src/semantic/egress';
 import type { AnalysisFile } from '../../src/semantic/types';
+import { tempDir } from '../helpers/temp-dir';
 
 const PLACEHOLDER = 'placeholder-not-a-key';
 const REMOTE_BASE = 'https://llm.example.test/v1';
@@ -157,12 +158,13 @@ describe('the send notice', () => {
 });
 
 /** A provider that records what it was sent and answers with fixed text. */
-function standIn(answer: string): DeepProvider & { calls: Array<{ messages: ProviderMessage[]; model: string; json?: boolean }> } {
+function standIn(answer: string, endpoint = `${REMOTE_BASE}/chat/completions`): DeepProvider & { calls: Array<{ messages: ProviderMessage[]; model: string; json?: boolean }> } {
   const calls: Array<{ messages: ProviderMessage[]; model: string; json?: boolean }> = [];
   return {
     id: 'chat-completions',
     host: 'llm.example.test',
     keyVariable: 'HMA_LLM_API_KEY',
+    endpoint,
     calls,
     async complete(messages, model, options) {
       calls.push({ messages, model, json: options?.json });
@@ -216,5 +218,46 @@ describe('LLMAnalyzer with a chosen provider', () => {
     const { result } = await analyzeWith(answer);
     expect(result.findings).toEqual([]);
     expect(result.unanalyzed.map((u) => u.path)).toEqual(['CLAUDE.md']);
+  });
+});
+
+describe('an answer cached from a chosen provider', () => {
+  const report = JSON.stringify({ findings: [{ severity: 'high', description: 'grants shell access' }] });
+
+  it.each([
+    ['another host', 'https://other.example.test/v1/chat/completions'],
+    ['another path on the same host', 'https://llm.example.test/team-b/v1/chat/completions'],
+  ])('answers for its own endpoint and not for %s', async (_name, elsewhere) => {
+    const cacheDir = tempDir('hma-llm-cache-');
+    const sends: number[] = [];
+    const ask = (provider: DeepProvider) => new LLMAnalyzer({
+      apiKey: '', provider: { provider, model: 'model-a' }, cacheDir, onSend: ({ requests }) => { sends.push(requests); },
+    }).analyze([INSTRUCTIONS]);
+
+    const first = standIn('{"findings": []}');
+    await ask(first);
+    const again = standIn(report);
+    expect((await ask(again)).cachedResults).toBe(1);
+    expect(again.calls).toHaveLength(0);
+    expect(sends).toEqual([1]);
+
+    // Same provider id, same model, same file: only the endpoint moved.
+    const moved = standIn(report, elsewhere);
+    const result = await ask(moved);
+    expect(moved.calls).toHaveLength(1);
+    expect(sends).toEqual([1, 1]);
+    expect(result.cachedResults).toBe(0);
+    expect(result.findings).toHaveLength(1);
+  });
+
+  it('is kept under the whole address the client posts to', () => {
+    const endpointOf = (env: NodeJS.ProcessEnv) => {
+      const choice = resolveProvider(env);
+      return choice.kind === 'chosen' ? choice.provider.endpoint : undefined;
+    };
+    expect(endpointOf({
+      HMA_LLM_PROVIDER: 'chat-completions', HMA_LLM_BASE_URL: `${REMOTE_BASE}/`, HMA_LLM_MODEL: 'model-a', HMA_LLM_API_KEY: PLACEHOLDER,
+    })).toBe('https://llm.example.test/v1/chat/completions');
+    expect(endpointOf({ HMA_LLM_PROVIDER: 'ollama' })).toBe('http://127.0.0.1:11434/api/chat');
   });
 });

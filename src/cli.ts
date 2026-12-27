@@ -12185,7 +12185,14 @@ Examples:
         ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? (hostedNotRun.cause ?? 'ANTHROPIC_API_KEY not set') : 'file over the redaction size limit'}; `
           + `${hostedNotRun.controls} control${hostedNotRun.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
         : '';
-      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}`);
+      // The same for controls the named provider was asked about and gave no
+      // answer on.
+      const hostedFailed = options.deep ? result.deepHostedTierFailed : undefined;
+      const hostedFailedNote = hostedFailed
+        ? `  ${colors.yellow}(${hostedFailed.controls} of ${hostedFailed.requests} call${hostedFailed.requests === 1 ? '' : 's'} to the provider failed -- ${hostedFailed.cause}; `
+          + `${hostedFailed.controls} control${hostedFailed.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
+        : '';
+      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}${hostedFailedNote}`);
 
       // ── Domain Scores ──────────────────────────────────────────────
       const DOMAIN_DESCRIPTIONS: Record<string, string> = {
