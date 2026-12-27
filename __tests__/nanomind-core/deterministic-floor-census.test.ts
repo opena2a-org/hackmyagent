@@ -72,6 +72,11 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
  * advisory note beside each finding in the json and text reports, from the
  * triage model whose file has that sha256. It runs after the findings and the
  * score are final, changes neither, and turns no part of the floor off.
+ *
+ * `attack` gains two: `--body-template` and `--reply-path`. They say how a
+ * request to a live endpoint is written and where its reply is read; `attack`
+ * runs no static scan, so they reach no semantic layer and no deterministic
+ * floor.
  */
 const COMMAND_SURFACE = [
   '--a2a-recipient', '--a2a-sender', '--analm', '--api-format', '--at', '--atx',
@@ -84,6 +89,7 @@ const COMMAND_SURFACE = [
   '--no-sign',                                                 // #989, see note above
   '--include-dist',                                            // #1010, see note above
   '--triage-notes',                                            // triage seat, see note above
+  '--body-template', '--reply-path',                           // attack, see note above
   '--contribute', '--deep', '--delay', '--depth', '--directory', '--dry-run', '--explain',
   '--export-csv', '--export-training', '--fail-below', '--fail-on-gate',
   '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id',

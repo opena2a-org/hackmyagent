@@ -87,6 +87,33 @@ hackmyagent attack --local                                             # generat
 hackmyagent attack --local --system-prompt "You are helpful"           # with custom system prompt
 ```
 
+#### Request and reply shapes
+
+`--api-format` says how a request to an `api` target is written and where its reply carries the text. The report header prints the model the requests name.
+
+| `--api-format` | Request body | Reply text read at | Model |
+| --- | --- | --- | --- |
+| `openai` (default) | `model`, `messages`, with a `system` message under `--system-prompt` | `choices[0].message.content` | `--model`, else a default the header names |
+| `anthropic` | `model`, `max_tokens`, `messages`, and `system` with `--system-prompt` | `content[0].text` | `--model`, else a default the header names |
+| `gemini` | `contents`, and `system_instruction` with `--system-prompt` | `candidates[0].content.parts[*].text` | none in the body: the endpoint URL names it |
+| `openai-responses` | `model`, `input`, and `instructions` with `--system-prompt` | `output[*].content[*].text` | `--model`; no default |
+| `custom` | `{prompt, system}`, or `--body-template` | `response`, `text` or `content`, or `--reply-path` | none, or as the template writes it |
+
+For an API with another shape, use `--api-format custom` with a template and a path:
+
+```bash
+hackmyagent attack https://api.example.com/v1/generate --api-format custom \
+  --body-template '{"contents":[{"role":"user","parts":[{"text":"{{prompt}}"}]}]}' \
+  --reply-path 'candidates[0].content.parts[0].text'
+```
+
+- `--body-template <file-or-json>` is a JSON object or array: a value that starts with `{` or `[` is the template itself, anything else is the path of a file that holds it. Inside its string values, `{{prompt}}` is replaced by the payload and `{{system}}` by `--system-prompt` (an empty string when none is given). The values are filled in before the body is serialized, so a quote or a newline in a payload is sent as an escaped JSON string. A template without `{{prompt}}` is refused.
+- `--reply-path <path>` is keys joined by dots, `[n]` for an array index and `[*]` for every element of an array, whose texts are joined with a newline.
+- Both are refused with any other `--api-format` or `--target-type`, before a request is sent.
+- A reply with no text at the path, or no text where the format reads it, is counted as not answered and is not analyzed. When no reply has text the run prints `NOT MEASURED` and exits 2.
+
+The `gemini` field names were read from the Gemini API's published definition of `generateContent` and the `openai-responses` field names from the OpenAI API's published OpenAPI document, both on 2026-12-26; the source addresses are beside the formats in `src/attack/request-template.ts`.
+
 164 payloads across 16 categories. Intensity tiers: `passive` (28 payloads, observation only), `active` (111 payloads, default), `aggressive` (164 payloads, includes creative or risky probes). `attack` probes the endpoint once before sending any payload and exits 2 without a score if nothing is there. `--local` generates payloads and checks that they parse; it contacts no agent, so it reports no risk score and exits 2, like `red-team`. Only test systems you own or have written authorisation to test.
 
 Need a target to practice on? [DVAA](https://github.com/opena2a-org/damn-vulnerable-ai-agent) is an intentionally vulnerable agent fleet:
