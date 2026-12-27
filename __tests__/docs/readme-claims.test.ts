@@ -34,14 +34,18 @@
  * entry, held by the test that would compare it with a run; a count inside it
  * that has a proof of its own (`255 static declared`) is a second entry.
  *
- * A number is read the way a person reads one: a word that starts with a
- * digit (`255`, `9-domain`, `0-6`, `2/2`, `'20'`), or a cardinal spelled out
- * from two up. A word that starts with a letter and holds digits is a name
- * (`v1.0.0`, `SHA-256`, `TEXT-001`, `oasb-1`, `.mcp.json:5`), as are a link
- * target, a URL, an issue reference (`#532`) and the marker of a numbered
- * list. Code blocks are read like prose: a sample of the tool's output states
- * numbers about the tool too. There is no list of exceptions: a number either
- * sits inside an entry's quoted text or fails.
+ * A number is read the way a person reads one: every run of digits in a word
+ * that starts with a digit (`255`, `9-domain`, both numbers of `0-6` and
+ * `2/2`, `'20'`), and a cardinal written in words, zero and every one from
+ * two up (`seven`, `fifteen`, `twenty-nine`, `hundreds`), wherever it stands
+ * in a word (`seven-family`, `four/five`). `one` by itself is not read: it is
+ * also the word for "a single". A word that starts with a letter and holds
+ * digits is a name (`v1.0.0`, `SHA-256`, `TEXT-001`, `oasb-1`,
+ * `.mcp.json:5`), as are a link target, a URL, an issue reference (`#532`)
+ * and the marker of a numbered list. Code blocks are read like prose: a
+ * sample of the tool's output states numbers about the tool too. There is no
+ * list of exceptions: a number either sits inside an entry's quoted text or
+ * fails.
  */
 import { describe, it, expect } from 'vitest';
 import * as fs from 'node:fs';
@@ -73,9 +77,20 @@ interface ReadmeNumber {
   text: string;
 }
 
+// The words of an English cardinal. The set is built from the parts a cardinal
+// is made of, so a range of them cannot be left out by one missed word, and
+// 'every cardinal from two to 9,999 written in words is read' below spells each
+// one from lists of its own and fails on a word that is missing here.
+// `one` is not here: it is also the word for "a single" and "someone" ("one
+// event per command", "for one project"). It is read where a hyphen joins it
+// to a number (`twenty-one`).
+const UNITS = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const TEENS = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+const MAGNITUDES = ['dozen', 'hundred', 'thousand', 'million', 'billion', 'trillion'];
 const SPELLED = new Set([
-  'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
-  'dozen', 'dozens', 'hundred', 'hundreds', 'thousand', 'thousands',
+  'zero', ...UNITS, ...TEENS, ...TENS, 'tens',
+  ...MAGNITUDES, ...MAGNITUDES.map((word) => `${word}s`),
 ]);
 
 /** `text` with every link target and bare URL overwritten by letters, offsets kept. */
@@ -84,6 +99,49 @@ function maskLinks(text: string): string {
   return text
     .replace(/\]\([^)\n]*\)/g, (m) => `](${fill(m.slice(2, -1))})`)
     .replace(/https?:\/\/[^\s)>\]]+/g, fill);
+}
+
+/**
+ * The numbers one word states, as [start, end) offsets in the word.
+ *
+ * The word is cut into parts at everything that is not a letter, a digit or
+ * `_`, so a number is found whatever joins it to its neighbours (`four/five`,
+ * `seven-family`, `eight&nbsp`, `9/12`, `0-6`):
+ *
+ *   - in a word that starts with a digit, every run of digits;
+ *   - in any word, every part that is a cardinal written in words. Parts a
+ *     hyphen joins are one number (`twenty-nine`). `_` on either side of a
+ *     part is emphasis (`_seven_`); inside it, it makes an identifier
+ *     (`TWO_FACTOR`), which is a name, as is a part with a digit (`seventy2`).
+ */
+function numbersInWord(core: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  if (/^\p{N}/u.test(core)) {
+    for (const digits of core.matchAll(/\p{N}+(?:[.,]\p{N}+)*/gu)) out.push([digits.index, digits.index + digits[0].length]);
+  }
+  const parts = [...core.matchAll(/[\p{L}\p{N}_]+/gu)].map((m) => {
+    const start = m.index + /^_*/.exec(m[0])![0].length;
+    const name = m[0].replace(/^_+|_+$/g, '');
+    const lower = name.toLowerCase();
+    return { start, end: start + name.length, rawStart: m.index, rawEnd: m.index + m[0].length, spelled: SPELLED.has(lower), one: lower === 'one' };
+  });
+  for (let i = 0; i < parts.length;) {
+    // The run of parts from `i` that are cardinals, or `one`, joined by hyphens.
+    let j = i;
+    let spelled = parts[i].spelled;
+    while (
+      (parts[j].spelled || parts[j].one)
+      && j + 1 < parts.length
+      && (parts[j + 1].spelled || parts[j + 1].one)
+      && /^[-\u2010\u2011]$/.test(core.slice(parts[j].rawEnd, parts[j + 1].rawStart))
+    ) {
+      j++;
+      spelled = spelled || parts[j].spelled;
+    }
+    if (spelled) out.push([parts[i].start, parts[j].end]);
+    i = j + 1;
+  }
+  return out.sort((x, y) => x[0] - y[0]);
 }
 
 /** Every number `text` states, in reading order. */
@@ -100,18 +158,13 @@ function readmeNumbers(text: string): ReadmeNumber[] {
     const marker = /^\s*\d+[.)](?=\s|$)/.exec(line)?.[0].length ?? 0;
     words.forEach((w) => {
       if (w.index < marker) return;
-      const lead = /^[^A-Za-z0-9#@]*/.exec(w[0])![0].length;
-      const core = w[0].slice(lead);
+      // What a word starts with decides whether its digits are a number or
+      // part of a name: `(12`, `~12` and `'20'` start with a digit, `v4`,
+      // `#532` and `@v4` do not.
+      const lead = /^[^A-Za-z\p{N}#@]*/u.exec(w[0])![0].length;
       const at = offset + w.index + lead;
-      const digits = /^\d+(?:[.,]\d+)*/.exec(core);
-      if (digits) {
-        out.push({ line: i + 1, start: at, end: at + digits[0].length, text: digits[0] });
-        return;
-      }
-      // `seven`, `seven.` and `seven-family`, never the `ten` inside `often`.
-      const word = /^([A-Za-z]+)(?:-[A-Za-z-]+)?[^A-Za-z0-9]*$/.exec(core);
-      if (word && SPELLED.has(word[1].toLowerCase())) {
-        out.push({ line: i + 1, start: at, end: at + word[1].length, text: word[1] });
+      for (const [start, end] of numbersInWord(w[0].slice(lead))) {
+        out.push({ line: i + 1, start: at + start, end: at + end, text: text.slice(at + start, at + end) });
       }
     });
     offset += line.length + 1;
@@ -391,6 +444,48 @@ describe('what the check refuses', () => {
     ]);
   });
 
+  it('a statement whose number is written as a word, planted in a copy of the README, by line', () => {
+    // Every teen and every ten, alone and in a compound, and the larger words.
+    const planted: Array<[string, string]> = [
+      ['- **Compliance**: findings map to fifteen frameworks.', 'fifteen'],
+      ['- **Semantic**: twenty-nine semantic checks.', 'twenty-nine'],
+      ['- **Formats**: twenty formats.', 'twenty'],
+      ...['thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen',
+        'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+        .flatMap((word): Array<[string, string]> => [
+          [`- ${word} rules.`, word],
+          [`- **${word[0].toUpperCase()}${word.slice(1)}** rules`, `${word[0].toUpperCase()}${word.slice(1)}`],
+          [`- the ${word}-rule catalogue`, word],
+        ]),
+      ...['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+        .flatMap((word): Array<[string, string]> => [
+          [`- ${word}-one rules`, `${word}-one`],
+          [`- ${word}-seven rules`, `${word}-seven`],
+        ]),
+      ['- zero open findings', 'zero'],
+      ['- tens of rules', 'tens'],
+      ['- a million scans, millions of lines', 'million'],
+      ['- a billion tokens', 'billion'],
+    ];
+    const dir = tempDir('hma-readme-claims-');
+    const copy = path.join(dir, 'README.md');
+    const lines = readme.split('\n');
+    const at = lines.indexOf('## Usage');
+    expect(at).toBeGreaterThan(-1);
+    lines.splice(at, 0, ...planted.map(([line]) => line), '');
+    fs.writeFileSync(copy, lines.join('\n'));
+
+    const result = checkClaims(fs.readFileSync(copy, 'utf8').replace(/\r\n/g, '\n'), index);
+    const firstOfEachLine = planted.map((_, i) => result.problems.find((p) => p.startsWith(`README.md:${at + 1 + i}: `)) ?? `README.md:${at + 1 + i}: no problem`);
+    expect(firstOfEachLine).toEqual(planted.map(([line, word], i) => `README.md:${at + 1 + i}: "${word}" is in no entry of docs/claims.json: ${JSON.stringify(line)}`));
+    // Nothing but the planted lines is refused.
+    expect(result.problems.filter((p) => !/^README\.md:\d+: /.test(p))).toEqual([]);
+    expect(result.problems.every((p) => {
+      const n = Number(/^README\.md:(\d+): /.exec(p)![1]);
+      return n > at && n <= at + planted.length;
+    })).toBe(true);
+  });
+
   it('a second number planted inside a line that already has an entry', () => {
     const line = '- **Weak governance**: SOUL.md graded against a 9-domain model';
     expect(readme).toContain(line);
@@ -399,6 +494,20 @@ describe('what the check refuses', () => {
     expect(checkClaims(edited, index).problems).toEqual([
       expect.stringContaining(`README.md:${at}: "54" is in no entry`),
     ]);
+  });
+
+  it('a number joined to the last word of an entry that ends in a number', () => {
+    // The entry's quote is still in the README after the edit, so only the
+    // reading of the added number can refuse it.
+    const entry = index.claims.find((c) => /\d$/.test(String(c.text)));
+    expect(entry, 'no entry ends in a number').toBeDefined();
+    const text = String(entry!.text);
+    const at = readme.slice(0, readme.indexOf(text) + text.length).split('\n').length;
+    for (const [joined, number] of [['/70', '70'], ['-twenty', 'twenty'], ['-80', '80'], ['–90', '90']]) {
+      expect(checkClaims(readme.replace(text, `${text}${joined}`), index).problems, joined).toEqual([
+        expect.stringContaining(`README.md:${at}: "${number}" is in no entry`),
+      ]);
+    }
   });
 
   it('an entry that quotes text the README does not hold, by id', () => {
@@ -550,8 +659,8 @@ describe('how a number is read', () => {
   it('a word that starts with a digit is a number, wherever it stands', () => {
     expect(read('255 static checks across 63 categories')).toEqual(['255', '63']);
     expect(read('graded against a 9-domain model')).toEqual(['9']);
-    expect(read('all 5 artifacts reached 0-6 of 7 analyzer families')).toEqual(['5', '0', '7']);
-    expect(read('`Prompt Injection: 2/2 successful`')).toEqual(['2']);
+    expect(read('all 5 artifacts reached 0-6 of 7 analyzer families')).toEqual(['5', '0', '6', '7']);
+    expect(read('`Prompt Injection: 2/2 successful`')).toEqual(['2', '2']);
     expect(read('── Shadow AI agents (3) ──')).toEqual(['3']);
     expect(read('Path forward: 53 -> 92 by fixing 1 critical + 3 high')).toEqual(['53', '92', '1', '3']);
     expect(read("with: { node-version: '20' }")).toEqual(['20']);
@@ -561,12 +670,79 @@ describe('how a number is read', () => {
     expect(read('[all 12 frameworks](docs/frameworks.md)')).toEqual(['12']);
   });
 
-  it('a cardinal spelled out from two up is a number; one, a and no are not read', () => {
+  it('a cardinal written in words is a number; one, a and no are not read', () => {
     expect(read('the seven analyzers and Two formats')).toEqual(['seven', 'Two']);
     expect(read('a three-layer scan')).toEqual(['three']);
     expect(read('dozens of rules, hundreds of tests.')).toEqual(['dozens', 'hundreds']);
     expect(read('one event per command, and no MCP tool writes')).toEqual([]);
     expect(read('often, tension, eighth-note, network')).toEqual([]);
+  });
+
+  it('every cardinal from two to 9,999 written in words is read, each word of it', () => {
+    // The words are typed here a second time, apart from the reader's own
+    // lists, so a word missing there is a failure here.
+    const small = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+      'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+    const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+    const spell = (n: number): string => {
+      if (n < 20) return small[n];
+      if (n < 100) return `${tens[Math.floor(n / 10)]}${n % 10 ? `-${small[n % 10]}` : ''}`;
+      if (n < 1000) return `${small[Math.floor(n / 100)]} hundred${n % 100 ? ` ${spell(n % 100)}` : ''}`;
+      return `${spell(Math.floor(n / 1000))} thousand${n % 1000 ? ` ${spell(n % 1000)}` : ''}`;
+    };
+    expect(spell(15)).toBe('fifteen');
+    expect(spell(29)).toBe('twenty-nine');
+    expect(spell(9999)).toBe('nine thousand nine hundred ninety-nine');
+
+    const forms: Array<(s: string) => string> = [
+      (s) => `maps to ${s} frameworks`,
+      (s) => `${s[0].toUpperCase()}${s.slice(1)} frameworks.`,
+      (s) => `${s.toUpperCase()} FRAMEWORKS`,
+      (s) => `a ${s}-framework map`,
+      (s) => `| Frameworks | ${s} |`,
+      (s) => `**${s}** frameworks, _${s}_ formats`,
+      (s) => `${s.replace(/ /g, '\u00a0')}/${s} (${s})`,
+    ];
+    const unread: string[] = [];
+    let cases = 0;
+    for (let n = 2; n <= 9999; n++) {
+      const spelled = spell(n);
+      for (const form of forms) {
+        cases++;
+        const text = form(spelled);
+        const numbers = readmeNumbers(text).map((x) => text.slice(x.start, x.end).toLowerCase());
+        // `one` by itself is not read; inside `twenty-one` it is part of the number.
+        const words = spelled.split(' ').filter((word) => word !== 'one');
+        const missed = words.filter((word) => !numbers.includes(word));
+        if (missed.length > 0 && unread.length < 20) unread.push(`${n}: ${missed.join(', ')} not read in ${JSON.stringify(text)}`);
+      }
+    }
+    expect(cases).toBe(9998 * forms.length);
+    expect(unread).toEqual([]);
+  });
+
+  it('a number written in words is read whole, and wherever it stands in a word', () => {
+    expect(read('fifteen frameworks')).toEqual(['fifteen']);
+    expect(read('twenty-nine semantic checks')).toEqual(['twenty-nine']);
+    expect(read('twenty formats')).toEqual(['twenty']);
+    expect(read('Thirty-One rules and NINETY-NINE tests')).toEqual(['Thirty-One', 'NINETY-NINE']);
+    expect(read('one hundred and twenty-one checks')).toEqual(['hundred', 'twenty-one']);
+    expect(read('zero findings, tens of rules, a million scans, billions of tokens')).toEqual(['zero', 'tens', 'million', 'billions']);
+    // Joined to another word by something other than a hyphen.
+    expect(read('four/five formats, six–seven families, eight&nbsp;rules, nine+ten')).toEqual(['four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']);
+    expect(read('_seven_ formats, __twelve__ rules, ~~forty~~ fifty')).toEqual(['seven', 'twelve', 'forty', 'fifty']);
+    expect(read('the all-seven run and a sub-twenty score')).toEqual(['seven', 'twenty']);
+    // With digits in the same word.
+    expect(read('3-of-five checks, two-3 formats')).toEqual(['3', 'five', 'two']);
+    // Part of a longer word or of an identifier: not a number.
+    expect(read('often, fifteenth, twentieth, seventy2, TWO_FACTOR, one-off, one-to-one')).toEqual([]);
+  });
+
+  it('every number of a word that starts with a digit is read, not only the first', () => {
+    expect(read('passes 9/12 checks')).toEqual(['9', '12']);
+    expect(read('0-6 of 7')).toEqual(['0', '6', '7']);
+    expect(read('3–5 formats, 10x20, 1,200/1,500')).toEqual(['3', '5', '10', '20', '1,200', '1,500']);
+    expect(read('１２ frameworks, ½ of them')).toEqual(['１２', '½']);
   });
 
   it('a name that holds digits, a link target, a URL, an issue reference and a list marker are not numbers', () => {
