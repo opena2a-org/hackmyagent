@@ -16,6 +16,7 @@ import {
   getAuditEvents,
 } from '../../src/nanomind-core/security/defense-in-depth';
 import type { SecurityAST } from '../../src/nanomind-core/types';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 describe('Defense-in-Depth: NanoMind Security', () => {
 
@@ -244,14 +245,14 @@ const armorFooter = (kind: string): string => ARMOR_END + kind + ARMOR_TAIL;
 
 const PRIVATE_KEY_MARKER = '[REDACTED_PRIVATE_KEY]';
 
-/** The budget the three quadratic shapes must each come in under. */
-const BUDGET_MS = 500;
-
-/** Elapsed ms for ONE call, timed around that call and nothing else. */
-function msFor(fn: () => unknown): number {
-  const t0 = performance.now();
-  fn();
-  return performance.now() - t0;
+/**
+ * Asserts that redaction costs linear time on `shape`, at 16 KiB against
+ * 256 KiB. The unbounded body costs 256 times as much on the second, about
+ * 0.7 s, where it took 10 s on 1 MiB.
+ */
+function expectLinearRedaction(shape: (bytes: number) => string): void {
+  const time = timeScaling(() => redactSecretsForReport, (bytes) => shape(bytes / 4));
+  expect(scalesLinearly(time), describeScaling(time)).toBe(true);
 }
 
 /** A PKCS#8 PEM, minted here and discarded with the process. */
@@ -292,57 +293,39 @@ describe('HMA-34: pem-private-key fails closed at any block size, never crossing
   // every header without a footer scans to end-of-input before failing.
   const H = armorHeader('A') + '\n';
 
-  describe('AC1 — the three quadratic shapes, each under 500 ms', () => {
-    it('HMA-34.AC1 probe A: 1 MiB of headers with no END is returned unchanged, under budget', () => {
+  describe('AC1 — the three quadratic shapes, each in linear time', () => {
+    it('HMA-34.AC1 probe A: 1 MiB of headers with no END is returned unchanged, in linear time', () => {
       const a = H.repeat(47662);
       expect(a.length).toBe(1_048_564); // under MAX_REDACTION_INPUT_BYTES, so not withheld
 
-      let out = '';
-      const ms = msFor(() => {
-        out = redactSecretsForReport(a);
-      });
-
-      // Measured on the base literal in this worktree: 10,685 ms through this
-      // very call (11,309 ms regex-only), against 5 ms at the ruled literal.
-      // Base timing is machine-dependent — the ledger's row is 9,196 ms
-      // through a built dist, the unit's filing 11.7 s / 12.3 s — so the
-      // number stays a COMMENT and only the budget is asserted.
-      expect(ms).toBeLessThan(BUDGET_MS);
-      expect(out).toBe(a);
+      // Measured on the base literal in this worktree: 10,685 ms on this
+      // input (11,309 ms regex-only), against 5 ms at the ruled literal.
+      expectLinearRedaction((bytes) => H.repeat(bytes / H.length));
+      expect(redactSecretsForReport(a)).toBe(a);
     });
 
-    it('HMA-34.AC1 probe B: only the LAST header pairs with the END, under budget', () => {
+    it('HMA-34.AC1 probe B: only the LAST header pairs with the END, in linear time', () => {
       const b = H.repeat(47660) + armorFooter('A') + '\n';
       expect(b.length).toBe(1_048_540);
-
-      let out = '';
-      const ms = msFor(() => {
-        out = redactSecretsForReport(b);
-      });
 
       // Probe B is red at base on its OUTPUT, not its clock: the unbounded body
       // swallows all 1 MiB as one block and returns 23 chars, in 4 ms here and
       // 0.4 ms in the ledger — timing alone cannot separate base from fix on B.
       // What is pinned here is that the body refuses to cross another header,
       // so the 47,659 headers ahead of the last one survive verbatim.
-      expect(ms).toBeLessThan(BUDGET_MS);
-      expect(out).toBe(H.repeat(47659) + PRIVATE_KEY_MARKER + '\n');
+      expectLinearRedaction((bytes) => H.repeat(bytes / H.length) + armorFooter('A') + '\n');
+      expect(redactSecretsForReport(b)).toBe(H.repeat(47659) + PRIVATE_KEY_MARKER + '\n');
     });
 
-    it('HMA-34.AC1 probe C: a real block ahead of a 1 MiB header run redacts, under budget', () => {
+    it('HMA-34.AC1 probe C: a real block ahead of a 1 MiB header run redacts, in linear time', () => {
       const ec = mintPkcs8('ec');
       const c = ec + H.repeat(47651);
       expect(c.length).toBe(1_048_563);
 
-      let out = '';
-      const ms = msFor(() => {
-        out = redactSecretsForReport(c);
-      });
-
-      // Base: 10,781 ms here — every header after the minted block scans to
-      // end-of-input. 5 ms at the ruled literal. Comment, not assertion.
-      expect(ms).toBeLessThan(BUDGET_MS);
-      expect(out).toBe(PRIVATE_KEY_MARKER + '\n' + H.repeat(47651));
+      // Base: 10,781 ms on this input — every header after the minted block
+      // scans to end-of-input. 5 ms at the ruled literal.
+      expectLinearRedaction((bytes) => ec + H.repeat(bytes / H.length));
+      expect(redactSecretsForReport(c)).toBe(PRIVATE_KEY_MARKER + '\n' + H.repeat(47651));
     });
   });
 
@@ -566,17 +549,12 @@ describe('HMA-34: pem-private-key fails closed at any block size, never crossing
       // The shape that made an uncapped key-material loop throw RangeError:
       // one iteration per two-char line. The {1,16384} cap bounds V8's
       // backtrack stack, so this completes in milliseconds — measured 4 ms
-      // here; only the budget is asserted.
+      // here.
       const input = armorHeader('A') + 'A\n'.repeat(524_276);
       expect(input.length).toBe(1_048_573);
 
-      let out = '';
-      const ms = msFor(() => {
-        out = redactSecretsForReport(input);
-      });
-
-      expect(ms).toBeLessThan(BUDGET_MS);
-      expect(out).toContain(PRIVATE_KEY_MARKER);
+      expectLinearRedaction((bytes) => armorHeader('A') + 'A\n'.repeat(bytes / 2));
+      expect(redactSecretsForReport(input)).toContain(PRIVATE_KEY_MARKER);
     });
 
     it('HMA-34.AC3 a footerless block just under the size gate is replaced by exactly the marker', () => {

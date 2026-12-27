@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach, beforeAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from 'vitest';
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   sha256,
@@ -16,6 +16,12 @@ import {
   type TamperEvent,
 } from '../../src/nanomind-core/security/integrity-verifier';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
+
+// readFileSync works as before and records its calls, for `verifyCounted`.
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
+});
 
 // #285 — this suite spawns the built CLI. Without this it would happily
 // measure a binary older than `src/` and report a pass.
@@ -55,6 +61,19 @@ function createManifestFor(root: string, signingKey?: string): IntegrityManifest
     manifest.signature = hmacSign(payload, signingKey);
   }
   return manifest;
+}
+
+/** Runs verifyAll and lists the files of dist/ it reads, in order, one entry per read. */
+function verifyCounted(options: Parameters<typeof verifyAll>[0] & { packageRoot: string }) {
+  const distDir = join(options.packageRoot, 'dist');
+  const reads = vi.mocked(readFileSync);
+  reads.mockClear();
+  const result = verifyAll(options);
+  const distReads = reads.mock.calls
+    .map(([file]) => String(file))
+    .filter((file) => dirname(file) === distDir)
+    .map((file) => basename(file));
+  return { result, distReads };
 }
 
 // ============================================================================
@@ -254,18 +273,15 @@ describe('Integrity Verifier', () => {
       expect(result.status).toBe('CLEAN');
     });
 
-    it('completes in under 50ms', () => {
+    it('reads each file the manifest names once', () => {
       const pkgRoot = join(tempDir, 'pkg-perf');
       createFakePackage(pkgRoot);
       const manifest = createManifestFor(pkgRoot);
 
-      const result = verifyAll({
-        packageRoot: pkgRoot,
-        manifest,
-        eventChainPath,
-      });
+      const { result, distReads } = verifyCounted({ packageRoot: pkgRoot, manifest, eventChainPath });
 
-      expect(result.durationMs).toBeLessThan(50);
+      expect(result.status).toBe('CLEAN');
+      expect(distReads).toEqual(['cli.js', 'index.js']);
     });
   });
 
@@ -572,25 +588,20 @@ describe('Integrity Verifier', () => {
   // --------------------------------------------------------------------------
 
   describe('Performance', () => {
-    it('verifyAll completes in under 50ms with small dist/', () => {
+    it('verifyAll reads each file once however many dist/ holds', () => {
       const pkgRoot = join(tempDir, 'pkg-bench');
       createFakePackage(pkgRoot);
       const manifest = createManifestFor(pkgRoot);
-
-      // Run multiple times to get a stable measurement
-      const times: number[] = [];
-      for (let i = 0; i < 5; i++) {
-        const chainPath = join(tempDir, `events-bench-${i}.jsonl`);
-        const result = verifyAll({
-          packageRoot: pkgRoot,
-          manifest,
-          eventChainPath: chainPath,
-        });
-        times.push(result.durationMs);
+      for (let i = 0; i < 50; i++) {
+        const name = `module-${i}.js`;
+        writeFileSync(join(pkgRoot, 'dist', name), `module.exports = ${i};`);
+        manifest.files[name] = sha256(readFileSync(join(pkgRoot, 'dist', name)));
       }
 
-      const median = times.sort((a, b) => a - b)[Math.floor(times.length / 2)];
-      expect(median).toBeLessThan(50);
+      const { result, distReads } = verifyCounted({ packageRoot: pkgRoot, manifest, eventChainPath });
+
+      expect(result.status).toBe('CLEAN');
+      expect(distReads).toEqual(Object.keys(manifest.files));
     });
   });
 });

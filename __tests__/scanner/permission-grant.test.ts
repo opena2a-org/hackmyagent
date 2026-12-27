@@ -39,6 +39,7 @@ import {
 import { scanAiConfigs } from '../../src/scanner/detect';
 import { assertDistFreshIfPresent } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScaling, scalesLinearly, describeScaling, cpuTimeMs, FLOOR_MS } from '../helpers/scaling-time';
 
 // This suite spawns the built CLI to assert over RENDERED output, so a stale
 // `dist/` would measure the previous build. #285's harness gate requires this.
@@ -358,13 +359,9 @@ describe('the prose matcher stays linear on a hostile line', () => {
   // or the cap would make this measurement vacuous — a reintroduced quadratic
   // pattern would pass a test that never reaches it. A seven-shape probe that
   // omitted this shape reported "linear" on the same code.
-  it.each([32_768, 131_072])('matches a %i-char ambiguous-quantifier line in bounded time', (n) => {
-    const hostile = `allow:${' '.repeat(n)}x`;
-    const started = performance.now();
-    matchProseGrant(hostile);
-    const elapsed = performance.now() - started;
-    // 8.1s pre-fix at 128k; linear patterns finish in single-digit ms.
-    expect(elapsed).toBeLessThan(500);
+  it('matches an ambiguous-quantifier line in linear time, at 8k and 128k', () => {
+    const time = timeScaling(() => matchProseGrant, (bytes) => `allow:${' '.repeat(bytes / 8)}x`);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 
   // This guard has now been wrong in two directions, and both were shipped.
@@ -498,33 +495,32 @@ describe('the prose matcher stays linear on a hostile line', () => {
   // The measurement, not just the structural guard. `redactLikelySecrets` is
   // reached from `secure` with NO size cap in front of it, so the shape has to
   // be measured on a value the size a config can really be.
-  it('redacts a 200KB value in bounded time', () => {
-    const hostile = `authorization:${' '.repeat(200_000)}x`;
-    const started = performance.now();
-    redactLikelySecrets(hostile);
-    // 51s with the bearer group present; linear without it.
-    expect(performance.now() - started).toBeLessThan(500);
+  it('redacts a value of up to 200KB in linear time', () => {
+    const hostile = (spaces: number): string => `authorization:${' '.repeat(spaces)}x`;
+    // 51s at 200KB with the bearer group present, so timed at 4 KiB and 64 KiB first.
+    const time = timeScaling(() => redactLikelySecrets, (bytes) => hostile(bytes / 16));
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    expect(redactLikelySecrets(hostile(200_000))).toBe(hostile(200_000));
   });
 
   // #380. Found by the probe below, not by the structural check: there is no
   // ambiguous pair in `\beyJ[…]{8,}\.…`. Every `\beyJ` inside one base64url
   // run was a new start that scanned the run to its end looking for a dot.
-  it('redacts a 200KB run of JWT headers in bounded time (#380)', () => {
-    const hostile = 'eyJ-'.repeat(50_000);
-    const started = performance.now();
-    redactLikelySecrets(hostile);
-    // 11s at 200KB with every `eyJ` a fresh start; linear now.
-    expect(performance.now() - started).toBeLessThan(500);
+  it('redacts a run of JWT headers in linear time (#380)', () => {
+    // 11s at 200KB with every `eyJ` a fresh start, so timed at 4 KiB and 64 KiB.
+    const time = timeScaling(() => redactLikelySecrets, (bytes) => 'eyJ-'.repeat(bytes / 64));
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 
-  it('cites an allow entry carrying 200KB of JWT headers in bounded time (#380)', () => {
+  it('cites an allow entry carrying JWT headers in linear time, up to 200KB of them (#380)', () => {
     // A legal grant: the command-name position is a wildcard. Its entry is
     // quoted into the finding through the redactor, uncapped until after it.
-    const doc = settings({ permissions: { allow: [`Bash(* ${'-eyJ--------'.repeat(16_667)})`] } });
-    const started = performance.now();
-    const grant = findPermissionGrant(doc, SETTINGS);
-    // 8.7s before the rewrite, measured on this test.
-    expect(performance.now() - started).toBeLessThan(500);
+    const doc = (headers: number): string =>
+      settings({ permissions: { allow: [`Bash(* ${'-eyJ--------'.repeat(headers)})`] } });
+    // 8.7s at 200KB before the rewrite, so timed at 6 KiB and 96 KiB.
+    const time = timeScaling(() => (text: string) => findPermissionGrant(text, SETTINGS), (bytes) => doc(bytes / 128));
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    const grant = findPermissionGrant(doc(16_667), SETTINGS);
     expect(grant?.token.startsWith('Bash(* -eyJ')).toBe(true);
   });
 
@@ -737,31 +733,44 @@ describe('the prose matcher stays linear on a hostile line', () => {
       return [...out].map(([label, at]) => ({ label, at }));
     }
 
+    /** CPU time, which leaves out the time this thread waits for a core on a busy machine. */
     function costMs(source: string, flags: string, text: string): number {
       const re = new RegExp(source, flags);
-      const started = performance.now();
+      const started = cpuTimeMs();
       text.replace(re, '');
-      return performance.now() - started;
+      return cpuTimeMs() - started;
     }
+
+    /**
+     * Whether `ms` on an input `factor` times as long as one that cost
+     * `baseMs` is more than linear growth allows: past the midpoint of
+     * `factor` (linear) and its square (quadratic). A run under FLOOR_MS
+     * times the machine more than the pattern and never counts.
+     */
+    const growsTooFast = (ms: number, baseMs: number, factor: number): boolean =>
+      ms > FLOOR_MS && ms > Math.max(baseMs, 0.001) * factor ** 1.5;
 
     type Over = { label: string; size: number; ms: number };
 
     /**
-     * Time every payload up a ladder of sizes and return the first that goes
-     * over the budget. The ladder means a quadratic is reported from its
-     * smallest rung rather than after a minute at the largest, and a rung that
-     * looks over is timed twice more and counts only if all three are — one
-     * GC pause on a loaded machine is not a finding.
+     * Time every payload up a ladder of sizes and return the first that costs
+     * more than linear growth from the smallest rung allows. The ladder means
+     * a quadratic is reported from its smallest rung rather than after a
+     * minute at the largest, and a rung that looks over is timed twice more
+     * and counts only if all three are — one GC pause is not a finding.
      */
-    function firstOver(source: string, flags: string, rungs: readonly number[], budgetMs: number) {
+    function firstOver(source: string, flags: string, rungs: readonly number[]) {
       let costliest: Over & { payload?: Payload } = { label: '', size: 0, ms: -1 };
       for (const payload of payloadsFor(source, flags)) {
         const text = payload.at(rungs[rungs.length - 1]);
+        let baseMs = Infinity;
         for (const size of rungs) {
           const slice = text.slice(0, size);
+          const over = (ms: number): boolean => growsTooFast(ms, baseMs, size / rungs[0]);
           let ms = costMs(source, flags, slice);
-          for (let again = 0; again < 2 && ms > budgetMs; again++) ms = Math.min(ms, costMs(source, flags, slice));
-          if (ms > budgetMs) return { over: { label: payload.label, size, ms }, costliest };
+          for (let again = 0; again < 2 && over(ms); again++) ms = Math.min(ms, costMs(source, flags, slice));
+          if (size === rungs[0]) baseMs = ms;
+          else if (over(ms)) return { over: { label: payload.label, size, ms }, costliest };
           if (size === rungs[rungs.length - 1] && ms > costliest.ms) costliest = { label: payload.label, size, ms, payload };
         }
       }
@@ -772,12 +781,6 @@ describe('the prose matcher stays linear on a hostile line', () => {
     // all. 200KB is a large real config, 4MB is past every cap that exists.
     const CONFIG = 200_000;
     const UNCAPPED = 4_000_000;
-    // Measured idle on the patterns of both modules: the costliest payload of
-    // any of them is under 10ms at 200KB and under 100ms at 4MB, so each
-    // budget is ten times or more over the linear case. The floor on the
-    // other side is pinned by the shipped quadratics below, which go over the
-    // 200KB budget before they reach a quarter of that size.
-    const BUDGET_MS = { [CONFIG]: 100, [UNCAPPED]: 1_500 };
     const LADDER = [CONFIG / 16, CONFIG / 8, CONFIG / 4, CONFIG];
 
     /** Flags to probe with: a literal's own, a fragment both ways. */
@@ -803,13 +806,12 @@ describe('the prose matcher stays linear on a hostile line', () => {
       },
     ];
 
-    // The floor. A budget loose enough to pass a quadratic would pass these,
+    // The floor. A bound loose enough to pass a quadratic would pass these,
     // so each must go over it on a payload the synthesiser built, and must do
-    // so by a quarter of the probed size: a quadratic that is over budget at
-    // 50KB is sixteen times over it at 200KB.
-    it.each(SHIPPED_QUADRATICS)('goes over budget on $name by a quarter of 200KB', ({ source, flags }) => {
-      const { over } = firstOver(source, flags, LADDER.slice(0, -1), BUDGET_MS[CONFIG]);
-      expect(over, 'no payload built from its own classes went over budget').toBeDefined();
+    // so by a quarter of the probed size.
+    it.each(SHIPPED_QUADRATICS)('sees $name grow too fast by a quarter of 200KB', ({ source, flags }) => {
+      const { over } = firstOver(source, flags, LADDER.slice(0, -1));
+      expect(over, 'no payload built from its own classes grew too fast').toBeDefined();
     }, 60_000);
 
     // Coverage. The probe reads patterns out of the source, so the only way
@@ -839,7 +841,7 @@ describe('the prose matcher stays linear on a hostile line', () => {
       }
     });
 
-    it.each(MODULES)('every pattern in %s stays inside the budget at 200KB and 4MB', (name) => {
+    it.each(MODULES)('every pattern in %s grows no faster than linear up to 200KB and 4MB', (name) => {
       const failures: string[] = [];
       let probed = 0;
       for (const { text, flags } of moduleFragments.find((m) => m.name === name)!.fragments) {
@@ -850,7 +852,7 @@ describe('the prose matcher stays linear on a hostile line', () => {
             continue; // message text, held to that by the coverage test above
           }
           probed++;
-          const { over, costliest } = firstOver(text, f, LADDER, BUDGET_MS[CONFIG]);
+          const { over, costliest } = firstOver(text, f, LADDER);
           if (over) {
             failures.push(`/${text}/${f}: ${over.ms.toFixed(0)}ms at ${over.size} chars on ${over.label}`);
             continue;
@@ -858,9 +860,10 @@ describe('the prose matcher stays linear on a hostile line', () => {
           // The costliest 200KB payload again at 4MB, the size no cap stops.
           if (!costliest.payload) continue;
           const big = costliest.payload.at(UNCAPPED);
+          const over4Mb = (ms: number): boolean => growsTooFast(ms, costliest.ms, UNCAPPED / CONFIG);
           let ms = costMs(text, f, big);
-          for (let again = 0; again < 2 && ms > BUDGET_MS[UNCAPPED]; again++) ms = Math.min(ms, costMs(text, f, big));
-          if (ms > BUDGET_MS[UNCAPPED]) failures.push(`/${text}/${f}: ${ms.toFixed(0)}ms at ${UNCAPPED} chars on ${costliest.label}`);
+          for (let again = 0; again < 2 && over4Mb(ms); again++) ms = Math.min(ms, costMs(text, f, big));
+          if (over4Mb(ms)) failures.push(`/${text}/${f}: ${ms.toFixed(0)}ms at ${UNCAPPED} chars on ${costliest.label}`);
         }
       }
       expect(probed, 'nothing was probed').toBeGreaterThan(11);

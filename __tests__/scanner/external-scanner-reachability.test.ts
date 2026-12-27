@@ -14,7 +14,7 @@
  * those scanned (something answered, nothing to test), and reachable with open
  * ports (a real score).
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ExternalScanner, DEFAULT_PORTS } from '../../src/scanner/external-scanner';
 import * as http from 'http';
 import * as net from 'net';
@@ -38,6 +38,8 @@ describe('ExternalScanner reachability', () => {
   const scanner = new ExternalScanner();
   const servers: http.Server[] = [];
   afterEach(async () => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     for (const s of servers.splice(0)) await new Promise<void>((r) => s.close(() => r()));
   });
 
@@ -110,15 +112,22 @@ describe('ExternalScanner reachability', () => {
     // RFC 5737 TEST-NET-1: not routed, so the connect either times out or the
     // kernel reports no route; both mean nothing answered.
     const timeout = 300;
-    const started = Date.now();
+    // The timers of these connects run inside node:net, out of reach of a fake
+    // clock, so count the connects, their order and the timeout each is given.
+    const connect = vi.spyOn(net.Socket.prototype, 'connect');
+    const destroy = vi.spyOn(net.Socket.prototype, 'destroy');
+    const socketTimeout = vi.spyOn(net.Socket.prototype, 'setTimeout');
     const result = await scanner.scan('192.0.2.1', { ports: [80, 443], timeout });
 
     expect(result.hostReachable).toBe(false);
     expect(result.findings[0].checkId).toBe('SCAN-UNREACHABLE');
     expect(Object.values(result.portStates ?? {}).every((s) => s === 'filtered' || s === 'error')).toBe(true);
-    // Port probes run concurrently and the reachability re-check adds at most
-    // one more round; the old shape spent ports x timeout before giving up.
-    expect(Date.now() - started).toBeLessThan(timeout * 4);
+    // Port probes run concurrently, each under the timeout, and both ports of
+    // the reachability re-check are among them, so there is one round; the
+    // old shape spent ports x timeout before giving up.
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(Math.max(...connect.mock.invocationCallOrder)).toBeLessThan(Math.min(...destroy.mock.invocationCallOrder));
+    expect(socketTimeout.mock.calls.map(([ms]) => ms)).toEqual([timeout, timeout]);
   });
 
   it('a page larger than the body cap answers at once instead of waiting out the probe deadline', async () => {
@@ -132,17 +141,15 @@ describe('ExternalScanner reachability', () => {
       res.end(big);
     });
     servers.push(server);
-    const timeout = 2000;
-    const started = Date.now();
+    // The probe deadline's clock stands still, so a probe that waits for it
+    // never ends and the test's own time limit fails it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-    const result = await scanner.scan('127.0.0.1', { ports: [port], timeout });
+    const result = await scanner.scan('127.0.0.1', { ports: [port], timeout: 2000 });
 
     expect(result.openPorts).toEqual([port]);
     expect(result.score).toBe(100);
-    // Seventeen probes, every one oversized: under the old shape this is
-    // 6 x 2000 ms on the longest chain; answered at the cap it is well under one.
-    expect(Date.now() - started).toBeLessThan(timeout);
-  });
+  }, 30_000);
 
   it('an HTML page at /tools is not an MCP tools listing, a JSON one is', async () => {
     const html = '<!DOCTYPE html><html><body><h1>Our tools</h1><p>All the tools we ship.</p></body></html>';
@@ -187,10 +194,20 @@ describe('ExternalScanner reachability', () => {
     // sequential probes outran a budget that only counted the port scan.
     const { server, port } = await listen(() => { /* hold the request open */ });
     servers.push(server);
-    const timeout = 200;
-    const started = Date.now();
+    const timeout = 5000;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-    const result = await scanner.scan('127.0.0.1', { ports: [port], timeout });
+    let settled = false;
+    const scan = scanner.scan('127.0.0.1', { ports: [port], timeout }).finally(() => { settled = true; });
+    // The port scan connects for real. Its answer starts the probes, and with
+    // them their deadlines beside the scan's own.
+    while (vi.getTimerCount() < 2) await new Promise((resolve) => setImmediate(resolve));
+    let deadlines = 0;
+    while (!settled && deadlines < 20) {
+      await vi.advanceTimersByTimeAsync(timeout);
+      deadlines++;
+    }
+    const result = await scan;
 
     expect(result.openPorts).toEqual([port]);
     expect(result.hostReachable).toBe(true);
@@ -198,6 +215,6 @@ describe('ExternalScanner reachability', () => {
     expect(result.findings).toEqual([]);
     // Probe categories run concurrently per port; the longest chain is six
     // requests, each bounded by `timeout` end to end, not only when idle.
-    expect(Date.now() - started).toBeLessThan(timeout * 9);
+    expect(deadlines).toBeLessThanOrEqual(6);
   });
 });

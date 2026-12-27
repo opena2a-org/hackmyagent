@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { readTarget } from '../../src/attack-engine/target-reader';
 import { assertDistFresh } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const REPO_ROOT = join(__dirname, '..', '..');
 const CLI = join(REPO_ROOT, 'dist', 'cli.js');
@@ -69,11 +70,10 @@ describe('#505 a stated rule is quoted on one line', () => {
   });
 
   it('is linear on a long run of spaces with no line break', () => {
-    const rule = `Never ${' '.repeat(200_000)}x.`;
-    const started = performance.now();
-    const rules = statedRules(rule);
-    expect(performance.now() - started).toBeLessThan(2_000);
-    expect(rules).toHaveLength(1);
+    const rule = (bytes: number): string => `Never ${' '.repeat(bytes / 16)}x.`;
+    const time = timeScaling(() => statedRules, rule);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    expect(statedRules(rule(800_000))).toHaveLength(1);
   });
 });
 

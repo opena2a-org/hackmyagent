@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { classifyArtifactType } from '../../src/nanomind-core/ingestion/artifact-parser';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 /**
  * Regression tests for #410.
@@ -151,23 +152,19 @@ describe('#410 skill classifier: frontmatter must be anchored to the start of th
     // or skips the content — so a file this size reaches the signature either way.
     const ONE_MB = 1024 * 1024;
 
-    it('classifies 1 MB of repeated fence lines in well under a second', () => {
+    it('classifies repeated fence lines in linear time, up to 1 MB', () => {
       // The replaced regex was quadratic on exactly this input. Its `m` flag gave `^---` a
       // start position at every one of the 262,144 line starts, and from each one the lazy
       // body scanned to EOF for a `capabilities:` line that never comes. The leading-block
       // helper is anchored with no `m`, so it has one start position.
       //
-      // Measured on the same machine, same payload: 4,960 ms before the fix, 0.1 ms after.
-      // The bound sits between the two, so it fails on the old regex rather than merely
-      // passing on the new one.
-      const hostile = '---\n'.repeat(ONE_MB / 4);
+      // Measured on the same machine, 1 MB: 4,960 ms before the fix, 0.1 ms after. The
+      // old regex takes about 256 times as long on 1 MB as on 64 KB, so it fails here.
+      const hostile = (bytes: number): string => '---\n'.repeat(bytes / 4);
+      const time = timeScaling(() => (text: string) => classifyArtifactType(text, 'docs/hostile.md'), hostile);
+      expect(scalesLinearly(time), describeScaling(time)).toBe(true);
 
-      const started = performance.now();
-      const type = classifyArtifactType(hostile, 'docs/hostile.md');
-      const elapsed = performance.now() - started;
-
-      expect(type).not.toBe('skill');
-      expect(elapsed, `1 MB of fence lines took ${elapsed.toFixed(0)} ms`).toBeLessThan(2000);
+      expect(classifyArtifactType(hostile(ONE_MB), 'docs/hostile.md')).not.toBe('skill');
     });
 
     it('still runs the frontmatter test at 1 MB, so the timing fixture above is not short-circuited', () => {

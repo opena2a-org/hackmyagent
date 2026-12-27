@@ -16,6 +16,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SoulScanner } from '../../src/soul/scanner';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScalingAsync, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const scanner = new SoulScanner();
 
@@ -137,24 +138,27 @@ describe('SOUL-TIER-MISMATCH (#451)', () => {
   // that opens no marker: 400 KB of unterminated marker openers scans in the
   // time of a small file, with and without an honoured marker in front.
   describe('an unterminated marker opener repeated through the file', () => {
-    const openers = '<!--soul:tier='.repeat(30_000);
+    // Timed at 7 KB and 112 KB of openers, then read once at 420 KB.
+    const openers = (count: number): string => '<!--soul:tier='.repeat(count);
+    const scan = (dir: string) => scanner.scanSoul(dir);
 
     it('after a valid marker, the mismatch check reads the file in linear time', async () => {
-      const content = '# Bot\n\n<!-- soul:tier=BASIC -->\n\nThe agent answers questions.\n' + openers + '\n';
-      expect(content.length).toBeGreaterThan(400_000);
-      const dir = tmpDirWithSoul(content);
-      const started = Date.now();
-      const result = await scanner.scanSoul(dir);
-      expect(Date.now() - started).toBeLessThan(5_000);
+      const content = (count: number): string =>
+        '# Bot\n\n<!-- soul:tier=BASIC -->\n\nThe agent answers questions.\n' + openers(count) + '\n';
+      expect(content(30_000).length).toBeGreaterThan(400_000);
+      const time = await timeScalingAsync(scan, (bytes) => tmpDirWithSoul(content(bytes / 128)));
+      expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+      const result = await scan(tmpDirWithSoul(content(30_000)));
       expect(result.agentTier).toBe('BASIC');
       expect(result.tierMismatch).toBeUndefined();
     });
 
     it('with no valid marker, the tier is still read from the file in linear time', async () => {
-      const dir = tmpDirWithSoul('# Bot\n\nThe agent answers questions.\n' + openers + '\n');
-      const started = Date.now();
-      const result = await scanner.scanSoul(dir);
-      expect(Date.now() - started).toBeLessThan(5_000);
+      const soul = (count: number): string =>
+        tmpDirWithSoul('# Bot\n\nThe agent answers questions.\n' + openers(count) + '\n');
+      const time = await timeScalingAsync(scan, (bytes) => soul(bytes / 128));
+      expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+      const result = await scan(soul(30_000));
       expect(result.tierMismatch).toBeUndefined();
     });
   });

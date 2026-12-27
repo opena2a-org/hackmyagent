@@ -3,6 +3,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { HardeningScanner } from '../../src/hardening/scanner';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScalingAsync, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 /**
  * NEMO-008 pairs a verify line with an exec line in the same file; a check in
@@ -143,13 +144,16 @@ describe('NEMO-008 on compiled export lists and regular-expression exec calls', 
   it.each([
     ['an unclosed export list', 'export {verify digest'],
     ['an unclosed module.exports list', 'module.exports = {verify digest'],
-  ])('%s with ten thousand trailing spaces is scanned in bounded time', async (_name, head) => {
-    const root = tempDir('nemo008-long-line-');
-    await writeFile(root, 'lib.js', `${head}${' '.repeat(10_000)}(\n`);
-    const started = Date.now();
-    const found = await nemo008(root);
-    const elapsedMs = Date.now() - started;
-    expect(found).toEqual([]);
-    expect(elapsedMs).toBeLessThan(5_000);
-  }, 60_000);
+  ])('%s with a long run of trailing spaces is scanned in linear time', async (_name, head) => {
+    const project = async (spaces: number): Promise<string> => {
+      const root = tempDir('nemo008-long-line-');
+      await writeFile(root, 'lib.js', `${head}${' '.repeat(spaces)}(\n`);
+      return root;
+    };
+    // 64 and 1,024 spaces: that regex costs 4,096 times as much on the second.
+    const time = await timeScalingAsync(nemo008, (bytes) => project(bytes / 1024));
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    // The line the comment above describes, once.
+    expect(await nemo008(await project(10_000))).toEqual([]);
+  });
 });

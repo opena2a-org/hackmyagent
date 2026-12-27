@@ -6,9 +6,9 @@
  * measured on 200KB and 4MB configs through both callers.
  */
 import { describe, it, expect } from 'vitest';
-import { performance } from 'node:perf_hooks';
 import { lineOfJsonValue } from '../../src/scanner/json-locate';
 import { findPermissionGrant, parseAiConfig, walkConfigForGrants, proseAllowEntry } from '../../src/scanner/permission-grant';
+import { cpuTimeMs } from '../helpers/scaling-time';
 
 describe('lineOfJsonValue follows structure', () => {
   it('compares keys decoded, as the parser saw them', () => {
@@ -181,12 +181,13 @@ describe('the citation costs are measured, not argued (#379 criteria 1 and 2)', 
     return `{${nl}"permissions": {${nl}"deny": [${nl}${deny.join(`,${nl}`)}${nl}],${nl}"allow": [${nl}${allow.join(`,${nl}`)}${nl}]${nl}}${nl}}`;
   }
 
+  /** CPU time, which leaves out the time this thread waits for a core on a busy machine. */
   function best(fn: () => void, runs = 3): number {
     let min = Infinity;
     for (let i = 0; i < runs; i++) {
-      const t = performance.now();
+      const t = cpuTimeMs();
       fn();
-      min = Math.min(min, performance.now() - t);
+      min = Math.min(min, cpuTimeMs() - t);
     }
     return min;
   }

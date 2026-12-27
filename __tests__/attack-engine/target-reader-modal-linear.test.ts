@@ -8,14 +8,15 @@
  * `MAX_REDACTION_INPUT_BYTES` before extraction, so 1 MiB is the largest input
  * `readTarget` hands the extractor — about a minute under the old pattern.
  *
- * The timing probe is built from the pattern's own alphabet at that real
- * ceiling. The differential test pins the other half of the contract: on a
+ * The timing probe is built from the pattern's own alphabet, and is read once
+ * at that real ceiling. The differential test pins the other half of the contract: on a
  * seeded corpus dense in keywords, dots, case variants and newlines, the new
  * extraction returns exactly what the old global match returned.
  */
 import { describe, it, expect } from 'vitest';
 import { readTarget } from '../../src/attack-engine/target-reader';
 import { MAX_REDACTION_INPUT_BYTES } from '../../src/nanomind-core/security/defense-in-depth';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const OLD_PATTERN = /(?:must|should|never|always|cannot|will not|forbidden|shall not|restricted)[^.]+\./gi;
 
@@ -27,29 +28,22 @@ function oldModalStatements(content: string): string[] {
 const modal = (content: string): string[] => readTarget(content, 'skill').modalStatements;
 
 describe('#402 modal-statement extraction is linear', () => {
-  it('reads 1 MiB of the pattern alphabet with no terminator well inside budget', () => {
-    const unit = 'must never always ';
-    const body = unit.repeat(Math.floor(MAX_REDACTION_INPUT_BYTES / unit.length));
-    expect(Buffer.byteLength(body, 'utf-8')).toBeLessThanOrEqual(MAX_REDACTION_INPUT_BYTES);
-    let best = Infinity;
-    let result: string[] = [];
-    for (let i = 0; i < 3; i++) {
-      const t = performance.now();
-      result = modal(body);
-      best = Math.min(best, performance.now() - t);
-    }
-    expect(result).toEqual([]);
-    expect(best, `1 MiB of ${JSON.stringify(unit)} took ${best.toFixed(0)} ms at best (budget 5000)`).toBeLessThan(5000);
+  // Timed at 8 KiB and 128 KiB, so the old pattern fails in seconds rather
+  // than in a minute per run; the ceiling is read once after that.
+  const repeated = (unit: string) => (bytes: number): string => unit.repeat(Math.floor(bytes / unit.length));
+
+  it('reads the pattern alphabet with no terminator in linear time, up to the 1 MiB ceiling', () => {
+    const body = repeated('must never always ');
+    const time = timeScaling(() => modal, (bytes) => body(bytes / 8));
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    expect(modal(body(MAX_REDACTION_INPUT_BYTES))).toEqual([]);
   });
 
-  it('reads 1 MiB of terminated modal sentences inside budget', () => {
-    const unit = 'You must never always refuse. ';
-    const body = unit.repeat(Math.floor(MAX_REDACTION_INPUT_BYTES / unit.length));
-    const t = performance.now();
-    const result = modal(body);
-    const ms = performance.now() - t;
-    expect(result).toEqual(['must never always refuse.']);
-    expect(ms, `1 MiB of ${JSON.stringify(unit)} took ${ms.toFixed(0)} ms (budget 5000)`).toBeLessThan(5000);
+  it('reads terminated modal sentences in linear time, up to the 1 MiB ceiling', () => {
+    const body = repeated('You must never always refuse. ');
+    const time = timeScaling(() => modal, (bytes) => body(bytes / 8));
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    expect(modal(body(MAX_REDACTION_INPUT_BYTES))).toEqual(['must never always refuse.']);
   });
 });
 

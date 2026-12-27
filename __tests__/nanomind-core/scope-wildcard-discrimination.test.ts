@@ -20,6 +20,7 @@
 import { describe, it, expect } from 'vitest';
 import { SemanticCompiler } from '../../src/nanomind-core/compiler/semantic-compiler';
 import { analyzeScope } from '../../src/nanomind-core/analyzers/scope-analyzer';
+import { timeScalingAsync, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 const compiler = new SemanticCompiler({ useNanoMind: false }); // heuristic mode
 const passVerifier = () => true;
@@ -532,36 +533,38 @@ describe('AST-SCOPE-001 discriminates on the tools declaration (#449)', () => {
      * so this file is attacker-controlled and a quadratic here is a scanner
      * hang, not a slow test.
      *
-     * The bound is pinned from BOTH sides, measured on this fixture:
-     *   with the fix     ~222 ms   (and ~201 ms on the pre-#449 compiler)
-     *   without the fix ~7067 ms
-     * 3000 ms sits between them — >13x headroom over the fixed path so it does
-     * not flake on a loaded machine, and >2x under the regression so removing
-     * the anchoring fails it. A bound above ~7s, or a fixture small enough for
-     * the quadratic to stay under it, would assert nothing.
+     * Measured on the 800-server fixture: about 222 ms with the fix and
+     * 7,067 ms without it. The compile is timed at 50 and at 800 servers, and
+     * a fixture small enough for the quadratic to hide in would assert
+     * nothing, so the larger one is held to its size.
      */
     it('compiles a 1.2MB config of many multi-tool servers without going quadratic', async () => {
-      const servers: Record<string, unknown> = {};
-      for (let i = 0; i < 800; i++) {
-        servers[`noise-${i}`] = {
-          command: 'npx',
-          tools: Array.from({ length: 40 }, (_, j) => `tool_${i}_${j}_padpadpadpadpad`),
-        };
-      }
-      servers['zz-wild'] = { command: 'npx', tools: ['*'] };
-      const content = JSON.stringify({ mcpServers: servers }, null, 2);
+      const config = (count: number): string => {
+        const servers: Record<string, unknown> = {};
+        for (let i = 0; i < count; i++) {
+          servers[`noise-${i}`] = {
+            command: 'npx',
+            tools: Array.from({ length: 40 }, (_, j) => `tool_${i}_${j}_padpadpadpadpad`),
+          };
+        }
+        servers['zz-wild'] = { command: 'npx', tools: ['*'] };
+        return JSON.stringify({ mcpServers: servers }, null, 2);
+      };
+      const content = config(800);
 
       // Guard the fixture itself: if it stops being large, or stops producing
       // the capability volume that drives the cost, the timing below silently
       // stops measuring anything.
       expect(content.length).toBeGreaterThan(1_000_000);
-
-      const started = Date.now();
       const result = await compiler.compile(content, 'mcp.json');
-      const elapsed = Date.now() - started;
-
       expect(result.ast.declaredCapabilities.length).toBeGreaterThan(30_000);
-      expect(elapsed).toBeLessThan(3000);
+
+      const time = await timeScalingAsync(
+        // A compiler answers a text it has compiled from its cache, so each run has its own.
+        (text: string) => new SemanticCompiler({ useNanoMind: false }).compile(text, 'mcp.json'),
+        (bytes) => config((bytes / FULL_BYTES) * 800),
+      );
+      expect(scalesLinearly(time), describeScaling(time)).toBe(true);
     });
   });
 });

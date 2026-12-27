@@ -8,6 +8,7 @@ import { execFileSync } from 'child_process';
 import { initThrowawayRepo } from '../helpers/throwaway-repo';
 import { storeDirOf, storeRuns } from '../helpers/backup-store';
 import { signcryptSigned } from '../helpers/signcrypt-signed';
+import { timeScalingAsync, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 /**
  * Initialize a throwaway git repo so `git check-ignore` has real ground truth.
@@ -2330,17 +2331,18 @@ describe('Security safeguards', () => {
   });
 
   it('handles long lines without ReDoS', async () => {
-    const longLine = 'a'.repeat(20000);
-    await fs.writeFile(
-      path.join(tempDir, 'SKILL.md'),
-      `# Skill\n\n${longLine}`
-    );
-    const startTime = Date.now();
-    const result = await scanner.scan({ targetDir: tempDir });
-    const duration = Date.now() - startTime;
-    // Should complete in reasonable time (< 5 seconds)
-    expect(duration).toBeLessThan(5000);
-    expect(result).toBeDefined();
+    // Lines of 6,250 and 100,000 characters. Most of a scan this small is its
+    // fixed cost, so the two were measured 1.2x apart; 16x is what a scan with
+    // no fixed cost would show, and a check that backtracks over the line
+    // takes seconds on the second.
+    const skill = async (bytes: number): Promise<string> => {
+      const dir = path.join(tempDir, String(bytes));
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, 'SKILL.md'), `# Skill\n\n${'a'.repeat((bytes / FULL_BYTES) * 100_000)}`);
+      return dir;
+    };
+    const time = await timeScalingAsync((targetDir: string) => scanner.scan({ targetDir }), skill);
+    expect(time.ratio, describeScaling(time)).toBeLessThan(16);
   });
 });
 

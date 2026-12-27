@@ -25,6 +25,7 @@ import { tempDir } from '../helpers/temp-dir';
 beforeAll(assertDistFresh);
 
 const LOOPBACK_ONLY = path.join(__dirname, '..', 'helpers', 'loopback-only.cjs');
+const CPU_AT_EXIT = path.join(__dirname, '..', 'helpers', 'cpu-at-exit.cjs');
 
 const USER = 'fakeuser';
 const SECRET = ['FAKE', 'Timeout', '123'].join('');
@@ -84,7 +85,8 @@ interface Run {
   status: number | null;
   stdout: string;
   stderr: string;
-  elapsedMs: number;
+  /** CPU time the CLI used, or null when it was killed before it ended. */
+  cpuMs: number | null;
 }
 
 let scratch = '';
@@ -103,7 +105,7 @@ function run(label: string, gitScript: string, typedUrl: string, timeoutMs = 120
   for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY']) {
     delete env[name];
   }
-  const started = Date.now();
+  const cpuMarker = path.join(dir, 'cpu');
   const r = spawnSync(process.execPath, [CLI, 'check', typedUrl, '--offline'], {
     encoding: 'utf8',
     timeout: timeoutMs,
@@ -115,11 +117,15 @@ function run(label: string, gitScript: string, typedUrl: string, timeoutMs = 120
       OPENA2A_TELEMETRY: 'off',
       HOME: home,
       OPENA2A_HOME: opena2aHome,
+      HMA_TEST_CPU_MARKER: cpuMarker,
       PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-      NODE_OPTIONS: [env.NODE_OPTIONS, `--require "${LOOPBACK_ONLY}"`].filter(Boolean).join(' '),
+      NODE_OPTIONS: [env.NODE_OPTIONS, `--require "${LOOPBACK_ONLY}"`, `--require "${CPU_AT_EXIT}"`].filter(Boolean).join(' '),
     },
   });
-  return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', elapsedMs: Date.now() - started };
+  const cpuMs = fs.existsSync(cpuMarker)
+    ? fs.readFileSync(cpuMarker, 'utf8').trim().split('\n').reduce((sum, ms) => sum + Number(ms), 0)
+    : null;
+  return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', cpuMs };
 }
 
 /** URLs whose password or path holds the word, as typed and as shown. */
@@ -134,11 +140,12 @@ const timeoutRuns: Run[] = [];
 let redirectRun: Run;
 let longLineRun: Run;
 
-// A bound on one run with a 1 MB `remote:` line. The run takes seconds; the
-// backtracking URL pattern this replaces took about 9 s on 128 KB and grew
-// with the square of the line, minutes on 1 MB. The CLI is stopped at the
-// spawn timeout, so a regression fails here instead of hanging the file.
-const LONG_LINE_BOUND_MS = 30_000;
+// How much more CPU time a run with a 1 MB `remote:` line may use than the
+// run whose git prints two short lines. The backtracking URL pattern this
+// replaces took about 9 s on 128 KB and grew with the square of the line,
+// minutes on 1 MB, against a run of about a second. The spawn timeout only
+// stops such a run, so that it fails here instead of hanging the file.
+const LONG_LINE_MAX_RATIO = 4;
 
 beforeAll(() => {
   // Removed when this file finishes.
@@ -148,7 +155,7 @@ beforeAll(() => {
     timeoutRuns.push(run(`timeout-${i}`, GIT_SAYS_TIMEOUT, typed));
   });
   redirectRun = run('redirect', GIT_REDIRECT_THEN_AUTH_FAILS, URLS[0].typed);
-  longLineRun = run('long-line', GIT_LONG_REMOTE_LINE, URLS[0].typed, 2 * LONG_LINE_BOUND_MS);
+  longLineRun = run('long-line', GIT_LONG_REMOTE_LINE, URLS[0].typed);
 }, 600_000);
 
 describe('#1003 check <git URL> whose clone git refused does not say that it timed out', () => {
@@ -191,12 +198,14 @@ describe('#1003 check <git URL> takes the URLs out of git stderr before it looks
     expect(r.stdout + r.stderr).not.toContain(SECRET);
   });
 
-  it('a 1 MB `remote:` line with no space in it is read in bounded time', () => {
+  it('a 1 MB `remote:` line with no space in it costs no more than a small multiple of a short one', () => {
     const { shown } = URLS[0];
     const r = longLineRun;
     // A null status is the spawn timeout stopping the CLI.
-    expect(r.status, `elapsed ${r.elapsedMs} ms`).toBe(2);
-    expect(r.elapsedMs).toBeLessThan(LONG_LINE_BOUND_MS);
+    expect(r.status).toBe(2);
+    expect(r.cpuMs).not.toBeNull();
+    expect(authRuns[0].cpuMs).toBeGreaterThan(0);
+    expect(r.cpuMs! / authRuns[0].cpuMs!, `${r.cpuMs} ms against ${authRuns[0].cpuMs} ms`).toBeLessThan(LONG_LINE_MAX_RATIO);
     expect(r.stderr).not.toContain('timed out');
     expect(r.stderr).toContain(`${shown} could not be fetched, so nothing was scanned.`);
   });

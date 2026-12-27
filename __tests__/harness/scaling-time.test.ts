@@ -17,7 +17,7 @@
  * itself depend on how fast the machine is. The block after them runs the
  * helper's own clock, the CPU time of the thread: a run parked off the CPU
  * adds nothing to it, which a wall clock under load did, and a run that spins
- * still fails. The last block is a static gate on the four suites: each times
+ * still fails. The last block is a static gate on the suites below: each times
  * its cases through the helper, and none reads a clock of its own.
  */
 import { describe, it, expect } from 'vitest';
@@ -25,6 +25,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   timeScaling,
+  timeScalingAsync,
   scalesLinearly,
   describeScaling,
   cpuTimeMs,
@@ -165,6 +166,42 @@ describe('timeScaling and scalesLinearly', () => {
   });
 });
 
+describe('timeScalingAsync', () => {
+  it('times an awaited scan in the same order, on inputs made before the first run', async () => {
+    let clock = 0;
+    const steps: string[] = [];
+    const result = await timeScalingAsync(
+      async (s: string) => {
+        await Promise.resolve();
+        steps.push(s);
+        clock += s === SMALL ? 100 : 1_600;
+      },
+      async (bytes) => {
+        clock += 1_000;
+        steps.push('made');
+        return input(bytes);
+      },
+      () => clock,
+    );
+    expect(result).toEqual({ tSmall: 100, tFull: 1_600, ratio: 16 });
+    expect(steps).toEqual([
+      'made',
+      'made',
+      SMALL,
+      FULL,
+      ...Array.from({ length: ROUNDS }, () => [SMALL, FULL, SMALL]).flat(),
+    ]);
+  });
+
+  it('fails a quadratic scan', async () => {
+    let clock = 0;
+    const scan = async (s: string): Promise<void> => {
+      clock += s === SMALL ? 100 : 25_600;
+    };
+    expect(scalesLinearly(await timeScalingAsync(scan, input, () => clock))).toBe(false);
+  });
+});
+
 describe('the clock timeScaling reads unless given one', () => {
   // Atomics.wait parks the thread with no work to do, as a scheduler does when
   // other processes hold every core: time passes and the scan does not run.
@@ -207,6 +244,7 @@ describe('the clock timeScaling reads unless given one', () => {
 const SUITES = [
   'lazy-regex-chain-alternations.test.ts',
   'lazy-regex-head-tail.test.ts',
+  'lazy-regex-quadratic-bounds.test.ts',
   'lazy-regex-sibling-sites.test.ts',
   'lazy-regex-word-chains.test.ts',
   'soul/governance-file-minimum.test.ts',

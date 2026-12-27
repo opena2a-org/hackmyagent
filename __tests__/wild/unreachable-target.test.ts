@@ -18,6 +18,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFile } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import * as http from 'node:http';
 import * as net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -26,18 +27,35 @@ import { assertDistFresh } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
 
 const CLI = path.join(__dirname, '..', '..', 'dist', 'cli.js');
+const NET_RECORDER = path.join(__dirname, '..', 'helpers', 'net-recorder.cjs');
+
+/** robots.txt, llms.txt and sitemap.xml. */
+const FILE_FETCHES = 3;
 
 /** Asynchronous on purpose: the servers below run on this process's event loop. */
-function run(args: string[]): Promise<{ status: number; out: string; err: string; ms: number }> {
-  const start = Date.now();
+function run(args: string[]): Promise<{ status: number; out: string; err: string; requests: number }> {
+  // Every request the CLI attempts adds a line, whether or not it is answered.
+  const marker = path.join(tempDir('hma-requests-'), 'hosts');
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [CLI, ...args],
-      { encoding: 'utf-8', timeout: 90_000, env: { ...process.env, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off', HOME: tempDir('hma-home-') } },
+      {
+        encoding: 'utf-8',
+        timeout: 90_000,
+        env: {
+          ...process.env,
+          NO_COLOR: '1',
+          OPENA2A_TELEMETRY: 'off',
+          HOME: tempDir('hma-home-'),
+          HMA_TEST_NET_MARKER: marker,
+          NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require "${NET_RECORDER}"`].filter(Boolean).join(' '),
+        },
+      },
       (error, stdout, stderr) => {
         const code = error && typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : error ? -1 : 0;
-        resolve({ status: code, out: stdout, err: stderr, ms: Date.now() - start });
+        const requests = existsSync(marker) ? readFileSync(marker, 'utf-8').trim().split('\n').length : 0;
+        resolve({ status: code, out: stdout, err: stderr, requests });
       },
     );
   });
@@ -87,27 +105,27 @@ describe('#1111 wild stops on a target that gives no response', { timeout: 180_0
     expect(r.out).not.toMatch(/Wild Resilience Score|"wildResilienceScore"|Attack Pages/);
   }
 
-  it('a closed port exits 1 within seconds, at the default delay, with no score', async () => {
+  it('a closed port exits 1 after the three file fetches, at the default delay, with no score', async () => {
     const base = `http://127.0.0.1:${closedPort}`;
     for (const json of [false, true]) {
       const r = await run(['wild', base, '--timeout', '2000', ...(json ? ['--json'] : [])]);
       expectRefused(r, base, /ECONNREFUSED/);
-      // The page walk alone is 48 x the 500 ms default delay.
-      expect(r.ms, `took ${r.ms} ms`).toBeLessThan(15_000);
+      // The page walk would add 48 requests, each after the 500 ms default delay.
+      expect(r.requests).toBe(FILE_FETCHES);
     }
   });
 
-  it('wild http://127.0.0.1:9 --timeout 2000 exits 1 within seconds', async () => {
+  it('wild http://127.0.0.1:9 --timeout 2000 exits 1 after the three file fetches', async () => {
     const r = await run(['wild', 'http://127.0.0.1:9', '--timeout', '2000']);
     expectRefused(r, 'http://127.0.0.1:9', /\(.+\)/);
-    expect(r.ms, `took ${r.ms} ms`).toBeLessThan(15_000);
+    expect(r.requests).toBe(FILE_FETCHES);
   });
 
   it('a host that never answers is given up on after the three file fetches time out', async () => {
     const r = await run(['wild', silentBase, '--timeout', '500']);
     expectRefused(r, silentBase, /no response within 500 ms/);
-    // Three timeouts and two short pauses; the page walk would add 48 x (500 + 500) ms.
-    expect(r.ms, `took ${r.ms} ms`).toBeLessThan(20_000);
+    // Three timeouts and no more; the page walk would add 48 requests of 500 ms each.
+    expect(r.requests).toBe(FILE_FETCHES);
   });
 
   it('a target that answers 404 to everything is reachable and is scanned', async () => {
