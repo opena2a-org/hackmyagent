@@ -151,3 +151,4 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   All commands:         hackmyagent --help
   opena2a is a separate CLI — install with: npm i -g opena2a-cli
 
+  Scanned with hackmyagent v<version>
