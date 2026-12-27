@@ -5962,6 +5962,7 @@ export class HardeningScanner {
     this.lastOutOfScope = [];
     this.lastSuppressed = [];
     this.lastSuppressedLocations = [];
+    this.lastSetAsideLocations = [];
     // Presence rule, not rule-count rule: an empty or all-error file still
     // discloses itself (and its errors) on this run.
     this.lastHmaIgnore = buildHmaIgnoreDisclosure(parsed, new Map());
@@ -6029,6 +6030,17 @@ export class HardeningScanner {
     // #1000 — over the same array, so the text report can keep naming the
     // artifact a suppressed finding sits on. Never written to the result.
     this.lastSuppressedLocations = locateSuppressed(checkSuppressed.filter(reportable));
+    // Both halves with the channel that set each aside, for the local record
+    // of what became of a finding (`src/store/outcomes.ts`). Same arrays, same
+    // gates as the rows above; a record only, nothing is filtered by it.
+    this.lastSetAsideLocations = [...checkSuppressed, ...pathExcluded]
+      .filter((f) => reportable(f) && countsAgainstScore(f) && typeof f.file === 'string' && f.file.length > 0 && !f.commit)
+      .map((f) => ({
+        checkId: f.checkId,
+        file: f.file as string,
+        ...(typeof f.line === 'number' ? { line: f.line } : {}),
+        suppressedBy: f.suppressedBy || 'ignore-flag',
+      }));
     // Σ matched per rule ≡ the Row counts above: counted over the same arrays,
     // through the same reportable + countsAgainstScore gates the summaries use.
     const tally = tallyHmaIgnoreMatches(
@@ -6066,6 +6078,14 @@ export class HardeningScanner {
    * spread, and the disclosure there stays identity-only.
    */
   lastSuppressedLocations: ReturnType<typeof locateSuppressed> = [];
+
+  /**
+   * Where every finding the most recent `reapplyIgnoreFilters` call set aside
+   * sat, check-ID and path rules alike, with the channel. Identity only: check
+   * id, file, line, channel. Not a `ScanResult` field, for the reason above;
+   * its one reader is the local outcomes record of `secure`.
+   */
+  lastSetAsideLocations: Array<{ checkId: string; file: string; line?: number; suppressedBy: string }> = [];
 
   /**
    * The per-rule `.hmaignore` disclosure from the most recent

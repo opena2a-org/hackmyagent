@@ -41,6 +41,20 @@ const IDENTITY_FILE = 'identity.json';
 /** The vault key the credvault plugin wrote next to its store, in-tree, before #431. */
 const LEGACY_VAULT_KEY_FILE = 'store.key';
 const LEGACY_IN_TREE_DIR = '.opena2a';
+/**
+ * What the last `secure` of this project reported, finding by finding: check
+ * id, file, line, place among the same check in that file, and how it was set
+ * aside if it was. Replaced by every scan. Written and read by
+ * `src/store/outcomes.ts`, which says what it never holds.
+ */
+const FINDINGS_SNAPSHOT_FILE = 'last-scan-findings.json';
+/**
+ * One line per earlier finding per later scan, saying what became of it.
+ * Appended to, never rewritten. Local: no code that sends anything reads it.
+ */
+const OUTCOMES_FILE = 'outcomes.jsonl';
+/** The two names, for the one text that tells a person where they are (`secure --help`). */
+export const OUTCOME_FILE_NAMES = { snapshot: FINDINGS_SNAPSHOT_FILE, outcomes: OUTCOMES_FILE } as const;
 
 export interface ProjectStore {
   /** `$OPENA2A_HOME/projects/<key>` */
@@ -59,6 +73,10 @@ export interface ProjectStore {
    * — so nothing is created here until one exists (ruled 2026-08-24).
    */
   credvaultDir: string;
+  /** The last scan's findings, by identity only (see `outcomes.ts`). */
+  findingsSnapshotPath: string;
+  /** What became of each earlier finding, one JSON line each. */
+  outcomesPath: string;
   /** A directory for any other component, under the store root. */
   dirFor(name: string): string;
   /** Create the store root (0700) and its manifest if absent. Idempotent. */
@@ -137,6 +155,8 @@ export function resolveProjectStore(target: string, opts: { createdBy?: string }
     aimDir,
     identityPath: path.join(aimDir, IDENTITY_FILE),
     credvaultDir: dirFor('credvault'),
+    findingsSnapshotPath: path.join(storeRoot, FINDINGS_SNAPSHOT_FILE),
+    outcomesPath: path.join(storeRoot, OUTCOMES_FILE),
     dirFor,
     ensure(): ProjectStore {
       // Ancestors (`$OPENA2A_HOME`, `projects/`) keep the default mode; only

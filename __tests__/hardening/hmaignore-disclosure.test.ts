@@ -70,7 +70,10 @@ describe('HMA-21.AC3 — the hmaignore disclosure', { timeout: 900_000 }, () => 
     // which is why the byte-identical claim is stated for a tree WITHOUT the
     // file against the base build, and verified there with `diff`.)
     const withoutKeys = Object.keys(without).sort();
-    const withKeys = Object.keys(withEmpty).filter((k) => k !== 'hmaignore').sort();
+    // `outcomes` is left out of the comparison: it is on the second document
+    // because that is the second scan of this directory, with or without
+    // the file.
+    const withKeys = Object.keys(withEmpty).filter((k) => k !== 'hmaignore' && k !== 'outcomes').sort();
     expect(withKeys).toEqual(withoutKeys);
   });
 
