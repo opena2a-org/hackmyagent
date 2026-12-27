@@ -403,7 +403,9 @@ describe('#328 every report that renders a tree-derived path renders it safely',
     // by every case above.
     const dir = path.join(root, `mcp${HOSTILE_NAME}`);
     mkdirSync(dir, { recursive: true });
-    const out = run(['init-mcp', dir]);
+    // The client is named: an empty tree shows none, and the command no
+    // longer assumes one.
+    const out = run(['init-mcp', dir, '--tool', 'claude']);
     expect(
       out,
       'init-mcp never rendered a config path at all, so this case measures nothing',

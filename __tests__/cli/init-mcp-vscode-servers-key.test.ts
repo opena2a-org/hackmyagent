@@ -190,13 +190,19 @@ describe('HMA-71.AC7: nothing else the command writes moves', () => {
   });
 
   it('HMA-71.AC7 no route through initMcp writes anything under .claude/ (#757)', () => {
-    for (const tool of ['claude', 'cursor', 'vscode', 'vs code', undefined]) {
+    for (const tool of ['claude', 'cursor', 'vscode', 'vs code']) {
       const dir = scratch();
 
       initMcp(dir, tool);
 
       expect(existsSync(join(dir, '.claude')), `--tool ${tool} created .claude/`).toBe(false);
     }
+
+    // No tool and nothing detected: no client is assumed, so nothing at all
+    // is written, under `.claude/` or anywhere else.
+    const undetected = scratch();
+    expect(() => initMcp(undetected)).toThrow(/No supported MCP client was detected/);
+    expect(readdirSync(undetected)).toEqual([]);
 
     // The detection route that a `.claude/` directory already selects: the
     // directory is the DETECTION signal, never a write target.

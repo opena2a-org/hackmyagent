@@ -439,6 +439,36 @@ const AI_CONFIG_PATTERNS: { files: string[]; tool: string }[] = [
 ];
 
 // ---------------------------------------------------------------------------
+// The assistants this command looks for
+// ---------------------------------------------------------------------------
+
+/**
+ * Every assistant, framework and local runtime `detect` can name: the process
+ * list (`AGENT_PATTERNS`), then the machine-wide config list
+ * (`MCP_CONFIG_LOCATIONS`), then the project config list
+ * (`AI_CONFIG_PATTERNS`), each name once, in list order.
+ *
+ * Derived from the three tables the scans read, never listed a second time,
+ * so a name added to a table is reported as looked for with no other edit.
+ * A product none of the tables names is not detected, and the report says so
+ * with these names beside its verdict and in `coverage.assistants`.
+ */
+export function assistantsLookedFor(): string[] {
+  return [
+    ...new Set([
+      ...AGENT_PATTERNS.map((a) => a.name),
+      ...MCP_CONFIG_LOCATIONS.map((l) => l.tool),
+      ...AI_CONFIG_PATTERNS.map((p) => p.tool),
+    ]),
+  ];
+}
+
+/** The line under a verdict that found nothing to act on: what was looked for. */
+export function lookedForLine(): string {
+  return `Looked for: ${assistantsLookedFor().join(', ')}. Other assistants are not detected.`;
+}
+
+// ---------------------------------------------------------------------------
 // Agent project discovery
 // ---------------------------------------------------------------------------
 
@@ -2091,6 +2121,10 @@ function formatText(
   // ── Verdict + Score ───────────────────────────────────────────────
   let verdictColor: string;
   let verdictText: string;
+  // Set by the two verdicts that report nothing to act on. Either one reads as
+  // "no assistant here needs attention", which is only true of the assistants
+  // the lists name, so the names are printed under it.
+  let namesWhatWasLookedFor = false;
   if (critical > 0) {
     verdictColor = c.brightRed;
     verdictText = `${critical} critical issue${critical > 1 ? 's' : ''} found`;
@@ -2103,11 +2137,14 @@ function formatText(
   } else if (summary.totalAgents === 0 && summary.mcpServers === 0 && summary.aiConfigs === 0) {
     verdictColor = c.dim;
     verdictText = 'No AI agents, MCP servers, or AI configs detected';
+    namesWhatWasLookedFor = true;
   } else {
     verdictColor = c.green;
     verdictText = 'All detected AI tools have governance in place';
+    namesWhatWasLookedFor = true;
   }
   lines.push(`  ${verdictColor}${c.bold}${verdictText}${R}`);
+  if (namesWhatWasLookedFor) lines.push(`  ${c.dim}${lookedForLine()}${R}`);
   lines.push('');
   // #291/#259: when a fail-direction finding floored the number, name the
   // pre-clamp value. The clamp adds information; it must not look like the
@@ -2580,7 +2617,7 @@ async function detectWorkspace(
         ...s.result,
         ...(s.withheldLinks.length > 0 ? { withheldLinks: s.withheldLinks } : {}),
       })),
-      coverage: coverageJson(verdict),
+      coverage: { ...coverageJson(verdict), assistants: assistantsLookedFor() },
     }, null, 2)) + '\n');
   } else {
     process.stdout.write(formatWorkspaceText(ws, options.verbose ?? false, root) + '\n');
@@ -2724,7 +2761,7 @@ export async function detect(options: DetectOptions): Promise<number> {
     process.stdout.write(escapeJsonDisplayHazards(JSON.stringify({
       ...(options.toolVersion ? { hackmyagentVersion: options.toolVersion } : {}),
       ...result,
-      coverage: coverageJson(verdict),
+      coverage: { ...coverageJson(verdict), assistants: assistantsLookedFor() },
       ...(withheldLinks.length > 0 ? { withheldLinks } : {}),
       // Additive: the agent projects below a target that is itself one. The
       // reader asks for their reports with `--workspace`.
