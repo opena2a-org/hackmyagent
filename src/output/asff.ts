@@ -14,6 +14,7 @@
 import { VERSION } from '../index.js';
 import { countsAgainstScore } from '../ui/verdict-band';
 import { assertRedactionProvenance } from '../hardening/finding-emit';
+import { getTechniqueIds } from '../hardening/technique-map';
 
 export interface SecurityFinding {
   checkId: string;
@@ -112,6 +113,7 @@ export function toASSF(
       : ['Software and Configuration Checks'];
 
     const title = f.name || f.checkId;
+    const techniqueIds = getTechniqueIds(f.checkId);
     const description = (f.message || f.name || f.checkId).slice(0, 1024);
 
     const finding: ASSFinding = {
@@ -137,6 +139,10 @@ export function toASSF(
         'opena2a/checkId': f.checkId,
         'opena2a/scanner': 'hackmyagent',
         'opena2a/scannerVersion': VERSION,
+        // The matrix technique ids of the check, joined by commas, the
+        // primary id first. A ProductFields value is a non-empty string, so
+        // the key is left out for a check the vendored mapping gives none.
+        ...(techniqueIds.length > 0 ? { 'opena2a/techniqueIds': techniqueIds.join(',') } : {}),
       },
       RecordState: 'ACTIVE',
       Workflow: { Status: 'NEW' },

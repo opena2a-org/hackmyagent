@@ -167,6 +167,7 @@ describe('(c) the top-level layout keeps its record', () => {
     guidance:
       'Passwords, API keys, and tokens logged to console or files persist in log aggregators and crash reports, where they can be harvested by anyone with log access.',
     attackClass: 'INTEGRITY-BYPASS',
+    techniqueIds: [],
     redactionStatus: 'clean',
     redactedShapes: [],
   };

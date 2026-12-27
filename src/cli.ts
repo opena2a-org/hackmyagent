@@ -378,6 +378,7 @@ function governanceVerdict(result: SoulScanResult): CheckVerdict {
 // Per-invocation start times keyed by subcommand name (preAction → postAction).
 const telemetryStartedAt = new Map<string, number>();
 import { getTaxonomyMap, getCheckCounts } from './hardening/taxonomy';
+import { getTechniqueIds, techniqueMapInfo } from './hardening/technique-map';
 import {
   deriveCheckVerdict,
   unmeasured,
@@ -4717,6 +4718,9 @@ function generateScanSarif(
                             severity === 'high' ? '7.0' :
                             severity === 'medium' ? '5.0' : '3.0',
         tags: ['security', 'ai-agent', f.category],
+        // The matrix technique ids of the rule's check, the primary id
+        // first; an empty list for a check the vendored mapping gives none.
+        techniqueIds: getTechniqueIds(f.checkId),
       },
     };
   });
@@ -6804,7 +6808,11 @@ Backups (--fix):
             // A document of this scan like the plain one, so it is built
             // through the same helper and carries the same block: where the
             // intent reader and the rules disagreed, as counts.
-            output = stringifyJsonOutput(
+            //
+            // Built by the builder `secure --json` writes through, so the
+            // document opens with the tool version and ends with one
+            // newline, on stdout and in an `--output` file alike.
+            output = buildJsonStdoutDocument(
               withModelRuleDisagreement({
                 // The tool's version; `version` below is the benchmark's.
                 hackmyagentVersion: VERSION,
@@ -6825,7 +6833,7 @@ Backups (--fix):
                 // The `--deep` simulation, on the key `secure --json` uses.
                 ...(simulationReport ? { simulation: simulationReport } : {}),
               }, nmResult.modelRuleDisagreement),
-              2,
+              VERSION,
             );
             break;
           case 'sarif':
@@ -6857,7 +6865,8 @@ Backups (--fix):
             require('fs').writeFileSync(options.output, output);
             console.error(`Report written to ${options.output}`);
           } else {
-            writeLargeStdout(output + '\n');
+            // The JSON document already ends with its newline.
+            writeLargeStdout(format === 'json' ? output : output + '\n');
           }
         }
 
@@ -7028,6 +7037,10 @@ Backups (--fix):
           // #983 — what the `--deep` simulation observed. Advisory: nothing
           // above moves with it. Absent without `--deep`.
           ...(simulationReport ? { simulation: simulationReport } : {}),
+          // Which mapping the `techniqueIds` of the findings came from: the
+          // matrix version, and the commit and sha256 of the vendored
+          // mapping file. A constant of the build, after every key above.
+          techniqueMap: techniqueMapInfo(),
         };
         // Where the intent reader and the rules disagreed in this scan, as
         // five values: two label counts, two downgrade counts and the
@@ -7040,12 +7053,13 @@ Backups (--fix):
           publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase,
           nmResult.modelRuleDisagreement,
         );
-        // The --output arm below bypasses writeJsonStdout, so the boundary
-        // read runs here, covering both arms (the stdout arm re-reads inside
-        // buildJsonStdoutDocument — a read is idempotent).
+        // The boundary read runs here under this document's own channel
+        // name; both arms re-read inside buildJsonStdoutDocument (a read is
+        // idempotent). The --output arm writes the bytes the stdout arm
+        // writes: the same builder, so the file names the tool version too.
         assertRedactionProvenance(jsonOutput, 'secure-json');
         if (options.output) {
-          require('fs').writeFileSync(options.output, stringifyJsonOutput(jsonOutput, 2) + '\n');
+          require('fs').writeFileSync(options.output, buildJsonStdoutDocument(jsonOutput, VERSION));
           console.error(`Report written to ${options.output}`);
         } else {
           writeJsonStdout(jsonOutput);
@@ -9368,7 +9382,11 @@ Examples:
           // was the odd one out: a consumer had to read `riskRating` for the
           // string 'unmeasured', and the pre-existing `riskScore: 0` beside it
           // reads as a clean result.
-          output = stringifyJsonOutput({ hackmyagentVersion: VERSION, ...report, coverage: coverageJson(report.verdict) }, 2);
+          //
+          // Built by the builder every `--json` document on stdout goes
+          // through, so it opens with the tool version and ends with one
+          // newline, on stdout and in an `--output` file alike.
+          output = buildJsonStdoutDocument({ hackmyagentVersion: VERSION, ...report, coverage: coverageJson(report.verdict) }, VERSION);
           break;
         case 'sarif':
           output = generateAttackSarif(report);
@@ -9387,7 +9405,8 @@ Examples:
           require('fs').writeFileSync(options.output, output);
           console.error(`Report written to ${options.output}`);
         } else {
-          writeLargeStdout(output + '\n');
+          // The JSON document already ends with its newline.
+          writeLargeStdout(format === 'json' ? output : output + '\n');
         }
       }
 
@@ -13352,7 +13371,7 @@ program
 
     // Build static registry from taxonomy map (covers all known checks)
     const taxMap = getTaxonomyMap();
-    const metadata: Record<string, { checkId: string; name: string; category: string; attackClass: string; canonicalClass: string; severity: string }> = {};
+    const metadata: Record<string, { checkId: string; name: string; category: string; attackClass: string; canonicalClass: string; severity: string; techniqueIds: string[] }> = {};
     // `attackClass` stays the family code; `canonicalClass` is the one of the
     // ten classes that family belongs to. An unknown family throws here
     // rather than being published as if it were a class.
@@ -13373,6 +13392,7 @@ program
         attackClass,
         canonicalClass: canonicalOf(attackClass),
         severity: getCheckSeverity(checkId),
+        techniqueIds: getTechniqueIds(checkId),
       };
     }
 
@@ -13398,6 +13418,7 @@ program
             attackClass,
             canonicalClass: canonicalOf(attackClass),
             severity: finding.severity,
+            techniqueIds: getTechniqueIds(finding.checkId),
           };
         }
       }

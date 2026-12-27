@@ -33,6 +33,11 @@ export function stringifyJsonOutput(value: unknown, space?: number): string {
  * (#202): only plain objects are stamped — arrays and scalars would change
  * shape — and an existing `hackmyagentVersion` is never overwritten, so a
  * payload that deliberately reports a different version keeps it.
+ *
+ * Also the builder of three documents that have a writer of their own:
+ * `secure --json --output <file>`, `secure -b oasb-1 --format json` and
+ * `attack --format json`. Each is these bytes, in a file as on stdout: the
+ * version first, a two-space indent, one closing newline.
  */
 export function buildJsonStdoutDocument(data: unknown, version: string): string {
   assertRedactionProvenance(data, 'json-stdout');

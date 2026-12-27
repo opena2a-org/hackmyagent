@@ -23,7 +23,7 @@ import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic
 import { boundCauseText } from '../semantic/llm/failure';
 import { partitionForEgress, providerSendNotice, announceProviderSend, secureStopSending } from '../semantic/egress';
 import { resolveProvider, DEFAULT_KEY_NOT_SET } from '../semantic/llm/client';
-import { enrichWithTaxonomy, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
+import { enrichWithTaxonomy, setTechniqueIds, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
 import { lineFromOffset } from '../types/text-position';
 import { HeadTailRegExp, WordChainAlternationRegExp, WordChainRegExp, quotedCallMatches } from '../types/lazy-scan';
 import { classifySkillSection, isLikelyFalsePositive } from './skill-context';
@@ -7557,6 +7557,13 @@ export class HardeningScanner {
         f.inArchive = true;
       }
     }
+
+    // The list is final here: nothing below adds a finding. Every finding gets
+    // the technique ids of its check, among them the ones added after
+    // `enrichWithTaxonomy` ran above: the semantic pass, the history pass, the
+    // unread inputs and the fixes that did not land. The ids are looked up by
+    // check id alone; no score, verdict, severity or `attackClass` reads them.
+    setTechniqueIds(findings);
 
     // In dry-run mode, mark fixable failed findings with wouldFix
     if (dryRun && autoFix) {

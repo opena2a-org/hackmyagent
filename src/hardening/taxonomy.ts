@@ -5,6 +5,7 @@
  */
 
 import type { SecurityFindingDraft } from './security-check';
+import { getTechniqueIds } from './technique-map';
 import { CONTROL_DEFS } from '../soul/scanner';
 
 /** Maps HMA check ID prefixes and exact IDs to attack class identifiers */
@@ -1134,13 +1135,37 @@ export function getCheckCounts(): CheckCounts {
  * (set inline at the emission site, e.g. `AST-CRED-001` →
  * `CRED-EXPOSURE`) are left untouched — inline values take precedence
  * over the table lookup.
+ *
+ * Every finding also gets `techniqueIds`: the matrix technique ids the
+ * vendored mapping (`technique-map.ts`) gives its check id, the primary id
+ * first, or an empty list. The ids are looked up by check id alone and are
+ * set after `attackClass`, so they change neither that field nor any other.
  */
 export function enrichWithTaxonomy(findings: SecurityFindingDraft[]): void {
   for (const finding of findings) {
-    if (finding.attackClass) continue;
-    const attackClass = getAttackClass(finding.checkId);
-    if (attackClass) {
-      finding.attackClass = attackClass;
+    if (!finding.attackClass) {
+      const attackClass = getAttackClass(finding.checkId);
+      if (attackClass) {
+        finding.attackClass = attackClass;
+      }
     }
+    finding.techniqueIds = getTechniqueIds(finding.checkId);
+  }
+}
+
+/**
+ * Set `techniqueIds` on every finding of a list and touch no other field:
+ * the ids the vendored mapping gives the finding's check id, the primary id
+ * first, or an empty list.
+ *
+ * `enrichWithTaxonomy` runs in the middle of a scan, and the scan adds
+ * findings after it: the semantic pass, the git history pass, the inputs it
+ * could not read and the fixes that did not land. The scan calls this once
+ * its list is final, so those findings carry the key too. It sets no
+ * `attackClass`, so a finding added late keeps the class it was given.
+ */
+export function setTechniqueIds(findings: SecurityFindingDraft[]): void {
+  for (const finding of findings) {
+    finding.techniqueIds = getTechniqueIds(finding.checkId);
   }
 }

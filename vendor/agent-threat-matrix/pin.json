@@ -1,0 +1,19 @@
+{
+  "repository": "opena2a-standards/agent-threat-matrix",
+  "branch": "main",
+  "commit": "dceeb67dd62f4706c19096117b7c233919394ebb",
+  "files": {
+    "mappings/hackmyagent-checks.json": {
+      "sha256": "9a242ccd4e5b09708adb782a15c4e1386f7ca10f8b7732e04984751547e1aac0",
+      "bytes": 24656
+    },
+    "technique-ids.json": {
+      "sha256": "1cc0b66119d172557e76db1ae03555dc540ba6077d9b4f6a1693cc43b94e83fd",
+      "bytes": 954
+    }
+  },
+  "pending": [
+    "TEXT-001",
+    "TEXT-002"
+  ]
+}
