@@ -26,6 +26,8 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
+import { checkSharePayload } from '../../src/registry/submissions';
+import type { PendingScan } from '../../src/telemetry/pending-scans';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const PAGE_PATH = path.join(ROOT, 'docs', 'what-leaves-your-machine.md');
@@ -238,5 +240,113 @@ describe('the docs say what is sent', () => {
 
   it('the page says the project name falls back to the scanned folder\'s own name', () => {
     expect(PAGE).toContain("the name sent is **the scanned folder's own name**");
+  });
+});
+
+// R6 is read against the body `check` sent in a real run, as the contract
+// suite (__tests__/registry/outbound-check-detect-contract.test.ts) recorded
+// it, against the body `checkSharePayload` builds for an entry an earlier
+// version queued, and against the three places in src/cli.ts that share.
+describe('the page says what the `check` share sends, and what stops it', () => {
+  const RECORDED = JSON.parse(
+    readFileSync(path.join(ROOT, '__tests__', 'fixtures', 'outbound-bodies', 'check-detect.json'), 'utf8'),
+  ) as Record<string, string>;
+  const SHARE_KEYS = ['check: failed share', 'check: retried share', 'check: own share after the retry'];
+  // The recording writes the scan's duration as `<n>`; no share has one.
+  const shares = SHARE_KEYS.map((k) => JSON.parse(RECORDED[k]) as Record<string, unknown> & { findings: Record<string, unknown>[] });
+
+  /** A share as a version before this one queued it: message text, no version, no ecosystem. */
+  const QUEUED_EARLIER: PendingScan = {
+    name: 'example-pkg',
+    score: 69,
+    maxScore: 100,
+    projectType: 'library',
+    toolVersion: '0.0.1',
+    scanTimestamp: '2026-10-02T03:04:05.000Z',
+    findings: [{
+      checkId: 'DEP-004',
+      name: 'Dangerous npm Scripts',
+      severity: 'critical',
+      passed: false,
+      message: 'package.json runs a script on install',
+      category: 'dependencies',
+    }],
+  };
+
+  /** The names in backticks in `text`, in order. */
+  const ticked = (text: string): string[] => [...text.matchAll(/`([A-Za-z]+)`/g)].map((m) => m[1]);
+
+  const row = requestRows(PAGE).get('R6') ?? [];
+  const fieldsCell = row[REQUEST_COLUMNS.indexOf('Fields sent')] ?? '';
+  const switchCell = row[REQUEST_COLUMNS.indexOf('Switch')] ?? '';
+  const [topCell = '', findingCell = ''] = fieldsCell.split('per finding:');
+
+  const sectionStart = PAGE.indexOf('\n### R6:');
+  const section = PAGE.slice(sectionStart, PAGE.indexOf('\n### ', sectionStart + 1));
+  const [fieldList = '', resend = ''] = section.split('\n**Resend.**');
+
+  it('reads a share with a version, an ecosystem and a finding from the recording', () => {
+    expect(sectionStart).toBeGreaterThan(-1);
+    expect(shares.length).toBe(3);
+    for (const share of shares) {
+      expect(typeof share.version).toBe('string');
+      expect(typeof share.ecosystem).toBe('string');
+      expect(share.findings.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('the R6 row names every field of the recorded share, and no other', () => {
+    for (const share of shares) {
+      const top = Object.keys(share).filter((k) => k !== 'findings');
+      expect(ticked(topCell).sort()).toEqual(top.sort());
+      for (const finding of share.findings) {
+        expect(ticked(findingCell).sort()).toEqual(Object.keys(finding).sort());
+      }
+    }
+  });
+
+  it('the R6 field list has an entry for every field of the recorded share', () => {
+    const entries = ticked(fieldList);
+    for (const share of shares) {
+      for (const key of [...Object.keys(share), ...Object.keys(share.findings[0])]) {
+        expect(entries, `\`${key}\` is in the field list of R6`).toContain(key);
+      }
+    }
+  });
+
+  it('the page says `message` is sent empty, as it is in a new share and in one queued earlier', () => {
+    for (const share of shares) for (const f of share.findings) expect(f.message).toBe('');
+    for (const f of checkSharePayload(QUEUED_EARLIER).findings) expect(f.message).toBe('');
+    expect(fieldsCell).toMatch(/`message`, always empty/);
+    expect(fieldList).toContain('`message` is always the empty text');
+    expect(fieldList).not.toMatch(/message is the check's sentence/);
+    expect(resend).toMatch(/every `message` empty/);
+  });
+
+  it('the page says a share queued by an earlier version is sent without `version` and `ecosystem`', () => {
+    const sent = checkSharePayload(QUEUED_EARLIER);
+    expect(Object.keys(sent)).not.toContain('version');
+    expect(Object.keys(sent)).not.toContain('ecosystem');
+    expect(resend).toMatch(/without a `version` and an `ecosystem`/);
+  });
+
+  it('the page says `--no-registry` and `--offline` stop the share and the resend, as every share in src/cli.ts reads the flag', () => {
+    const cli = readFileSync(path.join(SRC, 'cli.ts'), 'utf8').split('\n');
+    const calls = cli.map((line, i) => (/\bawait shareCheckScan\(/.test(line) ? i : -1)).filter((i) => i !== -1);
+    expect(calls.length).toBe(3);
+    for (const at of calls) {
+      const guard = cli.slice(at - 2, at).join('\n');
+      expect(guard, `the share at src/cli.ts:${at + 1} reads the flag`).toContain('if (options.registry !== false && isContributeEnabled()) {');
+    }
+    // `--offline` is the same flag, and the only caller of the resend is the share.
+    expect(cli.filter((l) => l.trim() === 'if (options.offline) options.registry = false;').length).toBeGreaterThan(0);
+    const resendCalls = cli.filter((l) => /\bflushPendingScans\(\)/.test(l) && !/^async function /.test(l));
+    expect(resendCalls.map((l) => l.trim())).toEqual(['await flushPendingScans();']);
+
+    expect(switchCell).toContain('`--no-registry`');
+    expect(switchCell).toContain('`--offline`');
+    expect(section).not.toMatch(/does not stop this share/);
+    expect(fieldList).toMatch(/`--no-registry` or `--offline`[^.]*sends neither/);
+    expect(resend).toMatch(/`--no-registry` or `--offline`[^.]*stay/);
   });
 });
