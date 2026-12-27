@@ -89,8 +89,17 @@ export interface ExistingFinding {
 }
 
 export interface LLMAnalysisOptions {
-  /** Anthropic API key for standalone CLI mode */
+  /** Anthropic API key for standalone CLI mode. Not used when `provider` is given. */
   apiKey: string;
+  /**
+   * The provider the run chose and the one model its requests name
+   * (`resolveProvider` in `llm/client.ts`). Left out, the default provider
+   * answers with `apiKey`.
+   */
+  provider?: {
+    provider: import('./llm/client').DeepProvider;
+    model: string;
+  };
   /** Max daily spend in USD (default: 1.0) */
   budgetCap?: number;
   /**

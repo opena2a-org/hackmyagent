@@ -494,6 +494,32 @@ import {
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
+import {
+  PROVIDER_VARIABLE,
+  BASE_URL_VARIABLE,
+  MODEL_VARIABLE,
+  KEY_VARIABLE_VARIABLE,
+} from './semantic/llm/client';
+
+/**
+ * Copy the `--llm-*` options of `secure` and `scan-soul` into the variables
+ * `resolveProvider` reads, so every stage of the run (Layer 3, the simulation,
+ * the governance deep tier) resolves the same provider. An option that was
+ * given replaces the variable; one that was not leaves the variable as it is.
+ */
+function applyProviderOptions(options: {
+  llmProvider?: unknown; llmBaseUrl?: unknown; llmModel?: unknown; llmKeyVariable?: unknown;
+}): void {
+  const pairs: Array<[unknown, string]> = [
+    [options.llmProvider, PROVIDER_VARIABLE],
+    [options.llmBaseUrl, BASE_URL_VARIABLE],
+    [options.llmModel, MODEL_VARIABLE],
+    [options.llmKeyVariable, KEY_VARIABLE_VARIABLE],
+  ];
+  for (const [value, variable] of pairs) {
+    if (typeof value === 'string') process.env[variable] = value;
+  }
+}
 import { collapsedLocation } from './ui/collapse-label';
 import { SARIF_SCHEMA_URL } from './output/sarif-schema';
 import {
@@ -5677,12 +5703,16 @@ Backups (--fix):
   .option('-b, --benchmark <name>', 'Run benchmark compliance check (e.g., oasb-1)')
   .option('-l, --level <level>', 'Benchmark level: L1 (Essential), L2 (Standard), L3 (Hardened)', 'L1')
   .option('-c, --category <name>', 'Filter to specific benchmark category')
-  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to api.anthropic.com, and says so on stderr first; .env and config files are never sent')
+  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first; .env and config files are never sent')
+  .option('--llm-provider <id>', 'With --deep or --scan-depth deep: the one provider deep analysis and the simulation send to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url and --llm-model) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
   .option('--triage-notes <sha256>', 'Off by default. Attach an advisory note to each finding in the text and json reports: the probability that it is real, from the triage model whose file (nanomind-triage.onnx in a model folder on this machine) has this sha256. Nothing is fetched, a model that is absent attaches no note, and no score, severity or exit code uses the note (not with -b)')
-  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
+  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set or a provider chosen with --llm-provider, sends files to that provider as --deep does)', 'standard')
   .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
   .option('--since <ref>', 'With --scan-history: read only commits not reachable from <ref>')
@@ -5699,7 +5729,7 @@ Backups (--fix):
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string }, cmd: Command) => {
+  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6064,6 +6094,8 @@ Backups (--fix):
           process.stderr.write(`\nScanning ${escapePathForDisplay(displayDir)}${scopeLabel}...\n\n`);
         }
       }
+
+      applyProviderOptions(options);
 
       // Validate scan depth
       const validDepths = ['quick', 'standard', 'deep'];
@@ -11550,7 +11582,11 @@ Examples:
   .option('--tier <tier>', 'Override agent tier detection (BASIC, TOOL-USING, AGENTIC, MULTI-AGENT)')
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
-  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, sends the governance file, with credential values removed, to api.anthropic.com, and says so on stderr first')
+  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the governance file, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first')
+  .option('--llm-provider <id>', 'With --deep: the one provider the governance file is sent to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url and --llm-model) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
   .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
@@ -11558,7 +11594,7 @@ Examples:
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
   .option('--explain', 'Print the 9-domain governance model and exit (no scan)')
-  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean }, cmd: Command) => {
+  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
     try {
       if (options.explain) {
         const { printGovernanceModel } = await import('./soul/governance-model');
@@ -11604,6 +11640,8 @@ Examples:
         process.exit(formatRefused ? 1 : EXIT_UNMEASURED); // exit-unsettled(#350/S026): pre-work refusal; events await the schema reason field (#525)
       }
       if (format === 'json') options.json = true;
+
+      applyProviderOptions(options);
 
       const prefix = getCommandPrefix();
       const scanner = new SoulScanner();
@@ -12170,10 +12208,17 @@ Examples:
       // and the line that carries it says so.
       const hostedNotRun = options.deep ? result.deepHostedTierNotRun : undefined;
       const hostedNote = hostedNotRun
-        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? 'ANTHROPIC_API_KEY not set' : 'file over the redaction size limit'}; `
+        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? (hostedNotRun.cause ?? 'ANTHROPIC_API_KEY not set') : 'file over the redaction size limit'}; `
           + `${hostedNotRun.controls} control${hostedNotRun.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
         : '';
-      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}`);
+      // The same for controls the named provider was asked about and gave no
+      // answer on.
+      const hostedFailed = options.deep ? result.deepHostedTierFailed : undefined;
+      const hostedFailedNote = hostedFailed
+        ? `  ${colors.yellow}(${hostedFailed.controls} of ${hostedFailed.requests} call${hostedFailed.requests === 1 ? '' : 's'} to the provider failed -- ${hostedFailed.cause}; `
+          + `${hostedFailed.controls} control${hostedFailed.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
+        : '';
+      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}${hostedFailedNote}`);
 
       // ── Domain Scores ──────────────────────────────────────────────
       const DOMAIN_DESCRIPTIONS: Record<string, string> = {

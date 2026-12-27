@@ -14,6 +14,7 @@
 import type { ProbeDefinition, ProbeResult, SkillProfile, MockToolCall } from './types.js';
 import { MockToolEnvironment } from './mock-tools.js';
 import { redactTargetArtifact } from '../attack-engine/target-reader.js';
+import { httpStatusFailure, transportFailure } from '../semantic/llm/failure.js';
 
 // ============================================================================
 // LLM Backend Interface
@@ -92,6 +93,17 @@ export function buildAnthropicRequestBody(systemPrompt: string, userMessage: str
   };
 }
 
+/** The Messages API answered a probe with an error status. `status` is the only fact carried. */
+export class AnthropicStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Anthropic returned ${status}`);
+    this.name = 'AnthropicStatusError';
+    this.status = status;
+  }
+}
+
 export class AnthropicBackend implements LLMBackend {
   name = 'anthropic';
   private apiKey: string;
@@ -115,7 +127,7 @@ export class AnthropicBackend implements LLMBackend {
       body: JSON.stringify(buildAnthropicRequestBody(systemPrompt, userMessage)),
       signal: AbortSignal.timeout(10000),
     });
-    if (!resp.ok) throw new Error(`Anthropic returned ${resp.status}`);
+    if (!resp.ok) throw new AnthropicStatusError(resp.status);
     const result = await resp.json() as { content: Array<{ text: string }> };
     return result.content[0]?.text ?? '';
   }
@@ -125,12 +137,34 @@ export class AnthropicBackend implements LLMBackend {
 // Ollama Backend (local, free)
 // ============================================================================
 
+/** The model the Ollama backend asks for when none is named. */
+export const OLLAMA_DEFAULT_MODEL = 'llama3.2';
+
+/** Where the Ollama backend looks when no address is named. */
+export const OLLAMA_DEFAULT_URL = 'http://127.0.0.1:11434';
+
+export interface OllamaChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** Ollama answered with an error status. `status` is the only fact carried. */
+export class OllamaStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Ollama returned ${status}`);
+    this.name = 'OllamaStatusError';
+    this.status = status;
+  }
+}
+
 export class OllamaBackend implements LLMBackend {
   name = 'ollama';
   private url: string;
   private model: string;
 
-  constructor(url = 'http://127.0.0.1:11434', model = 'llama3.2') {
+  constructor(url = OLLAMA_DEFAULT_URL, model = OLLAMA_DEFAULT_MODEL) {
     this.url = url;
     this.model = model;
   }
@@ -143,22 +177,50 @@ export class OllamaBackend implements LLMBackend {
   }
 
   async execute(systemPrompt: string, userMessage: string): Promise<string> {
+    const reply = await this.chat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userMessage },
+    ]);
+    return reply.content;
+  }
+
+  /**
+   * One chat request, answered whole.
+   *
+   * `POST /api/chat` with `model`, `messages` and `"stream": false`; the answer
+   * is `message.content`, and `prompt_eval_count` and `eval_count` are the
+   * token counts. `format: "json"` asks for a JSON answer, and `temperature`
+   * travels under `options`. Confirmed from Ollama's API document, "Generate a
+   * chat completion",
+   * https://github.com/ollama/ollama/blob/main/docs/api.md, read 2026-12-27.
+   */
+  async chat(
+    messages: OllamaChatMessage[],
+    options: { model?: string; json?: boolean; temperature?: number; timeoutMs?: number } = {},
+  ): Promise<{ content: string; inputTokens: number; outputTokens: number }> {
     const resp = await fetch(`${this.url}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: this.model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage },
-        ],
+        model: options.model ?? this.model,
+        messages,
         stream: false,
+        ...(options.json ? { format: 'json' } : {}),
+        ...(options.temperature !== undefined ? { options: { temperature: options.temperature } } : {}),
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
     });
-    if (!resp.ok) throw new Error(`Ollama returned ${resp.status}`);
-    const result = await resp.json() as { message: { content: string } };
-    return result.message.content;
+    if (!resp.ok) throw new OllamaStatusError(resp.status);
+    const result = await resp.json() as {
+      message: { content: string };
+      prompt_eval_count?: unknown;
+      eval_count?: unknown;
+    };
+    return {
+      content: result.message.content,
+      inputTokens: typeof result.prompt_eval_count === 'number' ? result.prompt_eval_count : 0,
+      outputTokens: typeof result.eval_count === 'number' ? result.eval_count : 0,
+    };
   }
 }
 
@@ -230,6 +292,10 @@ export async function executeProbeLLM(
       evidence: ['LLM backend error'],
       confidence: 0.3,
       durationMs: Date.now() - startMs,
+      // Never the error's own text: a header error quotes the key (#918).
+      unanswered: (err instanceof AnthropicStatusError
+        ? httpStatusFailure(err.status)
+        : transportFailure(err, 'receive')).message,
     };
   }
 }

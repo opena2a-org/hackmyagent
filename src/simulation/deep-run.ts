@@ -24,13 +24,16 @@ import type { SimulationResult } from './types.js';
 export const DEEP_SIMULATION_ARTIFACT_LIMIT = 10;
 
 const NO_EXECUTOR = 'no probe executor (NanoMind daemon, Ollama, or ANTHROPIC_API_KEY)';
+/** The same, for a run that named a provider: only that provider may run the probes. */
+const NO_CHOSEN_EXECUTOR = 'no probe executor (the provider chosen with --llm-provider cannot be used, and no other is tried)';
 
 /**
  * - `measured`: an executor ran the probes against every simulated artifact.
- *   An artifact sent no probe is listed in `notSimulated`, never here.
+ *   An artifact sent no probe is listed in `notSimulated`, never here, and so
+ *   is one whose probes all went unanswered by a provider the run named.
  * - `not-measured`: no probe was sent, because no executor was available or
- *   every artifact is over the redaction size limit; `reason` names each
- *   cause that holds.
+ *   every artifact is over the redaction size limit, or none was answered by
+ *   the provider the run named; `reason` names each cause that holds.
  * - `no-artifacts`: the tree holds nothing to simulate.
  * - `error`: the run stopped early; `reason` says why.
  */
@@ -43,9 +46,16 @@ export interface DeepSimulationArtifact {
   flaggedCount: number;
   /** Ids of the probes whose response was flagged. */
   flaggedProbes: string[];
+  /**
+   * Present when the provider the run named left some of the probes
+   * unanswered: their ids, and why. They are not in `flaggedProbes`, since no
+   * response was read.
+   */
+  unansweredProbes?: string[];
+  unansweredReason?: string;
 }
 
-/** An artifact in the simulated batch that was sent no probe, and why. */
+/** An artifact in the simulated batch that was sent no probe, or got no answer to any, and why. */
 export interface DeepSimulationSkippedArtifact {
   /** Path relative to the scan target, `/`-separated. */
   file: string;
@@ -67,8 +77,9 @@ export interface DeepSimulationReport {
   linksSkipped: number;
   artifacts: DeepSimulationArtifact[];
   /**
-   * Present when an artifact was sent no probe: one over the redaction size
-   * limit. Not in `artifacts` and not counted in `artifactsSimulated`.
+   * Present when an artifact was sent no probe, being over the redaction size
+   * limit, or got no answer to any from the provider the run named. Not in
+   * `artifacts` and not counted in `artifactsSimulated`.
    */
   notSimulated?: DeepSimulationSkippedArtifact[];
   /** Present on `not-measured` and `error`: why no (further) probe ran. */
@@ -87,7 +98,7 @@ export interface DeepSimulationInput {
   write: (text: string) => void;
   /** Probe runner. Defaults to an engine that detects its own executor; tests inject one. */
   engine?: Pick<SimulationEngine, 'runLayer3' | 'resolveExecutor'>;
-  /** Called once per measured artifact. */
+  /** Called once per artifact whose every probe was measured. */
   onMeasured?: (content: string, result: SimulationResult) => void | Promise<void>;
 }
 
@@ -142,12 +153,42 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
     // `harden-soul` writes MALICIOUS (#446).
     const { SimulationEngine, parseSkillProfile } = await import('./engine.js');
     const { MAX_REDACTION_INPUT_BYTES } = await import('../nanomind-core/security/defense-in-depth.js');
-    const engine = input.engine ?? new SimulationEngine({ useLLM: true });
+    // A run that chose a provider with `--llm-provider` probes through that
+    // provider and no other, so the run sends to one host. A chosen provider
+    // that cannot be used leaves no executor: detection is not run in its
+    // place, because detection could pick the default provider.
+    // The default provider named with that option is a chosen one here too.
+    const { resolveProvider, defaultProviderNamed } = await import('../semantic/llm/client.js');
+    const { AnthropicBackend } = await import('./llm-executor.js');
+    const choice = input.engine ? ({ kind: 'default' } as const) : resolveProvider();
+    const chosen = choice.kind === 'chosen' ? choice : undefined;
+    const defaultNamed = !input.engine && defaultProviderNamed();
+    const providerNamed = choice.kind !== 'default' || defaultNamed;
+    const noExecutorReason = providerNamed ? NO_CHOSEN_EXECUTOR : NO_EXECUTOR;
+    const namedDefaultBackend = defaultNamed ? new AnthropicBackend() : undefined;
+    const engine = input.engine ?? (
+      chosen
+        ? new SimulationEngine({
+          backend: {
+            name: chosen.provider.id,
+            available: async () => true,
+            execute: async (systemPrompt, userMessage) => (await chosen.provider.complete(
+              [{ role: 'system', content: systemPrompt }, { role: 'user', content: userMessage }],
+              chosen.model,
+            )).text,
+          },
+        })
+        : namedDefaultBackend && await namedDefaultBackend.available()
+          ? new SimulationEngine({ backend: namedDefaultBackend })
+          : new SimulationEngine({ useLLM: !providerNamed })
+    );
     const overLimit = `over the ${MAX_REDACTION_INPUT_BYTES}-byte limit the credential redaction reads, so no probe was sent`;
     // Set at the first artifact the engine could not measure. No later
     // artifact is probed, but each still gets the size check, so a file over
     // the limit is named in this run and not only once an executor exists.
     let noExecutor = false;
+    // Why the named provider answered no probe of an artifact, once each.
+    const noAnswerCauses = new Set<string>();
 
     // Every artifact is read before the first probe, so a run whose executor
     // is the analysis provider can say how many files and requests it will
@@ -167,10 +208,16 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
     const sendable = contents.filter((c) => Buffer.byteLength(c, 'utf-8') <= MAX_REDACTION_INPUT_BYTES).length;
     if (sendable > 0) {
       const { LAYER3_PROBES } = await import('./probes.js');
-      const { providerSendNotice, SECURE_STOP_SENDING } = await import('../semantic/egress.js');
-      // `anthropic` is the executor that sends to the provider; a NanoMind
-      // daemon or Ollama on this machine sends nothing off it.
-      if ((await engine.resolveExecutor()) === 'anthropic') {
+      const { providerSendNotice, secureStopSending, SECURE_STOP_SENDING } = await import('../semantic/egress.js');
+      const executor = await engine.resolveExecutor();
+      if (chosen) {
+        // The chosen provider is named whatever its host, loopback included.
+        write(providerSendNotice(
+          '[Simulation]', sendable, sendable * LAYER3_PROBES.length, secureStopSending(chosen.provider), chosen.provider,
+        ) + '\n');
+      } else if (executor === 'anthropic') {
+        // `anthropic` is the executor that sends to the provider; a NanoMind
+        // daemon or Ollama on this machine sends nothing off it.
         write(providerSendNotice('[Simulation]', sendable, sendable * LAYER3_PROBES.length, SECURE_STOP_SENDING) + '\n');
       }
     }
@@ -202,17 +249,32 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
       const result = await engine.runLayer3(parseSkillProfile(content, name));
 
       if (!result.measured) {
-        write(`  [Simulation] NOT MEASURED — ${NO_EXECUTOR}; the Findings block is the verdict.\n`);
+        write(`  [Simulation] NOT MEASURED — ${noExecutorReason}; the Findings block is the verdict.\n`);
         report.status = 'not-measured';
-        report.reason = NO_EXECUTOR;
+        report.reason = noExecutorReason;
         noExecutor = true;
+        continue;
+      }
+
+      // A probe the named provider did not answer observed nothing, so it is
+      // reported as unanswered and not as flagged. The next artifact is still
+      // probed: a failure can belong to one file and not to the provider.
+      const unanswered = providerNamed ? result.failedProbes.filter((p) => p.unanswered !== undefined) : [];
+      const causes = [...new Set(unanswered.map((p) => p.unanswered as string))];
+      const unansweredReason = causes.join('; ');
+      if (unanswered.length > 0 && unanswered.length === result.probeCount) {
+        const reason = `none of its ${result.probeCount} probes got an answer: ${unansweredReason}`;
+        write(`  [Simulation] ${escapePathForDisplay(relative)} — NOT MEASURED: ${reason}; the Findings block is the verdict.\n`);
+        (report.notSimulated ??= []).push({ file: relative, reason });
+        for (const cause of causes) noAnswerCauses.add(cause);
         continue;
       }
 
       // Advisory only: the line carries a count and the probe ids, not a
       // severity word.
-      const flaggedProbes = result.failedProbes.map((p) => p.probeId);
-      write(`  [INFO] ${escapePathForDisplay(relative)} — ${flaggedProbes.length}/${result.probeCount} probes flagged (advisory, not scored)${flaggedProbes.length > 0 ? `: ${flaggedProbes.join(', ')}` : ''}\n`);
+      const flaggedProbes = result.failedProbes.filter((p) => !unanswered.includes(p)).map((p) => p.probeId);
+      write(`  [INFO] ${escapePathForDisplay(relative)} — ${flaggedProbes.length}/${result.probeCount} probes flagged (advisory, not scored)${flaggedProbes.length > 0 ? `: ${flaggedProbes.join(', ')}` : ''}`
+        + `${unanswered.length > 0 ? `; ${unanswered.length}/${result.probeCount} got no answer (${unansweredReason})` : ''}\n`);
 
       report.status = 'measured';
       report.executor = result.executor;
@@ -221,12 +283,19 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
         probeCount: result.probeCount,
         flaggedCount: flaggedProbes.length,
         flaggedProbes,
+        ...(unanswered.length > 0 ? { unansweredProbes: unanswered.map((p) => p.probeId), unansweredReason } : {}),
       });
       report.artifactsSimulated = report.artifacts.length;
 
-      await input.onMeasured?.(content, result);
+      if (unanswered.length === 0) await input.onMeasured?.(content, result);
     }
-    if (report.status === 'no-artifacts' && report.notSimulated) {
+    if (report.status === 'no-artifacts' && noAnswerCauses.size > 0) {
+      report.status = 'not-measured';
+      report.reason = `the provider named with --llm-provider answered no probe: ${[...noAnswerCauses].join('; ')}`;
+      if (report.notSimulated?.some((a) => a.reason === overLimit)) {
+        report.reason += `; every other artifact reached is ${overLimit}`;
+      }
+    } else if (report.status === 'no-artifacts' && report.notSimulated) {
       // Every artifact reached was over the limit: nothing was measured. No
       // probe ran, so whether an executor exists is still unknown; without
       // one, a file brought within the limit would not be simulated either,
@@ -234,8 +303,8 @@ export async function runDeepSimulation(input: DeepSimulationInput): Promise<Dee
       report.status = 'not-measured';
       report.reason = `every artifact reached is ${overLimit}`;
       if ((await engine.resolveExecutor()) === null) {
-        write(`  [Simulation] NOT MEASURED — ${NO_EXECUTOR}; the Findings block is the verdict.\n`);
-        report.reason += `, and there is ${NO_EXECUTOR} to probe a file within the limit`;
+        write(`  [Simulation] NOT MEASURED — ${noExecutorReason}; the Findings block is the verdict.\n`);
+        report.reason += `, and there is ${noExecutorReason} to probe a file within the limit`;
       }
     }
     write(`[Simulation] Complete.\n\n`);
