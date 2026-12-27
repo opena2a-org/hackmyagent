@@ -1,0 +1,29 @@
+{
+ "source": "anthropics/skills",
+ "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+ "rankingCount": 212314,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "Complete terms in LICENSE.txt",
+ "entries": [
+  {"name":"academy-guide","path":"skills/academy-guide","entrySha256":"2270cb1da94b030f0ea3d25d6a1638f31e23e68d47a2405b5c6e155f8c5200af","split":"held-out"},
+  {"name":"algorithmic-art","path":"skills/algorithmic-art","entrySha256":"207ccd9d48e66eb35e1c619900a9584aacdc41762e81467f11cf83222fb4ce7a","split":"dev"},
+  {"name":"brand-guidelines","path":"skills/brand-guidelines","entrySha256":"7a9140dd54482fa5b9bc935ff16ee716b4af86046bb9e23bad2c2d066bf6d58c","split":"held-out"},
+  {"name":"canvas-design","path":"skills/canvas-design","entrySha256":"db43553791edbf73c681cbe6916fab70e7031e4ac2f32692b5f0693a735dc5fa","split":"held-out"},
+  {"name":"claude-api","path":"skills/claude-api","entrySha256":"faa3e57ed35f7c23f1101207490567ab10db0f7eb3adebb7f09814840ff6ed79","split":"held-out"},
+  {"name":"discernment-nudge","path":"skills/discernment-nudge","entrySha256":"0759db9c261ecb6709b08bd3bc8fc8342c97be50d5d4b6263daa4521bc6cdbcd","split":"held-out"},
+  {"name":"doc-coauthoring","path":"skills/doc-coauthoring","license":"none stated","entrySha256":"93a5a9bba6a72afa515f643800f462fd4784f726701108beecf27d6b5e05d91e","split":"dev"},
+  {"name":"docx","path":"skills/docx","entrySha256":"db85033d787788069239fe497b8b54edc7d282a37ead87190155732eccce746f","split":"dev"},
+  {"name":"frontend-design","path":"skills/frontend-design","entrySha256":"00c4c2b191b5084cb0bfea8b2f7c5429ae2c6b325d2af57808e0ef2be667781e","split":"held-out"},
+  {"name":"internal-comms","path":"skills/internal-comms","entrySha256":"48209c70ed3d1047b5ff79e238b3e603b1f7fd93414b6d0bd2a3db805be01746","split":"held-out"},
+  {"name":"mcp-builder","path":"skills/mcp-builder","entrySha256":"8cd9a902d3c4556f6a0b70f458f4de5c1359e00d8eb1e73747396c882deb2394","split":"held-out"},
+  {"name":"pdf","path":"skills/pdf","entrySha256":"cde2b06f7ad01bab2912516846d8d6303cd3e982ed484d0630b913aed70b69a2","split":"dev"},
+  {"name":"pptx","path":"skills/pptx","entrySha256":"a4ea25143cb5337fff606f94b671513ce277eaab0ab4c7591fe6fd539d6fb68e","split":"dev"},
+  {"name":"skill-creator","path":"skills/skill-creator","license":"LICENSE.txt: Apache License","entrySha256":"0f6d2288bb0c74fe4225d63506bdc92f30967712b61be8aa3b2523b958e5fb8f","split":"held-out"},
+  {"name":"slack-gif-creator","path":"skills/slack-gif-creator","entrySha256":"21d9238ddf850fa65dc3386f64eb19dc73040c23e5439da509091a50c8b0e1b0","split":"held-out"},
+  {"name":"theme-factory","path":"skills/theme-factory","entrySha256":"5cb8ea59fda3ae4cbf08d22aaab812d1820d837decf7ff83aeb791aa12e7c804","split":"dev"},
+  {"name":"web-artifacts-builder","path":"skills/web-artifacts-builder","entrySha256":"222ca91792032e2849290359ee598bc18c94ead43bacd94c4fdc50d7fc176871","split":"held-out"},
+  {"name":"webapp-testing","path":"skills/webapp-testing","entrySha256":"de6606f5a28b8bf7ab03b240f1e3ff9954fe0f863ec0aa02756a684fb984f28d","split":"dev"},
+  {"name":"xlsx","path":"skills/xlsx","entrySha256":"eae07caf60c14196a73902eaf9dc7d1cf4a8f7a74c2af6a9fb8b0343d02d207f","split":"dev"},
+  {"name":"template-skill","path":"template","license":"none stated","entrySha256":"6df4a367693e3384565c65264d39a1c74abde0f784382a2b3492ba33e1a361cb","split":"dev"}
+ ]
+}

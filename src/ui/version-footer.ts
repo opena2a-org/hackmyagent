@@ -30,12 +30,47 @@
  * emit only when the command is rendering text for a person.
  */
 
-/** Commands that close with the version footer. */
-export const VERSION_FOOTER_COMMANDS: ReadonlySet<string> = new Set([
+/**
+ * Commands whose text report closes with `Scanned with hackmyagent vX.Y.Z`:
+ * each of them examines a target and reports on it.
+ */
+export const SCAN_FOOTER_COMMANDS: ReadonlySet<string> = new Set([
   'secure',
   'detect',
   'scan-soul',
+  'check',
+  'fix-all',
+  'attack',
+  'red-team',
+  'scan',
+  'scan-text',
+  'wild',
 ]);
+
+/**
+ * Commands whose text output closes with a plain `hackmyagent vX.Y.Z`: they
+ * report on a lookup or change files and scan nothing, so "Scanned with"
+ * would be untrue of them (#505).
+ */
+export const TOOL_FOOTER_COMMANDS: ReadonlySet<string> = new Set([
+  'trust',
+  'explain',
+  'rollback',
+  'harden-soul',
+]);
+
+/** Commands that close with the version footer. */
+export const VERSION_FOOTER_COMMANDS: ReadonlySet<string> = new Set([
+  ...SCAN_FOOTER_COMMANDS,
+  ...TOOL_FOOTER_COMMANDS,
+]);
+
+/** The footer line for `command`, uncoloured and unindented. */
+export function versionFooterText(command: string, version: string): string {
+  return SCAN_FOOTER_COMMANDS.has(command)
+    ? `Scanned with hackmyagent v${version}`
+    : `hackmyagent v${version}`;
+}
 
 export interface VersionFooterContext {
   /** Commander's resolved command name. */

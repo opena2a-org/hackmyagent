@@ -13,3 +13,4 @@ Duration: <n>ms
    • [CONFIG-EXPOSED] Configuration File Exposed
      Port: <port>, Path: /mcp.json
 
+  Scanned with hackmyagent v<version>

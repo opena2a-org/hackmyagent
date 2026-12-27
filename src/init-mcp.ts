@@ -2,7 +2,8 @@
  * HackMyAgent init-mcp Command
  *
  * Detects the user's AI coding tool and adds HackMyAgent as an MCP server.
- * Supports: Claude Code, Cursor, VS Code.
+ * Supports: Claude Code, Cursor, VS Code. When the directory shows none of
+ * them and no tool is named, nothing is written: the caller asks or refuses.
  */
 
 import * as fs from 'fs';
@@ -101,6 +102,72 @@ function normalizeToolName(name: string): string {
   return name.toLowerCase().replace(/[\s_-]+/g, '');
 }
 
+/**
+ * The `--tool` spelling printed for each client: the one the option's help
+ * lists. A client with no entry here is printed in its normalized form, which
+ * the matcher accepts for every name.
+ */
+const TOOL_OPTION_SPELLINGS: Readonly<Record<string, string>> = {
+  'Claude Code': 'claude',
+  Cursor: 'cursor',
+  'VS Code': 'vscode',
+};
+
+/** One supported client as the refusal and the prompt show it. */
+export interface McpClientChoice {
+  name: string;
+  configPath: string;
+  toolOption: string;
+}
+
+/** Every supported client, in the table's order, with the `--tool` value that selects it. */
+export function supportedMcpClients(): McpClientChoice[] {
+  return IDE_CONFIGS.map((c) => ({
+    name: c.name,
+    configPath: c.configPath,
+    toolOption: TOOL_OPTION_SPELLINGS[c.name] ?? normalizeToolName(c.name),
+  }));
+}
+
+/**
+ * No client was detected in the directory and none was named.
+ *
+ * Thrown before anything is created or written. Writing one client's file
+ * here reported success to a person whose assistant never loads that file.
+ * The message is fixed text built from the client table: it carries no path
+ * from the target directory.
+ */
+export class NoClientDetectedError extends Error {
+  constructor() {
+    const clients = supportedMcpClients();
+    const width = Math.max(...clients.map((c) => c.name.length));
+    super(
+      [
+        'No supported MCP client was detected in this directory, and --tool was not given. No file was written.',
+        '  Supported clients:',
+        ...clients.map((c) => `    ${c.name.padEnd(width)}  --tool ${c.toolOption}  (writes ${c.configPath})`),
+        '  Run the command again with -t, --tool <name> to choose one.',
+      ].join('\n'),
+    );
+    this.name = 'NoClientDetectedError';
+  }
+}
+
+/**
+ * The client a typed answer selects: its number in `supportedMcpClients()`
+ * (from 1), its `--tool` value, or its whole name. Anything else selects
+ * nothing. Stricter than `--tool`, which matches part of a name: one stray
+ * key at a prompt must not pick a client and write its file.
+ */
+export function mcpClientFromAnswer(answer: string): McpClientChoice | null {
+  const clients = supportedMcpClients();
+  const typed = answer.trim();
+  if (typed === '') return null;
+  if (/^[0-9]+$/.test(typed)) return clients[Number(typed) - 1] ?? null;
+  const wanted = normalizeToolName(typed);
+  return clients.find((c) => wanted === c.toolOption || wanted === normalizeToolName(c.name)) ?? null;
+}
+
 function detectIde(targetDir: string): McpClientTarget | null {
   // Check for existing config files to detect IDE
   for (const config of IDE_CONFIGS) {
@@ -147,10 +214,8 @@ export function initMcp(targetDir: string, forceTool?: string, roots: string[] =
     }
   } else {
     ideConfig = detectIde(targetDir);
-    if (!ideConfig) {
-      // Default to Claude Code
-      ideConfig = IDE_CONFIGS[0];
-    }
+    // No default client. The caller asks on a terminal and refuses without one.
+    if (!ideConfig) throw new NoClientDetectedError();
   }
 
   const configFile = path.join(targetDir, ideConfig.configPath);

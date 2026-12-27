@@ -125,7 +125,7 @@ export interface BenchmarkResult {
 /**
  * What the run's own suppression set aside from one control: the mapped
  * check IDs, and the channel (`ignore-flag`, `hmaignore-check`,
- * `hmaignore-path`, `hmaignore-path-check`) of each.
+ * `hmaignore-path`, `hmaignore-path-check`, `ignorePaths`) of each.
  */
 export interface BenchmarkControlSuppression {
   checkIds: string[];

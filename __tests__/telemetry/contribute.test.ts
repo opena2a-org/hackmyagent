@@ -3,11 +3,12 @@
  *
  * Verifies:
  *   - Queue-based event storage (compatible with @opena2a/contribute format)
- *   - Scan event summary structure (no PII, no file paths)
+ *   - Scan event summary structure (no file paths, no name for a local tree)
  *   - Contributor token is stable across calls
  *   - Flush submits to correct endpoint
  *   - A shared scan is sent in the run that queued it, and a flush leaves
  *     events of other tools and for other registries in the queue
+ *   - A share without the stored setting sends one batch and keeps nothing
  *   - Delayed consent tip after 3rd scan
  */
 
@@ -52,6 +53,7 @@ import {
   getContributorToken,
   generateContributorToken,
   buildScanEvent,
+  buildLocalScanEvent,
   buildContributionPayloadFromDir,
   queueEvent,
   queueAndMaybeFlush,
@@ -368,6 +370,18 @@ describe('buildScanEvent', () => {
   });
 });
 
+describe('buildLocalScanEvent', () => {
+  it('is the event buildScanEvent builds, without its package', () => {
+    const at = '2026-01-02T03:04:05.000Z';
+    const dir = tempDir('contribute-local-');
+    const local = buildLocalScanEvent(makeSampleFindings(), 700, undefined, undefined, at);
+    const { package: named, ...rest } = buildScanEvent('some-package', dir, makeSampleFindings(), 700, undefined, undefined, at);
+    expect(named?.name).toBe('some-package');
+    expect(local).not.toHaveProperty('package');
+    expect(local).toEqual(rest);
+  });
+});
+
 // ---------------------------------------------------------------
 // buildContributionPayloadFromDir (legacy compat)
 // ---------------------------------------------------------------
@@ -656,6 +670,9 @@ describe('queueAndMaybeFlush', () => {
     sharedClearQueue();
     home = tempDir('contribute-flush-');
     vi.stubEnv('OPENA2A_HOME', home);
+    // The stored setting is on: without it a run sends its one event and queues nothing.
+    _resetBackend();
+    saveContributeChoice(true);
     healthy = true;
     healthProbe = vi.fn(async () => healthy);
     _setRegistryHealthProbe(healthProbe as never);
@@ -667,6 +684,7 @@ describe('queueAndMaybeFlush', () => {
     _resetRegistryHealthProbe();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+    _resetBackend();
     sharedClearQueue();
   });
 
@@ -679,7 +697,7 @@ describe('queueAndMaybeFlush', () => {
     // Exactly the event: the registry recorded in the queue is not sent.
     expect(JSON.parse(init.body).events).toEqual([scan('own')]);
     expect(getQueuedEvents()).toEqual([]);
-    expect(fs.readdirSync(home)).toEqual([]);
+    expect(fs.readdirSync(home)).toEqual(['config.json']);
   });
 
   it('leaves an event queued for another registry in the queue, and sends it to its own registry later', async () => {
@@ -746,6 +764,86 @@ describe('queueAndMaybeFlush', () => {
 });
 
 // ---------------------------------------------------------------
+// queueAndMaybeFlush: the stored setting decides between queue and one-off
+// ---------------------------------------------------------------
+
+describe('queueAndMaybeFlush, by the stored setting', () => {
+  const salt = path.join(scratch.home, '.opena2a', 'contributor-salt');
+  const earlier: ContributionEvent = {
+    type: 'scan_result', tool: 'other-tool', toolVersion: '1.0.0', timestamp: '2026-01-02T03:04:05.000Z',
+  };
+  let home: string;
+  let previousHome: string | undefined;
+
+  beforeEach(() => {
+    home = tempDir('contribute-one-off-');
+    previousHome = process.env.OPENA2A_HOME;
+    process.env.OPENA2A_HOME = home;
+    _resetBackend();
+    sharedClearQueue();
+    fs.rmSync(salt, { force: true });
+  });
+
+  afterEach(() => {
+    process.env.OPENA2A_HOME = previousHome;
+    _resetBackend();
+    _resetRegistryHealthProbe();
+    vi.unstubAllGlobals();
+    sharedClearQueue();
+  });
+
+  it.each([
+    ['no stored choice', undefined, true],
+    ['a stored no', false, true],
+    ['a registry that refuses the batch', undefined, false],
+  ])('with %s, sends one batch of this event alone and keeps nothing', async (_label, choice, accepted) => {
+    if (choice !== undefined) saveContributeChoice(choice);
+    const send = vi.fn(async () => ({ ok: accepted, status: accepted ? 200 : 503 }));
+    vi.stubGlobal('fetch', send);
+    queueEvent(earlier);
+    const queuedBefore = getQueuedEvents();
+    expect(queuedBefore).toMatchObject([earlier]);
+    const event = buildLocalScanEvent([], 5);
+
+    await queueAndMaybeFlush(event, UNROUTABLE_REGISTRY_URL);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const [url, init] = send.mock.calls[0] as unknown as [string, { body: string }];
+    expect(url).toBe(`${UNROUTABLE_REGISTRY_URL}/api/v1/contribute`);
+    const body = JSON.parse(init.body);
+    expect(body.contributorToken).toBe('anonymous');
+    expect(body.events).toEqual([event]);
+    expect(fs.existsSync(salt)).toBe(false);
+    // What was queued before is neither sent nor dropped, and no retry is due.
+    expect(getQueuedEvents()).toEqual(queuedBefore);
+    expect(fs.existsSync(path.join(home, 'contribute-retry.json'))).toBe(false);
+  });
+
+  it('with the stored setting on, queues the event and sends it with the device token', async () => {
+    saveContributeChoice(true);
+    _setRegistryHealthProbe(async () => true);
+    const send = vi.fn(async () => {
+      // The event is in the queue while the request is made.
+      expect(getQueuedEvents()).toMatchObject([event]);
+      return { ok: true, json: async () => ({}) };
+    });
+    vi.stubGlobal('fetch', send);
+    const event = buildLocalScanEvent([], 5);
+
+    await queueAndMaybeFlush(event, UNROUTABLE_REGISTRY_URL);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const [, init] = send.mock.calls[0] as unknown as [string, { body: string }];
+    const body = JSON.parse(init.body);
+    expect(body.contributorToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(body.contributorToken).toBe(getContributorToken());
+    expect(body.events).toEqual([event]);
+    expect(fs.existsSync(salt)).toBe(true);
+    expect(getQueuedEvents()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------
 // One `secure` run against a stub registry
 // ---------------------------------------------------------------
 
@@ -758,6 +856,11 @@ describe('a sharing `secure` run', () => {
   // run starts with a verdict from a moment ago.
   const healthyRegistry = ({ opena2aHome }: { opena2aHome: string }): void => {
     fs.writeFileSync(path.join(opena2aHome, 'contribute-health.json'), JSON.stringify({ checkedAt: new Date().toISOString(), healthy: true }));
+  };
+  // The stored setting is on, so the run queues its event before it sends it.
+  const storedChoice = (dirs: { opena2aHome: string }): void => {
+    healthyRegistry(dirs);
+    fs.writeFileSync(path.join(dirs.opena2aHome, 'config.json'), JSON.stringify({ contribute: { enabled: true } }) + '\n');
   };
 
   beforeAll(async () => {
@@ -773,11 +876,13 @@ describe('a sharing `secure` run', () => {
   afterAll(() => registry?.stop());
 
   it('makes exactly one POST to /api/v1/contribute, with one scan_result event and no scan_ping', () => {
-    const run = runCli(['secure', target, '--contribute'], { runDir: path.join(dir, 'shared'), registry, before: healthyRegistry });
+    const run = runCli(['secure', target, '--contribute'], { runDir: path.join(dir, 'shared'), registry, before: storedChoice });
     const sent = bodies(run, 'POST /api/v1/contribute');
     expect(sent, run.stderr).toHaveLength(1);
     expect(sent[0].events.map((e: ContributionEvent) => e.type)).toEqual(['scan_result']);
-    expect(sent[0].events[0].package).toEqual({ name: 'shared-scan', version: '1.2.3', ecosystem: 'npm' });
+    // The target is a local tree, so the event does not hold the name in its package.json.
+    expect(sent[0].events[0]).not.toHaveProperty('package');
+    expect(JSON.stringify(sent[0])).not.toContain('shared-scan');
     expect(queuedEvents(run)).toEqual([]);
     expect(fs.existsSync(path.join(run.opena2aHome, 'contribute-ping.json'))).toBe(false);
   }, 240_000);

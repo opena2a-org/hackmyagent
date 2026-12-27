@@ -16,7 +16,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { AsyncLocalStorage } from 'async_hooks';
 import { execFile } from 'child_process';
-import type { ScanResult, SecurityFinding, SecurityFindingDraft, Severity, ProjectType, HmaIgnoreDisclosure, SkippedDirectoryRecord, SkippedEntryRecord, ExcludedFixWrite } from './security-check';
+import type { ScanResult, SecurityFinding, SecurityFindingDraft, Severity, ProjectType, HmaIgnoreDisclosure, SkippedDirectoryRecord, SkippedEntryRecord, ExcludedFixWrite, SuppressionChannel } from './security-check';
 import { isScopeChannel } from './security-check';
 import { emitFinding, reemitFinding } from './finding-emit';
 import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic';
@@ -3910,6 +3910,15 @@ export interface HmaIgnoreMatch {
 }
 
 /**
+ * The channel a disclosure row names for a match. A match with no rule line
+ * came from the `ignorePaths` setting, so the row names that setting and not
+ * an `.hmaignore` rule that does not exist.
+ */
+function disclosedChannel(m: HmaIgnoreMatch): SuppressionChannel {
+  return m.line === undefined ? 'ignorePaths' : m.channel;
+}
+
+/**
  * Classify one finding against a parsed `.hmaignore` — the one place the
  * three channels' precedence lives. Tiers, in order:
  * whole-path, then `<path>:<CHECK>`, then `!<CHECK>`. A flat first-in-file-
@@ -5984,7 +5993,7 @@ export class HardeningScanner {
       const m = matchHmaIgnore(f, parsed, extraPaths);
       if (m) {
         f.suppressed = true;
-        f.suppressedBy = m.channel;
+        f.suppressedBy = disclosedChannel(m);
         if (m.line !== undefined) attribution.set(f, m.line);
         if (isScopeChannel(m.channel)) pathExcluded.push(f);
         else checkSuppressed.push(f);
@@ -6399,7 +6408,7 @@ export class HardeningScanner {
     findings.push(...net2Findings);
 
     // Input/output security checks
-    const ioFindings = await this.coverage.run('checkIOSecurity', () => this.checkIOSecurity(targetDir, shouldFix));
+    const ioFindings = await this.coverage.run('checkIOSecurity', () => this.checkIOSecurity(targetDir, shouldFix, options.ignorePaths || [], ignoredChecks));
     findings.push(...ioFindings);
 
     // API security checks
@@ -7383,7 +7392,7 @@ export class HardeningScanner {
       const m = matchHmaIgnore(f, hmaIgnore, options.ignorePaths || []);
       if (!m) continue;
       f.suppressed = true;
-      f.suppressedBy = m.channel;
+      f.suppressedBy = disclosedChannel(m);
       if (m.line !== undefined) hmaAttribution.set(f, m.line);
       if (isScopeChannel(m.channel)) pathExcluded.push(f);
     }
@@ -10419,13 +10428,20 @@ dist/
         guidance: 'Private key files (.pem, .key) in a project directory are easily committed to git. Once pushed, the keys are compromised and must be rotated.'
           + (hasEmbeddedKey ? ' A private key stored as a JSON field value carries the same exposure as a key file.' : ''),
       });
-    } else if (keyScanBounded) {
-      // No key found, but a BOUND stopped the walk (tree too deep/large, or
-      // an un-ignored node_modules). Do NOT report clean — a key could hide
-      // in the unscanned portion. Fail-safe HIGH so the scan does not award a
-      // false clean bill (adversarial-review finding, #250). A directory the
-      // walk could not list is not a bound: SCAN-UNREAD-001 discloses it at
-      // the exit-2 floor, and this finding takes the passed branch (#588).
+    }
+    if (keyScanBounded) {
+      // A BOUND stopped the walk (tree too deep/large, or an un-ignored
+      // node_modules). Do NOT report clean — a key could hide in the
+      // unscanned portion. Fail-safe HIGH so the scan does not award a false
+      // clean bill (adversarial-review finding, #250). A directory the walk
+      // could not list is not a bound: SCAN-UNREAD-001 discloses it at the
+      // exit-2 floor, and this finding takes the passed branch (#588).
+      //
+      // Reported whatever the walk did find. It is a statement about the part
+      // of the tree that was not read, so a key found in the part that was
+      // read is reported beside it, naming its file, and never in its place:
+      // an ignore entry for that file then sets aside the key finding alone,
+      // and the unread part stays in the findings and the score.
       findings.push({
         checkId: 'CRED-002',
         name: 'Private Key Files',
@@ -10439,7 +10455,7 @@ dist/
         fix: `List candidate key files yourself: find . -type f \\( -name '*.pem' -o -name '*.key' \\) -not -path '*/node_modules/*'`,
         guidance: 'The project tree is too large or deep, or contains an un-ignored node_modules — so the scanner could not confirm no private keys are committed. Verify manually and ensure keys are outside the repo or in a secrets manager.',
       });
-    } else if (this.coverage.unreadableInputs.directories === 0) {
+    } else if (foundKeys.length === 0 && this.coverage.unreadableInputs.directories === 0) {
       // #458 — "no private key files" is measured only over what the walk
       // listed. A directory it could not list makes that absence unmeasurable:
       // no verdict, rather than a pass with a caveat. SCAN-UNREAD-001 names
@@ -12143,7 +12159,9 @@ dist/
 
   private async checkIOSecurity(
     targetDir: string,
-    autoFix: boolean
+    autoFix: boolean,
+    ignorePaths: string[] = [],
+    ignoredChecks: ReadonlySet<string> = new Set(),
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
 
@@ -12256,7 +12274,7 @@ dist/
     }
 
     // IO-004: Check for path traversal protection
-    let hasPathTraversal = false;
+    const pathTraversal: Array<{ file: string; line: number }> = [];
     const dirReadIo004 = await readSourceCheckDir(targetDir, () => this.sourceCheckFiles(targetDir), (file) => file.endsWith('.ts') || file.endsWith('.js'));
     if (dirReadIo004.state === 'read') {
       for (const file of dirReadIo004.entries) {
@@ -12266,7 +12284,8 @@ dist/
             // Check for dangerous patterns
             if (content.includes('req.params') && content.includes('readFile')) {
               if (!content.includes('path.normalize') && !content.includes('path.resolve')) {
-                hasPathTraversal = true;
+                const before = content.slice(0, content.indexOf('readFile'));
+                pathTraversal.push({ file, line: before.split('\n').length });
               }
             }
           } catch {}
@@ -12277,19 +12296,43 @@ dist/
     if (dirReadIo004.state === 'absent') {
       findings.push(notApplicableRecord({ checkId: 'IO-004', name: 'Path Traversal Protection', description: 'Potential path traversal vulnerability', category: 'io' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
     } else if (dirReadIo004.state === 'read') {
-      findings.push({
-        checkId: 'IO-004',
-        name: 'Path Traversal Protection',
-        description: 'Potential path traversal vulnerability',
-        category: 'io',
-        severity: 'high',
-        passed: !hasPathTraversal,
-        message: hasPathTraversal
-          ? 'Potential path traversal detected - use path.resolve/normalize'
-          : 'No obvious path traversal vulnerabilities found',
-        fixable: false,
-        guidance: 'Path traversal (../) in file paths lets attackers read sensitive files like /etc/passwd or .env by escaping the intended directory.',
-      });
+      // A match the person's own path rule or `ignorePaths` setting covers goes
+      // on a record of its own, one per file, which the scope pass moves to
+      // `outOfScope` with the rule that covered it (as GIT-002 does). The
+      // matches left share one record, so its `file` and `line` always describe
+      // the same uncovered file and the scope pass never re-points it. Under
+      // `--ignore IO-004` the whole check is suppressed and stays scored, so
+      // nothing is split and its penalty is counted once.
+      const scopeRules = this.currentRun.hmaIgnore
+        ?? { present: false, file: '.hmaignore', rules: [], errors: [] };
+      const isSetAside = (file: string): boolean => {
+        if (ignoredChecks.has('IO-004')) return false;
+        const m = matchHmaIgnore({ checkId: 'IO-004', file }, scopeRules, ignorePaths);
+        return !!m && isScopeChannel(m.channel);
+      };
+      const setAside = pathTraversal.filter((hit) => isSetAside(hit.file));
+      const inScope = pathTraversal.filter((hit) => !setAside.includes(hit));
+      const records = pathTraversal.length === 0
+        ? [[]]
+        : [...setAside.map((hit) => [hit]), ...(inScope.length > 0 ? [inScope] : [])];
+      for (const hits of records) {
+        findings.push({
+          checkId: 'IO-004',
+          name: 'Path Traversal Protection',
+          description: 'Potential path traversal vulnerability',
+          category: 'io',
+          severity: 'high',
+          passed: hits.length === 0,
+          message: hits.length > 0
+            ? 'Potential path traversal detected - use path.resolve/normalize'
+            : 'No obvious path traversal vulnerabilities found',
+          file: hits[0]?.file,
+          line: hits[0]?.line,
+          ...(hits.length > 0 ? { details: { files: hits.map((hit) => hit.file) } } : {}),
+          fixable: false,
+          guidance: 'Path traversal (../) in file paths lets attackers read sensitive files like /etc/passwd or .env by escaping the intended directory.',
+        });
+      }
     }
 
     return findings;
@@ -16506,7 +16549,7 @@ dist/
   ): Promise<string[]> {
     if (depth > 10) return [];
 
-    const sourceExtensions = new Set(['.ts', '.js', '.mjs', '.cjs', '.tsx', '.jsx']);
+    const sourceExtensions = new Set<string>(JS_FAMILY_EXTENSIONS);
     const skipDirs = new Set(['node_modules', '.git', ...(this.includeDist ? [] : [DIST_DIR])]);
     const files: string[] = [];
 
@@ -17281,7 +17324,7 @@ dist/
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
     // Scan expanded file types beyond JS/TS (configs, docs, and Python are attack surfaces too)
-    const stegoExtensions = ['.ts', '.js', '.mjs', '.cjs', '.tsx', '.jsx', '.py', '.md', '.txt', '.yaml', '.yml', '.json', '.toml'];
+    const stegoExtensions = [...JS_FAMILY_EXTENSIONS, '.py', '.md', '.txt', '.yaml', '.yml', '.json', '.toml'];
     const sourceFiles = await this.walkDirectory(targetDir, stegoExtensions);
 
     for (const filePath of sourceFiles) {

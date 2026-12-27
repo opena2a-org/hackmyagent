@@ -145,7 +145,7 @@ hackmyagent telemetry off                         # off on this machine; `teleme
 OPENA2A_TELEMETRY_DEBUG=print hackmyagent secure  # print each event on stderr before it is sent
 ```
 
-Sharing scan findings with the Registry is a separate opt-in (`--contribute`, or `contribute.enabled` in `~/.opena2a/config.json`; `--no-contribute` or `--ci` turns it off for a run). `hackmyagent telemetry off` covers usage telemetry only.
+Sharing scan findings with the Registry is a separate opt-in (`--contribute`, or `contribute.enabled` in `~/.opena2a/config.json`; `--no-contribute` or `--ci` turns it off). `hackmyagent telemetry off` covers usage telemetry only. Every request: [what leaves your machine](docs/what-leaves-your-machine.md).
 
 ## Documentation
 
