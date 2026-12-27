@@ -279,6 +279,13 @@ export interface SecurityFinding {
   guidance?: string;
   /** Attack taxonomy class this finding maps to (e.g., "CRED-HARVEST") */
   attackClass?: string;
+  /**
+   * Matrix technique ids of this finding's check (such as T-3006): the
+   * primary id first, then related ids, or an empty list when the vendored
+   * mapping gives the check none. Set by `enrichWithTaxonomy` from the check
+   * id alone; see `technique-map.ts`.
+   */
+  techniqueIds?: string[];
   details?: Record<string, unknown>;
   /**
    * Structured evidence (positive | absence | mixed). Optional in v0.21.x;

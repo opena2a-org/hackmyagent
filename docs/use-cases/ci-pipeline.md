@@ -100,6 +100,7 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
       },
       "guidance": "Overly broad file permissions let any user on the system read sensitive config files that may contain credentials or API keys.",
       "attackClass": "NEMO-SANDBOX-ESCAPE",
+      "techniqueIds": [],
       "redactionStatus": "clean",
       "redactedShapes": []
     },
@@ -127,6 +128,13 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
     "medium": 1,
     "low": 1
   },
+  "techniqueMap": {
+    "matrixVersion": "1.2",
+    "repository": "opena2a-standards/agent-threat-matrix",
+    "commit": "dceeb67dd62f4706c19096117b7c233919394ebb",
+    "mappingPath": "mappings/hackmyagent-checks.json",
+    "mappingSha256": "9a242ccd4e5b09708adb782a15c4e1386f7ca10f8b7732e04984751547e1aac0"
+  },
   "modelRuleDisagreement": {
     "benignContradictedByRules": 0,
     "concerningWithoutRuleFinding": 0,
@@ -152,6 +160,8 @@ The `--format json` output from this repository's `test-fixtures/insecure-librar
 The two label counts are taken once, when the classifier and the rules have both read the tree, against every failing HIGH or CRITICAL finding the scan holds at that point for the project type. They do not move with what the report lists afterwards. Under `secure --range` or `--staged` the artifacts are those of the whole head tree, so a finding the base already had still counts as a rule finding here, while `findings` and `changeScope` describe the change alone. A finding set aside by an ignore entry or `--ignore` counts in the same way. On a scan of a local tree with nothing set aside, the two counts are the labels `--verbose` lists as withheld from the `Artifacts` line.
 
 The block holds counts and a version: no path and no file content. It is a record only. The score, the verdict and the exit code do not read it, and it is written to this document alone: no registry publish, report, contribution event or usage telemetry carries it.
+
+Each finding carries `techniqueIds`: the technique ids the agent threat matrix's own mapping gives the finding's check, the primary id first, or an empty list for a check the mapping has not given a technique. `techniqueMap`, a top-level key of a `secure --json` document, names the mapping the ids came from: the matrix version, the repository and commit the mapping file was copied at, and the file's sha256. The mapping is part of the build, so a scan reads no file and makes no request for it. `--format sarif` writes the same list as `techniqueIds` in each rule's `properties`, `--format asff` writes it to `ProductFields` as `opena2a/techniqueIds` (the ids joined by commas, and no such key for a check with no technique), and `check-metadata --json` carries it on every check. The ids are a record only: the score, the verdict and the exit code do not read them.
 
 ## SARIF output for GitHub Security tab
 
