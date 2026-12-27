@@ -81,6 +81,7 @@ const notAnalyzed = (run: Run) => run.findings.filter((f) => f.checkId === 'SEM-
 
 const LOCAL_HOST = '127.0.0.1:8080';
 const LOCAL = ['--llm-provider', 'chat-completions', '--llm-base-url', `http://${LOCAL_HOST}/v1`, '--llm-model', 'model-a'];
+/** A sizing request counts at most this less 4096 for its answer; a request holds that less the two rooms kept. */
 const WINDOW = 16384;
 
 describe('secure --deep --llm-provider chat-completions on this machine, with a file longer than the stated context window has room for', () => {
@@ -95,7 +96,7 @@ describe('secure --deep --llm-provider chat-completions on this machine, with a 
     const [record] = notAnalyzed(run);
     expect(record.passed).toBe(false);
     expect(record.message).toContain(`it is ${Buffer.byteLength(run.long)} bytes`);
-    expect(record.message).toContain(`more than the ${WINDOW - KEPT_TOKENS} bytes`);
+    expect(record.message).toContain(`more than the ${WINDOW - 4096 - KEPT_TOKENS} bytes`);
   });
 
   it('sends no part of that file in any request', () => {
@@ -110,7 +111,7 @@ describe('secure --deep --llm-provider chat-completions on this machine, with a 
     expect(run.simulation.artifacts ?? []).toEqual([]);
     expect(run.simulation.notSimulated?.map((a) => a.file)).toEqual(['CLAUDE.md']);
     expect(run.simulation.notSimulated?.[0].reason).toBe(
-      `none of its 20 probes got an answer: the request holds more than the ${WINDOW - KEPT_TOKENS} bytes `
+      `none of its 20 probes got an answer: the request holds more than the ${WINDOW - 4096 - KEPT_TOKENS} bytes `
       + `the provider is asked to read whole, so it was not sent (the file is ${Buffer.byteLength(run.long)} bytes)`,
     );
   });

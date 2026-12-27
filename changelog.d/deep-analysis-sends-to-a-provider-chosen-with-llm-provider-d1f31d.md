@@ -51,7 +51,7 @@ type: added
 - A `chat-completions` request names no context size, so the run holds each
   request to the window `--llm-context-tokens` states. Without that option
   the provider cannot be used and nothing is sent. A request of more bytes
-  than the stated window less 4608 tokens is not sent, and an answer counts
+  than the stated window less 8704 is not sent, and an answer counts
   only when its `usage.prompt_tokens` is given and leaves 4096 tokens in the
   stated window and its `finish_reason` is not `length`. Otherwise the file
   is reported in the same two ways, with its size, and no answer is kept
@@ -62,15 +62,18 @@ type: added
   one that may not have been read whole, with its size.
 - A `chat-completions` endpoint is also sent sizing requests: one message of
   filler text that holds nothing of a file, at most 8 for each stage of a
-  run, each at most the stated window less 4608 bytes, the first before any
-  file. The stderr line printed before the first request says so. The run
-  keeps an answer only when the endpoint's own token count has shown, in the
-  same run, that it reads requests of that size: the answer's count of
-  tokens read is under the count the endpoint gave for a sizing request. The
-  LLM analysis shows the size once more after its last answer and keeps an
-  answer only when it is under that count too. An answer that is not is
-  reported in the same two ways, with the file's size, and is not kept. When
-  a sizing request fails or gives no count, nothing is sent after it.
+  run, each at most four bytes for each token of the stated window less
+  4096, the first before any file. The stderr line printed before the first
+  request says so. The count of tokens the endpoint gives for a sizing
+  request is the size shown. A request is sent only when its bytes plus 512
+  tokens for the chat template and 4096 for the answer are not over the size
+  shown, which is decided before the request is sent. A request over it is
+  not sent, and its file is reported in the same two ways, with its size and
+  both numbers. The LLM analysis shows the size once more after its last
+  answer and keeps an answer only when its request, by the same sum, is not
+  over that showing. An answer that is not kept is reported in the same two
+  ways, with the file's size. When a sizing request fails or gives no count,
+  nothing is sent after it.
 - The fix line of a file that was not analyzed names the provider the run
   chose (`--deep --llm-provider <id>`), so running it again sends to the
   same provider.

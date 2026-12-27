@@ -132,6 +132,8 @@ export function overRequestLimitFailure(limit: number): Layer3CallError {
   );
 }
 
+const NOT_SHOWN = /^the provider has not shown that it reads a request of this size \(up to \d+ tokens with the answer; it showed \d+\), so it was not sent$/;
+
 const NOT_READ_WHOLE = /, so the file may not have been read whole$/;
 
 /**
@@ -190,14 +192,29 @@ export function promptFilledWindowFailure(promptTokens: number, windowTokens: nu
 }
 
 /**
- * The model read `promptTokens` tokens of the request, which is not under the
- * `shownTokens` the provider's count for a sizing request showed, in this
- * run, that it reads. Both are whole numbers read as numbers.
+ * The request was not sent: with one token for each of its bytes, the chat
+ * template's allowance and the answer's room it can be `atMostTokens` tokens,
+ * and the provider's count for a sizing request has shown, in this run, that
+ * it reads `shownTokens`. Both are whole numbers this tool computed or read
+ * as numbers.
  */
-export function promptNotShownFailure(promptTokens: number, shownTokens: number): Layer3CallError {
+export function requestNotShownFailure(atMostTokens: number, shownTokens: number): Layer3CallError {
   return new Layer3CallError(
-    `the model read ${promptTokens} tokens of the request, not under the ${shownTokens} the provider showed it reads, `
-    + 'so the file may not have been read whole',
+    `the provider has not shown that it reads a request of this size (up to ${atMostTokens} tokens with the answer; `
+    + `it showed ${shownTokens}), so it was not sent`,
+  );
+}
+
+/**
+ * The answer was given, and the sizing request sent after it showed
+ * `shownTokens`, which the request, at up to `atMostTokens` tokens with its
+ * answer, is over. The answer is not kept. The phrase is short, so that the
+ * file's size, which the caller adds, is not cut from a message.
+ */
+export function answerNotShownAgainFailure(atMostTokens: number, shownTokens: number): Layer3CallError {
+  return new Layer3CallError(
+    `after the answer the provider showed it reads ${shownTokens} tokens, under the ${atMostTokens} the request can be `
+    + 'with its answer, so the file may not have been read whole',
   );
 }
 
@@ -234,7 +251,7 @@ export function answerCutFailure(): Layer3CallError {
  * file was read. Any other cause is returned as it is.
  */
 export function withFileSize(cause: string, content: string): string {
-  return OVER_REQUEST_LIMIT.test(cause) || NOT_READ_WHOLE.test(cause)
+  return OVER_REQUEST_LIMIT.test(cause) || NOT_SHOWN.test(cause) || NOT_READ_WHOLE.test(cause)
     ? `${cause} (the file is ${Buffer.byteLength(content, 'utf8')} bytes)`
     : cause;
 }

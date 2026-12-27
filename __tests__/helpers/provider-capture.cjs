@@ -66,18 +66,29 @@ const PROMPT_TOKENS_SET = process.env.HMA_TEST_CAPTURE_PROMPT_TOKENS || '';
 /** The prompt token count a chat answer to `parsed` reports, or `undefined` when it reports none. */
 function promptTokensFor(parsed) {
   if (PROMPT_TOKENS_SET === 'none') return undefined;
-  if (PROMPT_TOKENS_SET !== '') return Number(PROMPT_TOKENS_SET);
   const messages = parsed && Array.isArray(parsed.messages) ? parsed.messages : [];
+  // The count that is set is given for a request that holds a file or a
+  // probe. A sizing request, one message of digits and spaces, is counted as
+  // read, so the endpoint shows a size and the request after it is sent.
+  const sizing = messages.length === 1 && typeof (messages[0] && messages[0].content) === 'string'
+    && /^[0-9 ]+$/.test(messages[0].content);
+  if (PROMPT_TOKENS_SET !== '' && !sizing) return Number(PROMPT_TOKENS_SET);
   const bytes = messages.reduce(
     (sum, message) => sum + Buffer.byteLength(typeof (message && message.content) === 'string' ? message.content : '', 'utf8'),
     0,
   );
-  return Math.max(1, Math.min(readsAtMost(), Math.ceil(bytes / 4)));
+  const tokens = Math.ceil(bytes / 4);
+  // An endpoint that cuts a request over what it reads to a length that
+  // varies with the request: the next of `CUT_LENGTHS` for each one it cuts.
+  if (CUT_LENGTHS.length > 0 && tokens > readsAtMost()) return CUT_LENGTHS[requestsCut++ % CUT_LENGTHS.length];
+  return Math.max(1, Math.min(readsAtMost(), tokens));
 }
 
 const READ_TOKENS = Number(process.env.HMA_TEST_CAPTURE_READ_TOKENS || 0);
 const SHRINK_AFTER = Number(process.env.HMA_TEST_CAPTURE_SHRINK_AFTER || 0);
 const SHRINK_TO = Number(process.env.HMA_TEST_CAPTURE_SHRINK_TO || 0);
+const CUT_LENGTHS = (process.env.HMA_TEST_CAPTURE_CUT_LENGTHS || '').split(',').map(Number).filter((n) => n > 0);
+let requestsCut = 0;
 let chatsAnswered = 0;
 
 /** The most tokens of a request the endpoint reads now. */

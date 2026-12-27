@@ -19,7 +19,8 @@ import {
   promptCountMissingFailure,
   promptCountUnderFloorFailure,
   promptFilledWindowFailure,
-  promptNotShownFailure,
+  requestNotShownFailure,
+  answerNotShownAgainFailure,
   sizingFailedFailure,
   sizingUsedUpFailure,
   transportFailure,
@@ -388,42 +389,56 @@ const CHOSEN_PROVIDER_TEMPERATURE = 0;
  *
  * The request names no context size, because this API has no field for one,
  * and the API has no call that tells the size a model reads with. So the
- * person running the scan states it (`contextTokens`), and this client holds
- * every request to it: a request of more bytes than that window has room for
- * (`requestByteLimit`) is not sent, and an answer is kept only when it says
- * how many tokens of the request the model read (`usage.prompt_tokens`), that
- * count is not under the floor the bytes sent give (`promptTokenFloor`), it
- * leaves the answer's room in the stated window, and the answer did not
- * stop at a length limit (`finish_reason` is `length` "if the maximum number
- * of tokens specified in the request was reached", same specification, same
- * date). Anything else is a failed call that says the file may not have been
- * read whole.
+ * person running the scan states it (`contextTokens`), and this client
+ * decides from the bytes of each request, which it counts itself, whether
+ * the request is sent:
  *
- * The stated window and the floor do not decide alone that an answer is
- * kept. This client keeps an answer only when the endpoint's own token count
- * has shown, in the same run, that it reads requests of that size. Before a
- * request is sent, a sizing request goes to the same endpoint: one user
- * message of filler text (`sizingFiller`), at least twice the bytes of the
- * request or as many as the request limit allows, with the same model and
- * temperature.
- * The count the endpoint gives for it is the size shown. An answer is kept
- * when its own count is under the size shown. `settle` shows the size once
- * more after the last answer, and an answer is kept only when its count is
- * under that showing too, so an endpoint whose model is loaded again with a
- * smaller window while the run goes on is covered. The deep analysis calls
- * `settle`; the simulation and `scan-soul` hold each answer to the showing
- * before it. A sizing request holds
- * nothing of a file: no text, no name and no path. A larger request than the
- * last showing covers gets a larger sizing request first, and a run sends at
- * most `SIZING_REQUESTS_AT_MOST` of them. A sizing request that fails or
- * gives no count ends the sending: no later request is sent.
+ * 1. A token stands for at least one byte. So a request of B bytes of
+ *    message text is at most B tokens, plus what the chat template adds
+ *    (`CHOSEN_TEMPLATE_TOKENS`).
+ * 2. A sizing request is one user message of filler text (`sizingFiller`)
+ *    with the same model and temperature. When the endpoint answers it and
+ *    gives the count N of tokens it read, the endpoint has read N tokens in
+ *    one request. N is the size shown.
+ * 3. A request is sent only when
+ *    `B + CHOSEN_TEMPLATE_TOKENS + CHOSEN_ANSWER_TOKENS <= size shown`
+ *    (`tokensAtMost`). This is decided after the showing and before the
+ *    request is sent. A request over it is not sent: the call fails and says
+ *    both numbers.
  *
- * Unverified: that the count an endpoint gives is the count of tokens it
- * read. Everything above rests on it. Unverified too: what an endpoint does
- * with a request longer than its model reads, whether its model reads with
- * the window the person states, and how many tokens a tokenizer makes of the
- * filler; the rule compares the endpoint's counts with each other and needs
- * none of the three.
+ * The largest count a sizing request is aimed at is the stated window less
+ * the answer's room, so a request of more bytes than that count less both
+ * rooms (`requestByteLimit`) is never sent. The first sizing request of a
+ * run holds at most `SIZING_FIRST_BYTES` bytes of filler. Its count gives the tokens
+ * the endpoint counts for each byte of filler, and a later sizing request is
+ * sized from it so that its own count reaches the number of point 3 for the
+ * request it is sent for, and is not over the stated window less the
+ * answer's room (`fillerBytes`). A sizing request holds at most
+ * `sizing.bytesAtMost` bytes. When the count still does not reach the
+ * number, the request is not sent. A sizing request holds nothing of a file:
+ * no text, no name and no path. A run sends at most
+ * `SIZING_REQUESTS_AT_MOST` of them. A sizing request that fails or gives no
+ * count ends the sending: no later request is sent.
+ *
+ * `settle` shows the size once more after the last answer, with a sizing
+ * request aimed at the largest request answered. An answer given before it is kept
+ * only when the bytes of its request, with both rooms, are not over that
+ * later showing, so an endpoint whose model is loaded again with a smaller
+ * window while the run goes on is covered. The deep analysis calls `settle`;
+ * the simulation and `scan-soul` send each request under the showing before
+ * it.
+ *
+ * An answer is refused as well, each for its own reason, when it does not
+ * say how many tokens of the request the model read (`usage.prompt_tokens`),
+ * when that count is under the floor the bytes sent give
+ * (`promptTokenFloor`), when it leaves no room for the answer in the stated
+ * window, and when the answer stopped at a length limit (`finish_reason` is
+ * `length` "if the maximum number of tokens specified in the request was
+ * reached", same specification, same date). Each is a failed call that says
+ * the file may not have been read whole.
+ *
+ * Unverified: that the count an endpoint gives for a sizing request is the
+ * number of tokens it read. The rule rests on it.
  */
 export class ChatCompletionsClient implements DeepProvider {
   readonly id = 'chat-completions';
@@ -436,18 +451,26 @@ export class ChatCompletionsClient implements DeepProvider {
   /** What the notice says of the sizing requests: how many at most, and the most bytes one holds. */
   readonly sizing: { requestsAtMost: number; bytesAtMost: number };
   private apiKey: string;
-  /** The bytes of filler the last sizing request held, and the tokens the endpoint counted for it. */
+  /** The most tokens a sizing request is aimed at: the stated window less the answer's room. */
+  private sizingTokensAtMost: number;
+  /** The last sizing request: its bytes of filler and the tokens the endpoint counted for it, the size shown. */
   private shownBytes = 0;
   private shownTokens = 0;
   private shownModel = '';
+  /** The first sizing request of the run: its bytes of filler and the tokens counted for it. */
+  private first: { bytes: number; tokens: number } | null = null;
+  /** The largest count a sizing request was aimed at, and the count the last one was aimed at. */
+  private aimedTokens = 0;
+  private lastAim = 0;
+  /** The fewest tokens of a request that a sizing request aimed at just that number did not show. */
+  private notShownFrom = Infinity;
   private sizingRequests = 0;
   /** Set by a sizing request that failed or gave no count. Nothing is sent after it. */
   private sizingFailure: Layer3CallError | null = null;
   /** One sizing request at a time, whatever the caller runs side by side. */
   private sizingQueue: Promise<void> = Promise.resolve();
-  /** The answers returned since the last `settle`, and the ones a later showing was not over. */
-  private open: ProviderReply[] = [];
-  private refused = new WeakMap<ProviderReply, number>();
+  /** The answers returned since the last `settle`, each with `tokensAtMost` of its request. */
+  private open = new Map<ProviderReply, number>();
 
   /**
    * `baseUrl` ends where the API's paths begin (`https://host/v1`). `apiKey`
@@ -462,8 +485,12 @@ export class ChatCompletionsClient implements DeepProvider {
     this.contextTokens = typeof contextTokens === 'number' && Number.isInteger(contextTokens) && contextTokens > 0
       ? contextTokens
       : 0;
-    this.requestByteLimit = Math.max(0, this.contextTokens - CHOSEN_ANSWER_TOKENS - CHOSEN_TEMPLATE_TOKENS);
-    this.sizing = { requestsAtMost: SIZING_REQUESTS_AT_MOST, bytesAtMost: this.requestByteLimit };
+    this.sizingTokensAtMost = Math.max(0, this.contextTokens - CHOSEN_ANSWER_TOKENS);
+    this.requestByteLimit = Math.max(0, this.sizingTokensAtMost - CHOSEN_ANSWER_TOKENS - CHOSEN_TEMPLATE_TOKENS);
+    this.sizing = {
+      requestsAtMost: SIZING_REQUESTS_AT_MOST,
+      bytesAtMost: this.sizingTokensAtMost * SIZING_BYTES_PER_TOKEN_AT_MOST,
+    };
   }
 
   async complete(
@@ -471,40 +498,43 @@ export class ChatCompletionsClient implements DeepProvider {
     model: string,
     options: ProviderCallOptions = {},
   ): Promise<ProviderReply> {
-    // Decided here for every caller, before anything is sent.
+    // Decided here for every caller, before anything is sent, from the bytes
+    // of the request alone.
     const bytes = requestBytes(messages);
     if (bytes > this.requestByteLimit) throw overRequestLimitFailure(this.requestByteLimit);
-    await this.showSize(bytes, model);
+    const atMost = tokensAtMost(bytes);
+    await this.showSize(atMost, model);
+    if (atMost > this.shownTokens) throw requestNotShownFailure(atMost, this.shownTokens);
     const answer = await this.post(messages, model, options);
     if (typeof answer.content !== 'string') throw unreadableAnswerFailure();
     if (answer.finishReason === 'length') throw answerCutFailure();
     const promptTokens = readPromptCount(answer.promptTokens, this.contextTokens, bytes);
-    // Kept only under the size the endpoint has shown it reads. A request
-    // that was cut counts as many tokens as the endpoint reads, which is not
-    // under any count the endpoint gave for a sizing request.
-    if (promptTokens >= this.shownTokens) throw promptNotShownFailure(promptTokens, this.shownTokens);
     const reply: ProviderReply = {
       text: answer.content,
       inputTokens: promptTokens,
       outputTokens: typeof answer.completionTokens === 'number' ? answer.completionTokens : 0,
     };
-    this.open.push(reply);
+    this.open.set(reply, atMost);
     return reply;
   }
 
   /**
-   * Show the size once more after the last answer, with a sizing request of
-   * the bytes the last one held. The answers returned since the last call are
-   * kept only when their count is under this showing too, and under every
-   * showing made since they were given. When the sizing request fails, or the
-   * run's sizing requests are used up, none of them is kept.
+   * Show the size once more after the last answer, with a sizing request
+   * aimed at the largest request answered since the last call. Each of those
+   * answers is kept only when the bytes of its request, with both rooms, are
+   * not over this showing. When the sizing request fails, or the run's
+   * sizing requests are used up, none of them is kept.
    */
   async settle(): Promise<(reply: ProviderReply) => Layer3CallError | null> {
-    const open = new Set(this.open);
-    this.open = [];
+    const open = this.open;
+    this.open = new Map();
     let failure: Layer3CallError | null = null;
+    let shown = 0;
     if (open.size > 0) {
-      const closing = this.sizingQueue.then(() => this.size(this.shownBytes, this.shownModel, open));
+      const closing = this.sizingQueue.then(async () => {
+        await this.size(this.fillerBytes(Math.max(...open.values())), this.shownModel);
+        shown = this.shownTokens;
+      });
       this.sizingQueue = closing.catch(() => undefined);
       try {
         await closing;
@@ -513,31 +543,75 @@ export class ChatCompletionsClient implements DeepProvider {
       }
     }
     return (reply) => {
-      if (!open.has(reply)) return null;
+      const atMost = open.get(reply);
+      if (atMost === undefined) return null;
       if (failure) return failure;
-      const shown = this.refused.get(reply);
-      return shown === undefined ? null : promptNotShownFailure(reply.inputTokens, shown);
+      return atMost > shown ? answerNotShownAgainFailure(atMost, shown) : null;
     };
   }
 
-  /** Make sure a showing covers a request of `bytes` bytes, with a larger sizing request when the last does not. */
-  private showSize(bytes: number, model: string): Promise<void> {
+  /**
+   * Make sure the size shown covers a request of at most `atMost` tokens,
+   * with one more sizing request, or two, when the last does not. The first
+   * is aimed at `atMost` or, when that is more, at `SIZING_GROWTH` times the
+   * largest count aimed at so far, so that a run of growing requests needs
+   * few of them. When its count falls short, one is aimed at `atMost`
+   * itself. When that falls short too, no sizing request is sent again for
+   * a request of that size or a larger one. The caller then finds the size
+   * shown under `atMost` and does not send.
+   */
+  private showSize(atMost: number, model: string): Promise<void> {
     const shown = this.sizingQueue.then(async () => {
       if (this.sizingFailure) throw this.sizingFailure;
-      const wanted = Math.min(this.requestByteLimit, bytes * SIZING_BYTES_PER_REQUEST_BYTE);
-      if (wanted <= this.shownBytes) return;
-      const filler = Math.min(
-        this.requestByteLimit,
-        Math.max(wanted, this.shownBytes * SIZING_GROWTH, SIZING_FIRST_BYTES),
-      );
-      await this.size(filler, model, new Set(this.open));
+      if (atMost <= this.shownTokens) return;
+      if (this.first === null) {
+        // A token is at least one byte, so this many bytes with the template
+        // are not over the most tokens a sizing request is aimed at.
+        await this.size(this.fillerBytes(0), model);
+        this.first = { bytes: this.shownBytes, tokens: this.shownTokens };
+        if (atMost <= this.shownTokens) return;
+      }
+      if (atMost >= this.notShownFrom) return;
+      if (atMost > this.aimedTokens) {
+        await this.aimAt(Math.min(this.sizingTokensAtMost, Math.max(atMost, this.aimedTokens * SIZING_GROWTH)), model);
+        if (atMost <= this.shownTokens) return;
+      }
+      if (this.lastAim !== atMost) await this.aimAt(atMost, model);
+      if (atMost > this.shownTokens) this.notShownFrom = atMost;
     });
     this.sizingQueue = shown.catch(() => undefined);
     return shown;
   }
 
+  /** Send a sizing request aimed at a count of `aim` tokens. */
+  private async aimAt(aim: number, model: string): Promise<void> {
+    this.aimedTokens = Math.max(this.aimedTokens, aim);
+    this.lastAim = aim;
+    await this.size(this.fillerBytes(aim), model);
+  }
+
+  /**
+   * The bytes of filler of a sizing request aimed at a count of `aim`
+   * tokens, from the tokens the endpoint counted for each byte of the first
+   * sizing request. That count held the template's tokens too, an unknown
+   * number taken to be at most `CHOSEN_TEMPLATE_TOKENS`. The bytes are
+   * enough for the count to reach `aim` when that many of the first count
+   * were the template's, and never more than the bytes that count as the
+   * stated window less the answer's room when none were.
+   */
+  private fillerBytes(aim: number): number {
+    if (this.first === null) return Math.max(1, Math.min(SIZING_FIRST_BYTES, this.sizingTokensAtMost - CHOSEN_TEMPLATE_TOKENS));
+    const { bytes: firstBytes, tokens: firstTokens } = this.first;
+    const filler = firstTokens - CHOSEN_TEMPLATE_TOKENS;
+    return Math.max(1, Math.min(
+      filler > 0 ? Math.ceil((aim * firstBytes) / filler) : this.sizing.bytesAtMost,
+      Math.floor((this.sizingTokensAtMost * firstBytes) / firstTokens),
+      this.sizing.bytesAtMost,
+    ));
+  }
+
   /** Send one sizing request of `bytes` bytes of filler and take the endpoint's count for it as the size shown. */
-  private async size(bytes: number, model: string, given: ReadonlySet<ProviderReply>): Promise<void> {
+  private async size(bytes: number, model: string): Promise<void> {
     if (this.sizingFailure) throw this.sizingFailure;
     if (this.sizingRequests >= SIZING_REQUESTS_AT_MOST) throw sizingUsedUpFailure(SIZING_REQUESTS_AT_MOST);
     this.sizingRequests++;
@@ -555,10 +629,6 @@ export class ChatCompletionsClient implements DeepProvider {
     this.shownBytes = bytes;
     this.shownTokens = count;
     this.shownModel = model;
-    // An answer given before this showing is kept only when it is under this one too.
-    for (const reply of given) {
-      if (reply.inputTokens >= count) this.refused.set(reply, Math.min(count, this.refused.get(reply) ?? count));
-    }
   }
 
   /** One request, as the comment on the class describes it, and what the answer holds, unread. */
@@ -612,24 +682,32 @@ export class ChatCompletionsClient implements DeepProvider {
 
 /**
  * The most sizing requests one run sends to a chat-completions endpoint. A
- * chosen number: with the first size and the growth below, five showings
- * reach a request limit of four million bytes, and three are left for
- * showing the size again after the answers.
+ * chosen number.
  */
 export const SIZING_REQUESTS_AT_MOST = 8;
 
-/** The fewest bytes of filler the first sizing request of a run holds, where the request limit allows. A chosen number. */
-const SIZING_FIRST_BYTES = 16384;
+/** The bytes of filler the first sizing request of a run holds, where the stated window allows. A chosen number. */
+const SIZING_FIRST_BYTES = 32768;
 
-/** How many times the bytes of the last sizing request a larger one holds at least. A chosen number. */
+/** How many times the largest count aimed at so far a larger sizing request is aimed at, at least. A chosen number. */
 const SIZING_GROWTH = 4;
 
 /**
- * The bytes of filler a sizing request holds for each byte of the request it
- * is sent for. A chosen number: a request of this many bytes is at most this
- * many tokens, and filler of twice the bytes gives room for a count over it.
+ * The most bytes of filler a sizing request holds for each token it is aimed
+ * at. A chosen number. An endpoint that counts fewer tokens for the filler
+ * cannot show the largest size, and a request it has not shown is not sent.
  */
-const SIZING_BYTES_PER_REQUEST_BYTE = 2;
+const SIZING_BYTES_PER_TOKEN_AT_MOST = 4;
+
+/**
+ * The most tokens a request of `bytes` bytes of message text can be read as,
+ * with room for its answer: one token for each byte, the chat template's
+ * allowance and the answer's room. A request is sent only when this is not
+ * over the size the endpoint has shown.
+ */
+export function tokensAtMost(bytes: number): number {
+  return bytes + CHOSEN_TEMPLATE_TOKENS + CHOSEN_ANSWER_TOKENS;
+}
 
 const SIZING_FILLER_UNIT = '0 1 2 3 4 5 6 7 8 9 ';
 

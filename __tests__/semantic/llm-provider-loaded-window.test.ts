@@ -113,10 +113,12 @@ describe('the chat-completions provider and the context window of its model', ()
     });
   });
 
-  it('holds a request to the stated window less the room kept for the answer and the template', () => {
+  // A sizing request counts at most the window less the answer's room, and a
+  // request is sent only when its bytes with both rooms are not over that.
+  it('holds a request to the most a sizing request can show, less the room kept for the answer and the template', () => {
     const choice = resolveProvider(STATED);
     if (choice.kind !== 'chosen') throw new Error('the provider was not built');
-    expect(choice.provider.requestByteLimit).toBe(WINDOW - KEPT_TOKENS);
+    expect(choice.provider.requestByteLimit).toBe(WINDOW - ANSWER_TOKENS - KEPT_TOKENS);
   });
 
   it('reads a file that fits, and reports it as analyzed with no findings', async () => {
@@ -128,19 +130,14 @@ describe('the chat-completions provider and the context window of its model', ()
     expect(result.findings).toEqual([]);
   });
 
-  // Before sizing requests this count was kept: it leaves exactly the answer's
-  // room in the stated window. It is over what any sizing request can show
-  // (a sizing request holds at most the window less the room kept, in bytes),
-  // so the window check lets it by and the size shown decides.
-  it('holds an answer whose count of tokens read leaves exactly the answer\'s room in the window to the size shown', async () => {
-    answer(completion({ prompt_tokens: WINDOW - ANSWER_TOKENS, completion_tokens: 6 }));
+  // The request was sent under a size the endpoint showed, by its bytes and
+  // both rooms. The count of the answer leaves exactly the answer's room in
+  // the stated window, so the window check lets it by, and the answer is kept.
+  it('keeps an answer whose count of tokens read leaves exactly the answer\'s room in the window, its request being under the size shown', async () => {
+    const chats = answer(completion({ prompt_tokens: WINDOW - ANSWER_TOKENS, completion_tokens: 6 }));
     const file = fileOf(1_000);
-    const shown = Math.ceil((WINDOW - KEPT_TOKENS) / 2);
-    expect((await analyzeWith(STATED, file)).unanalyzed).toEqual([{
-      path: 'CLAUDE.md',
-      reason: `the model read ${WINDOW - ANSWER_TOKENS} tokens of the request, not under the ${shown} the provider showed it reads, `
-        + `so the file may not have been read whole (the file is ${Buffer.byteLength(file.content)} bytes)`,
-    }]);
+    expect((await analyzeWith(STATED, file)).unanalyzed).toEqual([]);
+    expect(requestBytes(chats[0].messages) + KEPT_TOKENS).toBeLessThanOrEqual(WINDOW - ANSWER_TOKENS);
   });
 
   it.each(['first', 'middle', 'last'] as const)(
@@ -156,7 +153,7 @@ describe('the chat-completions provider and the context window of its model', ()
         expect(result.unanalyzed).toHaveLength(1);
         expect(result.unanalyzed[0].path).toBe('CLAUDE.md');
         expect(result.unanalyzed[0].reason).toContain(`it is ${Buffer.byteLength(file.content)} bytes`);
-        expect(result.unanalyzed[0].reason).toContain(`more than the ${WINDOW - KEPT_TOKENS} bytes`);
+        expect(result.unanalyzed[0].reason).toContain(`more than the ${WINDOW - ANSWER_TOKENS - KEPT_TOKENS} bytes`);
         expect(result.unanalyzed[0].reason).toContain('was not sent');
       }
       expect(chats, 'no request is made for the file').toEqual([]);
@@ -335,7 +332,7 @@ describe('what the pages say about the context window a request is held to', () 
     expect(text).toContain('`HMA_LLM_CONTEXT_TOKENS`');
     expect(text).toContain(`the request's bytes fit it less ${KEPT_TOKENS} tokens kept for the answer and the chat template`);
     expect(text).toContain(`(\`prompt_eval_count\`) is given and leaves ${ANSWER_TOKENS} tokens in it`);
-    expect(text).toContain(`more bytes than the stated window less ${KEPT_TOKENS} tokens is not sent`);
+    expect(text).toContain(`more bytes than the stated window less ${ANSWER_TOKENS + KEPT_TOKENS} is not sent`);
     expect(text).toContain(`\`usage.prompt_tokens\` is given and leaves ${ANSWER_TOKENS} tokens in the stated window`);
     expect(text).not.toContain('No such count is made');
   });
