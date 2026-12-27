@@ -28,6 +28,12 @@
  *     through a variable, and a marker counts only with a value the CLI reads
  *     as one (#999).
  *
+ * One more, for what a spawn is handed: outside the files that measure the
+ * usage event, which are listed by path, no test spawns the CLI with usage
+ * telemetry turned on, whether by an OPENA2A_TELEMETRY value the CLI reads as
+ * on or by taking the worker's marker out of the environment. A listed file
+ * still pins the event to a loopback address.
+ *
  * And one for the release and measurement scripts under scripts/, which run
  * outside this suite: each environment a script that runs the CLI builds for
  * a child sets OPENA2A_TELEMETRY=off itself, because a maintainer's shell
@@ -539,6 +545,258 @@ describe('a test that turns telemetry on keeps it on this machine (#963)', () =>
     const found = scan(bad);
     expect(found.every((f) => /^spawns the CLI with an environment that replaces/.test(f.problem))).toBe(true);
     expect(found.map((f) => f.line).sort((a, b) => a - b)).toEqual([2, 3, 4, 5, 6, 7, 8, 10, 11]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A spawn with usage telemetry turned on (#963).
+// ---------------------------------------------------------------------------
+
+/**
+ * The files that measure the usage event itself: whether one is built, how
+ * many, and what `--help` and `--version` say when telemetry is on. Their
+ * spawns turn usage telemetry on, and each pins OPENA2A_TELEMETRY_URL to a
+ * loopback address in the same environment. A spawn of the CLI with usage
+ * telemetry on in any other test file fails this suite.
+ */
+const MEASURES_THE_EVENT: readonly string[] = [
+  '__tests__/cli/exit-event-emission.test.ts',
+  '__tests__/cli/telemetry-disclosure-not-anonymous.test.ts',
+  '__tests__/cli/telemetry-on-findings.test.ts',
+  '__tests__/cli/version-stream-split.test.ts',
+];
+
+const TURNED_ON = 'spawns the CLI with usage telemetry turned on';
+const NOT_LOCAL = `${TURNED_ON}, and does not pin OPENA2A_TELEMETRY_URL to a loopback address in the same environment`;
+const WORKER_ON = 'turns usage telemetry on in the worker\'s own environment, which every later spawn inherits';
+/** The marker every worker of this suite carries. NODE_ENV=test is set only where the caller's shell leaves NODE_ENV unset. */
+const WORKER_MARKER = 'VITEST';
+
+/** The NAME in `owner.NAME` or `owner['NAME']`, or undefined. */
+function memberOf(node: ts.Node, owner: string): string | undefined {
+  if (ts.isPropertyAccessExpression(node) && node.expression.getText() === owner) return node.name.text;
+  if (ts.isElementAccessExpression(node) && node.expression.getText() === owner
+    && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+  return undefined;
+}
+
+/**
+ * The strings `expr` may be: a literal, a constant declared around it, or
+ * either arm of a conditional. Undefined stands for a value this file does
+ * not spell out, such as a parameter.
+ */
+function spelled(expr: ts.Expression, depth = 0): (string | undefined)[] {
+  let e = unwrap(expr);
+  if (ts.isIdentifier(e)) e = declaredValue(e.text, e) ?? e;
+  if (ts.isConditionalExpression(e) && depth < 4) {
+    return [...spelled(e.whenTrue, depth + 1), ...spelled(e.whenFalse, depth + 1)];
+  }
+  return [ts.isStringLiteralLike(e) ? e.text : undefined];
+}
+
+/**
+ * What a spawn's `env` is made of: the variables it is built from, and every
+ * value each name may end with. A later property of an object literal
+ * replaces what a spread or an earlier property gave, as it does when the
+ * object is built. An assignment to the variable (`env.NAME = value`) is
+ * added to the values instead, wherever it stands in the file, because it may
+ * sit under a condition.
+ */
+interface Built { variables: string[]; values: Map<string, ts.Expression[]> }
+
+function built(expr: ts.Expression, from: ts.Node, depth = 0, out: Built = { variables: [], values: new Map() }): Built {
+  const e = unwrap(expr);
+  if (depth > 3) return out;
+  for (const p of objectAt(e, from)?.properties ?? []) {
+    if (ts.isSpreadAssignment(p)) {
+      built(p.expression, from, depth + 1, out);
+    } else if (ts.isPropertyAssignment(p)) {
+      const k = keyName(p.name);
+      if (k) out.values.set(k, [p.initializer]);
+    } else if (ts.isShorthandPropertyAssignment(p)) {
+      out.values.set(p.name.text, [p.name]);
+    }
+  }
+  if (ts.isIdentifier(e)) {
+    const variable = e.text;
+    out.variables.push(variable);
+    const assigned = (node: ts.Node): void => {
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+        const name = memberOf(node.left, variable);
+        if (name) out.values.set(name, [...(out.values.get(name) ?? []), node.right]);
+      }
+      ts.forEachChild(node, assigned);
+    };
+    assigned(from.getSourceFile());
+  }
+  return out;
+}
+
+/**
+ * Whether the file takes the worker's marker out of `owner`: `delete
+ * owner.VITEST`, or `delete owner[name]` inside a `for...of` that names the
+ * marker or the list of test-runner markers.
+ */
+function removesWorkerMarker(sf: ts.SourceFile, owner: string): boolean {
+  const named = new RegExp(`\\bTEST_RUNNER_MARKERS\\b|(['"\`])${WORKER_MARKER}\\1`);
+  let hit = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isDeleteExpression(node)) {
+      const target = unwrap(node.expression);
+      if (memberOf(target, owner) === WORKER_MARKER) hit = true;
+      if (ts.isElementAccessExpression(target) && target.expression.getText() === owner) {
+        for (let p: ts.Node | undefined = node.parent; p; p = p.parent) {
+          if (ts.isForOfStatement(p) && named.test(p.getText())) hit = true;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return hit;
+}
+
+/**
+ * Each place a test source turns usage telemetry on for the CLI.
+ *
+ * A spawn of the CLI is one when the `env` it is handed, followed as `built`
+ * follows it, either gives OPENA2A_TELEMETRY a value the CLI reads as on, or
+ * loses the worker's marker (removed, or given a value the CLI does not read
+ * as a marker) without OPENA2A_TELEMETRY set to off and without another
+ * marker spelled out in its place. A `--version` or `--help` run counts like
+ * any other: the rule is about what the spawn is handed, not about whether
+ * that command sends an event.
+ *
+ * The worker's own environment is the other place: an assignment that turns
+ * OPENA2A_TELEMETRY on in `process.env`, or takes the marker out of it,
+ * reaches every spawn after it that inherits.
+ *
+ * An environment this file does not build (a parameter, a helper's return
+ * value) is not followed, as in the scan above.
+ */
+function turnsTelemetryOn(file: string): Finding[] {
+  const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const rel = path.relative(REPO_ROOT, file).split(path.sep).join('/');
+  const at = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+  const findings: Finding[] = [];
+  const optIn = (v: string | undefined) => v !== undefined && OPT_IN.has(v.trim().toLowerCase());
+  const optOut = (v: string | undefined) => v !== undefined && OPT_OUT.has(v.trim().toLowerCase());
+  const marks = (name: string, v: string | undefined) => v !== undefined && automationMarker({ [name]: v }) !== undefined;
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const name = memberOf(node.left, 'process.env');
+      const values = spelled(node.right);
+      if ((name === 'OPENA2A_TELEMETRY' && values.some(optIn))
+        || (name === WORKER_MARKER && values.some((v) => v !== undefined && !marks(WORKER_MARKER, v)))) {
+        findings.push({ file: rel, line: at(node), problem: WORKER_ON });
+      }
+    }
+    if (ts.isDeleteExpression(node) && memberOf(unwrap(node.expression), 'process.env') === WORKER_MARKER) {
+      findings.push({ file: rel, line: at(node), problem: WORKER_ON });
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression.getText();
+      const isSpawn = SPAWN_CALL.test(callee);
+      const isExec = !isSpawn && EXEC_CALL.test(callee);
+      if ((isSpawn || isExec) && namesCli(node.arguments.slice(0, isExec ? 1 : 2), node)) {
+        const options = node.arguments.slice(1).map((a) => objectAt(a, node)).find((o) => o !== undefined);
+        const env = options?.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
+          && keyName(p.name) === 'env');
+        const given = env && (ts.isPropertyAssignment(env) ? env.initializer : env.name);
+        if (given) {
+          const { variables, values } = built(given, node);
+          const of = (name: string) => (values.get(name) ?? []).flatMap(spelled);
+          const choice = of('OPENA2A_TELEMETRY');
+          const unmarked = (variables.some((v) => removesWorkerMarker(sf, v))
+              || of(WORKER_MARKER).some((v) => v !== undefined && !marks(WORKER_MARKER, v)))
+            && !(choice.length > 0 && choice.every(optOut))
+            && ![...KEEPS_OFF].some((name) => name !== 'OPENA2A_TELEMETRY' && of(name).some((v) => marks(name, v)));
+          if (choice.some(optIn) || unmarked) {
+            const urls = of('OPENA2A_TELEMETRY_URL');
+            const local = urls.length > 0 && urls.every((u) => u !== undefined && LOOPBACK.test(u));
+            findings.push({ file: rel, line: at(given), problem: local ? TURNED_ON : NOT_LOCAL });
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return findings;
+}
+
+describe('no test spawns the CLI with usage telemetry on, but the files that measure the event (#963)', () => {
+  it('a spawn of the CLI with usage telemetry turned on, outside the files that measure the event, fails here', () => {
+    const findings = testSources().flatMap(turnsTelemetryOn)
+      .filter((f) => !(f.problem === TURNED_ON && MEASURES_THE_EVENT.includes(f.file)));
+    expect(findings.map((f) => `${f.file}:${f.line} ${f.problem}`)).toEqual([]);
+  });
+
+  it('each file on the list still turns telemetry on for a spawn, and keeps the event on this machine', () => {
+    expect([...MEASURES_THE_EVENT].sort()).toEqual([...new Set(MEASURES_THE_EVENT)]);
+    for (const listed of MEASURES_THE_EVENT) {
+      const problems = turnsTelemetryOn(path.join(REPO_ROOT, listed)).map((f) => f.problem);
+      expect(problems.length, `${listed} no longer turns telemetry on: take it off the list`).toBeGreaterThan(0);
+      expect(problems.filter((p) => p !== TURNED_ON), listed).toEqual([]);
+    }
+  });
+
+  it('the rule sees each way a test turns telemetry on for a spawn (non-vacuity)', () => {
+    const dir = tempDir('hma-963-on-');
+    const bad = path.join(dir, 'bad.test.ts');
+    writeFileSync(bad, [
+      "const DEAD = 'http://127.0.0.1:9';",
+      // Lines 2-9: OPENA2A_TELEMETRY given a value the CLI reads as on. Inline,
+      // through a variable, assigned later under a condition, through a
+      // constant, in one arm of a conditional, in a literal that is spread in,
+      // and in the one string execSync takes.
+      "spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { ...process.env, OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD } });",
+      "const viaVariable = { ...process.env, OPENA2A_TELEMETRY: '1', OPENA2A_TELEMETRY_URL: DEAD }; spawnSync(process.execPath, [CLI, 'secure'], { env: viaVariable });",
+      "const later = { ...process.env, OPENA2A_TELEMETRY_URL: DEAD }; if (mode) later.OPENA2A_TELEMETRY = 'yes'; else later.OPENA2A_TELEMETRY = 'off';",
+      "spawnSync(process.execPath, [CLI_PATH, 'secure'], { env: later });",
+      "const ON = 'true'; execFileSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, OPENA2A_TELEMETRY: ON, OPENA2A_TELEMETRY_URL: DEAD } });",
+      "spawn(process.execPath, [CLI, 'secure'], { env: { ...process.env, OPENA2A_TELEMETRY: mode ? 'on' : 'off', OPENA2A_TELEMETRY_URL: DEAD } });",
+      "const measured = { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD }; spawnSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, ...measured } });",
+      "execSync(`node ${CLI} secure .`, { env: { ...process.env, OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD } });",
+      // Lines 10-12: the worker's marker taken out of the environment with no
+      // OPENA2A_TELEMETRY=off. Deleted, deleted in a loop over the list of
+      // markers, and given a value the CLI does not read as a marker.
+      "const bare = { ...process.env, OPENA2A_TELEMETRY_URL: DEAD }; delete bare.VITEST; spawnSync(process.execPath, [CLI, 'secure'], { env: bare });",
+      "const looped = { ...process.env }; for (const name of [...CI_MARKERS, ...TEST_RUNNER_MARKERS]) delete looped[name]; spawnSync(process.execPath, [CLI, 'secure'], { env: { ...looped, OPENA2A_TELEMETRY_URL: DEAD } });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, VITEST: '', OPENA2A_TELEMETRY_URL: DEAD } });",
+      // Lines 13-14: on with no loopback address, or with one that is not.
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, OPENA2A_TELEMETRY: 'on' } });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: 'https://api.example.test/event' } });",
+      // Lines 15-17: the worker's own environment.
+      "process.env.OPENA2A_TELEMETRY = 'on';",
+      "delete process.env.VITEST;",
+      "process.env['VITEST'] = '0';",
+      // Not problems: telemetry off, an earlier on replaced by a later off, the
+      // marker removed with telemetry off or with another marker spelled out,
+      // the marker set again after it is removed, a CI marker removed (the
+      // worker's stays), a child that is not the CLI, an environment passed to
+      // a function rather than a spawn, a value this file does not spell out,
+      // and the worker's environment given off.
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, OPENA2A_TELEMETRY: 'off' } });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...measured, ...process.env, OPENA2A_TELEMETRY: 'off' } });",
+      "const quiet = { ...process.env }; delete quiet.VITEST; spawnSync(process.execPath, [CLI, 'secure'], { env: { ...quiet, OPENA2A_TELEMETRY: 'off' } });",
+      "const other = { ...process.env, CI: 'true' }; delete other.VITEST; spawnSync(process.execPath, [CLI, 'secure'], { env: other });",
+      "const again = { ...process.env }; delete again.VITEST; again.VITEST = 'true'; spawnSync(process.execPath, [CLI, 'secure'], { env: again });",
+      "const noCi = { ...process.env }; delete noCi.CI; spawnSync(process.execPath, [CLI, 'secure'], { env: noCi });",
+      "spawnSync(process.execPath, ['-e', 'fetch(url)'], { env: { ...process.env, OPENA2A_TELEMETRY: 'on' } });",
+      "automationOptOut({ VITEST: 'true', OPENA2A_TELEMETRY: 'on' });",
+      "function each(setting) { return spawnSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, OPENA2A_TELEMETRY: setting } }); }",
+      "process.env.OPENA2A_TELEMETRY = 'off';",
+      '',
+    ].join('\n'));
+    const found = turnsTelemetryOn(bad).map((f) => `${f.line} ${f.problem}`);
+    expect(found).toEqual([
+      ...[2, 3, 5, 6, 7, 8, 9, 10, 11, 12].map((line) => `${line} ${TURNED_ON}`),
+      `13 ${NOT_LOCAL}`,
+      `14 ${NOT_LOCAL}`,
+      ...[15, 16, 17].map((line) => `${line} ${WORKER_ON}`),
+    ]);
   });
 });
 
