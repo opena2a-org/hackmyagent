@@ -31,8 +31,11 @@
  * One more, for what a spawn is handed: outside the files that measure the
  * usage event, which are listed by path, no test spawns the CLI with usage
  * telemetry turned on, whether by an OPENA2A_TELEMETRY value the CLI reads as
- * on or by taking the worker's marker out of the environment. A listed file
- * still pins the event to a loopback address.
+ * on or by taking the worker's marker out of the environment. The environment
+ * is followed through a helper as well: what a call passes to a function that
+ * spawns the CLI, and what a function returns for a spawn to use, in this file
+ * or in a helper file it imports. A listed file, this one among them, still
+ * pins the event to a loopback address.
  *
  * And one for the release and measurement scripts under scripts/, which run
  * outside this suite: each environment a script that runs the CLI builds for
@@ -558,12 +561,18 @@ describe('a test that turns telemetry on keeps it on this machine (#963)', () =>
  * spawns turn usage telemetry on, and each pins OPENA2A_TELEMETRY_URL to a
  * loopback address in the same environment. A spawn of the CLI with usage
  * telemetry on in any other test file fails this suite.
+ *
+ * This file is one of them: the first block above runs the CLI without the
+ * markers, and with OPENA2A_TELEMETRY=on, to show the instrument can see an
+ * event at all. Each of those runs goes through `run`, which pins
+ * OPENA2A_TELEMETRY_URL to the discard port after whatever the caller passed.
  */
 const MEASURES_THE_EVENT: readonly string[] = [
   '__tests__/cli/exit-event-emission.test.ts',
   '__tests__/cli/telemetry-disclosure-not-anonymous.test.ts',
   '__tests__/cli/telemetry-on-findings.test.ts',
   '__tests__/cli/version-stream-split.test.ts',
+  '__tests__/harness/suite-sends-no-telemetry.test.ts',
 ];
 
 const TURNED_ON = 'spawns the CLI with usage telemetry turned on';
@@ -581,63 +590,283 @@ function memberOf(node: ts.Node, owner: string): string | undefined {
 }
 
 /**
- * The strings `expr` may be: a literal, a constant declared around it, or
- * either arm of a conditional. Undefined stands for a value this file does
- * not spell out, such as a parameter.
+ * One call of a helper: the function it reaches, and what each of the
+ * function's parameters stands for at that call. A parameter the caller does
+ * not spell out stands for undefined.
  */
-function spelled(expr: ts.Expression, depth = 0): (string | undefined)[] {
-  let e = unwrap(expr);
-  if (ts.isIdentifier(e)) e = declaredValue(e.text, e) ?? e;
-  if (ts.isConditionalExpression(e) && depth < 4) {
-    return [...spelled(e.whenTrue, depth + 1), ...spelled(e.whenFalse, depth + 1)];
+interface Call { fn: ts.Node; args: Map<string, Read | undefined> }
+
+/** An expression, and the call it is read under when it stands in a helper's body. */
+interface Read { expr: ts.Expression; call?: Call }
+
+type Helper = ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
+
+const PARSED = new Map<string, ts.SourceFile | undefined>();
+
+/** The parsed source of `file`, or undefined when it cannot be read. One tree for each file, so a node stands for one place. */
+function parsed(file: string): ts.SourceFile | undefined {
+  if (!PARSED.has(file)) {
+    let text: string | undefined;
+    try { text = readFileSync(file, 'utf8'); } catch { text = undefined; }
+    PARSED.set(file, text === undefined ? undefined : ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
   }
+  return PARSED.get(file);
+}
+
+function statementsOf(scope: ts.Node): readonly ts.Statement[] {
+  return ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope)
+    || ts.isCaseClause(scope) || ts.isDefaultClause(scope) ? scope.statements : [];
+}
+
+/** The names a parameter declares: its own, or those of the object pattern it is taken apart by. */
+function parameterNames(p: ts.ParameterDeclaration): string[] {
+  if (ts.isIdentifier(p.name)) return [p.name.text];
+  return p.name.elements.flatMap((el) => (ts.isBindingElement(el) && ts.isIdentifier(el.name) ? [el.name.text] : []));
+}
+
+/**
+ * What the name `id` stands for where it is written, and the scope that
+ * declares it: a variable's initializer, or, for a parameter of the helper
+ * `call` reaches, the argument that call gives it. A parameter of any other
+ * function stands for nothing this file spells out.
+ */
+function declared(id: ts.Identifier, call?: Call): { read?: Read; scope: ts.Node } {
+  for (let scope: ts.Node | undefined = id.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLike(scope) && scope.parameters.some((p) => parameterNames(p).includes(id.text))) {
+      return { read: call && scope === call.fn ? call.args.get(id.text) : undefined, scope };
+    }
+    for (const st of statementsOf(scope)) {
+      if (!ts.isVariableStatement(st)) continue;
+      for (const d of st.declarationList.declarations) {
+        if (ts.isIdentifier(d.name) && d.name.text === id.text) {
+          return { read: d.initializer && { expr: d.initializer, call }, scope };
+        }
+      }
+    }
+  }
+  return { scope: id.getSourceFile() };
+}
+
+/** The object literal `read` stands for, followed through variables, parameters and properties. */
+function literalOf(read: Read, depth = 0): { obj: ts.ObjectLiteralExpression; call?: Call } | undefined {
+  const e = unwrap(read.expr);
+  if (ts.isObjectLiteralExpression(e)) return { obj: e, call: read.call };
+  if (depth > 8) return undefined;
+  const next = ts.isIdentifier(e) ? declared(e, read.call).read
+    : ts.isPropertyAccessExpression(e) ? propertyOf({ expr: e.expression, call: read.call }, e.name.text, depth + 1)
+      : undefined;
+  return next && literalOf(next, depth + 1);
+}
+
+/** What the property `key` of the object `owner` stands for: the last one the literal gives, its own or spread in. */
+function propertyOf(owner: Read, key: string, depth = 0): Read | undefined {
+  const literal = literalOf(owner, depth);
+  if (!literal || depth > 8) return undefined;
+  for (const p of [...literal.obj.properties].reverse()) {
+    if (ts.isPropertyAssignment(p) && keyName(p.name) === key) return { expr: p.initializer, call: literal.call };
+    if (ts.isShorthandPropertyAssignment(p) && p.name.text === key) return { expr: p.name, call: literal.call };
+    if (ts.isSpreadAssignment(p)) {
+      const inner = propertyOf({ expr: p.expression, call: literal.call }, key, depth + 1);
+      if (inner) return inner;
+    }
+  }
+  return undefined;
+}
+
+/** The function declared as `name` at the top of `sf`, or re-exported there from a file beside it. */
+function declaredFunction(sf: ts.SourceFile, name: string, depth = 0): Helper | undefined {
+  for (const st of sf.statements) {
+    if (ts.isFunctionDeclaration(st) && st.name?.text === name && st.body) return st;
+    if (ts.isVariableStatement(st)) {
+      for (const d of st.declarationList.declarations) {
+        const value = ts.isIdentifier(d.name) && d.name.text === name && d.initializer ? unwrap(d.initializer) : undefined;
+        if (value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value))) return value;
+      }
+    }
+    if (ts.isExportDeclaration(st) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier) && depth < 3
+      && st.exportClause && ts.isNamedExports(st.exportClause)) {
+      const el = st.exportClause.elements.find((x) => x.name.text === name);
+      const target = el && moduleSource(sf, st.moduleSpecifier.text);
+      if (el && target) return declaredFunction(target, (el.propertyName ?? el.name).text, depth + 1);
+    }
+  }
+  return undefined;
+}
+
+/** The source a relative import of `sf` names, or undefined for a package. */
+function moduleSource(sf: ts.SourceFile, specifier: string): ts.SourceFile | undefined {
+  if (!specifier.startsWith('.')) return undefined;
+  const base = path.resolve(path.dirname(sf.fileName), specifier);
+  for (const candidate of [`${base}.ts`, path.join(base, 'index.ts'), base.replace(/\.[cm]?js$/, '.ts'), base]) {
+    const target = parsed(candidate);
+    if (target) return target;
+  }
+  return undefined;
+}
+
+/**
+ * The function a call's callee names: one declared in a scope around the
+ * call, or one this file imports by name from a file beside it, which is how
+ * a test reaches a helper under `__tests__/helpers/`.
+ */
+function helperOf(node: ts.CallExpression): Helper | undefined {
+  const callee = unwrap(node.expression);
+  if (!ts.isIdentifier(callee)) return undefined;
+  for (let scope: ts.Node | undefined = node.parent; scope; scope = scope.parent) {
+    for (const st of statementsOf(scope)) {
+      if (ts.isFunctionDeclaration(st) && st.name?.text === callee.text && st.body) return st;
+      if (!ts.isVariableStatement(st)) continue;
+      for (const d of st.declarationList.declarations) {
+        if (!ts.isIdentifier(d.name) || d.name.text !== callee.text) continue;
+        const value = d.initializer && unwrap(d.initializer);
+        return value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) ? value : undefined;
+      }
+    }
+  }
+  const sf = node.getSourceFile();
+  for (const st of sf.statements) {
+    if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
+    const bindings = st.importClause?.namedBindings;
+    const el = bindings && ts.isNamedImports(bindings) ? bindings.elements.find((x) => x.name.text === callee.text) : undefined;
+    const target = el && moduleSource(sf, st.moduleSpecifier.text);
+    if (el && target) return declaredFunction(target, (el.propertyName ?? el.name).text);
+  }
+  return undefined;
+}
+
+/**
+ * What each parameter of `fn` stands for at one call: the argument written
+ * there, the parameter's default where the call gives none, and for a
+ * parameter taken apart by an object pattern, the property of that name.
+ * `caller` is the call the arguments themselves are read under.
+ */
+function bind(fn: Helper, given: readonly ts.Expression[], caller?: Call): Call {
+  const call: Call = { fn, args: new Map() };
+  const spreadAt = given.findIndex((a) => ts.isSpreadElement(a));
+  fn.parameters.forEach((p, i) => {
+    const known = !p.dotDotDotToken && (spreadAt < 0 || i < spreadAt);
+    const read: Read | undefined = !known ? undefined
+      : i < given.length ? { expr: given[i], call: caller }
+        : p.initializer && { expr: p.initializer, call };
+    if (ts.isIdentifier(p.name)) {
+      call.args.set(p.name.text, read);
+      return;
+    }
+    for (const el of p.name.elements) {
+      if (!ts.isBindingElement(el) || !ts.isIdentifier(el.name)) continue;
+      const key = el.propertyName ? keyName(el.propertyName) : el.name.text;
+      const value = read && key && !el.dotDotDotToken ? propertyOf(read, key) : undefined;
+      call.args.set(el.name.text, value ?? (read && el.initializer ? { expr: el.initializer, call } : undefined));
+    }
+  });
+  return call;
+}
+
+/** Each expression `fn` returns, not counting those of a function written inside it. */
+function returnsOf(fn: Helper): ts.Expression[] {
+  if (!fn.body) return [];
+  if (!ts.isBlock(fn.body)) return [fn.body];
+  const out: ts.Expression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node) && node.expression) out.push(node.expression);
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(fn.body, visit);
+  return out;
+}
+
+/**
+ * The strings `read` may be: a literal, a constant declared around it, either
+ * arm of a conditional, or what the argument of a helper's call is. Undefined
+ * stands for a value no file spells out, such as a parameter of a test's own
+ * callback.
+ */
+function spelled(read: Read, depth = 0): (string | undefined)[] {
+  const e = unwrap(read.expr);
+  if (depth > 8) return [undefined];
+  if (ts.isConditionalExpression(e)) {
+    return [...spelled({ expr: e.whenTrue, call: read.call }, depth + 1), ...spelled({ expr: e.whenFalse, call: read.call }, depth + 1)];
+  }
+  const next = ts.isIdentifier(e) ? declared(e, read.call).read
+    : ts.isPropertyAccessExpression(e) ? propertyOf({ expr: e.expression, call: read.call }, e.name.text)
+      : undefined;
+  if (next) return spelled(next, depth + 1);
   return [ts.isStringLiteralLike(e) ? e.text : undefined];
 }
 
 /**
- * What a spawn's `env` is made of: the variables it is built from, and every
- * value each name may end with. A later property of an object literal
- * replaces what a spread or an earlier property gave, as it does when the
- * object is built. An assignment to the variable (`env.NAME = value`) is
- * added to the values instead, wherever it stands in the file, because it may
- * sit under a condition.
+ * What a spawn's `env` is made of: the variables it is built from, each with
+ * the scope that declares it, and every value each name may end with. A later
+ * property of an object literal replaces what a spread or an earlier property
+ * gave, as it does when the object is built. An assignment to the variable
+ * (`env.NAME = value`) is added to the values instead, wherever it stands in
+ * the variable's scope, because it may sit under a condition; so is what
+ * either arm of a conditional, or either side of `??` or `||`, gives.
+ *
+ * The environment is followed where it leaves the spawn's own function: a
+ * parameter of a helper stands for the argument of the call it is read under,
+ * a property of one (`opts.env`) for that property of the argument, and a call
+ * (`env: cleaned()`, `...cleaned()`) for what the called function returns.
  */
-interface Built { variables: string[]; values: Map<string, ts.Expression[]> }
+interface Built { variables: { name: string; scope: ts.Node }[]; values: Map<string, Read[]> }
 
-function built(expr: ts.Expression, from: ts.Node, depth = 0, out: Built = { variables: [], values: new Map() }): Built {
-  const e = unwrap(expr);
-  if (depth > 3) return out;
-  for (const p of objectAt(e, from)?.properties ?? []) {
-    if (ts.isSpreadAssignment(p)) {
-      built(p.expression, from, depth + 1, out);
-    } else if (ts.isPropertyAssignment(p)) {
-      const k = keyName(p.name);
-      if (k) out.values.set(k, [p.initializer]);
-    } else if (ts.isShorthandPropertyAssignment(p)) {
-      out.values.set(p.name.text, [p.name]);
+function built(read: Read, out: Built = { variables: [], values: new Map() }, depth = 0, either = false): Built {
+  const e = unwrap(read.expr);
+  const call = read.call;
+  if (depth > 12) return out;
+  const put = (name: string, value: Read, add: boolean): void => {
+    out.values.set(name, add ? [...(out.values.get(name) ?? []), value] : [value]);
+  };
+  if (ts.isObjectLiteralExpression(e)) {
+    for (const p of e.properties) {
+      if (ts.isSpreadAssignment(p)) {
+        built({ expr: p.expression, call }, out, depth + 1, either);
+      } else if (ts.isPropertyAssignment(p)) {
+        const k = keyName(p.name);
+        if (k) put(k, { expr: p.initializer, call }, either);
+      } else if (ts.isShorthandPropertyAssignment(p)) {
+        put(p.name.text, { expr: p.name, call }, either);
+      }
     }
-  }
-  if (ts.isIdentifier(e)) {
+  } else if (ts.isConditionalExpression(e)) {
+    built({ expr: e.whenTrue, call }, out, depth + 1, true);
+    built({ expr: e.whenFalse, call }, out, depth + 1, true);
+  } else if (ts.isBinaryExpression(e) && (e.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+    || e.operatorToken.kind === ts.SyntaxKind.BarBarToken)) {
+    built({ expr: e.left, call }, out, depth + 1, true);
+    built({ expr: e.right, call }, out, depth + 1, true);
+  } else if (ts.isIdentifier(e)) {
     const variable = e.text;
-    out.variables.push(variable);
+    const { read: value, scope } = declared(e, call);
+    out.variables.push({ name: variable, scope });
+    if (value) built(value, out, depth + 1, either);
     const assigned = (node: ts.Node): void => {
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
         const name = memberOf(node.left, variable);
-        if (name) out.values.set(name, [...(out.values.get(name) ?? []), node.right]);
+        if (name) put(name, { expr: node.right, call }, true);
       }
       ts.forEachChild(node, assigned);
     };
-    assigned(from.getSourceFile());
+    assigned(scope);
+  } else if (ts.isPropertyAccessExpression(e)) {
+    const value = propertyOf({ expr: e.expression, call }, e.name.text);
+    if (value) built(value, out, depth + 1, either);
+  } else if (ts.isCallExpression(e)) {
+    const fn = helperOf(e);
+    const returns = fn ? returnsOf(fn) : [];
+    const inner = fn && bind(fn, e.arguments, call);
+    for (const r of returns) built({ expr: r, call: inner }, out, depth + 1, either || returns.length > 1);
   }
   return out;
 }
 
 /**
- * Whether the file takes the worker's marker out of `owner`: `delete
+ * Whether `scope` takes the worker's marker out of `owner`: `delete
  * owner.VITEST`, or `delete owner[name]` inside a `for...of` that names the
  * marker or the list of test-runner markers.
  */
-function removesWorkerMarker(sf: ts.SourceFile, owner: string): boolean {
+function removesWorkerMarker(scope: ts.Node, owner: string): boolean {
   const named = new RegExp(`\\bTEST_RUNNER_MARKERS\\b|(['"\`])${WORKER_MARKER}\\1`);
   let hit = false;
   const visit = (node: ts.Node): void => {
@@ -652,7 +881,46 @@ function removesWorkerMarker(sf: ts.SourceFile, owner: string): boolean {
     }
     ts.forEachChild(node, visit);
   };
-  visit(sf);
+  visit(scope);
+  return hit;
+}
+
+/** Whether a call is a spawn of the CLI. */
+function spawnsCli(node: ts.CallExpression): boolean {
+  const callee = node.expression.getText();
+  const isSpawn = SPAWN_CALL.test(callee);
+  const isExec = !isSpawn && EXEC_CALL.test(callee);
+  return (isSpawn || isExec) && namesCli(node.arguments.slice(0, isExec ? 1 : 2), node);
+}
+
+/** The `env` option a spawn is handed, in an options object written at the spawn, held in a variable, or passed to the helper `call` reaches. */
+function handedEnv(node: ts.CallExpression, call?: Call): Read | undefined {
+  for (const a of node.arguments.slice(1)) {
+    const env = propertyOf({ expr: a, call }, 'env');
+    if (env) return env;
+  }
+  return undefined;
+}
+
+const REACHES = new WeakMap<ts.Node, boolean>();
+
+/** Whether a call of `fn` reaches a spawn of the CLI, in its own body or through a helper it calls. */
+function reachesCliSpawn(fn: Helper, depth = 0): boolean {
+  const known = REACHES.get(fn);
+  if (known !== undefined) return known;
+  if (depth > 4) return false;
+  REACHES.set(fn, false);
+  let hit = false;
+  const visit = (node: ts.Node): void => {
+    if (hit) return;
+    if (ts.isCallExpression(node)) {
+      const helper = spawnsCli(node) ? undefined : helperOf(node);
+      if (spawnsCli(node) || (helper && helper !== fn && reachesCliSpawn(helper, depth + 1))) hit = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  if (fn.body) visit(fn.body);
+  REACHES.set(fn, hit);
   return hit;
 }
 
@@ -667,15 +935,22 @@ function removesWorkerMarker(sf: ts.SourceFile, owner: string): boolean {
  * any other: the rule is about what the spawn is handed, not about whether
  * that command sends an event.
  *
+ * A call of a helper that reaches a spawn of the CLI is one as well, when what
+ * the call passes turns telemetry on at that spawn: through a parameter the
+ * helper spreads into the environment or sets a variable from, through an
+ * options object that carries `env`, or through another helper between the
+ * two. The helper is read where it is declared, in this file or in the file
+ * this one imports it from, and the finding stands at the call. A spawn that
+ * has the same problem whoever calls its helper is reported once, at the
+ * spawn.
+ *
  * The worker's own environment is the other place: an assignment that turns
  * OPENA2A_TELEMETRY on in `process.env`, or takes the marker out of it,
  * reaches every spawn after it that inherits.
- *
- * An environment this file does not build (a parameter, a helper's return
- * value) is not followed, as in the scan above.
  */
 function turnsTelemetryOn(file: string): Finding[] {
-  const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const sf = parsed(file);
+  if (!sf) throw new Error(`cannot read ${file}`);
   const rel = path.relative(REPO_ROOT, file).split(path.sep).join('/');
   const at = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const findings: Finding[] = [];
@@ -683,10 +958,50 @@ function turnsTelemetryOn(file: string): Finding[] {
   const optOut = (v: string | undefined) => v !== undefined && OPT_OUT.has(v.trim().toLowerCase());
   const marks = (name: string, v: string | undefined) => v !== undefined && automationMarker({ [name]: v }) !== undefined;
 
+  /** The problem with the environment `given` to a spawn of the CLI, or undefined. */
+  const problemOf = (given: Read | undefined): string | undefined => {
+    if (!given) return undefined;
+    const { variables, values } = built(given);
+    const of = (name: string) => (values.get(name) ?? []).flatMap((v) => spelled(v));
+    const choice = of('OPENA2A_TELEMETRY');
+    const unmarked = (variables.some((v) => removesWorkerMarker(v.scope, v.name))
+        || of(WORKER_MARKER).some((v) => v !== undefined && !marks(WORKER_MARKER, v)))
+      && !(choice.length > 0 && choice.every(optOut))
+      && ![...KEEPS_OFF].some((name) => name !== 'OPENA2A_TELEMETRY' && of(name).some((v) => marks(name, v)));
+    if (!choice.some(optIn) && !unmarked) return undefined;
+    const urls = of('OPENA2A_TELEMETRY_URL');
+    return urls.length > 0 && urls.every((u) => u !== undefined && LOOPBACK.test(u)) ? TURNED_ON : NOT_LOCAL;
+  };
+
+  /**
+   * The problems at the spawns of the CLI that one call of `fn` reaches, with
+   * the helper's parameters standing for that call's arguments. A problem the
+   * spawn has under any call is left to the finding at the spawn itself.
+   */
+  const through = (fn: Helper, call: Call, depth = 0): string[] => {
+    const problems: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node)) {
+        if (spawnsCli(node)) {
+          const problem = problemOf(handedEnv(node, call));
+          if (problem && problem !== problemOf(handedEnv(node))) problems.push(problem);
+        } else if (depth < 4) {
+          const helper = helperOf(node);
+          if (helper && helper !== fn && reachesCliSpawn(helper)) {
+            problems.push(...through(helper, bind(helper, node.arguments, call), depth + 1));
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    if (fn.body) visit(fn.body);
+    return problems;
+  };
+
   const visit = (node: ts.Node): void => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const name = memberOf(node.left, 'process.env');
-      const values = spelled(node.right);
+      const values = spelled({ expr: node.right });
       if ((name === 'OPENA2A_TELEMETRY' && values.some(optIn))
         || (name === WORKER_MARKER && values.some((v) => v !== undefined && !marks(WORKER_MARKER, v)))) {
         findings.push({ file: rel, line: at(node), problem: WORKER_ON });
@@ -696,26 +1011,15 @@ function turnsTelemetryOn(file: string): Finding[] {
       findings.push({ file: rel, line: at(node), problem: WORKER_ON });
     }
     if (ts.isCallExpression(node)) {
-      const callee = node.expression.getText();
-      const isSpawn = SPAWN_CALL.test(callee);
-      const isExec = !isSpawn && EXEC_CALL.test(callee);
-      if ((isSpawn || isExec) && namesCli(node.arguments.slice(0, isExec ? 1 : 2), node)) {
-        const options = node.arguments.slice(1).map((a) => objectAt(a, node)).find((o) => o !== undefined);
-        const env = options?.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
-          && keyName(p.name) === 'env');
-        const given = env && (ts.isPropertyAssignment(env) ? env.initializer : env.name);
-        if (given) {
-          const { variables, values } = built(given, node);
-          const of = (name: string) => (values.get(name) ?? []).flatMap(spelled);
-          const choice = of('OPENA2A_TELEMETRY');
-          const unmarked = (variables.some((v) => removesWorkerMarker(sf, v))
-              || of(WORKER_MARKER).some((v) => v !== undefined && !marks(WORKER_MARKER, v)))
-            && !(choice.length > 0 && choice.every(optOut))
-            && ![...KEEPS_OFF].some((name) => name !== 'OPENA2A_TELEMETRY' && of(name).some((v) => marks(name, v)));
-          if (choice.some(optIn) || unmarked) {
-            const urls = of('OPENA2A_TELEMETRY_URL');
-            const local = urls.length > 0 && urls.every((u) => u !== undefined && LOOPBACK.test(u));
-            findings.push({ file: rel, line: at(given), problem: local ? TURNED_ON : NOT_LOCAL });
+      if (spawnsCli(node)) {
+        const given = handedEnv(node);
+        const problem = problemOf(given);
+        if (given && problem) findings.push({ file: rel, line: at(given.expr), problem });
+      } else {
+        const helper = helperOf(node);
+        if (helper && reachesCliSpawn(helper)) {
+          for (const problem of new Set(through(helper, bind(helper, node.arguments)))) {
+            findings.push({ file: rel, line: at(node), problem });
           }
         }
       }
@@ -796,6 +1100,202 @@ describe('no test spawns the CLI with usage telemetry on, but the files that mea
       `13 ${NOT_LOCAL}`,
       `14 ${NOT_LOCAL}`,
       ...[15, 16, 17].map((line) => `${line} ${WORKER_ON}`),
+    ]);
+  });
+
+  // A helper's parameter: the spawn stands in a function, and the call decides
+  // what its environment holds. The finding stands at the call.
+  it('the rule follows what a call passes to a helper that spawns the CLI (non-vacuity)', () => {
+    const dir = tempDir('hma-963-param-');
+    writeFileSync(path.join(dir, 'spawn-helper.ts'), [
+      "export function runHelper(args, opts) {",
+      "  return spawnSync(process.execPath, [CLI, ...args], {",
+      "    env: { ...process.env, OPENA2A_TELEMETRY: 'off', OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9', HOME: opts.home, ...(opts.env ?? {}) },",
+      "  });",
+      "}",
+      '',
+    ].join('\n'));
+    const bad = path.join(dir, 'bad.test.ts');
+    writeFileSync(bad, [
+      "import { runHelper } from './spawn-helper';",
+      "const DEAD = 'http://127.0.0.1:9';",
+      // Lines 3-10, the helpers: a parameter spread into the environment with
+      // a default, one the environment starts from, one that is the value of
+      // OPENA2A_TELEMETRY, one that is the whole environment (an arrow
+      // function), an options object spread into the spawn's options, an
+      // object pattern, a helper that calls another, and a variable the
+      // parameter is assigned to.
+      "function run(args, extraEnv = {}) { return spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, NO_COLOR: '1', ...extraEnv } }); }",
+      "function runWith(args, base) { return spawnSync(process.execPath, [CLI, ...args], { env: { ...base, OPENA2A_TELEMETRY_URL: DEAD } }); }",
+      "function each(setting) { return spawnSync(process.execPath, [CLI, 'secure'], { env: { ...process.env, OPENA2A_TELEMETRY: setting, OPENA2A_TELEMETRY_URL: DEAD } }); }",
+      "const direct = (env) => spawnSync(process.execPath, [CLI, 'secure'], { env });",
+      "function withOptions(args, options) { return spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', ...options }); }",
+      "function taken({ env, cwd }) { return spawnSync(process.execPath, [CLI, 'secure'], { cwd, env: { ...process.env, ...env } }); }",
+      "function wrapped(env) { return run(['secure'], env); }",
+      "function later(mode) { const env = { ...process.env, OPENA2A_TELEMETRY_URL: DEAD }; env.OPENA2A_TELEMETRY = mode; return spawnSync(process.execPath, [CLI, 'secure'], { env }); }",
+      // Lines 11-23: a call that turns telemetry on through each of them,
+      // through the imported helper, and from inside a test's callback.
+      "run(['secure'], { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD });",
+      "run(['secure'], { OPENA2A_TELEMETRY: 'on' });",
+      "runWith(['secure'], { ...process.env, OPENA2A_TELEMETRY: '1' });",
+      "const stripped = { ...process.env }; delete stripped.VITEST; runWith(['secure'], stripped);",
+      "each('on');",
+      "each(flag ? 'yes' : 'off');",
+      "direct({ ...process.env, OPENA2A_TELEMETRY: 'true', OPENA2A_TELEMETRY_URL: DEAD });",
+      "withOptions(['secure'], { env: { ...process.env, OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD } });",
+      "taken({ cwd: '.', env: { OPENA2A_TELEMETRY: 'on' } });",
+      "wrapped({ OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD });",
+      "later('on');",
+      "runHelper(['secure'], { home: '', env: { OPENA2A_TELEMETRY: 'on' } });",
+      "it('measures', () => { run(['secure'], { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: 'https://api.example.test/event' }); });",
+      // Not problems: the same helpers called with nothing, with another
+      // variable, or with telemetry off.
+      "run(['secure']);",
+      "run(['secure'], { HMA_CHECK_COMMAND: 'x' });",
+      "run(['secure'], { OPENA2A_TELEMETRY: 'off' });",
+      "runWith(['secure'], { ...process.env });",
+      "each('off');",
+      "direct({ ...process.env, OPENA2A_TELEMETRY: 'off' });",
+      "withOptions(['secure'], { cwd: '.' });",
+      "taken({ cwd: '.', env: { NO_COLOR: '1' } });",
+      "wrapped({ NO_COLOR: '1' });",
+      "later('off');",
+      "runHelper(['secure'], { home: '' });",
+      "runHelper(['secure'], { home: '', env: { NO_COLOR: '1' } });",
+      '',
+    ].join('\n'));
+    const found = turnsTelemetryOn(bad).map((f) => `${f.line} ${f.problem}`);
+    expect(found).toEqual([
+      `11 ${TURNED_ON}`,
+      `12 ${NOT_LOCAL}`,
+      ...[13, 14, 15, 16, 17, 18].map((line) => `${line} ${TURNED_ON}`),
+      `19 ${NOT_LOCAL}`,
+      ...[20, 21, 22].map((line) => `${line} ${TURNED_ON}`),
+      `23 ${NOT_LOCAL}`,
+    ]);
+  });
+
+  // A helper's return value: the environment is built in a function, and the
+  // spawn takes what it returns. The finding stands at the spawn, or at the
+  // call when the returned environment goes through a second helper.
+  it('the rule follows the environment a helper returns to a spawn of the CLI (non-vacuity)', () => {
+    const dir = tempDir('hma-963-return-');
+    writeFileSync(path.join(dir, 'env-helper.ts'), [
+      "export function unmarkedEnv() { const env = { ...process.env }; delete env.VITEST; return env; }",
+      "export function quietEnv() { const env = { ...process.env, OPENA2A_TELEMETRY: 'off' }; delete env.VITEST; return env; }",
+      '',
+    ].join('\n'));
+    const bad = path.join(dir, 'bad.test.ts');
+    writeFileSync(bad, [
+      "import { unmarkedEnv, quietEnv } from './env-helper';",
+      "const DEAD = 'http://127.0.0.1:9';",
+      // Lines 3-9, the helpers: an object literal returned, a variable
+      // returned, a helper that removes the markers from what another
+      // returns (both name their variable `env`), an arrow function, two
+      // return statements, a parameter in what is returned, and a helper
+      // that spawns with the environment it is passed.
+      "function on() { return { ...process.env, OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD }; }",
+      "function inherited() { const env = { ...process.env }; delete env.OPENA2A_TELEMETRY; return env; }",
+      "function withoutMarkers() { const env = inherited(); for (const name of [...CI_MARKERS, ...TEST_RUNNER_MARKERS, 'NODE_ENV']) delete env[name]; return env; }",
+      "const arrow = () => ({ ...process.env, OPENA2A_TELEMETRY: '1' });",
+      "function either(flag) { if (flag) return { ...process.env, OPENA2A_TELEMETRY: 'yes', OPENA2A_TELEMETRY_URL: DEAD }; return { ...process.env, OPENA2A_TELEMETRY_URL: DEAD }; }",
+      "function withSetting(setting) { return { ...process.env, OPENA2A_TELEMETRY: setting, OPENA2A_TELEMETRY_URL: DEAD }; }",
+      "function run(args, base) { return spawnSync(process.execPath, [CLI, ...args], { env: { ...base, OPENA2A_TELEMETRY_URL: DEAD } }); }",
+      // Lines 10-20: a spawn that takes each return value, as `env` itself,
+      // spread in, or through a variable; one from the imported helper; and
+      // a return value passed on to the helper that spawns.
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: on() });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...on(), HOME: '' } });",
+      "const held = on(); spawnSync(process.execPath, [CLI, 'secure'], { env: held });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: withoutMarkers() });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...withoutMarkers(), OPENA2A_TELEMETRY_URL: DEAD } });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: arrow() });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: either(mode) });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: withSetting('on') });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: unmarkedEnv() });",
+      "run(['secure'], withoutMarkers());",
+      "run(['secure'], { ...inherited(), OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DEAD });",
+      // Not problems: an environment returned with the marker in place, one
+      // with telemetry off set after it or inside the helper, and a child
+      // that is not the CLI.
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: inherited() });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...withoutMarkers(), OPENA2A_TELEMETRY: 'off' } });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: { ...on(), OPENA2A_TELEMETRY: 'off' } });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: withSetting('off') });",
+      "spawnSync(process.execPath, [CLI, 'secure'], { env: quietEnv() });",
+      "run(['secure'], inherited());",
+      "spawnSync(process.execPath, ['-e', 'fetch(url)'], { env: on() });",
+      '',
+    ].join('\n'));
+    const found = turnsTelemetryOn(bad).map((f) => `${f.line} ${f.problem}`);
+    expect(found).toEqual([
+      ...[10, 11, 12].map((line) => `${line} ${TURNED_ON}`),
+      `13 ${NOT_LOCAL}`,
+      `14 ${TURNED_ON}`,
+      `15 ${NOT_LOCAL}`,
+      ...[16, 17].map((line) => `${line} ${TURNED_ON}`),
+      `18 ${NOT_LOCAL}`,
+      ...[19, 20].map((line) => `${line} ${TURNED_ON}`),
+    ]);
+  });
+
+  // The helpers this suite has: `run` of a test file, which spreads its second
+  // argument into the spawn's environment, and `runCli` of the outbound
+  // capture helper, which spreads `opts.env` in after its own
+  // OPENA2A_TELEMETRY=off.
+  it('telemetry turned on through the helpers this suite spawns the CLI with is reported at the call', () => {
+    const dir = tempDir('hma-963-helpers-');
+    const source = readFileSync(path.join(REPO_ROOT, '__tests__', 'cli', 'usage-error-render.test.ts'), 'utf8').replace(/\n*$/, '\n');
+    const lines = source.split('\n').length - 1;
+    const local = path.join(dir, 'usage-error-render.test.ts');
+    writeFileSync(local, [
+      source.replace(/\n$/, ''),
+      "run(['check', 'left-pad'], { OPENA2A_TELEMETRY: 'on' });",
+      "run(['check', 'left-pad'], { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9' });",
+      "run(['check', 'left-pad'], { HMA_CHECK_COMMAND: 'x' });",
+      '',
+    ].join('\n'));
+    expect(turnsTelemetryOn(local).map((f) => `${f.line} ${f.problem}`)).toEqual([
+      `${lines + 1} ${NOT_LOCAL}`,
+      `${lines + 2} ${TURNED_ON}`,
+    ]);
+
+    const helper = path.relative(dir, path.join(REPO_ROOT, '__tests__', 'helpers', 'outbound-capture')).split(path.sep).join('/');
+    const capture = path.join(dir, 'capture.test.ts');
+    writeFileSync(capture, [
+      `import { runCli } from '${helper.startsWith('.') ? helper : `./${helper}`}';`,
+      "runCli(['secure', '.'], { runDir, registry, env: { OPENA2A_TELEMETRY: 'on' } });",
+      "runCli(['secure', '.'], { runDir, registry, env: { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9' } });",
+      "const options = { runDir, registry, env: { OPENA2A_TELEMETRY: '1' } }; runCli(['secure', '.'], options);",
+      "function scanWith(env) { return runCli(['secure', '.'], { runDir, registry, env }); }",
+      "scanWith({ OPENA2A_TELEMETRY: 'yes' });",
+      // Not problems: no environment of the caller's, or one that leaves
+      // telemetry as the helper set it.
+      "runCli(['secure', '.'], { runDir, registry });",
+      "runCli(['secure', '.'], { runDir, registry, env: { HMA_CLI_PREFIX: 'opena2a scan' } });",
+      "scanWith({ NO_COLOR: '1' });",
+      '',
+    ].join('\n'));
+    expect(turnsTelemetryOn(capture).map((f) => `${f.line} ${f.problem}`)).toEqual([
+      `2 ${NOT_LOCAL}`,
+      `3 ${TURNED_ON}`,
+      `4 ${NOT_LOCAL}`,
+      `6 ${NOT_LOCAL}`,
+    ]);
+  });
+
+  // This file's own runs with telemetry on go through `run`, with the
+  // environment `withoutMarkers()` returns or with OPENA2A_TELEMETRY=on in the
+  // argument: three calls, each seen, and each kept on this machine.
+  it('this file\'s own runs with telemetry on are seen through its helper, and pinned to a loopback address', () => {
+    const self = path.join(REPO_ROOT, '__tests__', 'harness', 'suite-sends-no-telemetry.test.ts');
+    const text = readFileSync(self, 'utf8').split('\n');
+    const found = turnsTelemetryOn(self);
+    expect(found.map((f) => f.problem)).toEqual([TURNED_ON, TURNED_ON, TURNED_ON]);
+    expect(found.map((f) => text[f.line - 1].trim())).toEqual([
+      "const r = run(['secure', project()], withoutMarkers());",
+      "expect(run(['--version'], withoutMarkers()).stderr).toMatch(/Telemetry: on/);",
+      "const r = run(['secure', project()], { ...inherited(), OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD });",
     ]);
   });
 });
