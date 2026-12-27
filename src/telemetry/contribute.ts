@@ -11,11 +11,20 @@
  *             that sends, recorded for the registry it sends to.
  * Endpoint:   POST <registry>/api/v1/contribute (default api.oa2a.org)
  *
- * What a batch holds: the contributor token (a hash made on this device), the
- * time it was submitted, and for each scan the tool and its version, the time
- * of the scan, the package's name, version and ecosystem, and the scan
- * summary `buildScanEvent` returns. It holds no file path, no source code and
- * no finding description.
+ * What a scan event holds: the tool and its version, the time of the scan,
+ * and a summary (how many checks ran and passed, the failed count per
+ * severity, score, verdict, exit code, duration, and for each check that was
+ * suppressed or out of scope its id, name, category, severity, count and what
+ * set it aside). It holds no file path, source code or finding description.
+ * An event of a local tree names no package: not the folder, not the project
+ * in its package.json (`buildLocalScanEvent`). An event of a package the tool
+ * downloaded or found installed holds the package's name, version and
+ * ecosystem (`buildScanEvent`).
+ *
+ * A batch adds the time it was submitted and a contributor token. With the
+ * stored setting on, the token is a hash made from a salt file kept on this
+ * device, the same on every run. Without it, the token is the fixed word in
+ * `ONE_OFF_TOKEN` and no salt is made.
  */
 
 import {
@@ -33,6 +42,7 @@ import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 import { VERSION } from '../index';
+import { isContributeEnabled } from './opt-in';
 import type { SecurityFinding } from '../hardening';
 
 // ---------------------------------------------------------------------------
@@ -168,7 +178,7 @@ function computeVerdict(findings: SecurityFinding[]): string {
 }
 
 /** The package an event names: its name, and the ecosystem and version read from `directory`. */
-export function eventPackage(packageName: string, directory: string): { name: string; version?: string; ecosystem: string } {
+function eventPackage(packageName: string, directory: string): { name: string; version?: string; ecosystem: string } {
   const ecosystem = detectEcosystem(directory);
   const version = detectPackageVersion(directory, ecosystem);
   return {
@@ -179,13 +189,16 @@ export function eventPackage(packageName: string, directory: string): { name: st
 }
 
 /**
- * Build a ContributionEvent from HMA scan findings.
+ * Build the ContributionEvent of a scan of a local tree. It has no `package`:
+ * the name of a folder or of an unpublished project is the user's own, and
+ * names nothing the registry can look up.
  *
  * Reduces the finding list to a summary: the number of checks and of passed
  * checks, the failed count per severity, the score, the verdict and the scan's
  * duration. With a settled record it adds the exit code, the score before the
  * clamp and whether the clamp applied, and for each suppressed or out-of-scope
- * check its id, name, category, severity, count and what suppressed it.
+ * check its id, name, category, severity, count and what suppressed it. No
+ * file path or description is copied from the finding list.
  *
  * #464/#519 — with a settled record, every figure is READ from it: `score`
  * is the displayed 0-100 (never a passed/total ratio — that ratio reported
@@ -195,9 +208,7 @@ export function eventPackage(packageName: string, directory: string): { name: st
  * when the run kept none — a derived stand-in number is worse than no
  * number.
  */
-export function buildScanEvent(
-  packageName: string,
-  directory: string,
+export function buildLocalScanEvent(
   findings: SecurityFinding[],
   durationMs: number,
   settled?: SettledOutcome,
@@ -210,7 +221,6 @@ export function buildScanEvent(
     tool: TOOL,
     toolVersion: VERSION,
     timestamp,
-    package: eventPackage(packageName, directory),
   };
 
   if (settled) {
@@ -260,6 +270,19 @@ export function buildScanEvent(
       durationMs,
     },
   };
+}
+
+/**
+ * Build the ContributionEvent of a scan of a package the tool downloaded or
+ * found installed: the event `buildLocalScanEvent` builds, with the package's
+ * name, and its ecosystem and version read from `directory`.
+ */
+export function buildScanEvent(
+  packageName: string,
+  directory: string,
+  ...scan: Parameters<typeof buildLocalScanEvent>
+): ContributionEvent {
+  return { ...buildLocalScanEvent(...scan), package: eventPackage(packageName, directory) };
 }
 
 // ---------------------------------------------------------------------------
@@ -485,10 +508,34 @@ function recordFailure(previousState: RetryState | null): void {
 // Submit: queue + flush
 // ---------------------------------------------------------------------------
 
+/** The contributor token of a batch sent without the stored setting: the same word for everyone. */
+const ONE_OFF_TOKEN = 'anonymous';
+
 /**
- * Queue a scan result for `registryUrl` and send it in the same run, with any
- * event an earlier failed send left for that registry. While a failed send is
- * backing off, the event is queued only.
+ * Send one batch holding only `event`, for a run the user shared with
+ * `--contribute` while the stored setting is not on. It writes no salt, no
+ * queue entry and no retry state. Events already queued stay where
+ * they are, since a batch that held them would tie them to this run.
+ */
+async function sendOneOff(event: ContributionEvent, url: string, verbose?: boolean): Promise<void> {
+  const batch: ContributionBatch = {
+    contributorToken: ONE_OFF_TOKEN,
+    events: [event],
+    submittedAt: new Date().toISOString(),
+  };
+  const ok = await submitBatch(batch, url, false);
+  if (verbose) {
+    process.stderr.write(ok
+      ? '  Shared the summary of this scan with the OpenA2A Registry.\n'
+      : '  The summary of this scan was not shared: the OpenA2A Registry did not accept it or could not be reached.\n');
+  }
+}
+
+/**
+ * Share a scan result. With the stored setting on: queue it for `registryUrl`
+ * and send it in the same run, with any event an earlier failed send left for
+ * that registry. While a failed send is backing off, the event is queued only.
+ * Without the stored setting, send this one event (`sendOneOff`).
  * Callers check consent first: nothing here asks for it. The CLI's caller
  * ignores an error from here.
  */
@@ -498,6 +545,10 @@ export async function queueAndMaybeFlush(
   verbose?: boolean,
 ): Promise<void> {
   const registry = normalizeRegistryUrl(registryUrl);
+  if (isContributeEnabled() !== true) {
+    await sendOneOff(event, registry, verbose);
+    return;
+  }
   let retryState = readRetryState();
 
   // Before this run's event is queued, so that it is not dropped with them.

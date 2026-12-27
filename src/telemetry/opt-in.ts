@@ -1,7 +1,7 @@
 /**
  * Contribution Consent and Scan Counting
  *
- * Manages the user's consent to share anonymized scan findings
+ * Manages the user's consent to share scan summaries
  * with the OpenA2A Registry. Uses a delayed consent tip shown
  * after the 3rd scan (non-interactive, no blocking prompts).
  *
@@ -239,8 +239,11 @@ export function recordScanAndMaybeShowTip(options: { willPrint?: boolean } = {})
   return [
     '',
     '  Tip: Your scans help build community trust data for MCP servers and AI agents.',
-    '  Share anonymized results so other developers can make informed security decisions.',
-    '  Enable: npx hackmyagent secure --contribute  (or: opena2a config contribute on)',
+    '  A scan of a local folder shares the tool version, scan time and duration, check counts by',
+    '  severity, score, verdict, exit code and the checks set aside, not the folder or project name.',
+    '  With the setting on, a token kept for this device is sent too, and `check` shares the name',
+    '  and findings of the package or repository it downloaded.',
+    '  Share one scan: npx hackmyagent secure --contribute  (every scan: opena2a config contribute on)',
     '',
   ].join('\n');
 }

@@ -248,11 +248,12 @@ export type {
 export { DOMAIN_TEMPLATES } from './soul';
 export type { DomainTemplate } from './soul';
 
-// Telemetry — community contribution of anonymized scan findings
+// Telemetry — community contribution of scan summaries
 export {
   generateContributorToken,
   getContributorToken,
   buildScanEvent,
+  buildLocalScanEvent,
   buildContributionPayloadFromDir,
   queueEvent,
   queueAndMaybeFlush,

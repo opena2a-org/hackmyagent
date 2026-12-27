@@ -1,11 +1,12 @@
 /**
- * Telemetry module -- community contribution of anonymized scan findings.
+ * Telemetry module -- community contribution of scan summaries.
  */
 
 export {
   getContributorToken,
   generateContributorToken,
   buildScanEvent,
+  buildLocalScanEvent,
   buildContributionPayloadFromDir,
   queueEvent,
   queueAndMaybeFlush,
