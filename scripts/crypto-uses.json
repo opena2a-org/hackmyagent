@@ -1,0 +1,628 @@
+{
+  "//": "What each cryptographic use protects, how long that has to stay trusted, where the data it produces names the algorithm, and how the algorithm would be replaced. Read by scripts/generate-cbom.mjs. Keys are `<enclosing function>/<function called>`; a record covers every such call in that function. `trusted` is one of connection, run, days, release, kept, years. `namedIn` says where the algorithm is named; `kept: false` says nothing the call makes is read back later; `namedNotVerified` says the data is made by a service outside this repository; none of the three means the data depends on the algorithm and does not name it, and the replacement is then listed as one that breaks old records. A random or connecting call takes the general replacement unless the record gives one.",
+  ".github/workflows/release.yml": {
+    "Pack the tarball under review/digest command": {
+      "protects": "the release tarball, between the job that packs it and the jobs that review and publish it",
+      "trusted": "run",
+      "namedIn": "the `tarball-sha256` output of the job",
+      "replace": "Record and compare another digest in every job of the workflow that names this one; a finished run is not read again."
+    },
+    "Review the packed tarball, not the tree/digest command": {
+      "protects": "the release tarball under review, checked against the digest of the job that packed it",
+      "trusted": "run",
+      "namedIn": "the `tarball-sha256` output of the job",
+      "replace": "Record and compare another digest in every job of the workflow that names this one; a finished run is not read again."
+    },
+    "job publish/id-token: write": {
+      "protects": "the identity of the release workflow towards the npm registry, in place of a stored token",
+      "trusted": "connection",
+      "namedNotVerified": "the token is made by the identity provider of the workflow runner",
+      "replace": "The identity provider chooses the algorithm; nothing in this repository names it."
+    },
+    "Publish the reviewed bytes with provenance (OIDC trusted publishing)/digest command": {
+      "protects": "the release tarball, checked before it is published",
+      "trusted": "run",
+      "namedIn": "the `tarball-sha256` output of the job",
+      "replace": "Record and compare another digest in every job of the workflow that names this one; a finished run is not read again."
+    },
+    "Publish the reviewed bytes with provenance (OIDC trusted publishing)/npm publish --provenance": {
+      "protects": "the provenance of a published version: which workflow run built the package a user installs",
+      "trusted": "years",
+      "namedNotVerified": "the attestation is made by npm and its signing service",
+      "replace": "npm and its signing service choose the algorithm; another needs a release of npm and of the service, not a change here."
+    },
+    "Verify SLSA v1 provenance and dist.integrity against the reviewed bytes/digest command": {
+      "protects": "the release tarball, before the published version is compared with it",
+      "trusted": "run",
+      "namedIn": "the `tarball-sha256` output of the job",
+      "replace": "Record and compare another digest in every job of the workflow that names this one; a finished run is not read again."
+    },
+    "Verify SLSA v1 provenance and dist.integrity against the reviewed bytes/openssl dgst": {
+      "protects": "the digest the npm registry gives for a published version, compared with the reviewed bytes",
+      "trusted": "years",
+      "namedIn": "the `sha512-` prefix of the registry's integrity value",
+      "replace": "npm chooses the digest of the integrity value; the comparison here follows its prefix."
+    }
+  },
+  "docs/vhs/record-detect.sh": {
+    "(script)/digest command": {
+      "protects": "the record of which patch the recording tool was built with",
+      "trusted": "kept",
+      "namedIn": "the name of the record's field, `patchSha256`",
+      "replace": "Write a field named after the new digest beside the old one and render the picture again."
+    },
+    "(script)/createHash": {
+      "protects": "the record of which files a recorded picture was made from",
+      "trusted": "kept",
+      "namedIn": "the names of the record's fields, `sha256` and `tapeSha256`",
+      "replace": "Write a field named after the new digest beside the old one and render the picture again."
+    }
+  },
+  "docs/vhs/record-secure.sh": {
+    "(script)/createHash": {
+      "protects": "the record of which files a recorded picture was made from",
+      "trusted": "kept",
+      "namedIn": "the names of the record's fields, `sha256`, `tapeSha256` and `patchSha256`",
+      "replace": "Write a field named after the new digest beside the old one and render the picture again."
+    }
+  },
+  "docs/vhs/sidecar-line.mjs": {
+    "sha256/createHash": {
+      "protects": "the line that names a recording by the digest of its record",
+      "trusted": "kept",
+      "namedIn": "the word `sha256` in the printed line",
+      "replace": "Print another digest under its own name."
+    }
+  },
+  "scripts/bench-ml-dsa-44.mjs": {
+    "keys/ml_dsa44.keygen": {
+      "protects": "nothing kept: the signing and verifying time of the pinned library is measured on a fixed message",
+      "trusted": "run",
+      "kept": false,
+      "replace": "Import another parameter set of the same library; the script keeps times, no signature."
+    },
+    "sig/ml_dsa44.sign": {
+      "protects": "nothing kept: the signing and verifying time of the pinned library is measured on a fixed message",
+      "trusted": "run",
+      "kept": false,
+      "replace": "Import another parameter set of the same library; the script keeps times, no signature."
+    },
+    "signResult/ml_dsa44.sign": {
+      "protects": "nothing kept: the signing and verifying time of the pinned library is measured on a fixed message",
+      "trusted": "run",
+      "kept": false,
+      "replace": "Import another parameter set of the same library; the script keeps times, no signature."
+    },
+    "verifyResult/ml_dsa44.verify": {
+      "protects": "nothing kept: the signing and verifying time of the pinned library is measured on a fixed message",
+      "trusted": "run",
+      "kept": false,
+      "replace": "Import another parameter set of the same library; the script keeps times, no signature."
+    }
+  },
+  "scripts/changelog.mjs": {
+    "writeFragments/randomBytes": {
+      "protects": "the name of a changelog fragment, so two branches do not write the same file",
+      "trusted": "release"
+    }
+  },
+  "scripts/scan-soul-deep-series.mjs": {
+    "loadFixture/createHash": {
+      "protects": "the record of which file a measured series was run on",
+      "trusted": "kept",
+      "namedIn": "the `sha256` member of the record",
+      "replace": "Write a member named after the new digest and measure again."
+    }
+  },
+  "scripts/vendor-technique-map.mjs": {
+    "sha256/createHash": {
+      "protects": "the files copied from the threat matrix repository, against the digests pinned when they were copied",
+      "trusted": "kept",
+      "namedIn": "the `sha256` member of each file in `vendor/agent-threat-matrix/pin.json`",
+      "replace": "Add a member named after the new digest to the pin, compare that one, and pin the files again."
+    },
+    "download/fetch": {
+      "protects": "the download of the files to pin"
+    }
+  },
+  "src/aap/client.ts": {
+    "BrokerClient.requestRaw/http.request": {
+      "protects": "a request to the local broker over its Unix socket, with the broker token in a header",
+      "replace": "There is no algorithm to replace: the request stays on this machine, and the file mode of the socket guards it."
+    }
+  },
+  "src/arp/index.ts": {
+    "(module)/export *": {
+      "protects": "the capability manifest of an agent, checked before the runtime enforces it; both signatures have to verify",
+      "trusted": "kept",
+      "namedIn": "the `alg` member of the manifest's signature (`Ed25519+ML-DSA-65`)",
+      "replace": "Take a release of the engine that accepts another `alg`; a manifest signed under the old name still says which pair made it."
+    }
+  },
+  "src/attack/scanner.ts": {
+    "AttackScanner.probeLiveness/fetch": {
+      "protects": "the request that asks whether a target answers"
+    },
+    "AttackScanner.sendApiRequest/fetch": {
+      "protects": "an attack payload sent to a target's API"
+    },
+    "AttackScanner.sendMcpRequest/fetch": {
+      "protects": "an attack payload sent to an MCP server"
+    },
+    "AttackScanner.sendA2ARequest/fetch": {
+      "protects": "an attack payload sent to an agent endpoint"
+    }
+  },
+  "src/check/narrative-fetch.ts": {
+    "fetchNarrative/fetch": {
+      "protects": "the published description of a package, read from the registry"
+    }
+  },
+  "src/cli.ts": {
+    "command secure/createHash": {
+      "protects": "the digest printed for a governance file before a fix rewrites it",
+      "trusted": "run",
+      "kept": false,
+      "why": "the digest is printed for a person and never read back",
+      "replace": "Print another digest with its name."
+    },
+    "command fix-all/AIMCore.getIdentity": {
+      "protects": "the signing key of a project's identity, kept in the user store and used until the user removes it",
+      "trusted": "years",
+      "why": "the identity file holds bare base64 keys and names no algorithm",
+      "replace": "aim-core would need a key type in `identity.json` and a second key beside this one, and each trusted signer list would have to take the new key before the old one is dropped."
+    },
+    "command pull-stubs/fetch": {
+      "protects": "the list of stubs read from the registry, with the caller's API key in a header"
+    },
+    "command mark-stub/fetch": {
+      "protects": "the status of a stub read from or written to the registry, with the caller's API key in a header"
+    },
+    "suggestSimilarPackages/fetch": {
+      "protects": "the names of similar packages, read from the npm registry"
+    },
+    "checkPyPiPackage/fetch": {
+      "protects": "the metadata and the archive of a package, read from PyPI"
+    },
+    "checkRawUrl/fetch": {
+      "protects": "the page or file at an address the user asked to check"
+    },
+    "(module)/telemetry.init": {
+      "protects": "the install identifier of usage events, made from the machine identifier when no settings file holds one",
+      "trusted": "years",
+      "why": "the identifier is part of the digest written as a UUID",
+      "replace": "another digest gives the same machine a new identifier, unless the telemetry package keeps the one its settings file already holds."
+    }
+  },
+  "src/hardening/backup-store.ts": {
+    "BackupStore.createRunBackupDir/randomBytes": {
+      "protects": "the name of one backup directory, so two runs do not share one",
+      "trusted": "kept"
+    },
+    "BackupStore.recordCreatedFiles/createHash": {
+      "protects": "the record of what a fix wrote, so a rollback can tell a later edit from its own output",
+      "trusted": "kept",
+      "why": "the `fixedFileHashes` member of the manifest holds bare digests; `createdFiles` names them `sha256`",
+      "replace": "raise the version of the backup manifest, write the digest with its name, and read manifests of the old version with SHA-256."
+    },
+    "BackupStore.restoreOneBackupFile/createHash": {
+      "protects": "a file edited after a fix, which a rollback has to leave as it is",
+      "trusted": "kept",
+      "why": "the `fixedFileHashes` member of the manifest holds bare digests",
+      "replace": "raise the version of the backup manifest, write the digest with its name, and read manifests of the old version with SHA-256."
+    },
+    "BackupStore.rollback/createHash": {
+      "protects": "a generated file edited after a fix, which a rollback has to leave as it is",
+      "trusted": "kept",
+      "namedIn": "the `sha256` member of each created file in the backup manifest",
+      "replace": "Write a member named after the new digest and compare whichever a manifest holds."
+    }
+  },
+  "src/hardening/git-history-scan.ts": {
+    "HistoryDiffParser.added/createHash": {
+      "protects": "the set of credentials already reported in one history scan, kept as digests",
+      "trusted": "run",
+      "kept": false,
+      "replace": "Call another digest; the set lives in memory for one scan."
+    }
+  },
+  "src/hardening/guard-pin.ts": {
+    "guardPinHash/createHash": {
+      "protects": "the hash pin inside a skill or heartbeat file, renewed with an expiry seven days on",
+      "trusted": "days",
+      "namedIn": "the `sha256:` prefix of `pinned_hash`",
+      "replace": "Write another prefix with its digest, and read both prefixes until the older pins have expired."
+    }
+  },
+  "src/hardening/scanner.ts": {
+    "HardeningScanner.checkOpenclawSkills/createHash": {
+      "protects": "the hash pin inside a skill file, compared with the content and renewed by a fix",
+      "trusted": "days",
+      "namedIn": "the `sha256:` prefix of the pin's `hash`",
+      "replace": "Write another prefix with its digest, and read both prefixes until the older pins have expired."
+    },
+    "HardeningScanner.checkAIToolExposure/randomBytes": {
+      "protects": "the token or password a fix writes into a notebook server's settings where they were empty",
+      "trusted": "kept"
+    }
+  },
+  "src/nanomind-core/compiler/semantic-compiler.ts": {
+    "SemanticCompiler.runNanoMindInference/fetch": {
+      "protects": "the text of an artifact sent to the model daemon"
+    },
+    "SemanticCompiler.signAST/createHmac": {
+      "protects": "the tag on the result of analysing one artifact",
+      "trusted": "kept",
+      "why": "the `signature` member of the result does not name the algorithm",
+      "replace": "add a member that names the algorithm, then compute the new tag beside it for callers that kept a result."
+    }
+  },
+  "src/nanomind-core/daemon-lifecycle.ts": {
+    "isDaemonRunning/fetch": {
+      "protects": "the question whether the model daemon of this machine answers",
+      "replace": "There is no algorithm to replace: the request goes to the loopback address of this machine."
+    }
+  },
+  "src/nanomind-core/inference/model-proxy.ts": {
+    "connectThroughProxy/http or https.request": {
+      "protects": "the request that opens a tunnel through the user's proxy, with the proxy credentials when it has any"
+    },
+    "connectThroughProxy/tls.connect": {
+      "protects": "the download of the model files inside a proxy's tunnel"
+    }
+  },
+  "src/nanomind-core/inference/nanomind-guard-client.ts": {
+    "sendRequest/net.createConnection": {
+      "protects": "a question to the model daemon over its local socket",
+      "replace": "There is no algorithm to replace: the message stays on this machine, on a local socket."
+    },
+    "isDaemonStopped/net.createConnection": {
+      "protects": "the question whether the model daemon still holds its local socket",
+      "replace": "There is no algorithm to replace: the message stays on this machine, on a local socket."
+    }
+  },
+  "src/nanomind-core/inference/tme-classifier.ts": {
+    "follow/https.get": {
+      "protects": "the download of the model files"
+    },
+    "TMEClassifier.hashFileBytes/createHash": {
+      "protects": "the model files, against the digests pinned in the source, before they are loaded",
+      "trusted": "release",
+      "namedIn": "the `sha256` member of each pinned model file",
+      "replace": "Add a member named after the new digest to each pinned model file and compare that one; the pins ship with each release."
+    },
+    "TMEClassifier.computeHash/createHash": {
+      "protects": "a downloaded model file, against the digest pinned in the source, before it is kept",
+      "trusted": "release",
+      "namedIn": "the `sha256` member of each pinned model file",
+      "replace": "Add a member named after the new digest to each pinned model file and compare that one; the pins ship with each release."
+    }
+  },
+  "src/nanomind-core/inference/triage-model.ts": {
+    "readPinnedTriageModel/createHash": {
+      "protects": "the triage model, against the digest the user names on the command line, before it is loaded",
+      "trusted": "kept",
+      "why": "the digest a user gives is 64 hexadecimal characters with no name",
+      "replace": "accept a prefix such as `sha256:` first, then another; a digest a user wrote down without one keeps meaning SHA-256."
+    }
+  },
+  "src/nanomind-core/ingestion/artifact-parser.ts": {
+    "computeHash/createHash": {
+      "protects": "the identity of an artifact in the analysis cache and in its result",
+      "trusted": "kept",
+      "why": "the `contentHash` member of the result does not name the algorithm",
+      "replace": "write the digest with a prefix that names it, and let a caller that kept a bare one read it as SHA-256."
+    }
+  },
+  "src/nanomind-core/security/integrity-verifier.ts": {
+    "sha256/createHash": {
+      "protects": "the files of the installed package, against the manifest built with them, and the chain of the local integrity event log",
+      "trusted": "release",
+      "why": "neither the `files` map of the manifest nor `prevHash` in the log names the algorithm",
+      "replace": "name the digest in the manifest, which is built again with each release, and start a new segment of the event log, whose older events are checked with SHA-256."
+    },
+    "hmacSign/createHmac": {
+      "protects": "the manifest of the installed package, when it is built with a signing key",
+      "trusted": "release",
+      "why": "the `signature` member of the manifest does not name the algorithm",
+      "replace": "add a member that names it; a signature anyone can check needs a key pair, for which the comment beside this function already leaves room."
+    },
+    "hmacVerify/timingSafeEqual": {
+      "protects": "the tag of the manifest, compared without telling where it differs",
+      "trusted": "run",
+      "replace": "It compares the bytes of any tag; the algorithm of the tag can change without it."
+    }
+  },
+  "src/narrative/build-narrative.ts": {
+    "buildPackageNarrative/randomUUID": {
+      "protects": "the identifier of one scan run in a published description",
+      "trusted": "kept"
+    }
+  },
+  "src/narrative/publish-narrative.ts": {
+    "publishNarrative/fetch": {
+      "protects": "the description of a package sent to the registry, with the caller's token in a header"
+    }
+  },
+  "src/oasb/harness/dvaa-client.ts": {
+    "DVAAClient.get/http.get": {
+      "protects": "a benchmark request to a deliberately weak test target on this machine",
+      "replace": "There is no algorithm to replace: the request goes to a test target on this machine."
+    },
+    "DVAAClient.post/http.request": {
+      "protects": "a benchmark request to a deliberately weak test target on this machine",
+      "replace": "There is no algorithm to replace: the request goes to a test target on this machine."
+    }
+  },
+  "src/oasb/harness/dvaa-manager.ts": {
+    "check/http.get": {
+      "protects": "the question whether the test target on this machine has started",
+      "replace": "There is no algorithm to replace: the request goes to a test target on this machine."
+    }
+  },
+  "src/plugins/signcrypt-block.ts": {
+    "sha256Hex/createHash": {
+      "protects": "the content of a signed skill or heartbeat file",
+      "trusted": "days",
+      "namedIn": "the `sha256:` prefix of `pinned_hash`",
+      "replace": "Write another prefix with its digest, and read both prefixes until the older blocks have expired."
+    },
+    "verifySigncryptSignature/verify": {
+      "protects": "a signature in a skill or heartbeat file, which carries an expiry seven days on",
+      "trusted": "days",
+      "why": "the block's `opena2a_signature` and `signer` do not name the algorithm",
+      "replace": "add a field to the block that names the algorithm and a second signature beside the first, and read a block without the field as Ed25519."
+    }
+  },
+  "src/plugins/signcrypt.ts": {
+    "computeFileHash/createHash": {
+      "protects": "the check that a file can be read before it is signed",
+      "trusted": "run",
+      "kept": false,
+      "why": "only whether a digest came back is used, not its value",
+      "replace": "The digest can go: a read of the file answers the same question."
+    },
+    "trustedSignersWith/AIMCore.getIdentity": {
+      "protects": "the signing key of a project's identity, kept in the user store and used until the user removes it",
+      "trusted": "years",
+      "why": "the identity file holds bare base64 keys and names no algorithm",
+      "replace": "aim-core would need a key type in `identity.json` and a second key beside this one, and each trusted signer list would have to take the new key before the old one is dropped."
+    },
+    "appendSignatureBlock/AIMCore.getIdentity": {
+      "protects": "the signing key of a project's identity, kept in the user store and used until the user removes it",
+      "trusted": "years",
+      "why": "the identity file holds bare base64 keys and names no algorithm",
+      "replace": "aim-core would need a key type in `identity.json` and a second key beside this one, and each trusted signer list would have to take the new key before the old one is dropped."
+    },
+    "appendSignatureBlock/AIMCore.sign": {
+      "protects": "a signature in a skill or heartbeat file, which carries an expiry seven days on",
+      "trusted": "days",
+      "why": "the block's `opena2a_signature` and `signer` do not name the algorithm",
+      "replace": "add a field to the block that names the algorithm and a second signature beside the first, and read a block without the field as Ed25519."
+    }
+  },
+  "src/plugins/skillguard.ts": {
+    "computeHash/createHash": {
+      "protects": "a skill file, against the digest pinned when it was accepted",
+      "trusted": "kept",
+      "why": "the `hash` member of a pin does not name the algorithm",
+      "replace": "write new pins with a prefix that names the digest and read a pin without one as SHA-256."
+    }
+  },
+  "src/registry/client.ts": {
+    "RegistryClient.reportScanResult/fetch": {
+      "protects": "a scan result sent to the registry"
+    },
+    "RegistryClient.requestScanToken/fetch": {
+      "protects": "the request for a scan token and the token in the answer"
+    },
+    "RegistryClient.reportCommunityResult/fetch": {
+      "protects": "a community scan result sent to the registry, with its scan token in a header"
+    },
+    "RegistryClient.getPackage/fetch": {
+      "protects": "the record of a package, read from the registry"
+    },
+    "RegistryClient.reportPublishResult/fetch": {
+      "protects": "a published scan result sent to the registry"
+    },
+    "RegistryClient.reportPublishResultLegacy/fetch": {
+      "protects": "a published scan result sent to the older registry endpoint"
+    },
+    "RegistryClient.submitCIScanResult/fetch": {
+      "protects": "a scan result of a build pipeline sent to the registry"
+    },
+    "RegistryClient.submitCIScanResult/createHmac": {
+      "protects": "a scan result of a build pipeline, which the registry accepts from the holder of a shared secret",
+      "trusted": "connection",
+      "why": "the `hmacSignature` member of the request does not name the algorithm",
+      "replace": "the registry has to accept a member that names the algorithm first; a key pair in place of the shared secret needs the same."
+    },
+    "computeContentHash/createHash": {
+      "protects": "the fields of a community scan result, so the registry can tell a changed one",
+      "trusted": "years",
+      "why": "the `contentHash` member does not name the algorithm",
+      "replace": "the registry computes the same value, so it has to accept a digest with a name first; results already stored keep a bare one."
+    }
+  },
+  "src/registry/publish.ts": {
+    "walk/createHash": {
+      "protects": "the tree of files a scan result speaks for, so two scans of the same files can be matched",
+      "trusted": "years",
+      "why": "the `contentHash` or `treeHash` made of it does not name the algorithm",
+      "replace": "the registry computes the same value, so it has to accept a digest with a name first; results already stored keep a bare one."
+    },
+    "computeTreeHash/createHash": {
+      "protects": "the tree of files a scan result speaks for, so two scans of the same files can be matched",
+      "trusted": "years",
+      "why": "the `contentHash` or `treeHash` made of it does not name the algorithm",
+      "replace": "the registry computes the same value, so it has to accept a digest with a name first; results already stored keep a bare one."
+    },
+    "signPayload/createPrivateKey": {
+      "protects": "the agent key a user keeps to sign published scan results",
+      "trusted": "years",
+      "namedIn": "the PEM key file, which names the key type",
+      "keyAlgorithm": "Ed25519",
+      "replace": "Make a key of another type with the tool that writes the file, once the registry accepts it; the call reads any type Node.js knows."
+    },
+    "signPayload/sign": {
+      "protects": "a scan result the registry stores as signed by the publisher's agent key",
+      "trusted": "years",
+      "namedIn": "the PEM public key sent beside the signature, which names the key type",
+      "keyAlgorithm": "Ed25519",
+      "replace": "Sign with a second key of another type and send both signatures, once the registry accepts the second."
+    },
+    "buildPublishPayload/createHash": {
+      "protects": "the fields of a published scan result, so the registry can tell a changed one",
+      "trusted": "years",
+      "why": "the `contentHash` member does not name the algorithm",
+      "replace": "the registry computes the same value, so it has to accept a digest with a name first; results already stored keep a bare one."
+    },
+    "publishScanResults/firstPartySignerFromEnv": {
+      "protects": "the key that marks a scan result as made by this project's own scanner",
+      "trusted": "years",
+      "why": "the key is given as bare bytes, and the registry matches it as a raw 32-byte key",
+      "replace": "the registry has to accept a key with a type first, then a second key beside this one; results already stored keep their Ed25519 signature."
+    },
+    "publishScanResults/FirstPartySigner.sign": {
+      "protects": "a scan result the registry stores as made by this project's own scanner",
+      "trusted": "years",
+      "why": "the `signature` and `publicKey` members do not name the algorithm",
+      "replace": "the registry has to accept a member that names the algorithm first, then a second signature beside this one; results already stored keep their Ed25519 signature."
+    }
+  },
+  "src/scanner/external-scanner.ts": {
+    "baselinePath/randomBytes": {
+      "protects": "a path no server can know, asked to see how a target answers what does not exist",
+      "trusted": "connection"
+    },
+    "ExternalScanner.httpProbe/http or https.get": {
+      "protects": "a probe of a target the user named; the certificate is checked unless the user turns that off"
+    }
+  },
+  "src/semantic/llm/cache.ts": {
+    "LLMCache.hash/createHash": {
+      "protects": "the name of a stored model answer, so the same file is not sent twice",
+      "trusted": "kept",
+      "kept": false,
+      "why": "an entry stored under another digest is a miss, and the answer is asked for again",
+      "replace": "Call another digest; older entries are no longer found and can be removed."
+    }
+  },
+  "src/semantic/llm/client.ts": {
+    "AnthropicClient.send/fetch": {
+      "protects": "a redacted file sent to the hosted model, with the user's API key in a header"
+    }
+  },
+  "src/semantic/llm/untrusted.ts": {
+    "newBoundaryId/randomBytes": {
+      "protects": "the marker around untrusted text in a prompt, which the text must not be able to guess",
+      "trusted": "connection"
+    }
+  },
+  "src/semantic/nanomind-analyzer.ts": {
+    "isDaemonAvailable/fetch": {
+      "protects": "the question whether the model daemon answers"
+    },
+    "callDaemon/fetch": {
+      "protects": "the text of an artifact sent to the model daemon"
+    }
+  },
+  "src/simulation/llm-executor.ts": {
+    "NanoMindBackend.available/fetch": {
+      "protects": "the question whether the model daemon answers"
+    },
+    "NanoMindBackend.execute/fetch": {
+      "protects": "a simulated conversation sent to the model daemon"
+    },
+    "AnthropicBackend.execute/fetch": {
+      "protects": "a simulated conversation sent to the hosted model, with the user's API key in a header"
+    },
+    "OllamaBackend.available/fetch": {
+      "protects": "the question whether the user's local model server answers"
+    },
+    "OllamaBackend.execute/fetch": {
+      "protects": "a simulated conversation sent to the user's local model server"
+    }
+  },
+  "src/skills/builder.ts": {
+    "signSkillMd/AIMCore.getIdentity": {
+      "protects": "the signing key of a project's identity, kept in the user store and used until the user removes it",
+      "trusted": "years",
+      "why": "the identity file holds bare base64 keys and names no algorithm",
+      "replace": "aim-core would need a key type in `identity.json` and a second key beside this one, and each trusted signer list would have to take the new key before the old one is dropped."
+    }
+  },
+  "src/soul/scanner.ts": {
+    "SoulScanner.analyzeControlDeep/fetch": {
+      "protects": "a governance file sent to the hosted model, with the user's API key in a header"
+    }
+  },
+  "src/startup-integrity.ts": {
+    "sendIntegrityFailEvent/telemetry.init": {
+      "protects": "the install identifier of usage events, made from the machine identifier when no settings file holds one",
+      "trusted": "years",
+      "why": "the identifier is part of the digest written as a UUID",
+      "replace": "another digest gives the same machine a new identifier, unless the telemetry package keeps the one its settings file already holds."
+    }
+  },
+  "src/store/archive-store.ts": {
+    "writeRecord/randomBytes": {
+      "protects": "the name of a temporary file, so two writers do not share one",
+      "trusted": "run"
+    },
+    "prepareArchiveStore/randomBytes": {
+      "protects": "the name a store is moved to when another takes its place",
+      "trusted": "kept"
+    }
+  },
+  "src/store/project-store.ts": {
+    "projectKey/createHash": {
+      "protects": "the name of the directory that holds a project's identity and state in the user store",
+      "trusted": "kept",
+      "why": "the directory name is the start of a bare digest",
+      "replace": "look for the directory under the new name and then under the old one, and move it; without that a project loses its identity."
+    }
+  },
+  "src/telemetry/contribute.ts": {
+    "getContributorToken/getContributorToken": {
+      "protects": "the contributor token of shared scan statistics, the same on every run of one machine",
+      "trusted": "years",
+      "why": "the token is the bare digest",
+      "replace": "another digest gives the same machine a new token, so its older statistics are no longer counted as the same contributor's."
+    },
+    "buildBatch/getContributorToken": {
+      "protects": "the contributor token of shared scan statistics, the same on every run of one machine",
+      "trusted": "years",
+      "why": "the token is the bare digest",
+      "replace": "another digest gives the same machine a new token, so its older statistics are no longer counted as the same contributor's."
+    },
+    "generateContributorToken/getContributorToken": {
+      "protects": "the contributor token of shared scan statistics, the same on every run of one machine",
+      "trusted": "years",
+      "why": "the token is the bare digest",
+      "replace": "another digest gives the same machine a new token, so its older statistics are no longer counted as the same contributor's."
+    },
+    "checkRegistryHealth/https.request": {
+      "protects": "the question whether the registry answers"
+    }
+  },
+  "src/telemetry/nanomind-telemetry.ts": {
+    "hashContent/createHash": {
+      "protects": "the identity of a classified text in shared statistics, sent in place of the text",
+      "trusted": "years",
+      "why": "the `contentHash` member does not name the algorithm",
+      "replace": "write the digest with a prefix that names it; statistics already stored keep a bare one and are not matched with new ones."
+    },
+    "flushNanoMindTelemetry/fetch": {
+      "protects": "classifier statistics sent to the registry"
+    }
+  },
+  "src/wild/browser.ts": {
+    "fetchPage/fetch": {
+      "protects": "a page of a test site the user named"
+    },
+    "fetchTextFile/fetch": {
+      "protects": "a text file of a test site the user named"
+    }
+  }
+}
