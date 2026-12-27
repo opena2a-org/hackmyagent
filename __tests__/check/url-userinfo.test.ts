@@ -9,6 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { isLocalGitRemote, scanNameWithoutUserinfo, withoutUrlQueryAndFragment, withoutUrlUserinfo } from '../../src/check/url-userinfo';
+import { timeScaling, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 const SECRET = ['FAKE', 'secret', '123'].join('');
 
@@ -274,11 +275,18 @@ describe('scanNameWithoutUserinfo', () => {
   });
 
   it('takes time linear in the length of the name', () => {
-    const name = 'a' + '@'.repeat(200_000);
-    const started = performance.now();
+    const named = (bytes: number): string => 'a' + '@'.repeat(bytes / 32);
+    const time = timeScaling(
+      () => (name: string) => {
+        scanNameWithoutUserinfo(name);
+        scanNameWithoutUserinfo(name + '/x');
+      },
+      named,
+    );
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    const name = named(FULL_BYTES * 8);
     expect(scanNameWithoutUserinfo(name)).toBe(name);
     expect(scanNameWithoutUserinfo(name + '/x')).toBe('/x');
-    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });
 
@@ -319,10 +327,13 @@ describe('withoutUrlQueryAndFragment', () => {
 
 describe('withoutUrlUserinfo time', () => {
   it('takes time linear in the length of the URL', () => {
-    const url = 'https://a' + '@'.repeat(200_000);
-    const started = performance.now();
-    withoutUrlUserinfo(url, 'git');
-    withoutUrlUserinfo(url + '?/', 'fetch');
-    expect(performance.now() - started).toBeLessThan(1_000);
+    const time = timeScaling(
+      () => (url: string) => {
+        withoutUrlUserinfo(url, 'git');
+        withoutUrlUserinfo(url + '?/', 'fetch');
+      },
+      (bytes) => 'https://a' + '@'.repeat(bytes / 32),
+    );
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 });

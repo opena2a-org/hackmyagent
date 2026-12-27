@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, Server, Socket } from 'node:net';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, existsSync, symlinkSync } from 'node:fs';
@@ -95,6 +95,7 @@ async function startMockDaemon(handler: MockHandler): Promise<MockDaemon> {
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   while (activeMockDaemons.length > 0) {
     const d = activeMockDaemons.pop()!;
     await d.close();
@@ -264,19 +265,22 @@ describe('nanomind-guard-client', () => {
   });
 
   it('returns null when the daemon never responds (timeout)', async () => {
+    let onRequest!: () => void;
+    const asked = new Promise<void>((resolve) => { onRequest = resolve; });
     const daemon = await startMockDaemon((_line, _conn) => {
       // intentionally write nothing and hold the connection
+      onRequest();
     });
-    const start = Date.now();
-    const result = await sendClassify('input text', {
-      socketPath: daemon.socketPath,
-      timeoutMs: 200,
-    });
-    const elapsed = Date.now() - start;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let result: unknown = 'waiting';
+    void sendClassify('input text', { socketPath: daemon.socketPath, timeoutMs: 200 })
+      .then((r) => { result = r; });
+    await asked;
+    // It waits for the timeout, and no longer.
+    await vi.advanceTimersByTimeAsync(199);
+    expect(result).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
     expect(result).toBeNull();
-    // Sanity: it actually waited for the timeout, didn't error instantly.
-    expect(elapsed).toBeGreaterThanOrEqual(150);
-    expect(elapsed).toBeLessThan(2_000);
   });
 
   it('returns null when the daemon closes mid-stream without a newline', async () => {
@@ -594,24 +598,19 @@ describe('nanomind-guard-client — isDaemonStopped', () => {
 
     // The answer must come from the refused connection, not from beating a
     // short clock: when the timeout passes first, isDaemonStopped returns
-    // false. A 500 ms timeout was missed on a heavily loaded machine, so the
-    // timeout here is one no machine misses, and the elapsed time shows the
-    // refusal settled the probe long before it.
-    const timeoutMs = 30_000;
-    const start = Date.now();
-    const stopped = await isDaemonStopped({ socketPath, timeoutMs });
-    expect(stopped).toBe(true);
-    expect(Date.now() - start).toBeLessThan(timeoutMs / 2);
+    // false. The timeout runs on a clock that stands still here, so nothing
+    // but the refusal can settle the probe.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    expect(await isDaemonStopped({ socketPath, timeoutMs: 500 })).toBe(true);
   });
 
   it('is false, without waiting out the timeout, when a daemon accepts the connection and stays silent', async () => {
     const daemon = await startMockDaemon((_line, _conn) => {
       // intentionally write nothing and hold the connection
     });
-    const start = Date.now();
-    const stopped = await isDaemonStopped({ socketPath: daemon.socketPath, timeoutMs: 5_000 });
-    expect(stopped).toBe(false);
-    expect(Date.now() - start).toBeLessThan(2_000);
+    // The timeout's clock stands still, so the connection is what settles it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    expect(await isDaemonStopped({ socketPath: daemon.socketPath, timeoutMs: 5_000 })).toBe(false);
     // The probe sends no request.
     expect(daemon.receivedLines).toHaveLength(0);
   });

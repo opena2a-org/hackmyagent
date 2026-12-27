@@ -35,6 +35,7 @@ import {
 } from '../../src/nanomind-core/compiler/semantic-compiler';
 import { runNanoMindScan } from '../../src/nanomind-core/scanner-bridge';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 /** Synthetic filler: alphanumeric, no placeholder markers the FP filters strip. */
 const fill = (n: number) => 'Ab3Cd4Ef5Gh6Ij7Kl8Mn9Op0Qr1St2Uv3Wx4Yz5Ab6Cd7Ef8Gh9Ij0Kl1Mn2Op3'.repeat(3).slice(0, n);
@@ -371,24 +372,26 @@ describe('#543: hf_ and glpat- fire like the AWS access key control, with no cre
       .toBe('schema-only');
   });
 
-  it('480 KB of hostile glpat- and hyphen input scans in under one second', () => {
+  it('hostile glpat- and hyphen input scans in linear time', () => {
     // The lookahead this shape was once held out with re-read the run from every
     // start position: 1 ms -> 40 s at 480 KB. Each input below is a single run the
-    // body class admits, which is the input that made it quadratic.
-    const size = 480 * 1000;
-    const hostile = [
-      'glpat-'.repeat(size / 6),
-      'glpat-' + '-'.repeat(size - 6),
-      'glpat--'.repeat(Math.ceil(size / 7)).slice(0, size),
+    // body class admits, which is the input that made it quadratic. Timed at
+    // 8 KiB and 128 KiB, where the lookahead took about 3 s.
+    const hostile: Array<(size: number) => string> = [
+      (size) => 'glpat-'.repeat(size / 6),
+      (size) => 'glpat-' + '-'.repeat(size - 6),
+      (size) => 'glpat--'.repeat(Math.ceil(size / 7)).slice(0, size),
     ];
-    for (const content of hostile) {
-      expect(content.length).toBe(size);
-      const started = performance.now();
-      const hits = scanCanonicalCredentialFormatsForTest(content);
+    const scan = (content: string): void => {
+      scanCanonicalCredentialFormatsForTest(content);
       analyzeCredentialKeywordContext(content);
-      const elapsed = performance.now() - started;
-      expect(hits).toEqual([]);
-      expect(elapsed, `scan took ${Math.round(elapsed)} ms`).toBeLessThan(1000);
+    };
+    for (const input of hostile) {
+      const time = timeScaling(() => scan, (bytes) => input(bytes / 8));
+      expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+      const content = input(480 * 1000);
+      expect(content.length).toBe(480 * 1000);
+      expect(scanCanonicalCredentialFormatsForTest(content)).toEqual([]);
     }
   });
 });

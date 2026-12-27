@@ -7,14 +7,16 @@
  * with `SEM-LLM-NOT-ANALYZED` took seconds, and `secure` with a 24-star line
  * did not answer within a minute.
  *
- * The timing row grows the pattern one star at a time and stops at the first
- * comparison over budget, so the expression the matcher used to build fails
- * it within a second or two instead of hanging the runner. The table rows pin
- * that the scan in order answers what that expression answered.
+ * The timing row compares a pattern of one star with one of ten: the
+ * expression the matcher used to build takes thousands of times longer on the
+ * second, and fails within seconds. The rows up to 30 stars come after it, so
+ * that expression never reaches them. The table rows pin that the scan in
+ * order answers what that expression answered.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { matchesCheckPattern } from '../../src/hardening/scanner';
 import { parseHmaIgnore, matchHmaIgnore } from '../../src/index';
+import { timeScaling, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 const TODAY = '2026-01-15';
 const ID = 'SEM-LLM-NOT-ANALYZED';
@@ -27,21 +29,23 @@ function viaExpression(checkId: string, pattern: string): boolean {
 }
 
 describe('#926 check patterns match in time linear in their length', () => {
-  it('compares a pattern of up to 30 stars and one letter within budget', () => {
-    const budgetMs = 250;
-    for (let stars = 1; stars <= 30; stars++) {
+  it('compares a pattern of up to 30 stars and one letter without backtracking', () => {
+    const parsedFor = (stars: number) => {
       const line = `!${'*'.repeat(stars)}X`;
       const parsed = { present: true, file: '.hmaignore', ...parseHmaIgnore(`${line}\n`, TODAY) };
       // The grammar accepts the line, so the matcher sees it.
       expect(parsed.errors).toEqual([]);
       expect(parsed.rules).toHaveLength(1);
+      return parsed;
+    };
+    const time = timeScaling(
+      () => (parsed: ReturnType<typeof parsedFor>) => matchHmaIgnore({ checkId: ID, file: 'agent.py' }, parsed),
+      (bytes) => parsedFor(bytes === FULL_BYTES ? 10 : 1),
+    );
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
 
-      const started = performance.now();
-      const match = matchHmaIgnore({ checkId: ID, file: 'agent.py' }, parsed);
-      const elapsed = performance.now() - started;
-
-      expect(match, `${stars} stars`).toBeNull();
-      expect(elapsed, `${stars} stars took ${elapsed.toFixed(0)} ms`).toBeLessThan(budgetMs);
+    for (let stars = 1; stars <= 30; stars++) {
+      expect(matchHmaIgnore({ checkId: ID, file: 'agent.py' }, parsedFor(stars)), `${stars} stars`).toBeNull();
     }
   });
 
@@ -112,17 +116,25 @@ describe('#926 check patterns match in time linear in their length', () => {
 });
 
 describe('#931 a long check pattern is prepared once, not per comparison', () => {
-  it('answers many comparisons against a 4 MB pattern within budget', () => {
+  it('answers many comparisons against a 4 MB pattern without preparing it again', () => {
     const long = 'a*'.repeat(2 * 1024 * 1024);
     const literal = 'x'.repeat(4 * 1024 * 1024);
-    matchesCheckPattern(ID, long);
-    matchesCheckPattern(ID, literal);
 
-    const started = performance.now();
-    for (let i = 0; i < 2000; i++) {
-      expect(matchesCheckPattern(ID, long)).toBe(false);
-      expect(matchesCheckPattern(ID, literal)).toBe(false);
+    // Preparing a pattern upper-cases it. Count that for the two long ones.
+    const upperCase = vi.spyOn(String.prototype, 'toUpperCase');
+    const prepared = (): number =>
+      upperCase.mock.contexts.filter((text) => String(text).length === 4 * 1024 * 1024).length;
+    try {
+      matchesCheckPattern(ID, long);
+      matchesCheckPattern(ID, literal);
+      expect(prepared()).toBe(2);
+      for (let i = 0; i < 20; i++) {
+        expect(matchesCheckPattern(ID, long)).toBe(false);
+        expect(matchesCheckPattern(ID, literal)).toBe(false);
+      }
+      expect(prepared()).toBe(2);
+    } finally {
+      upperCase.mockRestore();
     }
-    expect(performance.now() - started).toBeLessThan(500);
   });
 });

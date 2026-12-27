@@ -4,6 +4,7 @@ import { onlyRegExpExecCalls, regExpIdentifiers } from '../../src/hardening/rege
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScaling, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 // NEMO-005 reports exec() with an interpolated template literal as command
 // injection. RegExp.prototype.exec shares the name but runs a pattern match,
@@ -137,29 +138,12 @@ describe('NEMO-005 RegExp.exec false positive', () => {
       const file = (n: number) =>
         Array.from({ length: n }, (_, i) => `let a${i} = /x/;`).join('\n') +
         '\nconst m = a0.exec(`${name}`);\n';
-      const small = file(10_000);
-      const large = file(40_000);
-      const time = (src: string) => {
-        let best = Infinity;
-        for (let r = 0; r < 3; r++) {
-          const t0 = performance.now();
-          regExpIdentifiers(src);
-          best = Math.min(best, performance.now() - t0);
-        }
-        return best;
-      };
-      time(small); // warm-up
-      const tSmall = time(small);
-      const tLarge = time(large);
-      console.log(
-        `#878 regExpIdentifiers: 10,000 declarations (${small.length} bytes) ${tSmall.toFixed(1)}ms; ` +
-          `40,000 declarations (${large.length} bytes) ${tLarge.toFixed(1)}ms`,
-      );
-      expect(regExpIdentifiers(large).size).toBe(40_000);
-      // 4x the input: a linear pass is ~4x; a rescan of the file per identifier was ~16x.
-      // The floor keeps sub-millisecond noise from failing the ratio.
-      expect(tLarge).toBeLessThan(Math.max(tSmall * 8, 50));
-      expect(tLarge).toBeLessThan(2_000);
+      // 2,500 declarations against 40,000. A rescan of the file per
+      // identifier costs 256 times as much on the second.
+      const time = timeScaling(() => regExpIdentifiers, (bytes) => file((bytes / FULL_BYTES) * 40_000));
+      console.log(`#878 regExpIdentifiers, 2,500 and 40,000 declarations: ${describeScaling(time)}`);
+      expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+      expect(regExpIdentifiers(file(40_000)).size).toBe(40_000);
     });
 
     it('sees an assignment that starts inside another assignment\'s type annotation', () => {

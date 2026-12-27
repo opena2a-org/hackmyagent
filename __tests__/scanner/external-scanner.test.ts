@@ -38,13 +38,15 @@ describe('ExternalScanner', () => {
     });
 
     it('returns duration in milliseconds', async () => {
+      const started = Date.now();
       const result = await scanner.scan('localhost', {
         timeout: 1000,
         skipPortScan: true,
       });
 
+      // Held to the time around the call, so a busy machine moves both.
       expect(result.duration).toBeGreaterThanOrEqual(0);
-      expect(result.duration).toBeLessThan(30000);
+      expect(result.duration).toBeLessThanOrEqual(Date.now() - started);
     });
   });
 

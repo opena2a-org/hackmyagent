@@ -41,6 +41,7 @@ import {
   REDACTION_WITHHELD,
   redactCredentialShapesReporting,
 } from '../src/nanomind-core/security/defense-in-depth';
+import { timeScaling, scalesLinearly, describeScaling } from './helpers/scaling-time';
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
@@ -63,12 +64,6 @@ function siteRegex(rel: string, anchor: string): RegExp {
 
 const flood = (unit: string, bytes: number): string =>
   unit.repeat(Math.ceil(bytes / unit.length)).slice(0, bytes);
-
-const elapsedMs = (fn: () => void): number => {
-  const t0 = performance.now();
-  fn();
-  return performance.now() - t0;
-};
 
 const filler = (bytes: number): string =>
   'plain narrative filler sentence with no markup at all.\n'
@@ -125,35 +120,17 @@ const SITES: Site[] = [
   },
 ];
 
-describe('HMA-44.AC1 each site completes in under 500 ms on 1 MiB of its own opener', () => {
+// HMA-44.AC1 (1 MiB of a site's own opener) and HMA-44.AC2 (the cost shape).
+// The shape is timed at 8 KiB and 128 KiB, so that an unbounded pattern fails
+// in seconds; only a pattern that passes is then run on 1 MiB.
+describe('each flood shape costs linear time', () => {
   for (const site of SITES) {
-    it(`HMA-44.AC1 ${site.name} completes in under 500 ms on 1 MiB of "${site.opener}" repeated with no closer`, () => {
+    it(`HMA-44.AC1 HMA-44.AC2 ${site.name}, "${site.opener}" repeated with no closer`, () => {
       const re = siteRegex(site.file, site.anchor);
-      const input = flood(site.opener, MiB);
-      const ms = elapsedMs(() => site.exercise(re, input));
-      console.log(`HMA-44.AC1 ${site.name}: ${ms.toFixed(0)} ms on 1 MiB of ${JSON.stringify(site.opener)}`);
-      expect(ms, `${site.name} took ${ms.toFixed(0)} ms on 1 MiB of its own opener (budget 500 ms)`).toBeLessThan(500);
-    });
-  }
-});
-
-describe('HMA-44.AC2 cost shape is linear: doubling 512 KiB -> 1 MiB multiplies elapsed by at most 2.5x', () => {
-  for (const site of SITES) {
-    it(`HMA-44.AC2 ${site.name} doubling the all-openers input 512 KiB -> 1 MiB multiplies elapsed by at most 2.5x, or both runs finish under 50 ms`, () => {
-      const re = siteRegex(site.file, site.anchor);
-      const half = flood(site.opener, 512 * KiB);
-      const full = flood(site.opener, MiB);
-      const tHalf = elapsedMs(() => site.exercise(re, half));
-      const tFull = elapsedMs(() => site.exercise(re, full));
-      const ratio = tFull / Math.max(tHalf, 0.001);
-      console.log(
-        `HMA-44.AC2 ${site.name}: 512KiB=${tHalf.toFixed(0)} ms, 1MiB=${tFull.toFixed(0)} ms, ratio=${ratio.toFixed(2)}x`,
-      );
-      const bothUnderJitterFloor = tHalf < 50 && tFull < 50;
-      expect(
-        bothUnderJitterFloor || ratio <= 2.5,
-        `${site.name}: 512KiB=${tHalf.toFixed(0)} ms, 1MiB=${tFull.toFixed(0)} ms, ratio=${ratio.toFixed(2)}x (need <=2.5x or both <50 ms)`,
-      ).toBe(true);
+      const time = timeScaling(() => (s) => site.exercise(re, s), (bytes) => flood(site.opener, bytes / 8));
+      console.log(`${site.name}: ${describeScaling(time)}`);
+      expect(scalesLinearly(time), `${site.name}: ${describeScaling(time)}`).toBe(true);
+      site.exercise(re, flood(site.opener, MiB));
     });
   }
 });

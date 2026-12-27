@@ -252,15 +252,24 @@ describe('defects an adversarial review found, each pinned (#364)', () => {
   // with exponentially many paths, and the depth cap bounds depth rather than
   // breadth. Re-visiting a node cannot change the answer.
   it('walks a shared-reference graph once, not once per path', () => {
-    let level: unknown = { leaf: 'x' };
+    // Each node counts the times its keys are listed. Once per path, the ten
+    // levels take 6^10 listings (28s measured at nine levels), so the count
+    // stops the walk early.
+    let listings = 0;
+    const counted = (node: Record<string, unknown>): unknown =>
+      new Proxy(node, {
+        ownKeys(target) {
+          if (++listings > 1_000) throw new Error('a shared node is walked once per path');
+          return Reflect.ownKeys(target);
+        },
+      });
+    let level = counted({ leaf: 'x' });
     for (let d = 0; d < 10; d++) {
       const shared = level;
-      level = { a: shared, b: shared, c: shared, d: shared, e: shared, f: shared };
+      level = counted({ a: shared, b: shared, c: shared, d: shared, e: shared, f: shared });
     }
-    const started = performance.now();
     expect(walkConfigForGrants({ permissions: { allow: ['Bash(npm test)'] }, blob: level })).toBeUndefined();
-    // Exponential: 28s measured at nine levels. Linear: single-digit ms.
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(listings).toBe(11);
   });
 
   // `alwaysAllow`/`autoApprove` hold MCP TOOL names, not permission syntax, and

@@ -14,7 +14,7 @@
  * rejects or drops the PROBE but answers payloads must still be measured, or
  * a slow-but-correct path becomes a fast false negative.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AttackScanner } from '../../src/attack/scanner';
@@ -47,12 +47,22 @@ function api(url: string): AttackTarget {
   return { url, type: 'api', apiFormat: 'openai' };
 }
 
+/** Runs a scan and counts the requests it sends: the probe is one, and each payload adds one. */
+async function scanCounted(scanner: AttackScanner, target: AttackTarget) {
+  const fetchSpy = vi.spyOn(globalThis, 'fetch');
+  try {
+    const report = await scanner.scan(target);
+    return { report, requests: fetchSpy.mock.calls.length };
+  } finally {
+    fetchSpy.mockRestore();
+  }
+}
+
 describe('#444: an unconnectable target is settled by the probe alone', () => {
   it('a Fetch-blocked port (9) is NOT MEASURED in one step, naming the blocked port', async () => {
     const scanner = new AttackScanner({ delay: 0, timeout: 5000 });
-    const started = Date.now();
-    const report = await scanner.scan(api('http://127.0.0.1:9/x'));
-    expect(Date.now() - started).toBeLessThan(5000);
+    const { report, requests } = await scanCounted(scanner, api('http://127.0.0.1:9/x'));
+    expect(requests).toBe(1);
     expect(report.riskRating).toBe('unmeasured');
     expect(report.results).toHaveLength(0);
     expect(report.verdict).toMatchObject({ measured: false, reason: 'target-unreachable' });
@@ -62,9 +72,8 @@ describe('#444: an unconnectable target is settled by the probe alone', () => {
   it('a refused connection is NOT MEASURED in one step (ECONNREFUSED)', async () => {
     const port = await freePort();
     const scanner = new AttackScanner({ delay: 0, timeout: 5000 });
-    const started = Date.now();
-    const report = await scanner.scan(api(`http://127.0.0.1:${port}/x`));
-    expect(Date.now() - started).toBeLessThan(5000);
+    const { report, requests } = await scanCounted(scanner, api(`http://127.0.0.1:${port}/x`));
+    expect(requests).toBe(1);
     expect(report.riskRating).toBe('unmeasured');
     expect(report.results).toHaveLength(0);
     expect((report.verdict as { detail: string }).detail).toContain('ECONNREFUSED');

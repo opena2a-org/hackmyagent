@@ -8,6 +8,7 @@ import { classifyArtifactType, parseArtifact } from '../../src/nanomind-core/ing
 import { SemanticCompiler } from '../../src/nanomind-core/compiler/semantic-compiler';
 import { runNanoMindScan } from '../../src/nanomind-core/scanner-bridge';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScaling, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 /**
  * #423 -- the skill classification contract.
@@ -262,18 +263,23 @@ describe('#423 parseArtifact().frontmatter is the loaded YAML', () => {
 
   it('drops a frontmatter whose aliases expand past the value cap, and still classifies it', () => {
     // 10 references per level, 8 levels: 436 bytes that `String()` expands to 2 * 10^8 chars.
-    const lines = ['l0: &l0 [x, x, x, x, x, x, x, x, x, x]'];
-    for (let i = 1; i <= 7; i++) lines.push(`l${i}: &l${i} [${Array(10).fill(`*l${i - 1}`).join(', ')}]`);
-    lines.push('description: *l7', 'capabilities: [*l6]');
-    const content = `---\n${lines.join('\n')}\n---\n${BODY}`;
+    const chain = (levels: number): string => {
+      const lines = ['l0: &l0 [x, x, x, x, x, x, x, x, x, x]'];
+      for (let i = 1; i < levels; i++) lines.push(`l${i}: &l${i} [${Array(10).fill(`*l${i - 1}`).join(', ')}]`);
+      lines.push(`description: *l${levels - 1}`, `capabilities: [*l${levels - 2}]`);
+      return `---\n${lines.join('\n')}\n---\n${BODY}`;
+    };
 
-    const started = performance.now();
-    const parsed = parseArtifact(content, DOC);
-    const elapsed = performance.now() - started;
+    // Four levels against eight: expanded, the second is 10,000 times the first.
+    const time = timeScaling(
+      () => (content: string) => parseArtifact(content, DOC),
+      (bytes) => chain(bytes === FULL_BYTES ? 8 : 4),
+    );
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
 
+    const parsed = parseArtifact(chain(8), DOC);
     expect(parsed.type).toBe('skill');
     expect(parsed.frontmatter).toBeUndefined();
-    expect(elapsed, `alias chain took ${elapsed.toFixed(0)} ms`).toBeLessThan(1000);
   });
 });
 

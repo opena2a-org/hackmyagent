@@ -13,6 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { checkText, inScope } from '../../scripts/check-docs-prose.mjs';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'check-docs-prose.mjs');
@@ -138,11 +139,9 @@ describe('check-docs-prose: dashes in prose', () => {
   // #999 — the delimiter-row expression backtracked quadratically: 2.8 s at
   // 80,000 spaces after a hyphen, 45.6 s at 320,000.
   it('reads a hyphen followed by a long run of spaces in linear time', () => {
-    const line = `-${' '.repeat(80_000)}x`;
-    const t0 = performance.now();
-    checkText(line);
-    const ms = performance.now() - t0;
-    expect(ms, `${ms.toFixed(0)} ms for one 80,001-character line`).toBeLessThan(500);
+    // 4,096 spaces against 65,536.
+    const time = timeScaling(() => checkText, (bytes) => `-${' '.repeat(bytes / 16)}x`);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
     // The delimiter rows it recognised are still markup.
     expect(checkText(['| a | b |', '|-|:-:|', '-|', '| --- |'].join('\n'))).toEqual([]);
   });

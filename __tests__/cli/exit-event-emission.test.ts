@@ -147,6 +147,7 @@ describe('#350 endings emit their command event', { timeout: 300_000 }, () => {
     // this change exists to fix, against the CHANGELOG's stated deferral.
     // The refusal branch is a registered unsettled site again; #525 flips
     // this cell to expect one event with the refusal reason.
+    // The time is kept on the wall clock: the wait is in a spawned CLI, whose timers this file cannot fake.
     const r = run(['check', 'skill:###bad###', '--offline'], tmp('hma-350-usage-'));
     expect(r.status).toBe(1);
     expect(r.events, r.raw.join('\n')).toHaveLength(0);
@@ -168,6 +169,7 @@ describe('#350 endings emit their command event', { timeout: 300_000 }, () => {
     // The refusal must stay instant: it does no work and now also waits on
     // no telemetry. The generous bound is for CI machines; the regression it
     // catches is a flush wait (or a hang) attached to the refusal path.
+    // Kept on the wall clock: the wait is in a spawned CLI, whose timers this file cannot fake.
     expect(r.elapsedMs).toBeLessThan(20_000);
   });
 
@@ -188,6 +190,7 @@ describe('#350 endings emit their command event', { timeout: 300_000 }, () => {
     // promptly, not wait out a network stack timeout. trust-dead is the
     // fastest converted path (<1s measured locally); the bound only has to
     // catch a hang, not a slow CI box.
+    // Kept on the wall clock: the wait is in a spawned CLI, whose timers this file cannot fake.
     const r = run(['trust', 'express', '--registry-url', DEAD_REGISTRY], tmp('hma-350-latency-'));
     expect(r.status).toBe(1);
     expect(r.elapsedMs).toBeLessThan(20_000);

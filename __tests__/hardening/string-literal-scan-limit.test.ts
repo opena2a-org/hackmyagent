@@ -9,6 +9,7 @@ import {
   stringLiteralVerdict,
 } from '../../src/hardening/scanner';
 import { tempDir } from '../helpers/temp-dir';
+import { countRegExpTests } from '../helpers/work-count';
 
 /**
  * The string-literal test (`isMatchInsideStringLiteral`) and the two line
@@ -228,20 +229,28 @@ describe('the predicate on a long line', () => {
     expect(stringLiteralVerdict(line, line.indexOf('eval(q)'))).toBe('inside');
   });
 
-  it('a long line with many forking slashes is read to its end within 10 seconds', () => {
+  it('a long line with many forking slashes is read to its end by at most 64 lexings', async () => {
     // Six undecidable slashes (`}` then `/`) fork the walk into 64 lexings,
     // each of which reads the 300,000-character tail; the 10,000 further
     // ones are past the fork budget, where a path stops branching and the
-    // rest of it reads as code. The bound is generous on purpose: the walk
-    // took about half a second where this cell was written.
+    // rest of it reads as code. So the walk asks for the kind of each
+    // character at most twice in each of the 64 lexings.
     const tail = 'a = b + c; '.repeat(Math.ceil(300_000 / 11));
     const line = '} /a/ '.repeat(6) + tail + '} /a/ '.repeat(10_000) + "eval(p); 'eval(q)'";
-    const t0 = performance.now();
-    const real = stringLiteralVerdict(line, line.indexOf('eval(p)'));
-    const elapsed = performance.now() - t0;
-    console.log(`forking-slash line of ${line.length} characters walked in ${elapsed.toFixed(0)} ms`);
+    const bound = 2 * 64 * line.length;
+    let real: string | undefined;
+    const tests = await countRegExpTests(() => { real = stringLiteralVerdict(line, line.indexOf('eval(p)')); }, bound);
+    console.log(`forking-slash line of ${line.length} characters walked in ${tests} token tests (bound ${bound})`);
+    expect(tests).toBeGreaterThan(line.length);
+    expect(tests).toBeLessThanOrEqual(bound);
     expect(real).toBe('code');
-    expect(elapsed).toBeLessThan(10_000);
+
+    // With the further slashes ahead of the tail, no path reads the tail at
+    // all; a path that went on branching would read it once per branch.
+    const ahead = '} /a/ '.repeat(8) + tail + 'eval(p);';
+    const testsAhead = await countRegExpTests(() => { real = stringLiteralVerdict(ahead, ahead.indexOf('eval(p)')); }, bound);
+    expect(testsAhead).toBeLessThanOrEqual(ahead.length);
+    expect(real).toBe('code');
   });
 });
 

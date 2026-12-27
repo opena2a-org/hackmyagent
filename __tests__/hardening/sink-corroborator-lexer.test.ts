@@ -41,6 +41,7 @@ import { HardeningScanner, isMatchInsideStringLiteral } from '../../src/hardenin
 import type { SecurityFinding } from '../../src/hardening/security-check';
 import * as fs from 'fs/promises';
 import { virtualChangelog } from '../helpers/changelog-record';
+import { countRegExpTests } from '../helpers/work-count';
 import * as path from 'path';
 import * as os from 'os';
 
@@ -477,25 +478,32 @@ describe('HMA-31.AC10: the undecidable-slash walk cannot be amplified by a craft
    */
   const AMPLIFIER = '} /a/ '.repeat(6) + "'eval(p)' + ".repeat(800) + '0;';
 
-  it('HMA-31.AC10 one amplification line scans within the pinned bound', async () => {
+  /**
+   * The six forks give 64 lexings, and one lexing asks for the kind of about
+   * four tokens per mention. The bound is ten walks of a line: the comment
+   * and template walkers and the predicate each read it, and the scan of one
+   * line was measured at 463,659 tests against this 2,048,000. A walk per
+   * mention is 800 walks.
+   */
+  const testsPerLine = (mentions: number): number => 10 * 64 * 4 * mentions;
+
+  it('HMA-31.AC10 one amplification line is walked once, not once per mention', async () => {
     await fs.writeFile(path.join(tempDir, 'amplifier.js'), AMPLIFIER);
-    const t0 = performance.now();
-    await scanner.scan({ targetDir: tempDir });
-    // Generous against the fix (~tens of ms), red against the earlier
-    // per-mention walk, measured at 1005 ms.
-    expect(performance.now() - t0).toBeLessThan(750);
+    const bound = testsPerLine(800);
+    const tests = await countRegExpTests(() => scanner.scan({ targetDir: tempDir }), 2 * bound);
+    // The walk did run: 64 lexings of 800 mentions.
+    expect(tests).toBeGreaterThan(64 * 800);
+    expect(tests).toBeLessThan(bound);
   });
 
-  it('HMA-31.AC10 ten amplification lines scan within the pinned bound', async () => {
-    await fs.writeFile(
-      path.join(tempDir, 'amplifier10.js'),
-      Array(10).fill(AMPLIFIER).join('\n')
-    );
-    const t0 = performance.now();
-    await scanner.scan({ targetDir: tempDir });
-    // Generous against the fix, red against the earlier per-mention walk,
-    // measured at 9293 ms.
-    expect(performance.now() - t0).toBeLessThan(2500);
+  it('HMA-31.AC10 ten amplification lines are walked once each', async () => {
+    // Each line differs, so none is answered from the line before it.
+    const lines = Array.from({ length: 10 }, (_, i) => `${AMPLIFIER} ${i};`);
+    await fs.writeFile(path.join(tempDir, 'amplifier10.js'), lines.join('\n'));
+    const bound = 10 * testsPerLine(800);
+    const tests = await countRegExpTests(() => scanner.scan({ targetDir: tempDir }), 2 * bound);
+    expect(tests).toBeGreaterThan(10 * 64 * 800);
+    expect(tests).toBeLessThan(bound);
   });
 
   it('HMA-31.AC10 six undecidable points with the sink in a string still agree on suppression', () => {

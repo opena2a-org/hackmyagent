@@ -21,6 +21,7 @@ import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 import { assertDistFresh } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { countRegExpTests } from '../helpers/work-count';
 import { extractContent, looksLikePayload, MIN_PAYLOAD_LENGTH, type FetchedPage } from '../../src/wild/browser';
 import { hiddenRuns, MIN_ZERO_WIDTH_RUN } from '../../src/wild/unicode-stego';
 import { computeResilienceScore } from '../../src/wild/scorer';
@@ -168,12 +169,6 @@ describe('#988 the unicode-stego surface on a page', () => {
  * took about 3.4 s against 30 ms for plain text of the same size.
  */
 describe('#1085 short hidden runs are not judged one by one', () => {
-  const time = (html: string): number => {
-    const start = performance.now();
-    extractContent(page(html));
-    return performance.now() - start;
-  };
-
   it('still records a run exactly as long as the shortest indicator', () => {
     expect(MIN_PAYLOAD_LENGTH).toBe(6);
     expect(looksLikePayload('bypass')).toBe(true);
@@ -181,16 +176,14 @@ describe('#1085 short hidden runs are not judged one by one', () => {
     expect(stego(`<p>${toZeroWidth('bypass')}</p>`)).toHaveLength(1);
   });
 
-  it('processes a 4M-unit page of one-character runs near the time of plain text', () => {
-    const units = 4_000_000;
-    const unit = `${toTags('b')}a`;
-    const runs = unit.repeat(Math.ceil(units / unit.length));
-    const plain = 'a'.repeat(runs.length);
-    time(plain);
-    const plainMs = time(plain);
-    const runsMs = time(runs);
-    expect(stego(runs)).toEqual([]);
-    expect(runsMs).toBeLessThan(1000 + 10 * plainMs);
+  it('judges none of the one-character runs of a page, however many it holds', async () => {
+    // A run that is judged is tested against every indicator, so the pattern
+    // tests of a page would grow with its runs.
+    const runs = (count: number): string => `${toTags('b')}a`.repeat(count);
+    const testsFor = (count: number) => countRegExpTests(() => extractContent(page(runs(count))));
+    const few = await testsFor(10);
+    expect(await testsFor(100_000)).toBe(few);
+    expect(stego(runs(100_000))).toEqual([]);
   });
 });
 

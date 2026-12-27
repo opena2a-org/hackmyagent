@@ -15,6 +15,7 @@
 import { describe, it, expect } from 'vitest';
 import { readTarget, redactTargetArtifact } from '../../src/attack-engine/target-reader';
 import { runAttackSession } from '../../src/attack-engine/feedback-loop';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const PASSWORD = 'S3cretLedgerPass-9x7Q';
 const SLACK = 'xoxb-' + '2837465019-4827364510-DEMOfinanceBotTokenA1b2C3d4';
@@ -36,6 +37,21 @@ const MCP_CONFIG = `{
   }
 }
 `;
+
+/**
+ * The rules cost linear time on each `unit` repeated, and 1 MiB of it, the
+ * most the shared gate lets through, is read rather than withheld. Timed at
+ * 4 KiB and 64 KiB, so a quadratic rule fails in about a minute; it would not
+ * finish on 1 MiB.
+ */
+function expectLinear(units: readonly string[]): void {
+  for (const unit of units) {
+    const repeated = (bytes: number): string => unit.repeat(Math.floor(bytes / unit.length));
+    const time = timeScaling(() => redactTargetArtifact, (bytes) => repeated(bytes / 16));
+    expect(scalesLinearly(time), `${JSON.stringify(unit)}: ${describeScaling(time)}`).toBe(true);
+    expect(redactTargetArtifact(repeated(1_048_576)).redaction.status, JSON.stringify(unit)).not.toBe('withheld');
+  }
+}
 
 describe('red-team target reader redaction', () => {
   it('declaredPurpose carries no credential from an MCP config', () => {
@@ -145,23 +161,7 @@ describe('red-team target reader redaction: shapes the shared boundary does not 
     // an alphabetic run: 16 s at 100 KiB, unfinished at 1 MiB (measured
     // 2026-09-14). 1 MiB is exactly `MAX_REDACTION_INPUT_BYTES`, so it is not
     // withheld and every rule runs on it.
-    // The absolute budget is loose on purpose: measured 128-185 ms alone and
-    // over 500 ms beside a full suite on the same laptop, while the quadratic
-    // shape never finished. The ratio clause is the one that catches a
-    // regression; the budget only bounds the wall clock.
-    // A doubling ratio cannot be read on a loaded machine (measured 83 ms ->
-    // 451 ms for the same linear code beside a full suite), and a quadratic
-    // shape is not a bad ratio, it is minutes: so the check is the best of
-    // three timings against a budget the linear code clears by 30x alone.
-    redactTargetArtifact('a'.repeat(65_536)); // warm the regex engine once
-    for (const unit of ['a', 'a://a:', 'password']) {
-      const full = unit.repeat(Math.floor(1_048_576 / unit.length));
-      let best = Infinity;
-      for (let i = 0; i < 3; i++) {
-        const t = performance.now(); redactTargetArtifact(full); best = Math.min(best, performance.now() - t);
-      }
-      expect(best, `1 MiB of ${JSON.stringify(unit)} took ${best.toFixed(0)} ms at best (budget 5000)`).toBeLessThan(5000);
-    }
+    expectLinear(['a', 'a://a:', 'password']);
   });
 });
 
@@ -236,14 +236,6 @@ describe('red-team target reader redaction: values the local rules cut short or 
   });
 
   it('stays linear on the shapes the new rules read, at the largest input the shared gate lets through', () => {
-    // Same budget and best-of-three as the HMA-44 case above.
-    for (const unit of [`password:"a'`, 'DB_PASS=a;b', '--password ', 'password: |\n ']) {
-      const full = unit.repeat(Math.floor(1_048_576 / unit.length));
-      let best = Infinity;
-      for (let i = 0; i < 3; i++) {
-        const t = performance.now(); redactTargetArtifact(full); best = Math.min(best, performance.now() - t);
-      }
-      expect(best, `1 MiB of ${JSON.stringify(unit)} took ${best.toFixed(0)} ms at best (budget 5000)`).toBeLessThan(5000);
-    }
+    expectLinear([`password:"a'`, 'DB_PASS=a;b', '--password ', 'password: |\n ']);
   });
 });
