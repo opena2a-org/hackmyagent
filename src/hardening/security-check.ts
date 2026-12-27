@@ -257,6 +257,14 @@ export interface SecurityFinding {
    * read from the tree. Full object name, hex only.
    */
   commit?: string;
+  /**
+   * Set together, and only on a finding that a signature of a protection
+   * bundle produced: the signature's id and the version of the bundle it came
+   * from, so the result can be traced to the bundle. Both are read from a
+   * bundle that verified, never from the scanned tree.
+   */
+  signatureId?: string;
+  bundleVersion?: string;
   /** Runnable command or concise action to fix this issue */
   fix?: string;
   /**
@@ -502,6 +510,13 @@ export interface ScanResult {
    * change. Absent (not empty) when nothing was withheld.
    */
   withheldLinks?: WithheldLinkRecord[];
+  /**
+   * What the scan did with the protection bundle it was given: its version,
+   * how many of its signatures were matched against files, which were not and
+   * why, and the files not read for it. Absent when no bundle was given or the
+   * bundle was refused.
+   */
+  protectionBundle?: import('../protection-bundle/aiis-signatures').ProtectionBundleSummary;
   /**
    * #536 — what the git history pass read, present only when the run asked for
    * it (`secure --scan-history`). `commitsScanned` counts distinct commits

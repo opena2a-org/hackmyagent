@@ -108,6 +108,12 @@ const TRACKED_FS_SHA256 = 'bf6566fa2dfab6877ebed88b67b0d28e518e013d2ca164d5640aa
  * advisory note beside each finding once the scan is over; it reads no file of
  * the scanned tree and does not touch the walk, so it cannot make the skills
  * walk opt-in.
+ *
+ * SCOPE DECISION, taken with `secure --protection-bundle <file>`, on the same
+ * rule: that change adds one flag, recorded here. It ADDS a pass that matches
+ * the signatures of a verified local bundle against the text files of the
+ * tree; it narrows no walk and turns no check off, and a scan without it is
+ * unchanged, so it cannot make the skills walk opt-in.
  */
 const REGISTERED_LONG_FLAGS = [
   '--a2a-recipient', '--a2a-sender', '--all', '--analm', '--api-format', '--as', '--at',
@@ -120,6 +126,7 @@ const REGISTERED_LONG_FLAGS = [
   '--local', '--mcp-tool', '--min-trust', '--model', '--name', '--nanomind',
   '--no-color', '--no-contribute', '--no-machine-posture', '--no-registry',
   '--no-scan', '--no-sign', '--offline', '--output', '--payload-file', '--ports', '--profile',
+  '--protection-bundle',
   '--publish', '--range', '--reason', '--registry-key', '--registry-report', '--registry-url',
   '--rescan', '--root', '--scan-depth', '--scan-history', '--scan-only', '--since',
   '--source-commit', '--staged',
