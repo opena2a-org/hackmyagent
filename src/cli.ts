@@ -483,7 +483,7 @@ import { guidanceAfterDemotion } from './ui/demoted-guidance';
 import { shouldShowDeepProgress } from './ui/progress-gate';
 import { generateVerifyCommand, rebaseOwnFileCitation } from './ui/verify-command';
 import { commandSucceeded, type ExitReason } from './telemetry/command-success';
-import { automationOffReason, automationOptOut, initWithAutomationOptOut } from './telemetry/automation';
+import { automationOffReason, automationOptOut, DO_NOT_TRACK, initWithAutomationOptOut } from './telemetry/automation';
 import {
   getPendingScansPath,
   readPendingScans,
@@ -17144,7 +17144,14 @@ async function checkNpmPackage(
       }
       const storedOn = action === 'on' || ((action === undefined || action === 'status') && telemetryEnabledOtherwise);
       const reason = storedOn ? automationOffReason(process.env, true) : undefined;
-      console.log(reason ? `${out}\n  why off:     ${reason}` : out);
+      // The renderer closes an off state with a `toggle:` line that offers
+      // `telemetry on` and OPENA2A_TELEMETRY=on. With DO_NOT_TRACK set neither
+      // turns telemetry on, so that line is left out and the reason, which
+      // names the variable to unset, stands in its place.
+      const shown = reason && automationOptOut(process.env) === DO_NOT_TRACK
+        ? out.split('\n').filter((line) => !line.includes('toggle: ')).join('\n').trimEnd()
+        : out;
+      console.log(reason ? `${shown}\n  why off:     ${reason}` : shown);
     });
 
   if (process.argv.length <= 2) {
