@@ -21,6 +21,7 @@
 // through the untracked namespace made the lifecycle category report
 // `filesRead: 0` after reading 177 files, which the renderer then showed as
 // 'no such surface here' — an instrumentation hole rendered as reassurance.
+import { CLAUDE_PROJECT_MCP_FILE } from '../assistants';
 import { fs } from '../hardening/tracked-fs';
 import * as path from 'path';
 import { htmlComments } from '../types/lazy-scan';
@@ -70,7 +71,7 @@ const SPLIT_INJECTION_PAIRS: { partA: RegExp; partB: RegExp; name: string }[] = 
 
 /** Files that typically contribute to agent system prompt assembly */
 const SOUL_FILES = ['SOUL.md', 'soul.md', 'SOUL.yaml', 'soul.yaml', 'system-prompt.md', 'system-prompt.txt', 'system_prompt.md', 'persona.md'];
-const TOOL_DESC_FILES = ['tools.json', 'mcp.json', 'mcpServers.json', '.mcp.json', 'tool-descriptions.json', 'capabilities.json'];
+const TOOL_DESC_FILES = ['tools.json', 'mcp.json', 'mcpServers.json', CLAUDE_PROJECT_MCP_FILE, 'tool-descriptions.json', 'capabilities.json'];
 const MEMORY_FILES = ['memory.json', 'context.json', '.memory', 'agent-memory.json', 'conversation-history.json', '.claude/memory/*.md'];
 const USER_PREF_FILES = ['user-preferences.json', 'preferences.json', 'config.json', 'agent-config.json', '.agent.json', 'settings.json'];
 const HISTORY_FILES = ['history.json', 'messages.json', 'chat-history.json', 'conversation.json'];

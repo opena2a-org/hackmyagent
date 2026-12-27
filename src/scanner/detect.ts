@@ -26,6 +26,15 @@ import { readStaysInsideTree } from '../hardening/contain';
 import { withheldLinkRecords, withheldLinkLines } from '../hardening/withheld-links';
 import type { WithheldLink } from '../hardening/coverage-ledger';
 import { CLI_PREFIX, rebrandOpena2aCitations } from '../cli-prefix';
+import {
+  ASSISTANTS,
+  ASSISTANT_PROJECT_MCP_FILES,
+  assistantProjectFiles,
+  CLAUDE_CODE,
+  CLAUDE_DESKTOP_WINDOWS_MCP_FILE,
+  CLAUDE_DIR,
+  CLAUDE_PROJECT_MCP_FILE,
+} from '../assistants';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -375,18 +384,12 @@ export function remedyLines(
 // ---------------------------------------------------------------------------
 
 const AGENT_PATTERNS: { name: string; category: DetectedAgent['category']; patterns: RegExp[] }[] = [
-  { name: 'Claude Code',      category: 'ai-assistant', patterns: [/@anthropic-ai\/claude-code/i, /\bclaude\s*$/im, /\bclaude\s+/i] },
-  { name: 'Cursor',           category: 'ai-assistant', patterns: [/Cursor\.app/i, /cursor-agent/i] },
-  { name: 'GitHub Copilot',   category: 'ai-assistant', patterns: [/\bcopilot\b/i] },
-  { name: 'Windsurf',         category: 'ai-assistant', patterns: [/Windsurf\.app/i, /windsurf-agent/i] },
-  { name: 'Aider',            category: 'ai-assistant', patterns: [/\baider\b/] },
-  { name: 'Continue',         category: 'ai-assistant', patterns: [/continue-server/i, /\bcontinue\.dev\b/i] },
-  { name: 'Cline',            category: 'ai-assistant', patterns: [/\bcline\b/] },
-  { name: 'Amazon Q',         category: 'ai-assistant', patterns: [/\bamazon-q\b/i, /\bq-developer\b/i] },
-  { name: 'Tabnine',          category: 'ai-assistant', patterns: [/\btabnine\b/i] },
-  { name: 'Sourcegraph Cody', category: 'ai-assistant', patterns: [/\bcody\b/i, /sourcegraph.*cody/i] },
-  { name: 'Supermaven',       category: 'ai-assistant', patterns: [/\bsupermaven\b/i] },
-  { name: 'Augment Code',     category: 'ai-assistant', patterns: [/\baugment\b/i] },
+  // Assistants: one row per record of the assistant table that names a process.
+  ...ASSISTANTS.filter((a) => a.processPatterns.length > 0).map((a) => ({
+    name: a.name,
+    category: 'ai-assistant' as const,
+    patterns: a.processPatterns,
+  })),
   // Local LLM runtimes
   { name: 'Ollama',      category: 'local-llm', patterns: [/\bollama\b/] },
   { name: 'LM Studio',   category: 'local-llm', patterns: [/lmstudio/i, /LM Studio/] },
@@ -402,21 +405,25 @@ const AGENT_PATTERNS: { name: string; category: DetectedAgent['category']; patte
 // MCP config locations (home-relative)
 // ---------------------------------------------------------------------------
 
-const MCP_CONFIG_LOCATIONS: { path: string; label: string; tool: string; rootIsServerMap?: boolean }[] = [
-  { path: '.claude/mcp_servers.json',                                       label: 'Claude Code (global)', tool: 'Claude Code' },
-  // Claude Code's user-scope servers live under `mcpServers` in `~/.claude.json`,
-  // a file whose other top-level keys are settings and per-project state.
-  // `rootIsServerMap: false` keeps the fallback that treats the whole document
-  // as a server map from listing those keys as servers.
-  { path: '.claude.json',                                                    label: 'Claude Code (user)', tool: 'Claude Code', rootIsServerMap: false },
-  { path: 'Library/Application Support/Claude/claude_desktop_config.json',   label: 'Claude Desktop', tool: 'Claude Desktop' },
-  { path: '.config/Claude/claude_desktop_config.json',                       label: 'Claude Desktop', tool: 'Claude Desktop' },
-  { path: '.cursor/mcp.json',                                                label: 'Cursor (global)', tool: 'Cursor' },
-  { path: '.config/windsurf/mcp.json',                                       label: 'Windsurf (global)', tool: 'Windsurf' },
-  { path: '.vscode/globalStorage/saoudrizwan.claude-dev/mcp_servers.json',   label: 'Cline (global)', tool: 'Cline' },
-];
+// Every assistant's home MCP config, from the assistant table. A `win32`
+// entry is relative to %APPDATA% and is read where that is set, below.
+const MCP_CONFIG_LOCATIONS: { path: string; label: string; tool: string; rootIsServerMap?: boolean }[] =
+  ASSISTANTS.flatMap((a) =>
+    a.homeMcpConfigs
+      .filter((c) => c.os !== 'win32')
+      .map((c) => ({
+        path: c.path,
+        label: c.label,
+        tool: a.name,
+        ...(c.rootIsServerMap === undefined ? {} : { rootIsServerMap: c.rootIsServerMap }),
+      })),
+  );
 
-const PROJECT_MCP_FILES = ['mcp.json', '.mcp.json', '.mcp/config.json'];
+// The project MCP files `detect` reads: the root spellings, then every
+// assistant's project MCP config from the assistant table.
+const PROJECT_MCP_FILES = [
+  ...new Set(['mcp.json', CLAUDE_PROJECT_MCP_FILE, '.mcp/config.json', ...ASSISTANT_PROJECT_MCP_FILES]),
+];
 
 const HIGH_RISK_CAPABILITIES   = ['execute', 'shell', 'bash', 'terminal', 'run', 'eval'];
 const MEDIUM_RISK_CAPABILITIES = ['filesystem', 'file', 'write', 'database', 'db', 'sql', 'network', 'http', 'fetch'];
@@ -428,12 +435,11 @@ void MEDIUM_RISK_CAPABILITIES;
 // ---------------------------------------------------------------------------
 
 const AI_CONFIG_PATTERNS: { files: string[]; tool: string }[] = [
-  { files: ['.cursorrules', '.cursor/config.json', '.cursor/rules'],              tool: 'Cursor' },
-  { files: ['.claude/settings.json', '.claude/settings.local.json', 'CLAUDE.md'], tool: 'Claude Code' },
-  { files: ['.github/copilot-instructions.md', '.copilot'],                       tool: 'GitHub Copilot' },
-  { files: ['.windsurfrules', '.windsurf/config.json'],                            tool: 'Windsurf' },
-  { files: ['.aider.conf.yml', '.aiderignore'],                                    tool: 'Aider' },
-  { files: ['.continue/config.json', '.continuerules'],                            tool: 'Continue' },
+  // Assistants: the instruction and settings files of each record of the
+  // assistant table.
+  ...ASSISTANTS.map((a) => ({ files: assistantProjectFiles(a), tool: a.name })).filter(
+    (p) => p.files.length > 0,
+  ),
   { files: ['langchain.config.js', 'langchain.config.ts'],                         tool: 'LangChain' },
   { files: ['.env.ai', 'ai.config.json', 'ai.config.yml'],                        tool: 'AI Framework' },
 ];
@@ -675,13 +681,13 @@ export function scanInstalledAgents(): DetectedAgent[] {
   const seen = new Set<string>();
   const candidates: { file: string; tool: string; label: string }[] = [
     ...MCP_CONFIG_LOCATIONS.map((loc) => ({ file: path.join(home, loc.path), tool: loc.tool, label: `~/${loc.path}` })),
-    { file: path.join(home, '.claude', '.mcp.json'), tool: 'Claude Code', label: '~/.claude/.mcp.json' },
+    { file: path.join(home, CLAUDE_DIR, CLAUDE_PROJECT_MCP_FILE), tool: CLAUDE_CODE.name, label: `~/${CLAUDE_DIR}/${CLAUDE_PROJECT_MCP_FILE}` },
   ];
   if (process.env.APPDATA) {
     candidates.push({
-      file: path.join(process.env.APPDATA, 'Claude', 'claude_desktop_config.json'),
+      file: path.join(process.env.APPDATA, CLAUDE_DESKTOP_WINDOWS_MCP_FILE),
       tool: 'Claude Desktop',
-      label: '%APPDATA%/Claude/claude_desktop_config.json',
+      label: `%APPDATA%/${CLAUDE_DESKTOP_WINDOWS_MCP_FILE}`,
     });
   }
   for (const c of candidates) {
@@ -779,11 +785,11 @@ export function scanGlobalMcpServers(): DetectedMcpServer[] {
   }
   // Claude Desktop on Windows keeps its config under %APPDATA%, not the home directory.
   if (process.env.APPDATA) {
-    servers.push(...parseMcpConfig(path.join(process.env.APPDATA, 'Claude', 'claude_desktop_config.json'), 'Claude Desktop'));
+    servers.push(...parseMcpConfig(path.join(process.env.APPDATA, CLAUDE_DESKTOP_WINDOWS_MCP_FILE), 'Claude Desktop'));
   }
 
   // Claude Code project-level .mcp.json
-  servers.push(...parseMcpConfig(path.join(home, '.claude', '.mcp.json'), 'Claude Code (project)'));
+  servers.push(...parseMcpConfig(path.join(home, CLAUDE_DIR, CLAUDE_PROJECT_MCP_FILE), 'Claude Code (project)'));
 
   // VS Code extension MCP configs
   const vscodeExtDir = path.join(home, '.vscode', 'extensions');

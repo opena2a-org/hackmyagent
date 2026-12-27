@@ -9,6 +9,7 @@
  * or unrecognized artifacts before they reach NanoMind.
  */
 
+import { ASSISTANT_ROOT_INSTRUCTION_FILES, CLINE_INSTRUCTION_FILE, CLAUDE_PROJECT_MCP_FILE } from '../../assistants';
 import { createHash } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import type { ArtifactClassification, ArtifactType, CompilerConfig, DEFAULT_COMPILER_CONFIG } from '../types.js';
@@ -193,12 +194,9 @@ function topLevelJsonKeys(content: string): Set<string> | null {
  * path segment, never as a substring of the path: `about-claude.md.backup` and
  * `docs/not-claude.md.old` are not instruction files (#411).
  */
-const INSTRUCTION_FILE_BASENAMES: ReadonlySet<string> = new Set([
-  'claude.md',
-  '.cursorrules',
-  '.clinerules',
-  '.windsurfrules',
-]);
+const INSTRUCTION_FILE_BASENAMES: ReadonlySet<string> = new Set(
+  ASSISTANT_ROOT_INSTRUCTION_FILES.map((name) => name.toLowerCase()),
+);
 
 /**
  * A system prompt file is named for what it is: the name before its first dot, or the whole
@@ -221,7 +219,7 @@ function isSystemPromptPath(path: string | undefined): boolean {
   const basename = segments[segments.length - 1];
   if (INSTRUCTION_FILE_BASENAMES.has(basename)) return true;
   // Cline also reads every file under a `.clinerules/` directory.
-  if (segments.slice(0, -1).includes('.clinerules')) return true;
+  if (segments.slice(0, -1).includes(CLINE_INSTRUCTION_FILE)) return true;
   if (BACKUP_SUFFIX.test(basename)) return false;
   return SYSTEM_PROMPT_NAME.test(basename);
 }
@@ -420,7 +418,7 @@ const TYPE_SIGNATURES: Array<{
       const basename = path ? path.split(/[/\\]/).pop() : undefined;
       const isKnownMcpName =
         basename === 'mcp.json' ||
-        basename === '.mcp.json' ||
+        basename === CLAUDE_PROJECT_MCP_FILE ||
         basename === 'mcpServers.json';
       if (isKnownMcpName) return true;
       // Content fallback: strip BOM and leading whitespace so JSONC /

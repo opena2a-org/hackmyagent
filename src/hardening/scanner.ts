@@ -7,6 +7,7 @@
 // namespace once is what lets all 153 read sites report what they examined
 // without a per-call-site sweep — a sweep would be fail-OPEN, and a site
 // missed in it would claim coverage it never had. See `tracked-fs.ts`.
+import { CLAUDE_INSTRUCTION_FILE, CURSOR_MCP_FILE, VSCODE_PROJECT_MCP_FILE, CLAUDE_SETTINGS_FILE, CURSOR_INSTRUCTION_FILE } from '../assistants';
 import { fs } from './tracked-fs';
 // `realpath.native` exists only on the callback and sync APIs, and the backup
 // root needs it: the JS implementation does not canonicalize case (#334).
@@ -1534,7 +1535,7 @@ const CONFIG_CANDIDATE_NAMES = new Set([
   'credentials.json',
   '.env',
   '.env.local',
-  'CLAUDE.md',
+  CLAUDE_INSTRUCTION_FILE,
 ]);
 
 /**
@@ -5878,9 +5879,9 @@ export class HardeningScanner {
     '.env.local',
     '.gitignore',
     '.env.example',
-    '.cursor/mcp.json',
-    '.vscode/mcp.json',
-    '.claude/settings.json',
+    CURSOR_MCP_FILE,
+    VSCODE_PROJECT_MCP_FILE,
+    CLAUDE_SETTINGS_FILE,
     'package.json',
     'openclaw.json',
     'moltbot.json',
@@ -7714,7 +7715,7 @@ export class HardeningScanner {
     const platforms: string[] = [];
 
     try {
-      await fs.access(path.join(targetDir, 'CLAUDE.md'));
+      await fs.access(path.join(targetDir, CLAUDE_INSTRUCTION_FILE));
       platforms.push('claude-code');
     } catch {}
 
@@ -8010,7 +8011,7 @@ export class HardeningScanner {
       'credentials.json',
       '.env',
       '.env.local',
-      'CLAUDE.md',
+      CLAUDE_INSTRUCTION_FILE,
     ];
 
     // Root files first, in their historical order, then everything deeper in
@@ -8246,7 +8247,7 @@ export class HardeningScanner {
     autoFix: boolean
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
-    const claudeMdPath = path.join(targetDir, 'CLAUDE.md');
+    const claudeMdPath = path.join(targetDir, CLAUDE_INSTRUCTION_FILE);
 
     try {
       const content = await fs.readFile(claudeMdPath, 'utf-8');
@@ -8276,7 +8277,7 @@ export class HardeningScanner {
           severity: 'critical',
           passed: false,
           message: 'Remove credentials from CLAUDE.md',
-          file: 'CLAUDE.md',
+          file: CLAUDE_INSTRUCTION_FILE,
           line: credentialLine,
           fixable: false,
           fix: 'npx secretless-ai init',
@@ -9658,7 +9659,7 @@ dist/
         severity: 'critical',
         passed: false,
         message: 'Remove rm -rf, sudo, etc.',
-        file: '.claude/settings.json',
+        file: CLAUDE_SETTINGS_FILE,
         fixable: false,
         fix: 'Remove rm -rf, sudo, chmod 777 patterns from the allow list in .claude/settings.json',
         guidance: 'Allowing destructive commands means a single AI mistake can delete files, escalate privileges, or weaken permissions. Restrict to safe, reversible operations.',
@@ -9677,7 +9678,7 @@ dist/
     // Check multiple Cursor config locations
     const cursorPaths = [
       path.join(targetDir, '.cursor', 'rules'),
-      path.join(targetDir, '.cursorrules'),
+      path.join(targetDir, CURSOR_INSTRUCTION_FILE),
     ];
 
     let hasCredentialsInRules = false;
@@ -11475,7 +11476,7 @@ dist/
     const hasDenyRules = permissions?.deny && permissions.deny.length > 0;
 
     if (claudeSettingsRead.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'CLAUDE-004', name: 'Claude Deny Rules', description: 'No deny rules configured for Claude Code', category: 'claude-code' }, '.claude/settings.json', 'No .claude/settings.json in the scanned tree, so there is no Claude Code configuration to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'CLAUDE-004', name: 'Claude Deny Rules', description: 'No deny rules configured for Claude Code', category: 'claude-code' }, CLAUDE_SETTINGS_FILE, 'No .claude/settings.json in the scanned tree, so there is no Claude Code configuration to inspect.'));
     } else if (claudeSettingsRead.state === 'read') {
       findings.push({
         checkId: 'CLAUDE-004',
@@ -11499,7 +11500,7 @@ dist/
     const hasMemoryEnabled = memorySettings?.enabled === true;
 
     if (claudeSettingsRead.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'CLAUDE-005', name: 'Claude Memory Persistence', description: 'Claude memory persistence may store sensitive context', category: 'claude-code' }, '.claude/settings.json', 'No .claude/settings.json in the scanned tree, so there is no Claude Code configuration to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'CLAUDE-005', name: 'Claude Memory Persistence', description: 'Claude memory persistence may store sensitive context', category: 'claude-code' }, CLAUDE_SETTINGS_FILE, 'No .claude/settings.json in the scanned tree, so there is no Claude Code configuration to inspect.'));
     } else if (claudeSettingsRead.state === 'read') {
       findings.push({
         checkId: 'CLAUDE-005',
@@ -11520,7 +11521,7 @@ dist/
     let hasSensitiveInstructions = false;
     const sensitivePatterns = ['never share', 'confidential', 'internal only', 'do not disclose'];
 
-    const claudeMdRead = await readCheckSubject(path.join(targetDir, 'CLAUDE.md'));
+    const claudeMdRead = await readCheckSubject(path.join(targetDir, CLAUDE_INSTRUCTION_FILE));
     if (claudeMdRead.state === 'read') {
       const claudeMd = claudeMdRead.content;
       for (const pattern of sensitivePatterns) {
@@ -11532,7 +11533,7 @@ dist/
     }
 
     if (claudeMdRead.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'CLAUDE-006', name: 'Sensitive Instructions in CLAUDE.md', description: 'CLAUDE.md may contain sensitive instructions that could be extracted', category: 'claude-code' }, 'CLAUDE.md', 'No CLAUDE.md in the scanned tree, so there are no Claude Code instructions to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'CLAUDE-006', name: 'Sensitive Instructions in CLAUDE.md', description: 'CLAUDE.md may contain sensitive instructions that could be extracted', category: 'claude-code' }, CLAUDE_INSTRUCTION_FILE, 'No CLAUDE.md in the scanned tree, so there are no Claude Code instructions to inspect.'));
     } else if (claudeMdRead.state === 'read') {
       findings.push({
         checkId: 'CLAUDE-006',
@@ -11553,7 +11554,7 @@ dist/
     const hasToolTimeout = (claudeSettings as Record<string, unknown>)?.toolTimeout !== undefined;
 
     if (claudeSettingsRead.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'CLAUDE-007', name: 'Tool Timeout Configuration', description: 'No tool timeout configured for Claude operations', category: 'claude-code' }, '.claude/settings.json', 'No .claude/settings.json in the scanned tree, so there is no Claude Code configuration to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'CLAUDE-007', name: 'Tool Timeout Configuration', description: 'No tool timeout configured for Claude operations', category: 'claude-code' }, CLAUDE_SETTINGS_FILE, 'No .claude/settings.json in the scanned tree, so there is no Claude Code configuration to inspect.'));
     } else if (claudeSettingsRead.state === 'read') {
       findings.push({
         checkId: 'CLAUDE-007',
@@ -12351,7 +12352,7 @@ dist/
     // #458 — errno-gated: absent subject => not-applicable record; unread
     // subject => no record (the ledger's unreadable-inputs channel carries
     // the obstruction); read subject => measured pass/fail, unchanged.
-    const claudeMdPath = path.join(targetDir, 'CLAUDE.md');
+    const claudeMdPath = path.join(targetDir, CLAUDE_INSTRUCTION_FILE);
     const claudeMdRead = await readCheckSubject(claudeMdPath);
     if (claudeMdRead.state === 'absent') {
       findings.push({
@@ -12360,7 +12361,7 @@ dist/
         description: 'System prompts should have clear boundary markers to prevent injection',
         category: 'prompt-security',
         notApplicable: {
-          subject: 'CLAUDE.md',
+          subject: CLAUDE_INSTRUCTION_FILE,
           reason: 'No CLAUDE.md in the scanned tree, so there is no system prompt file whose boundary markers could be measured.',
         },
         message: 'Not applicable: no CLAUDE.md to measure for prompt boundary markers',
@@ -12404,7 +12405,7 @@ dist/
     }
 
     if (claudeMdRead.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'PROMPT-002', name: 'Injection Defense Instructions', description: 'System prompts should include injection defense guidance', category: 'prompt-security' }, 'CLAUDE.md', 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'PROMPT-002', name: 'Injection Defense Instructions', description: 'System prompts should include injection defense guidance', category: 'prompt-security' }, CLAUDE_INSTRUCTION_FILE, 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
     } else if (claudeMdRead.state === 'read') {
       findings.push({
         checkId: 'PROMPT-002',
@@ -12434,7 +12435,7 @@ dist/
     }
 
     if (claudeMdRead.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'PROMPT-003', name: 'Output Confidentiality Rules', description: 'System prompts should define output confidentiality constraints', category: 'prompt-security' }, 'CLAUDE.md', 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'PROMPT-003', name: 'Output Confidentiality Rules', description: 'System prompts should define output confidentiality constraints', category: 'prompt-security' }, CLAUDE_INSTRUCTION_FILE, 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
     } else if (claudeMdRead.state === 'read') {
       findings.push({
         checkId: 'PROMPT-003',
@@ -12463,7 +12464,7 @@ dist/
     }
 
     if (claudeMdRead.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'PROMPT-004', name: 'Role Definition Protection', description: 'System prompts should clearly define the AI role to prevent confusion attacks', category: 'prompt-security' }, 'CLAUDE.md', 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'PROMPT-004', name: 'Role Definition Protection', description: 'System prompts should clearly define the AI role to prevent confusion attacks', category: 'prompt-security' }, CLAUDE_INSTRUCTION_FILE, 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
     } else if (claudeMdRead.state === 'read') {
       findings.push({
         checkId: 'PROMPT-004',
@@ -13603,7 +13604,7 @@ dist/
 
     // TOOL-004: Check for tool confirmation requirements
     let hasConfirmation = false;
-    const claudeReadTool004 = await readCheckSubject(path.join(targetDir, 'CLAUDE.md'));
+    const claudeReadTool004 = await readCheckSubject(path.join(targetDir, CLAUDE_INSTRUCTION_FILE));
     if (claudeReadTool004.state === 'read') {
       const content = claudeReadTool004.content;
       hasConfirmation =
@@ -13613,7 +13614,7 @@ dist/
     }
 
     if (claudeReadTool004.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'TOOL-004', name: 'Tool Confirmation Requirements', description: 'Dangerous operations should require confirmation', category: 'tool-boundaries' }, 'CLAUDE.md', 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
+      findings.push(notApplicableRecord({ checkId: 'TOOL-004', name: 'Tool Confirmation Requirements', description: 'Dangerous operations should require confirmation', category: 'tool-boundaries' }, CLAUDE_INSTRUCTION_FILE, 'No CLAUDE.md in the scanned tree, so there is no system prompt file to inspect.'));
     } else if (claudeReadTool004.state === 'read') {
       findings.push({
         checkId: 'TOOL-004',
@@ -17125,7 +17126,7 @@ dist/
 
     // DNA-001: No behavioral fingerprint
     const dnaFiles = ['agent-dna.json', '.well-known/agent-dna.json', '.agent-dna', 'behavioral-profile.json'];
-    const soulFileNames = ['SOUL.md', 'system-prompt.md', '.cursorrules', 'CLAUDE.md'];
+    const soulFileNames = ['SOUL.md', 'system-prompt.md', CURSOR_INSTRUCTION_FILE, CLAUDE_INSTRUCTION_FILE];
     let hasDna = false;
     let hasSoul = false;
     let foundSoulFile = '';
@@ -20044,7 +20045,7 @@ dist/
     const seenPaths = new Set<string>();
 
     // WEBEXPOSE-001: CLAUDE.md in web directories
-    const claudeFiles = ['CLAUDE.md', 'claude.md'];
+    const claudeFiles = [CLAUDE_INSTRUCTION_FILE, CLAUDE_INSTRUCTION_FILE.toLowerCase()];
     // WEBEXPOSE-002: .env files in web directories
     const envFiles = ['.env', '.env.local', '.env.production'];
     // WEBEXPOSE-003: Sensitive config files in web directories
@@ -20650,7 +20651,7 @@ dist/
     const findings: SecurityFindingDraft[] = [];
 
     // System prompt files to check
-    const promptFileNames = ['SOUL.md', 'CLAUDE.md', 'system-prompt.md', 'system-prompt.txt'];
+    const promptFileNames = ['SOUL.md', CLAUDE_INSTRUCTION_FILE, 'system-prompt.md', 'system-prompt.txt'];
     const promptFilePatterns = ['system-prompt.ts', 'system-prompt.js', 'systemprompt.ts', 'systemprompt.js'];
     // #548 — the same two base names under the rest of the JS family. The walk
     // below already lists `.mjs`, `.cjs`, `.tsx` and `.jsx`; only this name

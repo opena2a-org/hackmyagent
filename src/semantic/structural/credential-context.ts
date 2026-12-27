@@ -8,6 +8,7 @@
  * - Secrets in instruction files (CLAUDE.md, .cursorrules)
  */
 
+import { CLAUDE_INSTRUCTION_FILE, CURSOR_INSTRUCTION_FILE, WINDSURF_INSTRUCTION_FILE, CLINE_INSTRUCTION_FILE } from '../../assistants';
 import type { SemanticFinding, AnalysisFile } from '../types';
 import type { GitContext } from './git-context';
 import { positiveEvidenceAt } from './evidence';
@@ -197,10 +198,10 @@ function severityForFile(filePath: string): 'critical' | 'high' {
 
   // In LLM context window — exposed to AI provider, extractable via prompt injection
   if (
-    lower.endsWith('claude.md') ||
-    lower.endsWith('.cursorrules') ||
-    lower.endsWith('.windsurfrules') ||
-    lower.endsWith('.clinerules') ||
+    lower.endsWith(CLAUDE_INSTRUCTION_FILE.toLowerCase()) ||
+    lower.endsWith(CURSOR_INSTRUCTION_FILE) ||
+    lower.endsWith(WINDSURF_INSTRUCTION_FILE) ||
+    lower.endsWith(CLINE_INSTRUCTION_FILE) ||
     lower.includes('copilot-instructions')
   ) {
     return 'critical';
@@ -752,8 +753,8 @@ export const BROAD_CREDENTIAL_PATTERNS: readonly BroadCredentialPattern[] = [
 function detectCredentialsInInstructions(file: AnalysisFile): SemanticFinding[] {
   if (
     file.type !== 'agent_instructions' &&
-    !file.path.toLowerCase().endsWith('claude.md') &&
-    !file.path.toLowerCase().endsWith('.cursorrules')
+    !file.path.toLowerCase().endsWith(CLAUDE_INSTRUCTION_FILE.toLowerCase()) &&
+    !file.path.toLowerCase().endsWith(CURSOR_INSTRUCTION_FILE)
   ) {
     return [];
   }

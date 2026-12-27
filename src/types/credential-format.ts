@@ -211,7 +211,7 @@ const EVERY_SURFACE: ReadonlySet<Surface> = new Set(ALL_SURFACES);
  */
 const NOT_YET_RE_ADDED_TO_CANONICAL =
   'UNDECLARED GAP, not a measured exclusion: absent from CANONICAL_CREDENTIAL_PATTERNS ' +
-  '(semantic-compiler.ts:1793-1903) only because that list is being re-populated one shape at a ' +
+  '(semantic-compiler.ts:1794-1904) only because that list is being re-populated one shape at a ' +
   'time on fix/credential-fp-siblings (#352/#353) after a first draft of eight measured an FP ' +
   'class and a quadratic scan — see __tests__/nanomind-core/pinned-credential-shapes.test.ts:9-14. ' +
   'No FP measurement exists for this shape.';
@@ -450,7 +450,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['SG.', 'SG\\.'],
     surfaces: new Set<Surface>(['format-scan', 'vendor-alternation', 'nanomind-redaction']),
     rationale:
-      'Absent from CANONICAL_CREDENTIAL_PATTERNS: semantic-compiler.ts:1889-1893 carries the ' +
+      'Absent from CANONICAL_CREDENTIAL_PATTERNS: semantic-compiler.ts:1890-1894 carries the ' +
       'explanatory comment for this shape but no entry beneath it, so the comment reads as ' +
       'coverage that is not there.',
   },
@@ -482,7 +482,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
       'The anonymous fallback (credential-format.ts:978 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
       'isCredibleEntropyBlob at credential-format.ts:1100. Deliberately confined to this module: ' +
       'it has no vendor name to report, so promoting it to the redactor or to ' +
-      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1793-1903) is an FP question nobody ' +
+      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1794-1904) is an FP question nobody ' +
       'has measured.',
   },
   {
@@ -494,7 +494,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     surfaces: new Set<Surface>(['ast-canonical', 'nanomind-redaction']),
     rationale:
       'Not a vendor prefix and not part of this module: detected by ' +
-      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1900) and redacted by ' +
+      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1901) and redacted by ' +
       'defense-in-depth.ts:232. Listed here because a shape absent from the registry cannot be ' +
       'guarded against being copied a fourth time.',
   },
@@ -509,7 +509,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     rationale:
       'Name-gated: a bare 40-character blob is a git SHA as often as a secret, so it fires only ' +
       'when the assignment target names it. Lives in NAME_GATED_CREDENTIAL_PATTERNS ' +
-      '(semantic-compiler.ts:2040-2067), not the canonical list, and has no vendor prefix, so it ' +
+      '(semantic-compiler.ts:2041-2068), not the canonical list, and has no vendor prefix, so it ' +
       'is on neither of this module`s surfaces.',
   },
   {
@@ -522,7 +522,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     rationale:
       'Redacted by defense-in-depth but detected by neither this module nor the canonical list. ' +
       'Note the scheme sets already disagree: the redactor covers 4 schemes while ' +
-      'credential-context.ts:59 URL_CREDENTIAL_PATTERN covers 10 (adding postgresql, amqp, ' +
+      'credential-context.ts:60 URL_CREDENTIAL_PATTERN covers 10 (adding postgresql, amqp, ' +
       'rabbitmq, ftp, sftp, http, https), so six schemes are located and never redacted here.',
   },
 ];
@@ -679,7 +679,7 @@ export const VENDOR_PREFIX_ALTERNATIVES = shapesFor('vendor-alternation').map(sh
  *   - `scanner/detect.ts:496`               api[_-]?key, secret, token, password
  *   - `scanner/permission-vocabulary.ts:415` + apikey, passwd, pwd, authorization
  *   - `nanomind-core/security/defense-in-depth.ts:270` password, secret, token, key
- *   - `semantic/structural/credential-context.ts:29` the 20-name list
+ *   - `semantic/structural/credential-context.ts:30` the 20-name list
  *
  * WARNING FOR THE ADOPTION STEP: this union is WIDER than three of the four
  * consumers, and `key` alone (from defense-in-depth) is the widest member of

@@ -1,0 +1,7 @@
+{
+  "project": {
+    ".aider.conf.yml": "auto-commits: false\n",
+    ".aiderignore": "node_modules/\n"
+  },
+  "home": {}
+}

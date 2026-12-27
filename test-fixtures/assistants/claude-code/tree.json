@@ -1,0 +1,52 @@
+{
+  "project": {
+    "CLAUDE.md": "# Project instructions\n\nRun the tests before every commit.\n",
+    ".mcp.json": {
+      "mcpServers": {
+        "claude-code-project": {
+          "command": "node",
+          "args": [
+            "./tools/claude-code-project.js"
+          ]
+        }
+      }
+    },
+    ".claude/settings.json": {
+      "permissions": {
+        "allow": [],
+        "deny": [
+          "Read(./.env)"
+        ]
+      }
+    },
+    ".claude/settings.local.json": {
+      "permissions": {
+        "allow": []
+      }
+    }
+  },
+  "home": {
+    ".claude/mcp_servers.json": {
+      "mcpServers": {
+        "claude-code-global": {
+          "command": "node",
+          "args": [
+            "./tools/claude-code-global.js"
+          ]
+        }
+      }
+    },
+    ".claude.json": {
+      "numStartups": 1,
+      "mcpServers": {
+        "claude-code-user": {
+          "command": "node",
+          "args": [
+            "./tools/claude-code-user.js"
+          ]
+        }
+      },
+      "projects": {}
+    }
+  }
+}

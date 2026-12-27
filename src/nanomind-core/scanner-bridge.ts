@@ -21,6 +21,7 @@
 // assessment silently and `secure` scored the tree 98/100 at exit 0. Every read
 // below is a read OF THE SCAN TARGET and therefore coverage evidence; HMA's own
 // state (models, integrity manifest, LLM cache) is read elsewhere and stays raw.
+import { ASSISTANT_ROOT_INSTRUCTION_FILES, CLAUDE_INSTRUCTION_FILE } from '../assistants';
 import { fs as trackedFs } from '../hardening/tracked-fs';
 import { noteReadFailure, noteListFailure, currentLedger } from '../hardening/coverage-ledger';
 import { readStaysInsideTree } from '../hardening/contain';
@@ -117,8 +118,8 @@ export const SECURITY_RELEVANT_EXTENSIONS = new Set([
  *  the scanner's own list (#637), so `.mcp.json` is discovered as `mcp.json`
  *  is. Exported for the contract test. */
 export const SECURITY_RELEVANT_NAMES: ReadonlySet<string> = new Set([
-  '.env', '.cursorrules', '.clinerules', '.windsurfrules',
-  ...ROOT_MCP_CONFIG_FILES, 'agent.json', 'SOUL.md', 'SKILL.md', 'CLAUDE.md',
+  '.env', ...ASSISTANT_ROOT_INSTRUCTION_FILES,
+  ...ROOT_MCP_CONFIG_FILES, 'agent.json', 'SOUL.md', 'SKILL.md',
 ]);
 
 /**
@@ -351,7 +352,7 @@ export async function runNanoMindScan(
   // analyzer so that a harden-soul → scan round-trip shows measurable improvement.
   const governanceFileCandidates = [
     join(targetDir, 'SOUL.md'),
-    join(targetDir, 'CLAUDE.md'),
+    join(targetDir, CLAUDE_INSTRUCTION_FILE),
     join(targetDir, '.opena2a', 'policy.yml'),
     join(targetDir, '.opena2a', 'policy.yaml'),
     join(targetDir, '.opena2a', 'policy.json'),

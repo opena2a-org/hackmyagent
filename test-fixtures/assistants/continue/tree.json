@@ -1,0 +1,7 @@
+{
+  "project": {
+    ".continue/config.json": {},
+    ".continuerules": "Run the tests before every commit.\n"
+  },
+  "home": {}
+}
