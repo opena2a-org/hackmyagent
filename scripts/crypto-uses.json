@@ -1,5 +1,5 @@
 {
-  "//": "What each cryptographic use protects, how long that has to stay trusted, where the data it produces names the algorithm, and how the algorithm would be replaced. Read by scripts/generate-cbom.mjs. Keys are `<enclosing function>/<function called>`; a record covers every such call in that function. `trusted` is one of connection, run, days, release, kept, years. `namedIn` says where the algorithm is named; `kept: false` says nothing the call makes is read back later; `namedNotVerified` says the data is made by a service outside this repository; none of the three means the data depends on the algorithm and does not name it, and the replacement is then listed as one that breaks old records. A random or connecting call takes the general replacement unless the record gives one.",
+  "//": "What each cryptographic use protects, how long that has to stay trusted, where the data it produces names the algorithm, and how the algorithm would be replaced. Read by scripts/generate-cbom.mjs. Keys are `<enclosing function>/<function called>`; a record covers every such call in that function, and `#1`, `#2` after a key name one such call by its order in the source, where two calls keep their results in different places. `trusted` is one of connection, run, days, release, kept, years. `namedIn` says where the algorithm is named; `kept: false` says nothing the call makes is read back later; `namedNotVerified` says the data is made by a service outside this repository; none of the three means the data depends on the algorithm and does not name it, and the replacement is then listed as one that breaks old records. A random or connecting call takes the general replacement unless the record gives one.",
   ".github/workflows/release.yml": {
     "Pack the tarball under review/digest command": {
       "protects": "the release tarball, between the job that packs it and the jobs that review and publish it",
@@ -199,10 +199,16 @@
       "protects": "the name of one backup directory, so two runs do not share one",
       "trusted": "kept"
     },
-    "BackupStore.recordCreatedFiles/createHash": {
-      "protects": "the record of what a fix wrote, so a rollback can tell a later edit from its own output",
+    "BackupStore.recordCreatedFiles/createHash#1": {
+      "protects": "the record of each file a fix created, so a rollback can tell a later edit from the fix's own output",
       "trusted": "kept",
-      "why": "the `fixedFileHashes` member of the manifest holds bare digests; `createdFiles` names them `sha256`",
+      "namedIn": "the `sha256` member of each created file in the backup manifest",
+      "replace": "Write a member named after the new digest and compare whichever a manifest holds."
+    },
+    "BackupStore.recordCreatedFiles/createHash#2": {
+      "protects": "the record of what a fix wrote into a file that was there before, so a rollback can tell a later edit from the fix's own output",
+      "trusted": "kept",
+      "why": "the `fixedFileHashes` member of the manifest holds bare digests",
       "replace": "raise the version of the backup manifest, write the digest with its name, and read manifests of the old version with SHA-256."
     },
     "BackupStore.restoreOneBackupFile/createHash": {

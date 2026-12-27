@@ -53,7 +53,7 @@
       },
       {
         "name": "hackmyagent:count:cannot be replaced without breaking old records",
-        "value": "30"
+        "value": "29"
       },
       {
         "name": "hackmyagent:trusted-longest",
@@ -3068,7 +3068,7 @@
         },
         {
           "name": "hackmyagent:protects",
-          "value": "the record of what a fix wrote, so a rollback can tell a later edit from its own output"
+          "value": "the record of each file a fix created, so a rollback can tell a later edit from the fix's own output"
         },
         {
           "name": "hackmyagent:trusted-for",
@@ -3084,15 +3084,15 @@
         },
         {
           "name": "hackmyagent:algorithm-named-in",
-          "value": "the `fixedFileHashes` member of the manifest holds bare digests; `createdFiles` names them `sha256`"
+          "value": "named in the `sha256` member of each created file in the backup manifest"
         },
         {
           "name": "hackmyagent:replaceable",
-          "value": "no"
+          "value": "yes"
         },
         {
           "name": "hackmyagent:replacement",
-          "value": "Cannot be replaced without breaking old records: raise the version of the backup manifest, write the digest with its name, and read manifests of the old version with SHA-256."
+          "value": "Write a member named after the new digest and compare whichever a manifest holds."
         }
       ]
     },
@@ -3146,7 +3146,7 @@
         },
         {
           "name": "hackmyagent:protects",
-          "value": "the record of what a fix wrote, so a rollback can tell a later edit from its own output"
+          "value": "the record of what a fix wrote into a file that was there before, so a rollback can tell a later edit from the fix's own output"
         },
         {
           "name": "hackmyagent:trusted-for",
@@ -3162,7 +3162,7 @@
         },
         {
           "name": "hackmyagent:algorithm-named-in",
-          "value": "the `fixedFileHashes` member of the manifest holds bare digests; `createdFiles` names them `sha256`"
+          "value": "the `fixedFileHashes` member of the manifest holds bare digests"
         },
         {
           "name": "hackmyagent:replaceable",

@@ -176,6 +176,29 @@ describe('the committed cryptography inventory', () => {
     });
   });
 
+  it('says of a digest kept under the name of its algorithm that it can be replaced, and counts it so', () => {
+    const cbom = readCbom(REPO_ROOT);
+    const file = 'src/hardening/backup-store.ts';
+    const source = fs.readFileSync(path.join(REPO_ROOT, file), 'utf-8').split('\n');
+    const recorded = usesIn(cbom).filter((u) => at(u).location === file && at(u).symbol === 'BackupStore.recordCreatedFiles');
+    // The function hashes twice: once into the `sha256` member of a created file, once into `fixedFileHashes`.
+    const named = recorded.filter((u) => /^\s*sha256:\s*crypto\.createHash\('sha256'\)/.test(source[at(u).line - 1]));
+    const bare = recorded.filter((u) => !named.includes(u));
+    expect(named).toHaveLength(1);
+    expect(bare).toHaveLength(1);
+    expect(source.slice(at(bare[0]).line, at(bare[0]).line + 4).join('\n')).toContain('Object.defineProperty(hashes, rel, { value: sha256');
+    expect(property(named[0], 'replaceable')).toBe('yes');
+    expect(property(named[0], 'algorithm-named-in')).toContain('the `sha256` member of each created file');
+    expect(property(named[0], 'replacement')?.startsWith(CANNOT_REPLACE)).toBe(false);
+    expect(property(bare[0], 'replaceable')).toBe('no');
+    expect(property(bare[0], 'algorithm-named-in')).toContain('`fixedFileHashes`');
+
+    const cannot = usesIn(cbom).filter((u) => property(u, 'replaceable') === 'no').length;
+    const page = fs.readFileSync(path.join(REPO_ROOT, TABLE_PATH), 'utf-8');
+    expect(page).toContain(`\n${cannot} uses have one algorithm in the code and no name of it in the data they store or\n`);
+    expect(page.split('\n').filter((line) => /^\| `[^`]+:\d+` in /.test(line) && line.includes('| no: ')).length).toBe(cannot);
+  });
+
   it('lists a rule that looks for a key, a test and a vendored file apart, each marked as such', () => {
     const cbom = readCbom(REPO_ROOT);
     const apart = new Map(cbom.components.filter((c) => c.type === 'file').map((c) => [c.name, property(c, 'listed-apart')]));
@@ -429,6 +452,41 @@ describe('what the generator reads as a use', () => {
       'src/a.ts: detection rule or message: MD5',
       'src/vendor/b.ts: vendored file: SHA-512',
     ]);
+  });
+
+  it('gives two calls of one function their own facts when the record names each by its order', () => {
+    const source = [
+      "import { createHash } from 'crypto';",
+      'export function record(a: Buffer, b: Buffer): { sha256: string; bare: string } {',
+      "  const sha256 = createHash('sha256').update(a).digest('hex');",
+      "  return { sha256, bare: createHash('sha256').update(b).digest('hex') };",
+      '}',
+    ].join('\n');
+    const facts = (records: Record<string, unknown>): string[] => {
+      const root = rootWith({ 'src/a.ts': source, [RECORDS_PATH]: JSON.stringify({ 'src/a.ts': records }) });
+      const written = run(['--root', root]);
+      expect(written.status, written.stderr).toBe(0);
+      return usesIn(readCbom(root)).map((u) => `${at(u).line} ${property(u, 'replaceable')}: ${property(u, 'replacement')}`);
+    };
+    const first = { protects: 'a', trusted: 'kept', namedIn: 'the `sha256` member', replace: 'Write another member.' };
+    const second = { protects: 'b', trusted: 'kept', why: 'the `bare` member holds a bare digest', replace: 'raise the version.' };
+    expect(facts({ 'record/createHash#1': first, 'record/createHash#2': second })).toEqual([
+      '3 yes: Write another member.',
+      `4 no: ${CANNOT_REPLACE}raise the version.`,
+    ]);
+    // A record with no number holds for each call that has no numbered one.
+    expect(facts({ 'record/createHash#1': first, 'record/createHash': second })).toEqual([
+      '3 yes: Write another member.',
+      `4 no: ${CANNOT_REPLACE}raise the version.`,
+    ]);
+    // A call with neither is left without a record, which the test on every use refuses.
+    expect(facts({ 'record/createHash#1': first })).toEqual(['3 yes: Write another member.', '4 not recorded: not recorded']);
+
+    // A numbered record that matches no call stops the program, as any other record that matches none.
+    const root = rootWith({ 'src/a.ts': source, [RECORDS_PATH]: JSON.stringify({ 'src/a.ts': { 'record/createHash': second, 'record/createHash#3': first } }) });
+    const stopped = run(['--root', root]);
+    expect(stopped.status).toBe(2);
+    expect(stopped.stderr).toContain('src/a.ts record/createHash#3');
   });
 
   it('reads what a library offers from its installed files, and says "not verified" for another version', () => {

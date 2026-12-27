@@ -43,9 +43,11 @@
  * What a parser cannot see is what a result protects, how long that has to be
  * trusted, whether the data names the algorithm, and how the algorithm would
  * be replaced. Those facts are read from scripts/crypto-uses.json, keyed by
- * file, enclosing function and function called, never by line. A use with no
- * record there is listed with "not recorded", and a record that matches no use
- * stops this program.
+ * file, enclosing function and function called, never by line; where two such
+ * calls of one function keep their results in different places, `#1` and `#2`
+ * after the key name each by its order in the source. A use with no record
+ * there is listed with "not recorded", and a record that matches no use stops
+ * this program.
  *
  * The version of a library is the one package-lock.json resolves. What a
  * library offers beyond the classical algorithms is read from the files of that
@@ -1713,10 +1715,17 @@ export function inventory(root = REPO_ROOT) {
   const recordsPath = path.join(root, USES_PATH);
   const records = fs.existsSync(recordsPath) ? JSON.parse(fs.readFileSync(recordsPath, 'utf8')) : {};
   const matched = new Set();
+  const callsSoFar = new Map();
   for (const use of uses) {
     const key = `${use.symbol}/${use.api}`;
-    const record = records[use.file]?.[key];
-    if (record) matched.add(`${use.file} ${key}`);
+    // `<key>#2` is the record of the second such call of that function in source
+    // order, for two calls whose results are kept in different places.
+    const nth = (callsSoFar.get(`${use.file} ${key}`) ?? 0) + 1;
+    callsSoFar.set(`${use.file} ${key}`, nth);
+    const ofFile = own(records, use.file) ?? {};
+    const recordKey = Object.hasOwn(ofFile, `${key}#${nth}`) ? `${key}#${nth}` : key;
+    const record = own(ofFile, recordKey);
+    if (record) matched.add(`${use.file} ${recordKey}`);
     use.key = key;
     use.library = libraryText(use);
     use.offers = use.source === 'script' || use.source.startsWith('platform ')
