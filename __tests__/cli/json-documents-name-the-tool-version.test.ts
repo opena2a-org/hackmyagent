@@ -2,17 +2,14 @@
  * Three JSON documents of a scan name the version of the tool that wrote
  * them, and the benchmark document carries each control's framework mappings.
  *
- * `hackmyagentVersion` was stamped on a JSON document only when it went to
- * stdout through the shared writer. Three documents were serialized another
- * way and named no version:
+ *   - `secure --json --output <file>`: the stdout document named the version
+ *     and the file did not. The file now opens with `hackmyagentVersion` too.
+ *   - `secure -b oasb-1 --format json` and `attack --format json`: both
+ *     already opened with `hackmyagentVersion`, on stdout and in a file. The
+ *     cases here hold that key in place. What is new is the newline that ends
+ *     the `--output` file, as it ends the stdout form.
  *
- *   - `secure --json --output <file>`
- *   - `secure -b oasb-1 --format json`, on stdout and in a file
- *   - `attack --format json`, on stdout and in a file
- *
- * All three are now built by the builder the shared writer uses, so each
- * opens with `hackmyagentVersion` and ends with one newline, in a file as on
- * stdout.
+ * All three are built by the builder the shared stdout writer uses.
  *
  * The OASB-1 catalogue holds `frameworkMappings` on every control and no
  * output carried them. A control result now carries its control's mappings,

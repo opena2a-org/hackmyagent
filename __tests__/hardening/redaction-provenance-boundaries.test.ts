@@ -134,7 +134,7 @@ describe('cli.ts JSON-serialization tripwire', () => {
   // ahead of the builder's), the `secure -b oasb-1 --format json` document
   // (it had no read of its own; the builder's is its first) and the
   // `attack --format json` document (the same). No site was removed and none
-  // was added: each of the three writes the document it wrote before.
+  // was added: each of the three still writes its own document.
   it('the number of JSON.stringify sites in cli.ts is accounted for', () => {
     const cli = readFileSync(join(__dirname, '..', '..', 'src', 'cli.ts'), 'utf8');
     const count = (cli.match(/\b(?:JSON\.stringify|stringifyJsonOutput)\(/g) ?? []).length;

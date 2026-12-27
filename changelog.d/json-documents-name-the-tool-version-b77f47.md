@@ -1,15 +1,15 @@
 ---
 type: changed
 ---
-#### Three more JSON documents name the tool version, and the benchmark JSON carries each control's framework mappings
+#### `secure --json --output` names the tool version in the file, and the benchmark JSON carries each control's framework mappings
 
-- `secure --json --output <file>`, `secure -b oasb-1 --format json` and
-  `attack --format json` now open with `hackmyagentVersion`, the key every
-  `--json` document on stdout already had. Before, a report written to a
-  file, a benchmark report and an attack report did not say which version of
-  the tool wrote them. Each of the three is the same bytes in a file as on
-  stdout, so a benchmark or attack report written with `--output` now ends
-  with a newline.
+- The file `secure --json --output <file>` writes now opens with
+  `hackmyagentVersion`, the version of the tool that wrote it. Before, only
+  the same document on stdout carried that key.
+- The file `--output` writes for `secure -b oasb-1 --format json` and for
+  `attack --format json` now ends with a newline, as the document on stdout
+  does. Both documents already opened with `hackmyagentVersion`, on stdout
+  and in a file, and still do.
 - Each control in `secure -b oasb-1 --format json` and in the `infraResult`
   of `secure -b oasb-2 --format json` has a new last key, `frameworkMappings`:
   the entries the OASB-1 catalogue lists for that control under
