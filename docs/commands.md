@@ -181,11 +181,32 @@ grep -A3 hackmyagent .mcp.json    # Claude Code; or .cursor/mcp.json, .vscode/mc
 
 | Code | Meaning |
 |---|---|
-| 0 | Measured. No critical or high issues. |
-| 1 | Measured. Critical or high severity issues found. For `scan-soul`, also conformance `none`: a critical governance control was not detected, whatever the score. |
+| 0 | Measured. No critical or high issues. For a command that measures nothing, such as `explain`, it completed. |
+| 1 | Measured. Critical or high severity issues found. For `scan-soul`, also conformance `none`: a critical governance control was not detected, whatever the score. The other meanings are in the exit 1 table below. |
 | 2 | **Not measured.** Each case is in the table below. |
-| 3 | QUARANTINE. Binary integrity check failed (tampered installation). |
+| 3 | Two meanings, told apart by the message. Any command: QUARANTINE, the binary integrity check failed (tampered installation), nothing ran, and stderr says `INTEGRITY CHECK FAILED`. `trust --grant`: the broker denied the grant (HTTP 403), and stderr says `AAP broker denied`, or with `--json` stdout carries `"status": "aap-denied"`. |
+| 4 | `trust --grant` only: no usable answer from the broker. It could not be reached or timed out, its token file could not be read, it rejected the token (HTTP 401), its answer could not be read, or its default socket belongs to another user. |
+| 5 | `trust --grant` only: the grant check failed for a reason none of the other codes covers, such as a broker token that cannot be sent in an HTTP header. |
+| 6 | `trust --grant` only: the broker answered with a status other than 200, 401 or 403. |
 | 64 | Usage error. The command line could not be parsed: an unknown command or option, a missing or extra operand, an option without its value, or a bare `explain`. Nothing ran, so nothing was measured or found. |
+
+On exits 3, 4, 5 and 6 from `trust --grant`, no Registry lookup was made.
+
+### Exit 1, other cases
+
+| Command | Exit 1 also means |
+|---|---|
+| any command | The command was refused or stopped on an error before it reached a result: an option value it does not accept, a check ID `explain` does not know, a package `trust` cannot find in the Registry. The message on stderr says which. |
+| `secure`, `scan-soul` | The score is below `--fail-below`. With `secure -b oasb-1` the figure compared is the compliance, with `-b oasb-2` the composite score. |
+| `secure -b` | The benchmark is not met: under `oasb-1` the rating is `Not Passing`, `Needs Improvement` or `Incomplete`, under `oasb-2` the conformance is `none`. |
+| `scan-soul` | The governance file's profile skips domains its text calls for (`SOUL-PROFILE-MISMATCH`), or, under `--ci`, it has another high severity governance finding. |
+| `attack` | A payload succeeded that `--fail-on-vulnerable` fails on. |
+| `wild` | The rating is `needs-attention` or `critical`, or the target gave no response at all. |
+| `trust` | The package's verdict is `blocked` or `warning`. With `--audit` or `--batch`, a package is below `--min-trust` or is not in the Registry. |
+| `rollback` | At least one file could not be put back or removed. |
+| `backups` | At least one backup store is not in use. |
+| `harden-soul` | The governance file was not written: no backup could be taken, or the write was refused. |
+| `eval oracle --fail-on-gate` | The accuracy gate was not met. |
 
 ### Exit 2, case by case
 
@@ -199,6 +220,8 @@ grep -A3 hackmyagent .mcp.json    # Claude Code; or .cursor/mcp.json, .vscode/mc
 | any command | The target does not exist (`check <missing path>`, `scan-soul <missing path>`, `fix-all <missing path>` in every mode, an unknown package), was unreachable, answered no payload, or the command reaches no verdict by design. |
 | any scan | A scan whose plugins failed is also 2. |
 | `scan` | No scanned port accepted a connection, so nothing was tested: the host was unreachable, its name did not resolve, or it answered with every scanned port closed. The text report says `NOT MEASURED`, and `--json` carries `score: -1` and `grade: "N/A"`. A target that is neither a hostname, an IP address, `host:port` (`[IPv6]:port`) nor an http(s) URL is refused at exit 1 before anything is scanned. |
+| `trust --grant` | The grant check could not start, so the broker was not contacted and no Registry lookup was made: `--atx` is missing, its file could not be read or is not a valid ATX, no package was named, or `--grant` was combined with `--audit` or `--batch`. |
+| `backups` | The store root or a store could not be read, or an argument was given. |
 | `scan-soul` | It exits 2 over a tree with no governance file: no score or conformance level is reported, because nothing was read. |
 | `secure -b oasb-2` | It does the same for its governance half: the governance score, conformance and composite print as not measured. |
 | `secure -b oasb-1` | Also the rating ladder: when no scored L1 control produced a result the rating prints as `Not Assessed` at exit 2 and the category results are still printed; when nothing at all was measured there is no compliance figure and `--fail-below` is not evaluated; a `--category` whose L2 or L3 controls did produce results keeps its measured figure, and a `--fail-below` breach over it exits 1. |
