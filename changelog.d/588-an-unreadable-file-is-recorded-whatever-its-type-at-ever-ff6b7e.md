@@ -9,8 +9,11 @@ breaking: true
   `coverage.unreadableInputs.count` 0 over a tree holding a mode-000
   `credentials.txt`, and `check <dir>` did the same for one below the top
   level, such as `sub/notes.txt`. Both now name the file in a
-  `SCAN-UNREAD-001` finding, count it in `coverage.unreadableInputs`, and exit
-  2 unless a finding already settles exit 1.
+  `SCAN-UNREAD-001` finding and count it in `coverage.unreadableInputs`.
+- Exit codes over such a tree: `secure` exits 2, also when the tree holds a
+  critical or high finding, where the run exited 1 before. `check` exits 2,
+  and stays at exit 1 when a critical or high finding is reported over the
+  files it read.
 - The record now covers every regular file the semantic analyzer's file walk
   reaches, whether or not the analyzer compiles it: documents, files of any
   other extension or none, test files, empty files and files over 1 MB.
