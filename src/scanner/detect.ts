@@ -38,6 +38,12 @@ export interface DetectOptions {
   verbose?: boolean;
   exportCsv?: string;
   /**
+   * The version of the tool that runs the scan. When given, `--json` carries
+   * it as `hackmyagentVersion` and every `--export-csv` row carries it in the
+   * last column, `Tool Version`, so an inventory names what produced it.
+   */
+  toolVersion?: string;
+  /**
    * How many directory levels below `targetDir` are searched for agent
    * projects. `0` scans the target alone, which is the 0.32.0 behaviour.
    * Default `DEFAULT_PROJECT_DEPTH`.
@@ -431,6 +437,36 @@ const AI_CONFIG_PATTERNS: { files: string[]; tool: string }[] = [
   { files: ['langchain.config.js', 'langchain.config.ts'],                         tool: 'LangChain' },
   { files: ['.env.ai', 'ai.config.json', 'ai.config.yml'],                        tool: 'AI Framework' },
 ];
+
+// ---------------------------------------------------------------------------
+// The assistants this command looks for
+// ---------------------------------------------------------------------------
+
+/**
+ * Every assistant, framework and local runtime `detect` can name: the process
+ * list (`AGENT_PATTERNS`), then the machine-wide config list
+ * (`MCP_CONFIG_LOCATIONS`), then the project config list
+ * (`AI_CONFIG_PATTERNS`), each name once, in list order.
+ *
+ * Derived from the three tables the scans read, never listed a second time,
+ * so a name added to a table is reported as looked for with no other edit.
+ * A product none of the tables names is not detected, and the report says so
+ * with these names beside its verdict and in `coverage.assistants`.
+ */
+export function assistantsLookedFor(): string[] {
+  return [
+    ...new Set([
+      ...AGENT_PATTERNS.map((a) => a.name),
+      ...MCP_CONFIG_LOCATIONS.map((l) => l.tool),
+      ...AI_CONFIG_PATTERNS.map((p) => p.tool),
+    ]),
+  ];
+}
+
+/** The line under a verdict that found nothing to act on: what was looked for. */
+export function lookedForLine(): string {
+  return `Looked for: ${assistantsLookedFor().join(', ')}. Other assistants are not detected.`;
+}
 
 // ---------------------------------------------------------------------------
 // Agent project discovery
@@ -1670,6 +1706,18 @@ function csvEscape(value: string): string {
 
 const CSV_HEADER = 'Hostname,Username,Scan Directory,Scan Timestamp,Asset Type,Name,Source,Transport,Capabilities,Risk';
 
+/**
+ * The inventory with the producing version as its last column (#505). A new
+ * column goes last so the position of every earlier one is unchanged for an
+ * import that reads by index. Without a version the rows are returned as
+ * they were.
+ */
+function withToolVersionColumn(rows: readonly string[], toolVersion: string | undefined): string[] {
+  if (!toolVersion) return [...rows];
+  const cell = csvEscape(toolVersion);
+  return rows.map((row, i) => `${row},${i === 0 ? 'Tool Version' : cell}`);
+}
+
 function csvDeviceCols(scanDir: string, scanTime: string): string {
   return [csvEscape(os.hostname()), csvEscape(os.userInfo().username), csvEscape(scanDir), scanTime].join(',');
 }
@@ -1731,7 +1779,7 @@ function csvGovernanceRows(deviceCols: string, result: Omit<DetectResult, 'findi
   ].join(',')];
 }
 
-function generateAssetCsv(result: DetectResult): string {
+function generateAssetCsv(result: DetectResult, toolVersion?: string): string {
   const deviceCols = csvDeviceCols(result.scanDirectory, result.scanTimestamp);
   const rows = [
     CSV_HEADER,
@@ -1740,7 +1788,7 @@ function generateAssetCsv(result: DetectResult): string {
     ...csvConfigRows(deviceCols, result.aiConfigs),
     ...csvGovernanceRows(deviceCols, result),
   ];
-  return rows.join('\n') + '\n';
+  return withToolVersionColumn(rows, toolVersion).join('\n') + '\n';
 }
 
 /**
@@ -1749,7 +1797,7 @@ function generateAssetCsv(result: DetectResult): string {
  * once; each project's own MCP servers and AI configs carry that project's
  * directory, so a CMDB import can attribute every row to the repo it came from.
  */
-function generateWorkspaceCsv(ws: WorkspaceDetectResult): string {
+function generateWorkspaceCsv(ws: WorkspaceDetectResult, toolVersion?: string): string {
   const machineCols = csvDeviceCols(ws.scanDirectory, ws.scanTimestamp);
   const rows = [
     CSV_HEADER,
@@ -1767,7 +1815,7 @@ function generateWorkspaceCsv(ws: WorkspaceDetectResult): string {
       ...csvGovernanceRows(cols, project),
     );
   }
-  return rows.join('\n') + '\n';
+  return withToolVersionColumn(rows, toolVersion).join('\n') + '\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -2073,6 +2121,10 @@ function formatText(
   // ── Verdict + Score ───────────────────────────────────────────────
   let verdictColor: string;
   let verdictText: string;
+  // Set by the two verdicts that report nothing to act on. Either one reads as
+  // "no assistant here needs attention", which is only true of the assistants
+  // the lists name, so the names are printed under it.
+  let namesWhatWasLookedFor = false;
   if (critical > 0) {
     verdictColor = c.brightRed;
     verdictText = `${critical} critical issue${critical > 1 ? 's' : ''} found`;
@@ -2085,11 +2137,14 @@ function formatText(
   } else if (summary.totalAgents === 0 && summary.mcpServers === 0 && summary.aiConfigs === 0) {
     verdictColor = c.dim;
     verdictText = 'No AI agents, MCP servers, or AI configs detected';
+    namesWhatWasLookedFor = true;
   } else {
     verdictColor = c.green;
     verdictText = 'All detected AI tools have governance in place';
+    namesWhatWasLookedFor = true;
   }
   lines.push(`  ${verdictColor}${c.bold}${verdictText}${R}`);
+  if (namesWhatWasLookedFor) lines.push(`  ${c.dim}${lookedForLine()}${R}`);
   lines.push('');
   // #291/#259: when a fail-direction finding floored the number, name the
   // pre-clamp value. The clamp adds information; it must not look like the
@@ -2556,12 +2611,13 @@ async function detectWorkspace(
 
   if (options.format === 'json') {
     process.stdout.write(escapeJsonDisplayHazards(JSON.stringify({
+      ...(options.toolVersion ? { hackmyagentVersion: options.toolVersion } : {}),
       ...ws,
       projects: scans.map((s) => ({
         ...s.result,
         ...(s.withheldLinks.length > 0 ? { withheldLinks: s.withheldLinks } : {}),
       })),
-      coverage: coverageJson(verdict),
+      coverage: { ...coverageJson(verdict), assistants: assistantsLookedFor() },
     }, null, 2)) + '\n');
   } else {
     process.stdout.write(formatWorkspaceText(ws, options.verbose ?? false, root) + '\n');
@@ -2572,7 +2628,7 @@ async function detectWorkspace(
   }
 
   if (options.exportCsv) {
-    fs.writeFileSync(options.exportCsv, generateWorkspaceCsv(ws), 'utf-8');
+    fs.writeFileSync(options.exportCsv, generateWorkspaceCsv(ws, options.toolVersion), 'utf-8');
     exportNotice(options);
   }
 
@@ -2703,8 +2759,9 @@ export async function detect(options: DetectOptions): Promise<number> {
     // `withheldLinks` only when a link was withheld: the key is additive and
     // a linkless tree's document is byte-identical to before.
     process.stdout.write(escapeJsonDisplayHazards(JSON.stringify({
+      ...(options.toolVersion ? { hackmyagentVersion: options.toolVersion } : {}),
       ...result,
-      coverage: coverageJson(verdict),
+      coverage: { ...coverageJson(verdict), assistants: assistantsLookedFor() },
       ...(withheldLinks.length > 0 ? { withheldLinks } : {}),
       // Additive: the agent projects below a target that is itself one. The
       // reader asks for their reports with `--workspace`.
@@ -2719,7 +2776,7 @@ export async function detect(options: DetectOptions): Promise<number> {
   }
 
   if (options.exportCsv) {
-    const csv = generateAssetCsv(result);
+    const csv = generateAssetCsv(result, options.toolVersion);
     fs.writeFileSync(options.exportCsv, csv, 'utf-8');
     exportNotice(options);
   }

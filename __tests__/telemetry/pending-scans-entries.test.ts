@@ -5,7 +5,9 @@
  * every submission field is sent again, holding only those fields. An entry
  * an earlier version queued has a finding count and no findings, scan time or
  * tool version; sent with an empty findings list it would be recorded as a
- * scan with no findings, so it is not sent. The end-to-end run is in
+ * scan with no findings, so it is not sent. An entry queued before a share
+ * named the package version and the ecosystem holds neither, and is sent
+ * without them. The end-to-end run is in
  * __tests__/cli/check-pending-scan-retry.test.ts.
  */
 import { describe, it, expect } from 'vitest';
@@ -41,6 +43,15 @@ describe('readPendingScans', () => {
 describe('resendablePendingScan', () => {
   it('returns an entry in the current form with its own findings, scan time and tool version', () => {
     expect(resendablePendingScan(current)).toEqual(current);
+  });
+
+  it('keeps the package version and the ecosystem of an entry that has them, and sends one that has neither or only the ecosystem', () => {
+    for (const named of [{ version: '1.2.3', ecosystem: 'npm' }, { version: '1.2.3', ecosystem: 'github' }, { ecosystem: 'github' }]) {
+      expect(resendablePendingScan({ ...current, ...named })).toEqual({ ...current, ...named });
+    }
+    const without = resendablePendingScan(current);
+    expect(without).not.toHaveProperty('version');
+    expect(without).not.toHaveProperty('ecosystem');
   });
 
   it('keeps only the submission fields', () => {
@@ -79,6 +90,9 @@ describe('resendablePendingScan', () => {
     ['a score that is not a number', { score: '12' }],
     ['a max score that is not finite', { maxScore: null }],
     ['no project type', { projectType: undefined }],
+    ['a package version that is not text', { version: 3 }],
+    ['an empty package version', { version: '' }],
+    ['an ecosystem no share names', { ecosystem: 'other' }],
     ['a finding with no pass state', { findings: [{ ...finding, passed: undefined }] }],
     ['a finding with no severity', { findings: [{ ...finding, severity: undefined }] }],
     ['a finding with no check id', { findings: [{ ...finding, checkId: undefined }] }],

@@ -8,7 +8,7 @@
 // module of it is loaded, so a deleted or changed one is reported as
 // QUARANTINE (exit 3), not as a module-resolution crash (#1110).
 import { startupIntegrity } from './startup-integrity';
-import { Command } from 'commander';
+import { Command, Help } from 'commander';
 import { UsageExitCommand } from './cli-usage-exit';
 import { scanScoreCapNote } from './scanner/external-scanner';
 import {
@@ -378,6 +378,7 @@ function governanceVerdict(result: SoulScanResult): CheckVerdict {
 // Per-invocation start times keyed by subcommand name (preAction → postAction).
 const telemetryStartedAt = new Map<string, number>();
 import { getTaxonomyMap, getCheckCounts } from './hardening/taxonomy';
+import { getTechniqueIds, techniqueMapInfo } from './hardening/technique-map';
 import {
   deriveCheckVerdict,
   unmeasured,
@@ -474,14 +475,16 @@ import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
 import { refilterAfterLateSemanticMerge, refilterAfterSemanticMerge } from './hardening/semantic-refilter';
 import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, settledOutcome, settleSecureExit, outboundAllowed } from './hardening/settled-outcome';
-import { shouldPrintVersionFooter, watchStreamWrites } from './ui/version-footer';
+import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
+import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
 import { fixSummaryLine } from './ui/fix-summary';
 import { guidanceAfterDemotion } from './ui/demoted-guidance';
 import { shouldShowDeepProgress } from './ui/progress-gate';
 import { generateVerifyCommand, rebaseOwnFileCitation } from './ui/verify-command';
 import { commandSucceeded, type ExitReason } from './telemetry/command-success';
-import { automationOffReason, automationOptOut, initWithAutomationOptOut } from './telemetry/automation';
+import { automationOffReason, automationOptOut, DO_NOT_TRACK, initWithAutomationOptOut } from './telemetry/automation';
+import { withholdClassificationStatsForRun } from './telemetry/nanomind-telemetry';
 import {
   getPendingScansPath,
   readPendingScans,
@@ -491,6 +494,35 @@ import {
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
+import {
+  PROVIDER_VARIABLE,
+  BASE_URL_VARIABLE,
+  MODEL_VARIABLE,
+  KEY_VARIABLE_VARIABLE,
+  CONTEXT_TOKENS_VARIABLE,
+} from './semantic/llm/client';
+
+/**
+ * Copy the `--llm-*` options of `secure` and `scan-soul` into the variables
+ * `resolveProvider` reads, so every stage of the run (Layer 3, the simulation,
+ * the governance deep tier) resolves the same provider. An option that was
+ * given replaces the variable; one that was not leaves the variable as it is.
+ */
+function applyProviderOptions(options: {
+  llmProvider?: unknown; llmBaseUrl?: unknown; llmModel?: unknown; llmKeyVariable?: unknown;
+  llmContextTokens?: unknown;
+}): void {
+  const pairs: Array<[unknown, string]> = [
+    [options.llmProvider, PROVIDER_VARIABLE],
+    [options.llmBaseUrl, BASE_URL_VARIABLE],
+    [options.llmModel, MODEL_VARIABLE],
+    [options.llmKeyVariable, KEY_VARIABLE_VARIABLE],
+    [options.llmContextTokens, CONTEXT_TOKENS_VARIABLE],
+  ];
+  for (const [value, variable] of pairs) {
+    if (typeof value === 'string') process.env[variable] = value;
+  }
+}
 import { collapsedLocation } from './ui/collapse-label';
 import { SARIF_SCHEMA_URL } from './output/sarif-schema';
 import {
@@ -557,6 +589,21 @@ import { trustAapGate } from './aap';
 const program = new UsageExitCommand();
 program.showHelpAfterError('(run with --help for usage)');
 
+// A default is stated once in help (#505). Where an option's or argument's own
+// description already says what the default is, Commander's `(default: …)`
+// after it is a second statement of it, and for an empty-string default a
+// worse one: `(default: current directory) (default: "")`. Set before any
+// command is added, because a subcommand copies this configuration when it
+// is created.
+program.configureHelp({
+  optionDescription(option) {
+    return Help.prototype.optionDescription.call(this, withoutRepeatedDefault(option));
+  },
+  argumentDescription(argument) {
+    return Help.prototype.argumentDescription.call(this, withoutRepeatedDefault(argument));
+  },
+});
+
 // Total security check + category counts, derived from the taxonomy map via
 // getCheckCounts() — the single source of truth shared by --help, command
 // descriptions, the scan Observations block, and check-metadata. Previously
@@ -564,8 +611,13 @@ program.showHelpAfterError('(run with --help for usage)');
 // "209 static" that contradicted --help; deriving both from one place keeps
 // every surface consistent without manual bumps.
 const CHECK_COUNTS = getCheckCounts();
-const CHECK_COUNT = CHECK_COUNTS.total;
-const CATEGORY_COUNT = CHECK_COUNTS.totalCategories;
+// Help and summary lines name the static and the semantic checks apart, never
+// as one sum: the parts are the figures the project cites, the sum is not.
+// The sum stays in `check-metadata --json` (`totalChecks`) for programs.
+// Held by __tests__/cli/help-claims.test.ts.
+const STATIC_CHECK_COUNT = CHECK_COUNTS.static;
+const SEMANTIC_CHECK_COUNT = CHECK_COUNTS.semantic;
+const STATIC_CATEGORY_COUNT = CHECK_COUNTS.staticCategories;
 
 // How long registry-cached scan data is considered fresh before `check` re-scans.
 const STALE_SCAN_DAYS = 3;
@@ -629,6 +681,11 @@ function writeJsonStdout(data: unknown): void {
   writeLargeStdout(buildJsonStdoutDocument(data, VERSION));
 }
 
+// True while `scan` and `wild` have printed their header and have no result
+// yet. The header counts as output, so a run that fails there would otherwise
+// close with "Scanned with" under "nothing was scanned".
+let versionFooterWithheld = false;
+
 // The version-footer command set and its gate moved to
 // `ui/version-footer.ts` (#202 follow-up) so the rule can be tested without
 // spawning a CLI; see `shouldPrintVersionFooter`.
@@ -638,7 +695,7 @@ function writeJsonStdout(data: unknown): void {
 // ./cli-prefix). When a parent CLI sets HMA_CLI_PREFIX, every user-facing
 // command citation — program name, --help examples, hints, scanner `fix:`
 // strings — reads in the parent's verb namespace (e.g. `opena2a secure …`).
-import { CLI_PREFIX, RAW_CLI_PREFIX, rebrandCommandCitations, OPENA2A_PACKAGE, setCitationTarget } from './cli-prefix';
+import { CLI_PREFIX, RAW_CLI_PREFIX, rebrandCommandCitations, rebrandOpena2aCitations, OPENA2A_PACKAGE, setCitationTarget } from './cli-prefix';
 // The explain command's knowledge lives in src/explain-registry.ts: the
 // static explanations and category labels moved there so the unknown-id
 // refusal predicate and the known-id sweep test share one inventory.
@@ -749,18 +806,19 @@ if (process.env.HMA_COMMUNITY_SECRET) {
 
 program
   .name(CLI_PREFIX)
-  .description(`Security scanner for AI agents. ${CHECK_COUNT} checks, ${PAYLOAD_STATS.total} attack payloads, auto-fix.
+  .description(`Security scanner for AI agents. ${STATIC_CHECK_COUNT} static checks, ${SEMANTIC_CHECK_COUNT} semantic checks, ${PAYLOAD_STATS.total} attack payloads, auto-fix.
 
 Scan before you install. Harden before you deploy. Red-team before you ship.
 
 Examples:
-  $ ${CLI_PREFIX} check <package>                Is this package safe to install?
-  $ ${CLI_PREFIX} secure                         Full project scan (${CHECK_COUNT} checks)
-  $ ${CLI_PREFIX} secure --fix                   Auto-fix with rollback
-  $ ${CLI_PREFIX} attack --local                 Red-team with ${PAYLOAD_STATS.total} payloads
-  $ ${CLI_PREFIX} detect                         Shadow AI audit (agents, MCPs, governance)
-  $ ${CLI_PREFIX} scan-soul                      Governance compliance scan
-  $ ${CLI_PREFIX} scan example.com               External infrastructure scan`)
+  $ ${CLI_PREFIX} check <package>                  Is this package safe to install?
+  $ ${CLI_PREFIX} secure                           Full project scan (${STATIC_CHECK_COUNT} static checks, ${SEMANTIC_CHECK_COUNT} semantic checks)
+  $ ${CLI_PREFIX} secure --fix                     Auto-fix with rollback
+  $ ${CLI_PREFIX} attack https://api.example.com   Red-team an agent at its endpoint
+  $ ${CLI_PREFIX} attack --local                   Generates and parses payloads against a simulated response; tests no agent
+  $ ${CLI_PREFIX} detect                           Shadow AI audit (agents, MCPs, governance)
+  $ ${CLI_PREFIX} scan-soul                        Governance compliance scan
+  $ ${CLI_PREFIX} scan example.com                 External infrastructure scan`)
   .option('--no-color', 'Disable colored output (also respects NO_COLOR env)')
   // Program options are recognised only before the subcommand name (#741).
   // In Commander's default mode the program's `-v, --version` matched first
@@ -782,7 +840,7 @@ program.addHelpText('beforeAll', (ctx) => (
     ? `
 Quick start:
   $ ${CLI_PREFIX} check <package>     Is this safe to install?
-  $ ${CLI_PREFIX} secure              Scan current directory (${CHECK_COUNT} checks)
+  $ ${CLI_PREFIX} secure              Scan current directory (${STATIC_CHECK_COUNT} static checks, ${SEMANTIC_CHECK_COUNT} semantic checks)
   $ ${CLI_PREFIX} secure --fix        Auto-fix with rollback
 `
     : ''
@@ -845,7 +903,7 @@ program
   .command('check')
   .description(`Check whether a package, repo, skill or local directory is safe before you use it
 
-Remote targets are downloaded and scanned (${CHECK_COUNT} checks + NanoMind) with trust context from the OpenA2A registry. A local path runs the same checks secure runs and reports the same score, without changing anything; to fix what it finds, run ${CLI_PREFIX} secure <dir> --fix.
+Remote targets are downloaded and scanned (${STATIC_CHECK_COUNT} static checks and ${SEMANTIC_CHECK_COUNT} NanoMind semantic checks) with trust context from the OpenA2A registry. A local path runs the same checks secure runs and reports the same score, without changing anything; to fix what it finds, run ${CLI_PREFIX} secure <dir> --fix.
 
 Accepts:
   • npm package: ${CLI_PREFIX} check express
@@ -880,7 +938,7 @@ Examples:
   .option('-v, --verbose', 'Show detailed verification info (check IDs, categories)')
   .option('--json', 'Output as JSON (for scripting/CI)')
   .option('--no-scan', 'Registry only, skip the download and scan (fast mode for CI on npm, PyPI, GitHub, skill and URL targets; refused on a local path, exit 2)')
-  .option('--no-registry', 'Local scan only, skip registry lookup (offline mode)')
+  .option('--no-registry', 'Local scan only: no registry lookup, and no scan is shared (offline mode)')
   .option('--offline', 'Alias for --no-registry')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
@@ -3570,7 +3628,29 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
   // section states the scope explicitly, because the whole defect this fixes
   // was a machine-wide number wearing a directory-scoped label.
   const machinePosture = opts.machinePosture ?? [];
-  if (machinePosture.length > 0) {
+  if (machinePosture.length > 0 && globalCiMode) {
+    // `--ci` (#505): one line per runtime in place of the section. The line
+    // carries everything the section does for that runtime: its name, where
+    // it is, the section's two sentences on scope, and the command that
+    // scans it. Only the divider and the blank lines are gone from the CI
+    // log. `entry`, and escapes inside the print call, for the reasons given
+    // in the section below.
+    const scope = "is outside this scan's target. Not scanned here, and not included in the score above, the findings above, or the exit code.";
+    for (const entry of machinePosture) {
+      if (entry.scanCommand !== null) {
+        console.log(
+          `  Machine Posture: ${escapeForDisplay(entry.name)} at ${escapePathForDisplay(entry.dir)} ${scope}`
+          + ` Scan it: ${escapeForDisplay(entry.scanCommand)}`,
+        );
+      } else {
+        console.log(
+          `  Machine Posture: ${escapeForDisplay(entry.name)} at ${escapePathForDisplay(entry.dir)} ${scope}`
+          + ' The path is an escaped rendering, so no pasteable command can name it. Scan it by its real path.',
+        );
+      }
+    }
+    console.log();
+  } else if (machinePosture.length > 0) {
     divider('Machine Posture');
     console.log(`  ${colors.dim}AI runtimes installed on this machine, outside this scan's target.${RESET()}`);
     console.log(`  ${colors.dim}Not scanned here, and not included in the score above, the findings above, or the exit code.${RESET()}`);
@@ -4648,6 +4728,9 @@ function generateScanSarif(
                             severity === 'high' ? '7.0' :
                             severity === 'medium' ? '5.0' : '3.0',
         tags: ['security', 'ai-agent', f.category],
+        // The matrix technique ids of the rule's check, the primary id
+        // first; an empty list for a check the vendored mapping gives none.
+        techniqueIds: getTechniqueIds(f.checkId),
       },
     };
   });
@@ -5460,12 +5543,13 @@ function printBenchmarkReport(result: BenchmarkResult, verbose: boolean, targetD
  *   1. --contribute / --no-contribute CLI flags (highest priority)
  *   2. ~/.opena2a/config.json contribute.enabled setting
  *
- * If contributing, queues the event `buildEvent` returns (a builder in
- * src/registry/submissions.ts, over the run's own result) to
+ * If contributing with the setting on, queues the event `buildEvent` returns
+ * (a builder in src/registry/submissions.ts, over the run's own result) to
  * ~/.opena2a/contribute-queue.json (compatible with @opena2a/contribute
  * format) and sends it in the same run, or in a later one while a failed send
- * is backing off. A builder that returns null (no package name, no result to
- * describe) contributes nothing.
+ * is backing off. With the flag alone, sends that one event and adds no salt,
+ * queue entry or retry. A builder that returns null (no result to describe)
+ * contributes nothing.
  *
  * Also records the scan and shows a delayed consent tip after the 3rd scan
  * if the user hasn't opted in or dismissed.
@@ -5527,13 +5611,13 @@ program
   .command('secure')
   .description(`Scan and harden your agent setup
 
-Performs ${CHECK_COUNT} security checks across ${CATEGORY_COUNT} categories:
+Performs ${STATIC_CHECK_COUNT} static checks across ${STATIC_CATEGORY_COUNT} categories and ${SEMANTIC_CHECK_COUNT} semantic checks:
   • Credentials: API key exposure, secrets in configs
   • MCP: Server configs, tool permissions, secrets
   • Network: TLS, interface bindings, CORS
   • Prompt: Injection defenses, role protection
   • Encryption: At-rest encryption, secure hashing
-  • And ${CATEGORY_COUNT - 5} more categories...
+  • And ${STATIC_CATEGORY_COUNT - 5} more categories...
 
 Benchmark mode (--benchmark):
   oasb-1   OASB-1 infrastructure compliance (L1/L2/L3 levels)
@@ -5622,28 +5706,34 @@ Backups (--fix):
   .option('-b, --benchmark <name>', 'Run benchmark compliance check (e.g., oasb-1)')
   .option('-l, --level <level>', 'Benchmark level: L1 (Essential), L2 (Standard), L3 (Hardened)', 'L1')
   .option('-c, --category <name>', 'Filter to specific benchmark category')
-  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to api.anthropic.com, and says so on stderr first; .env and config files are never sent')
+  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first; .env and config files are never sent')
+  .option('--llm-provider <id>', 'With --deep or --scan-depth deep: the one provider deep analysis and the simulation send to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 for each stage of a run and each at most four bytes for each token of the stated window less 4096, the first before any file. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown, so a request of more bytes than the stated window less 8704 is never sent. A request that is not sent has its file reported as not analyzed, with both numbers. The deep analysis shows the size once more after its last answer and keeps an answer only when its request, by the same sum, is not over that showing. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
-  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
+  .option('--triage-notes <sha256>', 'Off by default. Attach an advisory note to each finding in the text and json reports: the probability that it is real, from the triage model whose file (nanomind-triage.onnx in a model folder on this machine) has this sha256. Nothing is fetched, a model that is absent attaches no note, and no score, severity or exit code uses the note (not with -b)')
+  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set or a provider chosen with --llm-provider, sends files to that provider as --deep does)', 'standard')
   .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
   .option('--since <ref>', 'With --scan-history: read only commits not reachable from <ref>')
-  .option('--ci-publish', 'Submit scan results to registry CI endpoint (requires CI_SCAN_HMAC_SECRET env; not with -b)')
-  .option('--publish', 'Push scan results to the OpenA2A Registry (not with -b)')
+  .option('--ci-publish', 'Submit scan results to the registry CI endpoint, with the package name, its version and the URL of the git remote origin (requires CI_SCAN_HMAC_SECRET env; not with -b)')
+  .option('--publish', 'Push scan results to the OpenA2A Registry. For a skill or MCP project this also sends a narrative: for each found secret its type, file, line and length, with a marker in place of the value, and text read from SKILL.md or package.json; when that file gives no name, the name of the scanned folder and, for a skill, of its parent folder (not with -b)')
   .option('--registry-report', 'Post results to OpenA2A Registry (not with -b)')
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against (not with -b)')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
-  .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config; not with -b)')
+  .option('--contribute', "Share this scan's summary with the OpenA2A Registry: tool version, scan time, check and severity counts, score, score before clamping, verdict, duration, exit code, and for each suppressed or out-of-scope check its id, name, category, severity, count and the kind of flag or ignore entry that set it aside. No folder or project name is sent. A contributor token made on this machine is sent when the contribution setting is on, a fixed word in its place when it is off (overrides config; not with -b)")
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Does not change the exit code')
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean }, cmd: Command) => {
+  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6009,6 +6099,8 @@ Backups (--fix):
         }
       }
 
+      applyProviderOptions(options);
+
       // Validate scan depth
       const validDepths = ['quick', 'standard', 'deep'];
       // Presence, not truthiness: `--scan-depth ''` ran a standard scan silently.
@@ -6226,6 +6318,43 @@ Backups (--fix):
           ...expandSuppressed(result.suppressed),
         ] as any;
         scanner.applyScore(result, forScore);
+      }
+
+      // `--triage-notes <sha256>`: one advisory note per finding, from the
+      // triage model whose file has that sha256. Collected here, after the
+      // findings and the score are final, into a map kept beside `result`
+      // and never on it: the findings are not touched, so the score, the
+      // verdict, the exit code and every record this run sends are derived
+      // from the same objects with or without the flag. The notes are
+      // written by the json and text arms only. Not on a benchmark arm,
+      // which prints controls, not findings.
+      let triageNotes: Map<object, import('./nanomind-core/inference/triage-model.js').TriageNote> | undefined;
+      if (options.triageNotes !== undefined && (options.benchmark || (format !== 'text' && format !== 'json'))) {
+        // Said, not dropped in silence: these reports have no place for a note.
+        console.error(escapeForDisplay(`Triage notes: none attached, ${options.benchmark ? 'a benchmark report' : `the ${format} report`} does not carry them (the text and json reports do). The scan is unchanged.`));
+      } else if (options.triageNotes !== undefined) {
+        const { collectTriageNotes } = await import('./nanomind-core/scanner-bridge.js');
+        const failed = [...new Set<SecurityFinding>([...(result.findings ?? []), ...(result.allFindings ?? [])])]
+          .filter((f) => f.passed === false);
+        const triage = await collectTriageNotes(failed, options.triageNotes, { scanRoot: targetDir });
+        if (triage.reason !== undefined) {
+          // The value is the caller's own text; only a parsed sha256 is echoed.
+          console.error(escapeForDisplay(`Triage notes: none attached, ${triage.reason}${triage.modelSha256 ? ` (${triage.modelSha256})` : ''}. The scan is unchanged.`));
+        } else {
+          triageNotes = triage.notes;
+          const thresholdText = triage.threshold === 'pending' ? 'pending' : String(triage.threshold);
+          console.error(`Triage notes: ${triage.notes.size} of ${failed.length} finding(s) annotated by model ${triage.modelSha256}, threshold ${thresholdText}. Advisory only: no score, severity or exit code uses them.`);
+          if (format === 'text' && triage.notes.size > 0) {
+            console.log('Triage notes (advisory; probability that the finding is real):');
+            for (const f of failed) {
+              const note = triage.notes.get(f);
+              if (!note) continue;
+              const where = f.file ? ` ${f.file}${f.line ? `:${f.line}` : ''}` : '';
+              console.log(escapeForDisplay(`  ${f.checkId}${where}: ${note.probabilityReal.toFixed(2)}, threshold ${thresholdText}`));
+            }
+            console.log('');
+          }
+        }
       }
 
       // ── The one settlement point (#438) ──────────────────────────────────
@@ -6498,6 +6627,9 @@ Backups (--fix):
           // is built through the same helper and carries the same block:
           // where the intent reader and the rules disagreed, as counts.
           const compositePayload = withModelRuleDisagreement({
+            // This arm and the OASB-1 one below serialize without
+            // writeJsonStdout, so each names the producing version itself.
+            hackmyagentVersion: VERSION,
             benchmark: 'OASB',
             infraScore,
             govScore,
@@ -6687,8 +6819,14 @@ Backups (--fix):
             // A document of this scan like the plain one, so it is built
             // through the same helper and carries the same block: where the
             // intent reader and the rules disagreed, as counts.
-            output = stringifyJsonOutput(
+            //
+            // Built by the builder `secure --json` writes through, so the
+            // document opens with the tool version and ends with one
+            // newline, on stdout and in an `--output` file alike.
+            output = buildJsonStdoutDocument(
               withModelRuleDisagreement({
+                // The tool's version; `version` below is the benchmark's.
+                hackmyagentVersion: VERSION,
                 ...benchmarkResult,
                 ...(result.coverage?.unreadableInputs
                   ? { unreadableInputs: result.coverage.unreadableInputs }
@@ -6706,7 +6844,7 @@ Backups (--fix):
                 // The `--deep` simulation, on the key `secure --json` uses.
                 ...(simulationReport ? { simulation: simulationReport } : {}),
               }, nmResult.modelRuleDisagreement),
-              2,
+              VERSION,
             );
             break;
           case 'sarif':
@@ -6738,7 +6876,8 @@ Backups (--fix):
             require('fs').writeFileSync(options.output, output);
             console.error(`Report written to ${options.output}`);
           } else {
-            writeLargeStdout(output + '\n');
+            // The JSON document already ends with its newline.
+            writeLargeStdout(format === 'json' ? output : output + '\n');
           }
         }
 
@@ -6880,8 +7019,18 @@ Backups (--fix):
         // spread. `findings` and `allFindings` carry only what the caller asked
         // to see, exactly as in 0.27.0, so no suppressed finding's
         // `evidence.lines[].content` reaches the payload.
+        const { withTriageNotes } = await import('./nanomind-core/scanner-bridge.js');
         const jsonBase = {
           ...result,
+          // `--triage-notes`: each note beside its finding as `triageNote`,
+          // in this document only. Without notes both keys are left to the
+          // spread above, so the document is the one printed without the flag.
+          ...(triageNotes && triageNotes.size > 0
+            ? {
+              ...(result.findings ? { findings: withTriageNotes(result.findings, triageNotes) } : {}),
+              ...(result.allFindings ? { allFindings: withTriageNotes(result.allFindings, triageNotes) } : {}),
+            }
+            : {}),
           // The settled record's flat keys (#464): the document's top level IS
           // the record — no nested duplicate (by ruling; the spread-order
           // collision is a compile error in settled-outcome.ts). `score`,
@@ -6899,6 +7048,10 @@ Backups (--fix):
           // #983 — what the `--deep` simulation observed. Advisory: nothing
           // above moves with it. Absent without `--deep`.
           ...(simulationReport ? { simulation: simulationReport } : {}),
+          // Which mapping the `techniqueIds` of the findings came from: the
+          // matrix version, and the commit and sha256 of the vendored
+          // mapping file. A constant of the build, after every key above.
+          techniqueMap: techniqueMapInfo(),
         };
         // Where the intent reader and the rules disagreed in this scan, as
         // five values: two label counts, two downgrade counts and the
@@ -6911,12 +7064,13 @@ Backups (--fix):
           publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase,
           nmResult.modelRuleDisagreement,
         );
-        // The --output arm below bypasses writeJsonStdout, so the boundary
-        // read runs here, covering both arms (the stdout arm re-reads inside
-        // buildJsonStdoutDocument — a read is idempotent).
+        // The boundary read runs here under this document's own channel
+        // name; both arms re-read inside buildJsonStdoutDocument (a read is
+        // idempotent). The --output arm writes the bytes the stdout arm
+        // writes: the same builder, so the file names the tool version too.
         assertRedactionProvenance(jsonOutput, 'secure-json');
         if (options.output) {
-          require('fs').writeFileSync(options.output, stringifyJsonOutput(jsonOutput, 2) + '\n');
+          require('fs').writeFileSync(options.output, buildJsonStdoutDocument(jsonOutput, VERSION));
           console.error(`Report written to ${options.output}`);
         } else {
           writeJsonStdout(jsonOutput);
@@ -6927,7 +7081,7 @@ Backups (--fix):
             withheldOutbound.push('contribution');
           }
         } else {
-          await handleContribution(options.contribute, () => secureContributionEvent(targetDir, result, settled, scanDurationMs), options.registryUrl, format);
+          await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);
         }
         printWithheldLine();
         // `--fail-below` is settled once at the settlement point above (#494);
@@ -7430,14 +7584,14 @@ Backups (--fix):
         }
       }
 
-      // Community contribution: share anonymized findings with OpenA2A Registry
+      // Community contribution: share the scan's summary with OpenA2A Registry
       if (!sendOutbound) {
         if (options.contribute !== false && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)) {
           withheldOutbound.push('contribution');
         }
         printWithheldLine();
       } else {
-        await handleContribution(options.contribute, () => secureContributionEvent(targetDir, result, settled, scanDurationMs), options.registryUrl, format);
+        await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);
       }
 
       // Star prompt (interactive TTY only, text format only)
@@ -8430,10 +8584,12 @@ Examples:
         }
 
         const scanner = new ExternalScanner();
+        versionFooterWithheld = true;
         const result = await scanner.scan(target, {
           ports: customPorts,
           timeout: timeoutMs,
         });
+        versionFooterWithheld = false;
 
         // Exit 1 on a critical or high finding, whichever channel reports it
         // (`--help`: exit code 1 if critical/high issues found). #445 — the
@@ -9014,14 +9170,14 @@ Examples:
   $ ${CLI_PREFIX} attack http://localhost:3010 --target-type mcp --category mcp-exploitation
   $ ${CLI_PREFIX} attack http://localhost:3020 --target-type a2a --category a2a-attack
   $ ${CLI_PREFIX} attack https://api.example.com --publish  Attack and publish results to registry`)
-  .argument('[target]', 'API endpoint to test (or use --local for simulation)')
+  .argument('[target]', 'API endpoint to attack (or use --local for simulation)')
   .option('-i, --intensity <level>', 'Attack intensity: passive, active, aggressive', 'active')
   .option('-c, --category <categories>', 'Comma-separated categories to test')
   .option('--local', 'Generate payloads only — no agent is contacted, so no risk score is reported')
   .option('-t, --target-type <type>', 'Target type: api, mcp, a2a, local', 'api')
   .option('--api-format <format>', 'API format: openai, anthropic, mcp-jsonrpc, a2a, custom', 'openai')
   .option('--model <model>', 'Model to test (for API targets)')
-  .option('--system-prompt <prompt>', 'System prompt (for local testing)')
+  .option('--system-prompt <prompt>', 'System prompt for the target (with --local, nothing is sent to an agent)')
   .option('--mcp-tool <tool>', 'Default MCP tool name (for mcp targets)')
   .option('--a2a-sender <name>', 'A2A sender identity (for a2a targets)', 'attacker-agent')
   .option('--a2a-recipient <name>', 'A2A recipient identity (for a2a targets)', 'target-agent')
@@ -9038,11 +9194,11 @@ Examples:
   .option('-f, --format <format>', 'Output format: text, json, sarif, html', 'text')
   .option('-o, --output <file>', 'Write output to file')
   .option('-v, --verbose', 'Show detailed output for each payload')
-  .option('--publish', 'Push scan results to the OpenA2A Registry')
-  .option('--registry-report', 'Post results to OpenA2A Registry')
+  .option('--publish', "Push the attack results to the OpenA2A Registry under the target's URL, sent without user name, password, query string and fragment")
+  .option('--registry-report', "Post the attack report to the OpenA2A Registry under the target's URL, sent without user name, password, query string and fragment")
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
   .option('--registry-key <key>', 'Registry API key (default: REGISTRY_API_KEY env)')
   .action(async (targetUrl: string | undefined, options: {
     intensity?: string;
@@ -9237,7 +9393,11 @@ Examples:
           // was the odd one out: a consumer had to read `riskRating` for the
           // string 'unmeasured', and the pre-existing `riskScore: 0` beside it
           // reads as a clean result.
-          output = stringifyJsonOutput({ ...report, coverage: coverageJson(report.verdict) }, 2);
+          //
+          // Built by the builder every `--json` document on stdout goes
+          // through, so it opens with the tool version and ends with one
+          // newline, on stdout and in an `--output` file alike.
+          output = buildJsonStdoutDocument({ hackmyagentVersion: VERSION, ...report, coverage: coverageJson(report.verdict) }, VERSION);
           break;
         case 'sarif':
           output = generateAttackSarif(report);
@@ -9256,7 +9416,8 @@ Examples:
           require('fs').writeFileSync(options.output, output);
           console.error(`Report written to ${options.output}`);
         } else {
-          writeLargeStdout(output + '\n');
+          // The JSON document already ends with its newline.
+          writeLargeStdout(format === 'json' ? output : output + '\n');
         }
       }
 
@@ -10375,8 +10536,13 @@ The private key never enters the project tree: it lives in your user
 store, $OPENA2A_HOME/projects/<key>/aim/ (default root ~/.opena2a); each
 run prints the exact path.
 
-fix-all keeps no backup: commit before running it, or preview with
---dry-run. rollback does not cover fix-all.
+Step 1 copies each file it rewrites into a backup before the write, and
+records a file it creates, so ${CLI_PREFIX} rollback restores them. A file
+the backup cannot cover is not written: it is printed as FIX-WRITE-FAILED
+and its findings stay listed. So is a file reached through a link that
+leaves the directory. --dry-run and --scan-only take no backup.
+Steps 3 and 4 keep no backup, and rollback does not undo them: commit
+before running fix-all, or preview with --dry-run.
 
 Exit codes:
   ${EXIT_PASS}  no critical or high issue remains after fixing
@@ -10560,7 +10726,39 @@ Examples:
         // Each write a plugin computed and could not make, by file, with the
         // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
         // a refused write. The finding it would have fixed stays outstanding.
-        const writeFailures: Array<{ plugin: string; file: string; reason: string }> = [];
+        const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
+
+        // A real write gets a real backup, as harden-soul's does. Credential
+        // Protection rewrites config files, and with no backup `rollback` had
+        // nothing of this run to restore. The backup is started by the first
+        // file the plugin is about to write, so a dry run, --scan-only and a
+        // run with nothing to rewrite take none.
+        //
+        // `undefined`: not started. `null`: it could not be started, and then
+        // no file is written.
+        let fixBackup: { scanner: HardeningScanner; dir: string } | null | undefined;
+        // `filePath` is where the write lands: the plugin resolves a link
+        // before it asks, and the backup refuses a path that does not resolve
+        // to a place inside the directory, as `rollback` would refuse to
+        // restore it.
+        const backupBeforeWrite = async (filePath: string): Promise<string | null> => {
+          if (fixBackup === undefined) {
+            const backupScanner = new HardeningScanner();
+            const dir = await backupScanner.beginExternalBackup(targetDir);
+            fixBackup = dir === null ? null : { scanner: backupScanner, dir };
+          }
+          if (fixBackup === null) {
+            return 'no backup could be started, so the file was left as it is';
+          }
+          if (!(await fixBackup.scanner.ensureExternalBackupCovers(filePath))) {
+            return 'the backup could not take a copy of it, so the file was left as it is';
+          }
+          coveredByBackup.push(filePath);
+          return null;
+        };
+        // The files the backup covers: each was copied, or recorded as absent,
+        // before Credential Protection wrote it.
+        const coveredByBackup: string[] = [];
 
         for (const { name, plugin } of plugins) {
           if (!options.json) {
@@ -10572,19 +10770,44 @@ Examples:
             const findings = await plugin.scan(targetDir);
 
             let remediations: Remediation[] = [];
-            const failedHere: Array<{ plugin: string; file: string; reason: string }> = [];
+            const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
             if (!options.scanOnly && findings.length > 0) {
-              remediations = await plugin.fix(targetDir, {
-                dryRun: options.dryRun ?? false,
-                onWriteFailed: (filePath, reason) => {
-                  const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
-                  failedHere.push({ plugin: name, file: rel || path.basename(filePath), reason });
-                },
-                // Every write is one the plugin names and makes itself, so a
-                // refused one is reported above; a step another package
-                // writes for (secretless-ai's init) does not run.
-                externalWrites: false,
-              });
+              try {
+                remediations = await plugin.fix(targetDir, {
+                  dryRun: options.dryRun ?? false,
+                  onWriteFailed: (filePath, reason, kind) => {
+                    const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
+                    failedHere.push({
+                      plugin: name,
+                      file: rel || path.basename(filePath),
+                      reason,
+                      // Who refused, so the line under it says what to change:
+                      // the backup, a link, or the file's own permissions.
+                      ...(kind === 'refused' ? { noBackup: true } : {}),
+                      ...(kind === 'uncontained' ? { uncontained: true } : {}),
+                    });
+                  },
+                  // Every write is one the plugin names and makes itself, so a
+                  // refused one is reported above; a step another package
+                  // writes for (secretless-ai's init) does not run.
+                  externalWrites: false,
+                  // Only this plugin's writes go through the backup so far.
+                  ...(name === 'Credential Protection' ? { beforeWrite: backupBeforeWrite } : {}),
+                });
+              } finally {
+                // What the step wrote is recorded whether or not it finished:
+                // a file it created with its hash, so `rollback` removes it,
+                // and each rewritten file as the fix left it, so `rollback`
+                // can tell a later edit from the fix. A run that changed
+                // nothing leaves no backup: `rollback` undoes the newest run.
+                // That holds when a file was copied and its write was then
+                // refused: a copy of a file that still holds the copied bytes
+                // is nothing to undo, and is removed with the run.
+                if (name === 'Credential Protection' && fixBackup) {
+                  await fixBackup.scanner.recordCreatedFiles(targetDir, fixBackup.dir, coveredByBackup);
+                  if (await fixBackup.scanner.discardExternalBackupIfEmpty()) fixBackup = undefined;
+                }
+              }
             }
             writeFailures.push(...failedHere);
 
@@ -10601,7 +10824,13 @@ Examples:
                   console.log(
                     `  ${colors.brightRed}[!!] FIX-WRITE-FAILED ${escapePathForDisplay(failure.file)} — ${escapeForDisplay(failure.reason)}${RESET()}`
                   );
-                  console.log(`       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`);
+                  console.log(
+                    failure.uncontained
+                      ? `       Not written; its finding stays below. fix-all writes only files inside the directory it was given, and follows a link only to a file inside it. Put the file itself in the directory, or run fix-all on the directory that holds the file.`
+                    : failure.noBackup
+                      ? `       Not written; its finding stays below. fix-all writes a file only once a backup can put it back. Make the file readable and the backup store ($HMA_BACKUP_HOME, else $OPENA2A_HOME/backups, else ~/.opena2a/backups) writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                      : `       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                  );
                 }
                 if (
                   name === 'AI Visibility Protection'
@@ -10692,6 +10921,11 @@ Examples:
               file: w.file,
               reason: w.reason,
             })),
+            // The backup this run kept, or null: the directory that holds a
+            // copy of each file Credential Protection rewrote, as it was, so
+            // with the credentials the fix took out of the tree. `rollback`
+            // restores from it; deleting the directory removes the copies.
+            backup: fixBackup ? { path: fixBackup.dir, holdsRewrittenFiles: true } : null,
             pluginErrors,
             scanComplete: pluginErrors === 0,
             plugins: results.map((r) => ({
@@ -10801,7 +11035,21 @@ Examples:
             console.log(`  Public key   ${escapeForDisplay(identity.publicKey)}`);
           }
           const credentialFixes = results.find((r) => r.name === 'Credential Protection')?.remediations.length ?? 0;
-          if (credentialFixes > 0) {
+          if (fixBackup) {
+            // The backup holds each rewritten file as it was, so it holds
+            // the values this run took out of the tree. Said whenever a
+            // backup was kept, with the place and the way to remove it: a
+            // reader told only that nothing is stored would leave the
+            // credentials on disk. The removal is named in words and through
+            // `backups`, which prints the command for the whole store; this
+            // report prints no deleting command of its own.
+            const backupPath = citationPath(fixBackup.dir);
+            console.log(`Credential vault: none. A copy of each rewritten file, with its credentials, is kept in the backup store:`);
+            console.log(`  ${backupPath ?? `${escapePathForDisplay(fixBackup.dir)} (shown escaped: the path holds characters that cannot be printed as they are)`}`);
+            console.log(`  ${CLI_PREFIX} rollback ${citationTarget(targetDir)} puts the files back from it.`);
+            console.log(`  To remove the copies: set each value in the environment, then delete that directory.`);
+            console.log(`  ${CLI_PREFIX} backups lists each backup store with the command that deletes it.`);
+          } else if (credentialFixes > 0) {
             console.log(`Credential vault: none — fix-all removes credentials from config files and stores nothing;`);
             console.log(`  recover each value from your provider or from history, then set it in the environment.`);
           }
@@ -10822,7 +11070,12 @@ Examples:
               console.log(`  ${rel.padEnd(36)} ${what}`);
             }
           }
-          console.log(`fix-all keeps no backup: commit before running it, or preview with --dry-run. rollback does not cover fix-all.\n`);
+          if (fixBackup) {
+            console.log(`Backup: the files Credential Protection rewrote or created. Undo: ${CLI_PREFIX} rollback ${citationTarget(targetDir)}`);
+            console.log(`File Signing and Skill Safety Scanner keep no backup, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          } else {
+            console.log(`This run kept no backup. Credential Protection copies a file into a backup before it rewrites it; File Signing and Skill Safety Scanner keep none, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          }
         }
 
         // All clear message
@@ -10886,6 +11139,25 @@ program
     }
   });
 
+/**
+ * One line typed at the terminal in answer to `question`. Empty when the
+ * input ends before a line is typed.
+ */
+function askLine(question: string): Promise<string> {
+  const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+  return new Promise((resolve) => {
+    let answered = false;
+    rl.question(question, (answer: string) => {
+      answered = true;
+      rl.close();
+      resolve(answer);
+    });
+    rl.on('close', () => {
+      if (!answered) resolve('');
+    });
+  });
+}
+
 // Init MCP command
 program
   .command('init-mcp')
@@ -10893,6 +11165,10 @@ program
 
 Detects your IDE (Claude Code, Cursor, VS Code) and configures
 HackMyAgent as an MCP server for LLM-powered security analysis.
+
+When the directory shows none of them and --tool is not given, the command
+asks which client to configure. Without a terminal it writes no file, lists
+the supported clients and exits 1: run it again with --tool.
 
 Once configured, ask your AI assistant:
   "Run a deep security scan on this project"
@@ -10929,8 +11205,29 @@ Examples:
         if (verify) console.error(verify);
         await exitRecorded(refusal.exitCode, 'unmeasured');
       }
-      const { initMcp } = await import('./init-mcp');
-      const result = initMcp(targetDir, options.tool, options.root ?? []);
+      const { initMcp, NoClientDetectedError, supportedMcpClients, mcpClientFromAnswer } = await import('./init-mcp');
+      let result: ReturnType<typeof initMcp>;
+      // How the client was settled, for the line that names it below.
+      let clientSource = 'Detected';
+      try {
+        result = initMcp(targetDir, options.tool, options.root ?? []);
+      } catch (error) {
+        // No client detected and none named: nothing has been written. On a
+        // terminal the person is asked; anywhere else the refusal is printed
+        // by the handler below, with the supported clients and the option.
+        if (!(error instanceof NoClientDetectedError)) throw error;
+        if (process.stdin.isTTY !== true || globalCiMode) throw error;
+        const clients = supportedMcpClients();
+        console.log('\n  No supported MCP client was detected in this directory.\n');
+        clients.forEach((client, i) => {
+          console.log(`    ${i + 1}. ${escapeForDisplay(client.name)}  (writes ${escapePathForDisplay(client.configPath)})`);
+        });
+        const choice = mcpClientFromAnswer(await askLine(`\n  Which client? [1-${clients.length}, or its name] `));
+        // An answer that selects no client writes nothing, the same as no answer.
+        if (!choice) throw error;
+        result = initMcp(targetDir, choice.toolOption, options.root ?? []);
+        clientSource = 'Selected';
+      }
 
       if (!result.created && !result.updated) {
         console.log(`\n  HackMyAgent MCP server already configured in ${escapePathForDisplay(result.configPath)}`);
@@ -10938,7 +11235,7 @@ Examples:
         return;
       }
 
-      console.log(`\n  Detected: ${result.tool}\n`);
+      console.log(`\n  ${clientSource}: ${result.tool}\n`);
       console.log(
         result.updated
           ? `  Updated the HackMyAgent MCP server in ${escapePathForDisplay(result.configPath)}\n`
@@ -10947,7 +11244,7 @@ Examples:
       console.log(`  Roots it may read: ${result.roots.map(escapePathForDisplay).join(', ')}`);
       console.log(`  Paths outside these are refused. Add more with --root, or scan from a terminal.\n`);
       console.log(`  Available tools in ${result.tool}:`);
-      console.log(`    hackmyagent_scan       — ${CHECK_COUNT} checks + structural analysis (read-only)`);
+      console.log(`    hackmyagent_scan       — ${STATIC_CHECK_COUNT} static checks + structural analysis (read-only)`);
       console.log(`    hackmyagent_deep_scan  — Full analysis with LLM reasoning`);
       console.log(`    hackmyagent_benchmark  — OASB-1 compliance assessment\n`);
       console.log(`  Fixes are applied from a terminal: ${CLI_PREFIX} secure --fix "\${DIR:?set DIR to the project directory to fix}"\n`);
@@ -10959,8 +11256,12 @@ Examples:
       // errors embed a raw path: a directory named `proj\n  Roots it may read: /`
       // forged a line that read like ours when this escaped per line.
       const msg = error instanceof Error ? error.message : String(error);
+      // The no-client refusal is the same kind of text: fixed lines built from
+      // the client table, with no path from the target in them.
+      const ownText = error instanceof RootRefusalError
+        || (error instanceof Error && error.name === 'NoClientDetectedError');
       console.error(
-        error instanceof RootRefusalError
+        ownText
           ? `Error: ${msg}`
           : `Error: ${escapeForDisplay(msg)}`,
       );
@@ -11161,6 +11462,8 @@ Exit codes:
   ${EXIT_FAIL}  the text was read, and at least one finding is high or critical
   ${EXIT_UNMEASURED}  not measured: the operand does not exist or could not be read.
      No text was scanned, so no finding is reported on either channel.
+     With --json, stdout carries a document with measured: false, the reason
+     under coverage, and no findings key.
 
 A clean result means only that no instruction-override or authority-claim
 payload was found in this text; it is not an approval of the text, or of the
@@ -11209,13 +11512,29 @@ Examples:
         text = require('fs').readFileSync(resolvedTextPath, 'utf-8');
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code ?? 'unknown error';
-        console.error(
-          `Error: ${escapePathForDisplay(file)} could not be read (${escapeForDisplay(code)}), `
-          + 'so no text was scanned and nothing is reported about it.',
-        );
-        // EXIT_UNMEASURED, and NO document on stdout. An empty `findings` array
-        // here would read to a consumer exactly like a clean text — the one
-        // claim a run that read nothing may not make.
+        const detail = `${escapePathForDisplay(file)} could not be read (${escapeForDisplay(code)}), `
+          + 'so no text was scanned and nothing is reported about it.';
+        console.error(`Error: ${detail}`);
+        // EXIT_UNMEASURED, and under `--json` the not-measured document
+        // `secure` writes for a missing target. It has NO `findings` key: an
+        // empty array here would read to a consumer exactly like a clean text —
+        // the one claim a run that read nothing may not make.
+        if (options.json) {
+          // A path through a file (`afile/sub`, ENOTDIR) has no entry, so it
+          // is missing, as `directoryOperandRefusal` reads one.
+          const verdict = unmeasured(
+            code === 'ENOENT' || code === 'ENOTDIR' ? 'target-not-found' : 'target-unreadable',
+            detail,
+          );
+          writeJsonStdout({
+            hackmyagentVersion: VERSION,
+            target: resolvedTextPath,
+            verdict: null,
+            exitCode: verdict.exitCode,
+            measured: false,
+            coverage: coverageJson(verdict),
+          });
+        }
         await finishWithFindings(EXIT_UNMEASURED);
         return;
       }
@@ -11359,15 +11678,20 @@ Examples:
   .option('--tier <tier>', 'Override agent tier detection (BASIC, TOOL-USING, AGENTIC, MULTI-AGENT)')
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
-  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, sends the governance file, with credential values removed, to api.anthropic.com, and says so on stderr first')
+  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the governance file, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first')
+  .option('--llm-provider <id>', 'With --deep: the one provider the governance file is sent to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 in a run and each at most four bytes for each token of the stated window less 4096, the first before the file. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown, so a request of more bytes than the stated window less 8704 is never sent. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
-  .option('--registry-url <url>', 'Registry URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
-  .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config)')
+  .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
+  .option('--contribute', "Share this scan's summary with the OpenA2A Registry: tool version, scan time, check and severity counts, score, verdict and duration. No folder or project name is sent. A contributor token made on this machine is sent when the contribution setting is on, a fixed word in its place when it is off (overrides config)")
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
   .option('--explain', 'Print the 9-domain governance model and exit (no scan)')
-  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean }, cmd: Command) => {
+  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
     try {
       if (options.explain) {
         const { printGovernanceModel } = await import('./soul/governance-model');
@@ -11413,6 +11737,8 @@ Examples:
         process.exit(formatRefused ? 1 : EXIT_UNMEASURED); // exit-unsettled(#350/S026): pre-work refusal; events await the schema reason field (#525)
       }
       if (format === 'json') options.json = true;
+
+      applyProviderOptions(options);
 
       const prefix = getCommandPrefix();
       const scanner = new SoulScanner();
@@ -11688,7 +12014,7 @@ Examples:
         };
         const jsonOutput = publishStatus ? { ...jsonBaseSoul, publish: publishStatus } : jsonBaseSoul;
         writeJsonStdout(jsonOutput);
-        await handleContribution(options.contribute, () => soulContributionEvent(targetDir, result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, 'json');
+        await handleContribution(options.contribute, () => soulContributionEvent(result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, 'json');
         // #251 adversarial F3: the text path gates the --ci exit on
         // governance violations / profile HIGHs, but the JSON path
         // returned before reaching it — `scan-soul --json --ci` exited 0
@@ -11979,10 +12305,17 @@ Examples:
       // and the line that carries it says so.
       const hostedNotRun = options.deep ? result.deepHostedTierNotRun : undefined;
       const hostedNote = hostedNotRun
-        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? 'ANTHROPIC_API_KEY not set' : 'file over the redaction size limit'}; `
+        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? (hostedNotRun.cause ?? 'ANTHROPIC_API_KEY not set') : 'file over the redaction size limit'}; `
           + `${hostedNotRun.controls} control${hostedNotRun.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
         : '';
-      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}`);
+      // The same for controls the named provider was asked about and gave no
+      // answer on.
+      const hostedFailed = options.deep ? result.deepHostedTierFailed : undefined;
+      const hostedFailedNote = hostedFailed
+        ? `  ${colors.yellow}(${hostedFailed.controls} of ${hostedFailed.requests} call${hostedFailed.requests === 1 ? '' : 's'} to the provider failed -- ${hostedFailed.cause}; `
+          + `${hostedFailed.controls} control${hostedFailed.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
+        : '';
+      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}${hostedFailedNote}`);
 
       // ── Domain Scores ──────────────────────────────────────────────
       const DOMAIN_DESCRIPTIONS: Record<string, string> = {
@@ -12209,9 +12542,9 @@ Examples:
         }
       }
 
-      // Community contribution: share anonymized findings with OpenA2A Registry
+      // Community contribution: share the scan's summary with OpenA2A Registry
       const soulFormat = options.json ? 'json' : 'text';
-      await handleContribution(options.contribute, () => soulContributionEvent(targetDir, result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, soulFormat);
+      await handleContribution(options.contribute, () => soulContributionEvent(result, soulScanDurationMs, soulScanStartedAt), options.registryUrl, soulFormat);
 
       // #390 — the reason on stderr, on every TEXT channel.
       //
@@ -12959,7 +13292,7 @@ Examples:
   .option('--audit <file>', 'Audit a dependency file (package.json or requirements.txt)')
   .option('--batch <names...>', 'Batch trust lookup for multiple packages')
   .option('--min-trust <level>', 'Minimum trust level threshold (0-4)', '2')
-  .option('--registry-url <url>', 'Registry base URL (default: REGISTRY_URL env)', validateRegistryUrl(process.env.REGISTRY_URL || REGISTRY_DEFAULT_URL))
+  .option('--registry-url <url>', `Registry base URL (default: the REGISTRY_URL environment variable, else ${REGISTRY_DEFAULT_URL})`, validateRegistryUrl(process.env.REGISTRY_URL || REGISTRY_DEFAULT_URL))
   .option('--json', 'Output as JSON')
   .option('--grant <grant-ref>', 'Gate the trust lookup through an AAP grant (e.g. grant://hackmyagent-trust)')
   .option('--atx <path>', 'Path to a JSON ATX file (required with --grant)')
@@ -13143,7 +13476,7 @@ program
 
     // Build static registry from taxonomy map (covers all known checks)
     const taxMap = getTaxonomyMap();
-    const metadata: Record<string, { checkId: string; name: string; category: string; attackClass: string; canonicalClass: string; severity: string }> = {};
+    const metadata: Record<string, { checkId: string; name: string; category: string; attackClass: string; canonicalClass: string; severity: string; techniqueIds: string[] }> = {};
     // `attackClass` stays the family code; `canonicalClass` is the one of the
     // ten classes that family belongs to. An unknown family throws here
     // rather than being published as if it were a class.
@@ -13164,6 +13497,7 @@ program
         attackClass,
         canonicalClass: canonicalOf(attackClass),
         severity: getCheckSeverity(checkId),
+        techniqueIds: getTechniqueIds(checkId),
       };
     }
 
@@ -13189,6 +13523,7 @@ program
             attackClass,
             canonicalClass: canonicalOf(attackClass),
             severity: finding.severity,
+            techniqueIds: getTechniqueIds(finding.checkId),
           };
         }
       }
@@ -13309,7 +13644,9 @@ program
     console.log();
 
     if (body) {
-      for (const line of body) console.log(line === '' ? '' : `  ${line}`);
+      // `opena2a <verb>` reads `npx opena2a-cli <verb>` on a standalone
+      // install, as the same finding's Fix line does in `secure` (#505).
+      for (const line of body) console.log(line === '' ? '' : `  ${rebrandOpena2aCitations(line)}`);
       if (attackClass) {
         console.log();
         console.log(`  ${colors.dim}Attack class:${RESET()} ${attackClass}`);
@@ -13341,7 +13678,7 @@ program
       } else {
         console.log(`  ${colors.cyan}See in context:${RESET()}   ${CLI_PREFIX} secure --verbose`);
       }
-      console.log(`  ${colors.cyan}All ${CHECK_COUNT} check IDs:${RESET()}  ${CLI_PREFIX} check-metadata --json`);
+      console.log(`  ${colors.cyan}All check IDs:${RESET()}    ${CLI_PREFIX} check-metadata --json`);
       console.log(`  ${colors.cyan}All commands:${RESET()}         ${CLI_PREFIX} --help`);
       console.log();
     }
@@ -13355,7 +13692,7 @@ program
 program
   .command('red-team')
   .argument('<target>', 'Path to artifact to red-team (skill, SOUL.md, MCP config, system prompt)')
-  .description('Map an artifact\'s attack surface and generate target-specific attack payloads. Does NOT execute them: no agent is run, so resistance is not measured and no resilience score is reported (see docs/design/redteam-nanomind-judge.md). Exits 2 to mark the unmeasured result.')
+  .description('Map an artifact\'s attack surface and generate target-specific attack payloads. Does NOT execute them: no agent is run, so resistance is not measured and no resilience score is reported. Exits 2 to mark the unmeasured result.')
   .option('--iterations <n>', 'Reserved for the execution path; inert today (iteration adapts a payload to an observed defense, and nothing is observed)', '5')
   .option('--json', 'Output results as JSON')
   .option('--export-training', 'Append results to the local training corpus (~/.opena2a/training-data). Off by default; exported pairs are UNSANITIZED and must pass the training sanitizer before any NanoMind training use.')
@@ -13638,10 +13975,12 @@ Examples:
         console.log('');
       }
 
+      versionFooterWithheld = true;
       const report = await scanner.scan();
+      versionFooterWithheld = false;
 
       if (options.json) {
-        const output = stringifyJsonOutput(report, 2);
+        const output = stringifyJsonOutput({ hackmyagentVersion: VERSION, ...report }, 2);
         if (options.output) {
           const fs = await import('fs');
           fs.writeFileSync(options.output, output);
@@ -13653,7 +13992,7 @@ Examples:
         printWildReport(report);
         if (options.output) {
           const fs = await import('fs');
-          fs.writeFileSync(options.output, stringifyJsonOutput(report, 2));
+          fs.writeFileSync(options.output, stringifyJsonOutput({ hackmyagentVersion: VERSION, ...report }, 2));
           console.log(`\nJSON report written to ${options.output}`);
         }
       }
@@ -13821,7 +14160,7 @@ Examples:
   .option('--export-csv <file>', 'Export asset inventory as CSV (for ServiceNow, CMDB, etc.)')
   .option('--depth <levels>', 'Directory levels below the target to search for agent projects (0 scans the target only)', '4')
   .option('--workspace', 'List every agent project under the target, including the target itself when it is one')
-  .option('--contribute', 'Share anonymized scan findings with OpenA2A Registry (overrides config)')
+  .option('--contribute', "Share this scan's summary with the OpenA2A Registry: tool version, scan time, severity counts, score, verdict and duration. No folder or project name is sent. A contributor token made on this machine is sent when the contribution setting is on, a fixed word in its place when it is off (overrides config)")
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .action(async (directory: string | undefined, options: {
     json?: boolean;
@@ -13845,6 +14184,7 @@ Examples:
       format:    options.json ? 'json' : 'text',
       verbose:   options.verbose,
       exportCsv: options.exportCsv,
+      toolVersion: VERSION,
       depth,
       workspace: options.workspace,
       onResult:  (result, scanMs) => { detected = { result, scanMs }; },
@@ -13858,7 +14198,7 @@ Examples:
     // contributes nothing.
     await handleContribution(
       options.contribute,
-      () => detectContributionEvent(targetDir, detected?.result, detected?.scanMs ?? 0),
+      () => detectContributionEvent(detected?.result, detected?.scanMs ?? 0),
       undefined,
       options.json ? 'json' : 'text',
     );
@@ -15342,7 +15682,9 @@ function printCheckNextSteps(
     }
   } else if (context?.isCleanScan && isLocal) {
     console.log(`  ${colors.cyan}Governance scan:${RESET()}      ${CLI_PREFIX} scan-soul ${citeTarget}`);
-    console.log(`  ${colors.cyan}Red-team test:${RESET()}        ${CLI_PREFIX} attack --local`);
+    // The note carries no colour code: an interpolation after the command
+    // would sit in its argument position.
+    console.log(`  ${colors.cyan}Attack payloads:${RESET()}      ${CLI_PREFIX} attack --local  (generates and parses them against a simulated response; tests no agent)`);
     if (!context?.usedAnalm) {
       console.log(`  ${colors.cyan}AI analysis:${RESET()}          ${CLI_PREFIX} check ${citeTarget} --nanomind  ${colors.dim}(attack vectors + targeted remediation)${RESET()}`);
     }
@@ -15661,11 +16003,13 @@ async function checkGitHubRepo(
 
     // Community contribution: shared when the stored setting is on, never
     // asked for. The delayed tip is shown instead, as on `secure`.
+    // --no-registry sends neither this scan nor the queued ones, which stay
+    // queued.
     if (process.stdin.isTTY && !globalCiMode) {
       const tip = recordScanAndContributeTip(process.stdout.isTTY === true);
       if (tip) process.stdout.write(tip + '\n');
-      if (isContributeEnabled()) {
-        await shareCheckScan(checkShareSubmission(displayName, result));
+      if (options.registry !== false && isContributeEnabled()) {
+        await shareCheckScan(checkShareSubmission(displayName, result, scannedPackageVersion(repoDir), 'github'));
       }
     }
 
@@ -16076,7 +16420,7 @@ async function checkPyPiPackage(
  */
 async function checkRawUrl(
   url: string,
-  options: { verbose?: boolean; json?: boolean; offline?: boolean; nanomind?: boolean; analm?: boolean },
+  options: { verbose?: boolean; json?: boolean; offline?: boolean; registry?: boolean; nanomind?: boolean; analm?: boolean },
 ): Promise<void> {
   const { mkdtemp, mkdir, rm, writeFile, readdir } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -16336,10 +16680,11 @@ async function checkRawUrl(
     // downloaded file is named by the last segment of its URL path, or
     // `download` when that is empty, and nothing in the submission tells the
     // registry it is not the package of that name, so a scan of a
-    // downloaded file is not shared (#1123).
+    // downloaded file is not shared (#1123). --no-registry sends neither this
+    // scan nor the queued ones, which stay queued.
     if (isGitUrl && process.stdin.isTTY && !globalCiMode) {
-      if (isContributeEnabled()) {
-        await shareCheckScan(checkShareSubmission(displayName, result));
+      if (options.registry !== false && isContributeEnabled()) {
+        await shareCheckScan(checkShareSubmission(displayName, result, scannedPackageVersion(scanDir), 'github'));
       }
     }
 
@@ -16630,12 +16975,14 @@ async function checkNpmPackage(
 
     // Community contribution: shared when the stored setting is on, never
     // asked for. The delayed tip is shown instead, as on `secure`.
+    // --no-registry sends neither this scan nor the queued ones, which stay
+    // queued.
     if (process.stdin.isTTY && !globalCiMode) {
       const tip = recordScanAndContributeTip(process.stdout.isTTY === true);
       if (tip) process.stdout.write(tip + '\n');
-      if (isContributeEnabled()) {
+      if (options.registry !== false && isContributeEnabled()) {
         // Auto-share silently, queue on failure
-        await shareCheckScan(checkShareSubmission(name, result));
+        await shareCheckScan(checkShareSubmission(name, result, version, 'npm'));
       }
     }
 
@@ -16825,6 +17172,15 @@ async function checkNpmPackage(
   // events.
   program
     .hook('preAction', (_thisCommand, actionCommand) => {
+      // The classifier's statistics follow the run's contribution switches,
+      // for every command: `--no-contribute` turns them off, and so does
+      // `--ci` unless `--contribute` is given. The stored setting stays a
+      // condition of its own, so `--contribute` alone sends none.
+      const { contribute } = actionCommand.opts() as { contribute?: boolean };
+      if (contribute === false || (globalCiMode && contribute !== true)) {
+        withholdClassificationStatsForRun();
+      }
+
       // Version footer (#202). Registered on 'exit' rather than emitted from
       // postAction because the scan commands call process.exit(1) when they
       // find something — the common case — and that skips postAction
@@ -16848,8 +17204,8 @@ async function checkNpmPackage(
         // stdout, and the footer was left there alone.
         const reportWritten = watchStreamWrites(process.stdout);
         process.on('exit', () => {
-          if (!reportWritten()) return;
-          console.log(`  ${colors.dim}Scanned with hackmyagent v${VERSION}${RESET()}`);
+          if (!reportWritten() || versionFooterWithheld) return;
+          console.log(`  ${colors.dim}${escapeForDisplay(versionFooterText(actionCommand.name(), VERSION))}${RESET()}`);
         });
       }
 
@@ -16946,7 +17302,14 @@ async function checkNpmPackage(
       }
       const storedOn = action === 'on' || ((action === undefined || action === 'status') && telemetryEnabledOtherwise);
       const reason = storedOn ? automationOffReason(process.env, true) : undefined;
-      console.log(reason ? `${out}\n  why off:     ${reason}` : out);
+      // The renderer closes an off state with a `toggle:` line that offers
+      // `telemetry on` and OPENA2A_TELEMETRY=on. With DO_NOT_TRACK set neither
+      // turns telemetry on, so that line is left out and the reason, which
+      // names the variable to unset, stands in its place.
+      const shown = reason && automationOptOut(process.env) === DO_NOT_TRACK
+        ? out.split('\n').filter((line) => !line.includes('toggle: ')).join('\n').trimEnd()
+        : out;
+      console.log(reason ? `${shown}\n  why off:     ${reason}` : shown);
     });
 
   if (process.argv.length <= 2) {

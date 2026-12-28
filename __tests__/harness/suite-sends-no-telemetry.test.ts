@@ -32,6 +32,13 @@
  * outside this suite: each environment a script that runs the CLI builds for
  * a child sets OPENA2A_TELEMETRY=off itself, because a maintainer's shell
  * carries no marker to inherit.
+ *
+ * DO_NOT_TRACK is held here as well: a run with it set sends no usage event,
+ * with or without a marker and whatever OPENA2A_TELEMETRY says. The pinned
+ * `@opena2a/telemetry` does not read the variable, so the CLI's own gate does
+ * (src/telemetry/automation.ts). vitest.setup.ts takes the variable out of
+ * the worker's environment, so a cell that expects an event counts the same
+ * from a shell that sets it; each cell below sets its own value.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -52,6 +59,7 @@ const LOOPBACK = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/;
 function inherited(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.OPENA2A_TELEMETRY;
+  delete env.DO_NOT_TRACK;
   return env;
 }
 
@@ -117,9 +125,84 @@ describe('a spawn that inherits the suite environment sends no usage event (#963
   });
 });
 
+describe('a run with DO_NOT_TRACK set sends no usage event, whatever OPENA2A_TELEMETRY says', { timeout: 300_000 }, () => {
+  const SENTENCE = 'DO_NOT_TRACK is set, so usage telemetry is off; unset it to turn telemetry on';
+
+  it('RED-ON-BASE: DO_NOT_TRACK=1 with no marker: secure sends no event', () => {
+    const r = run(['secure', project()], { ...withoutMarkers(), DO_NOT_TRACK: '1' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.events).toBe(0);
+  });
+
+  it('RED-ON-BASE: DO_NOT_TRACK=1 with OPENA2A_TELEMETRY=on and no marker: secure sends no event', () => {
+    const r = run(['secure', project()], {
+      ...withoutMarkers(), DO_NOT_TRACK: '1', OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.events).toBe(0);
+  });
+
+  it('DO_NOT_TRACK=0 with no marker: the same run sends one event (the control)', () => {
+    const r = run(['secure', project()], { ...withoutMarkers(), DO_NOT_TRACK: '0' });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.events).toBe(1);
+  });
+
+  it('RED-ON-BASE: DO_NOT_TRACK=1 with OPENA2A_TELEMETRY=on under the marker: secure sends no event', () => {
+    const r = run(['secure', project()], {
+      ...inherited(), DO_NOT_TRACK: '1', OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.events).toBe(0);
+  });
+
+  it('RED-ON-BASE: --version says Telemetry: off and names DO_NOT_TRACK, with and without OPENA2A_TELEMETRY=on', () => {
+    const plain = run(['--version'], { ...withoutMarkers(), DO_NOT_TRACK: '1' });
+    expect(plain.status, plain.stderr).toBe(0);
+    expect(plain.stderr).toContain(`Telemetry: off (${SENTENCE}`);
+    // The switch that turns a marked run back on does nothing here, so the
+    // line does not offer it.
+    expect(plain.stderr).not.toContain('OPENA2A_TELEMETRY=on');
+
+    const optedIn = run(['--version'], {
+      ...withoutMarkers(), DO_NOT_TRACK: '1', OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD,
+    });
+    expect(optedIn.stderr).toContain(`Telemetry: off (${SENTENCE}`);
+    expect(optedIn.stderr).not.toContain('OPENA2A_TELEMETRY=on');
+
+    expect(run(['--version'], { ...withoutMarkers(), DO_NOT_TRACK: '0' }).stderr).toMatch(/Telemetry: on/);
+  });
+
+  it('RED-ON-BASE: `telemetry status` prints state off and the same sentence', () => {
+    const r = spawnSync(process.execPath, [CLI, 'telemetry', 'status'], {
+      encoding: 'utf8',
+      timeout: 120_000,
+      env: {
+        ...withoutMarkers(),
+        DO_NOT_TRACK: '1',
+        HOME: tempDir('hma-dnt-home-'),
+        XDG_CONFIG_HOME: tempDir('hma-dnt-xdg-'),
+        NO_COLOR: '1',
+        OPENA2A_TELEMETRY_URL: DISCARD,
+      },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/state:\s+off/);
+    expect(r.stdout).toContain(`why off:     ${SENTENCE}`);
+    // The line that offers `telemetry on` and OPENA2A_TELEMETRY=on is left
+    // out: neither turns telemetry on while the variable is set.
+    expect(r.stdout).not.toContain('toggle:');
+    expect(r.stdout).not.toContain('OPENA2A_TELEMETRY=on');
+  });
+});
+
 describe('vitest.setup.ts points telemetry at a loopback address (#963)', () => {
   it('the worker reaches no telemetry endpoint off this machine', () => {
     expect(process.env.OPENA2A_TELEMETRY_URL ?? '').toMatch(LOOPBACK);
+  });
+
+  it('the worker carries no DO_NOT_TRACK from the shell that started the suite', () => {
+    expect(process.env.DO_NOT_TRACK).toBeUndefined();
   });
 });
 

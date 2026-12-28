@@ -8,24 +8,23 @@
  */
 import { describe, it, expect } from 'vitest';
 import { parseHmaIgnore } from '../../src/hardening/scanner';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const TODAY = '2026-01-15';
 
 describe('#931 the last token of a .hmaignore line is found in linear time', () => {
-  it('parses an 80,000-character token followed by " b" within budget', () => {
-    const line = `${'a'.repeat(80_000)} b`;
-    const started = performance.now();
-    parseHmaIgnore(`${line}\n`, TODAY);
-    const elapsed = performance.now() - started;
-    expect(elapsed, `took ${elapsed.toFixed(0)} ms`).toBeLessThan(250);
+  // Tokens of 2,048 and 32,768 characters: the retried match took seconds on
+  // one of 80,000.
+  const parse = (line: string) => parseHmaIgnore(`${line}\n`, TODAY);
+
+  it('parses a long token followed by " b" in linear time', () => {
+    const time = timeScaling(() => parse, (bytes) => `${'a'.repeat(bytes / 32)} b`);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 
-  it('parses an 80,000-character token followed by an expires attribute within budget', () => {
-    const line = `${'a'.repeat(80_000)} expires:2026-12-31`;
-    const started = performance.now();
-    parseHmaIgnore(`${line}\n`, TODAY);
-    const elapsed = performance.now() - started;
-    expect(elapsed, `took ${elapsed.toFixed(0)} ms`).toBeLessThan(250);
+  it('parses a long token followed by an expires attribute in linear time', () => {
+    const time = timeScaling(() => parse, (bytes) => `${'a'.repeat(bytes / 32)} expires:2026-12-31`);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 
   it('still takes the expires attributes from the end of the line', () => {

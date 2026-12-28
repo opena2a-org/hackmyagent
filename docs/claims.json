@@ -1,0 +1,137 @@
+{
+  "no_proof_yet": 6,
+  "total": 13,
+  "claims": [
+    {
+      "id": "HMA-C-001",
+      "text": "support-agent  v1.0.0 · library · 5 files analyzed\n  [...]\n  ── Observations ────────────────────────────────────────────\n  Surfaces    library · 5 semantic artifacts · all 5 artifacts reached 0-6 of 7 analyzer families\n  Checks      255 static declared · 63 of 63 check groups ran · 5 semantic (NanoMind AST, 0-6 of 7 analyzer families) · 5 files read by static checks\n  [...]\n  ── Findings ────────────────────────────────────────────────\n  [...]\n  │ CRITICAL  Overprivileged MCP server scope\n  │ .mcp.json:5\n  │ Overprivileged filesystem access allows the agent (or an attacker via prompt injection) to read sensitive files like SSH keys, credentials, and system configs.\n  │ Verify: sed -n '5p' /home/dev/workspace/support-agent/.mcp.json\n  │ Fix: Scope \"filesystem\" to the project directory: replace \"/\" with \"./\" or a specific subdirectory.\n  [...]\n  Path forward: 53 -> 92 by fixing 1 critical + 3 high",
+      "kind": "count",
+      "proof": "no proof yet",
+      "missing": "A test that runs `secure` on the sample workspace docs/quick-start-capture.txt names and compares each line of this sample with what the run prints."
+    },
+    {
+      "id": "HMA-C-002",
+      "text": "255 static declared",
+      "kind": "count",
+      "proof": [
+        {
+          "file": "__tests__/hardening/check-count-consistency.test.ts",
+          "test": "every static-check count in README.md and docs/ is the derived count"
+        }
+      ]
+    },
+    {
+      "id": "HMA-C-003",
+      "text": "The run exits 1 because a critical or high finding fired.",
+      "kind": "capability",
+      "proof": [
+        {
+          "file": "__tests__/cli/secure-unread-input-gate.test.ts",
+          "test": "%s CONTROL: the same tree fully readable keeps its old exit code"
+        }
+      ]
+    },
+    {
+      "id": "HMA-C-004",
+      "text": "Example: `1 project MCP server with sensitive access`.",
+      "kind": "capability",
+      "proof": "no proof yet",
+      "missing": "A test that holds this example line to a capture of `detect` that a run of the build is compared with."
+    },
+    {
+      "id": "HMA-C-005",
+      "text": "255 static checks",
+      "kind": "count",
+      "proof": [
+        {
+          "file": "__tests__/hardening/check-count-consistency.test.ts",
+          "test": "every static-check count in README.md and docs/ is the derived count"
+        },
+        {
+          "file": "__tests__/hardening/check-count-consistency.test.ts",
+          "test": "matches the published golden counts (update docs when this changes)"
+        }
+      ]
+    },
+    {
+      "id": "HMA-C-006",
+      "text": "29 semantic checks",
+      "kind": "count",
+      "proof": [
+        {
+          "file": "__tests__/hardening/check-count-consistency.test.ts",
+          "test": "README and docs/SECURITY_CHECKS.md state the counts their sources produce"
+        }
+      ]
+    },
+    {
+      "id": "HMA-C-007",
+      "text": "SOUL.md graded against a 9-domain model",
+      "kind": "count",
+      "proof": [
+        {
+          "file": "__tests__/cli/scan-soul-scope-disclosure.test.ts",
+          "test": "partial-scope scan: header includes \"(N of 9 domains evaluated)\""
+        }
+      ]
+    },
+    {
+      "id": "HMA-C-008",
+      "text": "164 adversarial payloads",
+      "kind": "count",
+      "proof": "no proof yet",
+      "missing": "A test that holds this count to the number of payloads `attack` loads."
+    },
+    {
+      "id": "HMA-C-009",
+      "text": "Example: `Prompt Injection: 2/2 successful` against a deliberately vulnerable agent.",
+      "kind": "capability",
+      "proof": "no proof yet",
+      "missing": "A test that holds this example line to a capture of `attack` against the vulnerable agent that a run of the build is compared with."
+    },
+    {
+      "id": "HMA-C-010",
+      "text": "workspace  shadow ai audit · laptop · 2 agents · 3 agent projects\n  [...]\n  ── Shadow AI agents (3) ────────────────────────────────────\n  project              identified by  mcp servers     governance   cred      verdict\n  support-agent        Claude Code    2 mcp critical  gov   0/100  cred no   CRITICAL",
+      "kind": "count",
+      "proof": "no proof yet",
+      "missing": "A test that runs `detect` on the sample workspace docs/quick-start-capture.txt names and compares each line of this sample with what the run prints."
+    },
+    {
+      "id": "HMA-C-011",
+      "text": "with: { node-version: '20' }",
+      "kind": "compatibility",
+      "proof": "no proof yet",
+      "missing": "A test that engines.node in package.json admits a Node 20 release (20.19.0 or later), as __tests__/repo/engines-node-floor.test.ts shows for Node 22 and 24."
+    },
+    {
+      "id": "HMA-C-012",
+      "text": "npx hackmyagent secure -b oasb-1 --fail-below 70",
+      "kind": "limit",
+      "proof": [
+        {
+          "file": "__tests__/cli/benchmark-empty-denominator.test.ts",
+          "test": "PIN: --fail-below over a measured compliance still applies"
+        }
+      ]
+    },
+    {
+      "id": "HMA-C-013",
+      "text": "`secure` exits 1 on a critical or high finding or a score below `--fail-below`, and 2 when it did not examine everything it found.",
+      "kind": "capability",
+      "proof": [
+        {
+          "file": "__tests__/cli/secure-unread-input-gate.test.ts",
+          "test": "%s CONTROL: the same tree fully readable keeps its old exit code"
+        },
+        {
+          "file": "__tests__/cli/secure-fail-below-exit-settlement.test.ts",
+          "test": "text: a score below the threshold exits 1 and says so on stderr"
+        },
+        {
+          "file": "__tests__/cli/secure-unread-input-gate.test.ts",
+          "test": "%s: an unreadable input is not a pass"
+        }
+      ]
+    }
+  ]
+}

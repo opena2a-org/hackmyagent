@@ -353,15 +353,17 @@ export const SEED_EVENT = {
 };
 
 /**
- * Makes the run's contribution reach the registry: the registry was found
- * healthy a moment ago (the health probe speaks https, which the capture
- * registry does not). The queue already holds nine events of another tool,
- * which the run leaves there.
+ * Makes the run's contribution reach the registry: the stored setting is on,
+ * so the run queues its event (without it a run sends its one event and
+ * leaves the queue alone); and the registry was found healthy a moment ago
+ * (the health probe speaks https, which the capture registry does not). The
+ * queue already holds nine events of another tool, which the run leaves there.
  */
 export function seedContributionQueue(dirs: { home: string; opena2aHome: string }): void {
   const now = new Date().toISOString();
   fs.mkdirSync(path.join(dirs.home, '.opena2a'), { recursive: true });
   fs.writeFileSync(path.join(dirs.home, '.opena2a', 'contribute-queue.json'), JSON.stringify({ events: Array.from({ length: 9 }, () => SEED_EVENT) }));
+  fs.writeFileSync(path.join(dirs.opena2aHome, 'config.json'), JSON.stringify({ contribute: { enabled: true } }) + '\n');
   fs.writeFileSync(path.join(dirs.opena2aHome, 'contribute-health.json'), JSON.stringify({ checkedAt: now, healthy: true, status: 'healthy' }));
 }
 

@@ -40,7 +40,7 @@ export type ProjectType = 'cli' | 'library' | 'sdk' | 'webapp' | 'api' | 'mcp' |
  * union inherits the right gate behaviour instead of falling through a
  * string comparison onto the wrong side.
  */
-export type ScopeChannel = 'hmaignore-path' | 'hmaignore-path-check';
+export type ScopeChannel = 'hmaignore-path' | 'hmaignore-path-check' | 'ignorePaths';
 export type PresentationalChannel = 'ignore-flag' | 'hmaignore-check';
 export type SuppressionChannel = PresentationalChannel | ScopeChannel;
 
@@ -50,7 +50,7 @@ export type SuppressionChannel = PresentationalChannel | ScopeChannel;
  * (open vocabulary, additive only).
  */
 export function isScopeChannel(ch: string): ch is ScopeChannel {
-  return ch === 'hmaignore-path' || ch === 'hmaignore-path-check';
+  return ch === 'hmaignore-path' || ch === 'hmaignore-path-check' || ch === 'ignorePaths';
 }
 
 /**
@@ -279,6 +279,14 @@ export interface SecurityFinding {
   guidance?: string;
   /** Attack taxonomy class this finding maps to (e.g., "CRED-HARVEST") */
   attackClass?: string;
+  /**
+   * Matrix technique ids of this finding's check (such as T-3006): the
+   * primary id first, then related ids, or an empty list when the vendored
+   * mapping gives the check none. Set by `enrichWithTaxonomy` from the check
+   * id alone, and again by `setTechniqueIds` once the scan's list is final,
+   * so a finding added after the enrichment carries it; see `technique-map.ts`.
+   */
+  techniqueIds?: string[];
   details?: Record<string, unknown>;
   /**
    * Structured evidence (positive | absence | mixed). Optional in v0.21.x;

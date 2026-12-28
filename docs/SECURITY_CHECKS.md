@@ -2,6 +2,8 @@
 
 HackMyAgent performs 303 security checks across 81 categories (255 static checks plus the NanoMind semantic layer and the structural layer). This document describes representative checks by category; run `hackmyagent check-metadata --json` for the complete, authoritative list.
 
+Which checks detect what the sections of the MCP specification's Security Best Practices page ask for: [mcp-security-best-practices.md](mcp-security-best-practices.md).
+
 ## What the counts mean
 
 The README's What it finds section gives one count per category. These are the full statements behind those counts, and how the semantic count relates to `check-metadata`.

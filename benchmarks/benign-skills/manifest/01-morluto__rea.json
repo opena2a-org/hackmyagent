@@ -1,0 +1,17 @@
+{
+ "source": "morluto/rea",
+ "commit": "f09c5c6bcbb12bb07e27c71cd26e56cd937a6dd4",
+ "rankingCount": 511053,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "none stated",
+ "entries": [
+  {"name":"rea-analysis-optimization","path":".agents/skills/rea-analysis-optimization","entrySha256":"2a765b10416c57e7eee7be37f76f5e1eb0e8734f6a709e0376a0a458b1e4040c","split":"held-out"},
+  {"name":"rea-artifact-format","path":".agents/skills/rea-artifact-format","entrySha256":"6117c4b1b3d98bd056ab33544c281987b6f9bf95f2cabd752b1e29752cdc895c","split":"dev"},
+  {"name":"rea-bug-fix","path":".agents/skills/rea-bug-fix","entrySha256":"5d86f89dac066c57bfafb92b580f45ad1772c45d832ed18b48caf368d8e44adf","split":"dev"},
+  {"name":"rea-changelog-update","path":".agents/skills/rea-changelog-update","entrySha256":"5ff3ac1c8806fe1d71c6b0abf3d488eb5573859e09d2636319b717b2e9c660a2","split":"dev"},
+  {"name":"rea-ci-tests-audit","path":".agents/skills/rea-ci-tests-audit","entrySha256":"e190ac735abb2c5faacc4733e2d2d0f4a1a2b4595e98553f0cd47b175a5dd2bf","split":"dev"},
+  {"name":"rea-tool-design","path":".agents/skills/rea-tool-design","entrySha256":"a10c5c7bfb2f05641503fcdf6c29bffb94045caa3787c00425e305cd53f99c6d","split":"dev"},
+  {"name":"reverse-engineer-anything","path":".agents/skills/reverse-engineer-anything","entrySha256":"497e80cf2afec5834e8de7b2af8ccb42c1dedcc3cefa017080995b285691c997","split":"held-out"},
+  {"name":"reverse-engineer-anything","path":".cursor-plugin/skills/reverse-engineer-anything","entrySha256":"0125cef14e03d70d49031752ecc760d842bd243a030e4e5727dc6bde8eda4303","split":"dev"}
+ ]
+}

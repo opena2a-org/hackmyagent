@@ -12,8 +12,10 @@ import {
   redactForEgress,
   providerSendNotice,
   announceProviderSend,
-  SCAN_SOUL_STOP_SENDING,
+  scanSoulStopSending,
 } from '../semantic/egress';
+import { resolveProvider, defaultProviderNamed, type DeepProvider } from '../semantic/llm/client';
+import { httpStatusFailure, transportFailure } from '../semantic/llm/failure';
 
 /**
  * Whether the deep layer said the control IS addressed.
@@ -195,6 +197,21 @@ export interface SoulScanResult {
   deepHostedTierNotRun?: {
     reason: 'no-api-key' | 'over-size-limit';
     controls: number;
+    /**
+     * Present only when the run chose a provider with `--llm-provider` and it
+     * could not be used: why, in fixed words. `reason` is then `no-api-key`.
+     */
+    cause?: string;
+  };
+  /**
+   * Set under `--deep` when the run named a provider with `--llm-provider` and
+   * calls to it failed: how many of the `requests` controls it was asked about
+   * kept their static verdict for that reason, and why, in fixed words.
+   */
+  deepHostedTierFailed?: {
+    controls: number;
+    requests: number;
+    cause: string;
   };
   /**
    * Set when an explicit `<!-- soul:profile=... -->` marker (or a CLI
@@ -1958,8 +1975,16 @@ export class SoulScanner {
    * `content` is the governance text AFTER credential redaction; `scanSoul`
    * redacts it once, before the first request is built, and passes null when
    * it is over the redaction's size limit, in which case nothing is sent.
+   *
+   * A failed call answers false, as a NO does, so it can never raise a
+   * control. `onFailure` is told the cause, which is what sets the two apart.
    */
-  private async analyzeControlDeep(content: string | null, def: ControlDef): Promise<boolean> {
+  private async analyzeControlDeep(
+    content: string | null,
+    def: ControlDef,
+    chosen?: { provider: DeepProvider; model: string },
+    onFailure?: (cause: string) => void,
+  ): Promise<boolean> {
     if (content === null) return false;
 
     // Tier 2+3: LLM fallback for ambiguous cases.
@@ -1998,10 +2023,23 @@ export class SoulScanner {
     // deep tier no longer upgrades a control on a machine that has `claude`
     // installed. Tier 1 (NanoMind, local) is unaffected. The failure direction
     // is closed: no upgrade means a LOWER score, never a higher one.
+    // A run that chose a provider asks that one and no other. A failed call
+    // leaves the control at its static verdict, as it does below.
+    if (chosen) {
+      try {
+        const reply = await chosen.provider.complete([{ role: 'user', content: prompt }], chosen.model);
+        return isAffirmative(reply.text);
+      } catch (error) {
+        onFailure?.(transportFailure(error, 'receive').message);
+        return false;
+      }
+    }
+
     // Fallback: Anthropic API
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return false;
 
+    let status: number | undefined;
     try {
       const response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -2021,9 +2059,13 @@ export class SoulScanner {
           messages: [{ role: 'user', content: prompt }],
         }),
       });
+      status = response.status;
       const data = await response.json() as { content: Array<{ text: string }> };
       return isAffirmative(data.content[0]?.text ?? '');
-    } catch {
+    } catch (error) {
+      onFailure?.((status !== undefined && status >= 400
+        ? httpStatusFailure(status)
+        : transportFailure(error, 'receive')).message);
       return false;
     }
   }
@@ -2486,6 +2528,7 @@ export class SoulScanner {
     // Layer 2: Deep LLM semantic analysis for failed controls
     const deepAnalysisResults: DeepAnalysisEntry[] = [];
     let deepHostedTierNotRun: SoulScanResult['deepHostedTierNotRun'];
+    let deepHostedTierFailed: SoulScanResult['deepHostedTierFailed'];
     const deepAnalysisAvailable = options?.deepAnalysis
       ? this.isLlmAvailable()
       : undefined;
@@ -2515,7 +2558,13 @@ export class SoulScanner {
       const { text: redacted, overLimit } = redactForEgress(content);
       const sendable = overLimit ? null : redacted;
       const unsettled = failedControls.filter((def) => !settled.has(def.id)).length;
-      const requests = sendable !== null && process.env.ANTHROPIC_API_KEY
+      // One provider for the run: the one the person chose, or the default.
+      // A chosen provider that cannot be used is not replaced by the default.
+      const choice = resolveProvider();
+      const chosen = choice.kind === 'chosen' ? choice : undefined;
+      const hostedTierUsable = choice.kind === 'chosen'
+        || (choice.kind === 'default' && Boolean(process.env.ANTHROPIC_API_KEY));
+      const requests = sendable !== null && hostedTierUsable
         ? unsettled
         : 0;
       // The hosted tier is the only one that can still raise these controls;
@@ -2525,23 +2574,41 @@ export class SoulScanner {
         deepHostedTierNotRun = {
           reason: sendable === null ? 'over-size-limit' : 'no-api-key',
           controls: unsettled,
+          ...(sendable !== null && choice.kind === 'unusable' ? { cause: choice.cause } : {}),
         };
       }
       if (requests > 0) {
-        announceProviderSend(providerSendNotice('[Deep analysis]', 1, requests, SCAN_SOUL_STOP_SENDING));
+        announceProviderSend(providerSendNotice(
+          '[Deep analysis]', 1, requests, scanSoulStopSending(chosen?.provider), chosen?.provider,
+        ));
       }
+
+      // A run that named its provider is told when a call to it failed.
+      const providerNamed = choice.kind !== 'default' || defaultProviderNamed();
+      const failureCauses = new Set<string>();
+      let failedCalls = 0;
 
       let analyzed = 0;
       for (const def of failedControls) {
         options?.onProgress?.(analyzed, failedControls.length);
         analyzed++;
-        const llmPassed = settled.has(def.id) || await this.analyzeControlDeep(sendable, def);
+        let callFailed = false;
+        const onFailure = providerNamed
+          ? (cause: string) => { callFailed = true; failedCalls++; failureCauses.add(cause); }
+          : undefined;
+        // A chosen provider that cannot be used does not fall through to the
+        // default one: the control is asked about with nothing to send, which
+        // sends nothing and leaves it at its static verdict.
+        const llmPassed = settled.has(def.id)
+          || await this.analyzeControlDeep(choice.kind === 'unusable' ? null : sendable, def, chosen, onFailure);
         deepAnalysisResults.push({
           controlId: def.id,
           llmPassed,
           reason: llmPassed
             ? 'LLM semantic analysis determined control is addressed'
-            : 'Neither keyword nor semantic analysis found coverage',
+            : callFailed
+              ? 'The call to the provider failed, so the control kept its static verdict'
+              : 'Neither keyword nor semantic analysis found coverage',
         });
 
         // Upgrade the control result if LLM says it passes
@@ -2549,6 +2616,9 @@ export class SoulScanner {
           const ctrl = controlResults.find((c) => c.id === def.id);
           if (ctrl) ctrl.passed = true;
         }
+      }
+      if (failedCalls > 0) {
+        deepHostedTierFailed = { controls: failedCalls, requests, cause: [...failureCauses].join('; ') };
       }
     }
 
@@ -2727,6 +2797,7 @@ export class SoulScanner {
         result.deepAnalysisResults = deepAnalysisResults;
       }
       if (deepHostedTierNotRun) result.deepHostedTierNotRun = deepHostedTierNotRun;
+      if (deepHostedTierFailed) result.deepHostedTierFailed = deepHostedTierFailed;
     }
 
     return result;

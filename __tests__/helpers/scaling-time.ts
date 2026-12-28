@@ -95,29 +95,77 @@ export interface ScalingTime {
   ratio: number;
 }
 
-/** Times `prepare()`'s function on `input(SMALL_BYTES)` and `input(FULL_BYTES)`. */
-export function timeScaling(
-  prepare: () => (input: string) => void,
-  input: (bytes: number) => string,
+/** The three timed runs of one round, in ms. */
+interface Round {
+  before: number;
+  middle: number;
+  after: number;
+}
+
+function summarize(rounds: readonly Round[]): ScalingTime {
+  const ratios = rounds
+    .map(({ before, middle, after }) => middle / Math.max((before + after) / 2, 0.001))
+    .sort((a, b) => a - b);
+  return {
+    tSmall: Math.min(...rounds.flatMap(({ before, after }) => [before, after])),
+    tFull: Math.min(...rounds.map(({ middle }) => middle)),
+    ratio: ratios[Math.floor(ratios.length / 2)],
+  };
+}
+
+/**
+ * Times `prepare()`'s function on `input(SMALL_BYTES)` and `input(FULL_BYTES)`.
+ * An input need not be text of that many bytes: a suite whose slow form takes
+ * minutes on 1 MiB divides both sizes by the same number, and one that counts
+ * entries turns the bytes into a count. Only the factor of sixteen between the
+ * two has to stay.
+ */
+export function timeScaling<T = string>(
+  prepare: () => (input: T) => void,
+  input: (bytes: number) => T,
   now: () => number = cpuTimeMs,
 ): ScalingTime {
   const small = input(SMALL_BYTES);
   const full = input(FULL_BYTES);
   prepare()(small);
   prepare()(full);
-  let tSmall = Infinity;
-  let tFull = Infinity;
-  const ratios: number[] = [];
+  const rounds: Round[] = [];
   for (let i = 0; i < ROUNDS; i++) {
     const before = timed(prepare(), small, now);
     const middle = timed(prepare(), full, now);
     const after = timed(prepare(), small, now);
-    tSmall = Math.min(tSmall, before, after);
-    tFull = Math.min(tFull, middle);
-    ratios.push(middle / Math.max((before + after) / 2, 0.001));
+    rounds.push({ before, middle, after });
   }
-  ratios.sort((a, b) => a - b);
-  return { tSmall, tFull, ratio: ratios[Math.floor(ratios.length / 2)] };
+  return summarize(rounds);
+}
+
+/**
+ * `timeScaling` for a scan that is asynchronous: the same rounds, on the same
+ * clock, each run awaited. Both inputs are made before the first run, so a
+ * scan that reads a file times the scan and not the writing of it.
+ */
+export async function timeScalingAsync<T>(
+  run: (input: T) => Promise<unknown>,
+  input: (bytes: number) => T | Promise<T>,
+  now: () => number = cpuTimeMs,
+): Promise<ScalingTime> {
+  const small = await input(SMALL_BYTES);
+  const full = await input(FULL_BYTES);
+  const timedRun = async (value: T): Promise<number> => {
+    const t0 = now();
+    await run(value);
+    return now() - t0;
+  };
+  await run(small);
+  await run(full);
+  const rounds: Round[] = [];
+  for (let i = 0; i < ROUNDS; i++) {
+    const before = await timedRun(small);
+    const middle = await timedRun(full);
+    const after = await timedRun(small);
+    rounds.push({ before, middle, after });
+  }
+  return summarize(rounds);
 }
 
 /** Whether a timed case passes `RULE`. */
@@ -127,10 +175,10 @@ export function scalesLinearly(t: ScalingTime): boolean {
 
 /** The figures a suite logs for a case, and reports when it fails. */
 export function describeScaling(t: ScalingTime): string {
-  return `fastest 64KiB=${t.tSmall.toFixed(1)} ms, fastest 1MiB=${t.tFull.toFixed(1)} ms of CPU time, median ratio=${t.ratio.toFixed(1)}x`;
+  return `fastest small run=${t.tSmall.toFixed(1)} ms, fastest run on 16x the input=${t.tFull.toFixed(1)} ms of CPU time, median ratio=${t.ratio.toFixed(1)}x`;
 }
 
-function timed(run: (input: string) => void, input: string, now: () => number): number {
+function timed<T>(run: (input: T) => void, input: T, now: () => number): number {
   const t0 = now();
   run(input);
   return now() - t0;

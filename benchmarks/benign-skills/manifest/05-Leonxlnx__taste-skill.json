@@ -1,0 +1,11 @@
+{
+ "source": "Leonxlnx/taste-skill",
+ "commit": "033b4aa63209158a6a8dd90c8a20bc2e782efbca",
+ "rankingCount": 133673,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "none stated",
+ "entries": [
+  {"name":"taste-copywriting","path":"skills/taste-copywriting","entrySha256":"951086bf50a37948588d1620a164b410ef0bc9902399a2ef8407551eb7227592","split":"dev"},
+  {"name":"design-taste-frontend","path":"skills/taste-skill","entrySha256":"d3605b0e60f0f9d77a40f3b72ada3e63843d1bebaf53dea1ebeff743b54c0c2d","split":"dev","excluded":"over the size cap (3531 files, 117243499 bytes): only SKILL.md is in its sha256"}
+ ]
+}

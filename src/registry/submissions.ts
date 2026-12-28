@@ -29,8 +29,8 @@ import type { MeasuredFinding } from '../ui/verdict-band';
 import { CONTROL_DEFS, type SoulScanResult } from '../soul';
 import type { AttackReport } from '../attack';
 import type { DetectResult } from '../scanner/detect';
-import { buildScanEvent, eventPackage, type ContributionEvent } from '../telemetry/contribute';
-import type { PendingScan } from '../telemetry/pending-scans';
+import { buildLocalScanEvent, type ContributionEvent } from '../telemetry/contribute';
+import type { PendingScan, ShareEcosystem } from '../telemetry/pending-scans';
 import type { WireNarrativePublishOptions } from '../narrative/wire-publish';
 import { isLocalGitRemote, scanNameWithoutUserinfo, withoutUrlQueryAndFragment, withoutUrlUserinfo } from '../check/url-userinfo';
 import { computeTreeHash, type PublishScanData } from './publish';
@@ -265,22 +265,19 @@ export function ciScanSubmission(
 /**
  * The contribution event of a `secure` run: its settled figures, its
  * completed check count when the run kept one, stamped with the scan's time.
- * Null when no package name can be read for `targetDir`.
+ * `secure` scans a local tree, so the event names no package.
  */
 export function secureContributionEvent(
-  targetDir: string,
   result: ScanResult,
   settled: SettledOutcome,
   durationMs: number,
-): ContributionEvent | null {
-  const packageName = resolvePackageName(targetDir);
-  if (!packageName) return null;
+): ContributionEvent {
   // Completed check executions from the run's coverage record; omitted when
   // the run kept none (the event then omits `totalChecks`, #519).
   const completedChecks = result.coverage?.executions
     ? result.coverage.executions.filter((e) => e.completed).length
     : undefined;
-  return buildScanEvent(packageName, targetDir, result.findings, durationMs, settled, completedChecks, iso(result.timestamp));
+  return buildLocalScanEvent(result.findings, durationMs, settled, completedChecks, iso(result.timestamp));
 }
 
 // ---------------------------------------------------------------------------
@@ -339,16 +336,16 @@ export function soulPublishSubmission(dir: string, result: SoulScanResult, scanS
   };
 }
 
-/** The contribution event of a `scan-soul` run, stamped with the scan's time. */
+/**
+ * The contribution event of a `scan-soul` run, stamped with the scan's time.
+ * `scan-soul` scans a local tree, so the event names no package.
+ */
 export function soulContributionEvent(
-  targetDir: string,
   result: SoulScanResult,
   durationMs: number,
   scanStartedAt: Date,
-): ContributionEvent | null {
-  const packageName = resolvePackageName(targetDir);
-  if (!packageName) return null;
-  return buildScanEvent(packageName, targetDir, soulControlFindings(result), durationMs, undefined, undefined, iso(scanStartedAt));
+): ContributionEvent {
+  return buildLocalScanEvent(soulControlFindings(result), durationMs, undefined, undefined, iso(scanStartedAt));
 }
 
 // ---------------------------------------------------------------------------
@@ -359,18 +356,15 @@ export function soulContributionEvent(
  * The contribution event of a `detect` run: its findings counted by their
  * severity, the verdict those severities make (critical fails, high warns),
  * the governance score it printed, its scan time and how long the scan took.
- * It carries no `totalChecks`: `detect` counts findings, not checks. Null
- * when the run reported no single-project result (a workspace listing, an
- * unreadable target) or no package name can be read for `targetDir`.
+ * It carries no `totalChecks`: `detect` counts findings, not checks. It
+ * names no package: `detect` scans a local tree. Null when the run reported
+ * no single-project result (a workspace listing, an unreadable target).
  */
 export function detectContributionEvent(
-  targetDir: string,
   result: DetectResult | undefined,
   durationMs: number,
 ): ContributionEvent | null {
   if (!result) return null;
-  const packageName = resolvePackageName(targetDir);
-  if (!packageName) return null;
   const count = (severity: string) => result.findings.filter((f) => f.severity === severity).length;
   const critical = count('critical');
   const high = count('high');
@@ -379,7 +373,6 @@ export function detectContributionEvent(
     tool: 'hackmyagent',
     toolVersion: VERSION,
     timestamp: result.scanTimestamp,
-    package: eventPackage(packageName, targetDir),
     scanSummary: {
       passed: 0,
       critical,
@@ -497,15 +490,23 @@ export function checkShareName(name: string): string {
  * The submission `check` sends to the community registry for a scan. A
  * publish that fails queues this same object, so the retry sends what the
  * first attempt sent: the scan's findings, the scan's time, the version
- * that scanned.
+ * that scanned. `version` is the one the scanned tree's package.json states,
+ * if it states one, and `ecosystem` says whether the tree is an npm package or
+ * a cloned git repository. A finding's message names files and settings of the
+ * scanned target, so it is left empty; the registry client's finding type
+ * requires the key.
  */
 export function checkShareSubmission(
   name: string,
   result: { score: number; maxScore: number; projectType: string; findings: SecurityFinding[]; timestamp: Date },
+  version: string | undefined,
+  ecosystem: ShareEcosystem,
 ): PendingScan {
   assertRedactionProvenance(result.findings, 'registry-publish-scan');
   return {
     name: checkShareName(name),
+    ...(version !== undefined ? { version } : {}),
+    ecosystem,
     score: result.score,
     maxScore: result.maxScore,
     projectType: result.projectType,
@@ -522,7 +523,7 @@ export function checkShareSubmission(
         name: f.name,
         severity: f.severity,
         passed: f.passed,
-        message: f.message,
+        message: '',
         category: f.category,
       })),
     scanTimestamp: iso(result.timestamp),
@@ -538,16 +539,22 @@ export function queuedShareResend(queued: PendingScan): PendingScan {
   return { ...queued, name: checkShareName(queued.name) };
 }
 
-/** The body `check` publishes for a share, new or queued. */
+/**
+ * The body `check` publishes for a share, new or queued. The message of every
+ * finding is sent empty: an entry an earlier version queued still holds its
+ * text.
+ */
 export function checkSharePayload(scan: PendingScan) {
   return {
     name: scan.name,
+    ...(scan.version !== undefined ? { version: scan.version } : {}),
+    ...(scan.ecosystem !== undefined ? { ecosystem: scan.ecosystem } : {}),
     score: scan.score,
     maxScore: scan.maxScore,
     projectType: scan.projectType,
     tool: 'hackmyagent',
     toolVersion: scan.toolVersion,
-    findings: scan.findings,
+    findings: scan.findings.map((f) => ({ ...f, message: '' })),
     scanTimestamp: scan.scanTimestamp,
   };
 }

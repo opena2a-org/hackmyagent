@@ -8,8 +8,10 @@
  * string or fragment (the name is URL-shaped without a scheme); no string
  * holds a local path of this run or the working directory's tree hash; the
  * failed findings are the ones the report printed, each with its printed
- * severity; the scan time is the scan's own, so no later than the report's
- * findings line; the retry sends exactly what the first attempt queued.
+ * severity; no finding carries message text; the share names the version the
+ * scanned package.json states and the ecosystem; the scan time is the scan's
+ * own, so no later than the report's findings line; the retry sends exactly
+ * what the first attempt queued.
  *
  * `detect` has no registry URL option: its contribution goes to the default
  * registry, which no test may reach. The run's event is read from the
@@ -22,8 +24,10 @@
  * running on the host, and a CI runner has none.
  *
  * Each body is also compared, byte for byte after normalizing run-to-run
- * values, with the body the unchanged source sent
- * (__tests__/fixtures/outbound-bodies/check-detect.json).
+ * values, with the recorded one
+ * (__tests__/fixtures/outbound-bodies/check-detect.json): for a share, the
+ * body `check` sends; for the detect event, the body sent before the fields
+ * CHANGED names were corrected.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as fs from 'node:fs';
@@ -190,6 +194,22 @@ describe('check shares the scan it reported', () => {
     expect(failedSent(share)).toEqual(printedFindings(failedShareRun));
   });
 
+  it.each([['the failed share', () => failedShareRun], ['the retry', () => retryRun]])(
+    '%s: every finding has its check id and no message text, and the share names the version and the ecosystem',
+    (_label, run) => {
+      const sent = bodies(run(), PUBLISH_ROUTE);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const share of sent) {
+        expect(share.findings.length).toBeGreaterThan(0);
+        for (const f of share.findings) {
+          expect(f.checkId).toMatch(/\S/);
+          expect(f.message).toBe('');
+        }
+        expect([share.version, share.ecosystem]).toEqual(['2.0.0', 'github']);
+      }
+    },
+  );
+
   it('stamps the share with the time of the scan, before the report printed its findings', () => {
     const at = ms(bodies(failedShareRun, PUBLISH_ROUTE)[0].scanTimestamp);
     expect(at).toBeGreaterThanOrEqual(failedShareRun.startedAt);
@@ -247,13 +267,14 @@ describe('detect --contribute', () => {
     expect(detectEvent.scanSummary.durationMs).toBeLessThanOrEqual(detectRun.endedAt - detectRun.startedAt);
   });
 
-  it('names the package the run scanned, and no local path', () => {
-    expect(detectEvent.package).toEqual({ name: 'outbound-check', version: '2.0.0', ecosystem: 'npm' });
+  it('names neither the project the run scanned nor a local path', () => {
+    expect(detectEvent).not.toHaveProperty('package');
+    expect(JSON.stringify(detectEvent)).not.toContain('outbound-check');
     expect(localPathsIn(detectEvent, [scratch, detectSource, detectRun.cwd, detectRun.home, os.homedir()])).toEqual([]);
   });
 });
 
-describe('what check and detect send, against what the unchanged source sent', () => {
+describe('what check and detect send, against the recording', () => {
   it('every body is byte-identical once run-to-run values are normalized, apart from the fields this change corrects', () => {
     const n = (raw: string) => normalizeBody(raw, registry);
     const current: Record<string, string> = {
@@ -267,18 +288,15 @@ describe('what check and detect send, against what the unchanged source sent', (
 });
 
 /**
- * The fields this change corrects, per site. A share's name kept the
- * remote's query string and fragment (`.git?ref=main#readme`). A share's
- * findings held DEP-001 (no lock file), which a fetched package never ships
- * and `check` no longer reports on one. The detect event sent
+ * The fields corrected since the recording, per site. The shares are recorded
+ * as `check` sends them, so none is listed. The detect event sent
  * `totalChecks: 0`, no high finding, `score: 0` and `verdict: 'pass'` for a
- * run that printed a high finding and 3/100.
+ * run that printed a high finding and 3/100. It also named the project, and
+ * now has no `package`.
  */
 const CHANGED: Record<string, readonly string[]> = {
-  'check: failed share': ['name', 'findings'],
-  'check: retried share': ['name', 'findings'],
-  'check: own share after the retry': ['findings'],
   'detect: contribution event': [
+    'package',
     'scanSummary.totalChecks',
     'scanSummary.high',
     'scanSummary.score',

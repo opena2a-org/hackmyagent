@@ -10,6 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import { McpConfigAnalyzer } from '../../src/semantic/structural/mcp-config';
 import type { AnalysisFile, SemanticFinding } from '../../src/semantic/types';
+import { timeScaling, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 const analyzer = new McpConfigAnalyzer();
 
@@ -144,19 +145,25 @@ describe('SEM-MCP lines come from the entry the finding is about (#644)', () => 
     expect(f.line).toBe(4);
   });
 
-  it('locates every finding in a half-megabyte file of wildcard servers well inside budget', () => {
-    const servers: Record<string, unknown> = {};
-    for (let i = 0; i < 5500; i++) servers[`s${i}`] = { command: 'node', allowedTools: ['*'] };
-    const file = mcpFile({ mcpServers: servers });
+  it('locates every finding in a half-megabyte file of wildcard servers in linear time', () => {
+    const wildcards = (count: number) => {
+      const servers: Record<string, unknown> = {};
+      for (let i = 0; i < count; i++) servers[`s${i}`] = { command: 'node', allowedTools: ['*'] };
+      return mcpFile({ mcpServers: servers });
+    };
+    const file = wildcards(5500);
     expect(file.content.length).toBeLessThan(512 * 1024);
 
-    const t = performance.now();
+    // 88 servers against 1,408.
+    const time = timeScaling(
+      () => (f: typeof file) => analyzer.analyze([f]),
+      (bytes) => wildcards((bytes / FULL_BYTES) * 1408),
+    );
     const findings = byId(analyzer.analyze([file]), 'SEM-MCP-004');
-    const ms = performance.now() - t;
 
     expect(findings).toHaveLength(5500);
     // Pretty-printed, server s<i> opens on line 3 + 6i and its allowedTools is two lines down.
     expect(findings.every((f, i) => f.line === 5 + 6 * i), 'a finding cites another server\'s line').toBe(true);
-    expect(ms, `${findings.length} findings took ${ms.toFixed(0)} ms (budget 1500)`).toBeLessThan(1500);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 });

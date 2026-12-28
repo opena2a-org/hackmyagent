@@ -63,6 +63,18 @@ if (!process.env.OPENA2A_TELEMETRY_URL) {
   process.env.OPENA2A_TELEMETRY_URL = 'http://127.0.0.1:9';
 }
 
+// The CLI sends no usage event when DO_NOT_TRACK is set, whatever
+// OPENA2A_TELEMETRY says. A test that measures the event turns telemetry on in
+// its spawn environment and counts one event; started from a shell that sets
+// DO_NOT_TRACK, the same test would count none. So the variable is taken out
+// of the worker's environment, as the git variables are below, and the suite
+// counts the same from either shell. A test of the variable sets it in its own
+// spawn environment. Nothing leaves the machine either way: the endpoint above
+// is a loopback address.
+//
+// Pinned by __tests__/harness/suite-sends-no-telemetry.test.ts.
+delete process.env.DO_NOT_TRACK;
+
 // Second half of the same contract: a test that shells out to git must talk to
 // the repository it created, not to whichever one launched the suite.
 //

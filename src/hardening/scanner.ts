@@ -16,13 +16,14 @@ import * as os from 'os';
 import * as path from 'path';
 import { AsyncLocalStorage } from 'async_hooks';
 import { execFile } from 'child_process';
-import type { ScanResult, SecurityFinding, SecurityFindingDraft, Severity, ProjectType, HmaIgnoreDisclosure, SkippedDirectoryRecord, SkippedEntryRecord, ExcludedFixWrite } from './security-check';
+import type { ScanResult, SecurityFinding, SecurityFindingDraft, Severity, ProjectType, HmaIgnoreDisclosure, SkippedDirectoryRecord, SkippedEntryRecord, ExcludedFixWrite, SuppressionChannel } from './security-check';
 import { isScopeChannel } from './security-check';
 import { emitFinding, reemitFinding } from './finding-emit';
 import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic';
 import { boundCauseText } from '../semantic/llm/failure';
-import { partitionForEgress, providerSendNotice, announceProviderSend, SECURE_STOP_SENDING } from '../semantic/egress';
-import { enrichWithTaxonomy, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
+import { partitionForEgress, providerSendNotice, announceProviderSend, secureStopSending } from '../semantic/egress';
+import { resolveProvider, DEFAULT_KEY_NOT_SET } from '../semantic/llm/client';
+import { enrichWithTaxonomy, setTechniqueIds, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
 import { lineFromOffset } from '../types/text-position';
 import { HeadTailRegExp, WordChainAlternationRegExp, WordChainRegExp, quotedCallMatches } from '../types/lazy-scan';
 import { classifySkillSection, isLikelyFalsePositive } from './skill-context';
@@ -35,7 +36,7 @@ import {
   validateCapabilities,
 } from './skill-capability-validator';
 import { clampScoreToVerdictBand, confirmedFix, countsAgainstScore, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed } from '../ui/verdict-band';
-import { DEEP_SCAN_NOT_RUN_FIX, DEEP_SCAN_NOT_RUN_NAME } from './settled-outcome';
+import { DEEP_SCAN_NOT_RUN_FIX, DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER, DEEP_SCAN_NOT_RUN_NAME } from './settled-outcome';
 import { shellQuote, citationTarget, citationPath, citationPaths, commandNaming } from '../ui/shell-quote';
 import {
   isPathWithinDirectory as containIsPathWithinDirectory,
@@ -3910,6 +3911,15 @@ export interface HmaIgnoreMatch {
 }
 
 /**
+ * The channel a disclosure row names for a match. A match with no rule line
+ * came from the `ignorePaths` setting, so the row names that setting and not
+ * an `.hmaignore` rule that does not exist.
+ */
+function disclosedChannel(m: HmaIgnoreMatch): SuppressionChannel {
+  return m.line === undefined ? 'ignorePaths' : m.channel;
+}
+
+/**
  * Classify one finding against a parsed `.hmaignore` — the one place the
  * three channels' precedence lives. Tiers, in order:
  * whole-path, then `<path>:<CHECK>`, then `!<CHECK>`. A flat first-in-file-
@@ -5984,7 +5994,7 @@ export class HardeningScanner {
       const m = matchHmaIgnore(f, parsed, extraPaths);
       if (m) {
         f.suppressed = true;
-        f.suppressedBy = m.channel;
+        f.suppressedBy = disclosedChannel(m);
         if (m.line !== undefined) attribution.set(f, m.line);
         if (isScopeChannel(m.channel)) pathExcluded.push(f);
         else checkSuppressed.push(f);
@@ -6399,7 +6409,7 @@ export class HardeningScanner {
     findings.push(...net2Findings);
 
     // Input/output security checks
-    const ioFindings = await this.coverage.run('checkIOSecurity', () => this.checkIOSecurity(targetDir, shouldFix));
+    const ioFindings = await this.coverage.run('checkIOSecurity', () => this.checkIOSecurity(targetDir, shouldFix, options.ignorePaths || [], ignoredChecks));
     findings.push(...ioFindings);
 
     // API security checks
@@ -6635,6 +6645,10 @@ export class HardeningScanner {
     // exit exactly like one whose analyst found nothing.
     if (isDeepScan || options.deep) {
       let notRunCause: string | undefined;
+      let providerWasChosen = false;
+      // The option that names the provider this run chose, for a command the
+      // user is told to run again. Empty when the run named none.
+      let sameProvider = '';
       let discoveredCount: number | undefined;
       try {
         const structural = new StructuralAnalyzer();
@@ -6650,16 +6664,26 @@ export class HardeningScanner {
         const { send: files, withheld } = partitionForEgress(discovered);
         for (const w of withheld) this.coverage.noteWithheldFromLayer3(w.path, w.reason);
         discoveredCount = files.length;
-        if (!process.env.ANTHROPIC_API_KEY) {
-          notRunCause = 'ANTHROPIC_API_KEY is not set';
+        // One provider for the run: the one the person chose, or the default.
+        // A chosen provider that may not be contacted leaves Layer 3 not run;
+        // the default is not contacted in its place.
+        const choice = resolveProvider();
+        providerWasChosen = choice.kind !== 'default';
+        if (choice.kind === 'unusable') {
+          notRunCause = choice.cause;
+        } else if (choice.kind === 'default' && !process.env.ANTHROPIC_API_KEY) {
+          notRunCause = DEFAULT_KEY_NOT_SET;
         } else if (files.length > 0) {
+          const chosen = choice.kind === 'chosen' ? choice : undefined;
+          if (chosen) sameProvider = ` --llm-provider ${chosen.provider.id}`;
           const llm = new LLMAnalyzer({
-            apiKey: process.env.ANTHROPIC_API_KEY,
+            apiKey: process.env.ANTHROPIC_API_KEY ?? '',
+            provider: chosen,
             scanRoot: targetDir,
             onProgress: options.onProgress,
             // In every output format, before the first request.
             onSend: ({ files: sent, requests }) => announceProviderSend(
-              providerSendNotice('[Deep analysis]', sent, requests, SECURE_STOP_SENDING),
+              providerSendNotice('[Deep analysis]', sent, requests, secureStopSending(chosen?.provider), chosen?.provider),
             ),
           });
           const llmResult = await llm.analyze(files);
@@ -6699,7 +6723,7 @@ export class HardeningScanner {
               guidance: `This file was ${outcome}`,
               fixable: false,
               file: missed.path,
-              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
+              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep${sameProvider}${sameProvider === '' ? '' : ', with the other --llm-* options or HMA_LLM_* variables this run had'}. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
             } as SecurityFindingDraft);
           }
         }
@@ -6730,7 +6754,7 @@ export class HardeningScanner {
           // pathless finding is not reportable, so it would reach no channel.
           file: '.',
           fixable: false,
-          fix: DEEP_SCAN_NOT_RUN_FIX,
+          fix: providerWasChosen ? DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER : DEEP_SCAN_NOT_RUN_FIX,
         } as SecurityFindingDraft);
       }
     }
@@ -7383,7 +7407,7 @@ export class HardeningScanner {
       const m = matchHmaIgnore(f, hmaIgnore, options.ignorePaths || []);
       if (!m) continue;
       f.suppressed = true;
-      f.suppressedBy = m.channel;
+      f.suppressedBy = disclosedChannel(m);
       if (m.line !== undefined) hmaAttribution.set(f, m.line);
       if (isScopeChannel(m.channel)) pathExcluded.push(f);
     }
@@ -7421,6 +7445,13 @@ export class HardeningScanner {
       (f) => !!f.suppressed && countsAgainstScore(f),
     );
     const hmaignoreDisclosure = buildHmaIgnoreDisclosure(hmaIgnore, hmaTally.matchedByLine, hmaTally.excludedByLine);
+
+    // #426 — the findings an entry of the person set aside, taken from the
+    // reportable set while it still holds them. These, and no others, are what
+    // `suppressed`, `outOfScope` and the per-rule counts above account for.
+    const setAsideByEntry = new Set<SecurityFindingDraft>(
+      filteredFindings.filter((f) => f.suppressed),
+    );
 
     filteredFindings = filteredFindings.filter((f) => !f.suppressed);
 
@@ -7461,11 +7492,19 @@ export class HardeningScanner {
       if (!isMeasured(f)) continue;
       if (f.passed && !f.fixed) continue;
       if (survived.has(f)) continue;
-      if (ignoredChecks.has(f.checkId.toUpperCase())) continue;
-      // One classifier for all three `.hmaignore` channels — a finding any of
-      // them covers was withheld at the USER's request and is disclosed
-      // through `suppressed`/`outOfScope`, not re-reported here.
-      if (matchHmaIgnore(f, hmaIgnore, options.ignorePaths || [])) continue;
+      // #426 — withheld at the USER's request means it was in the reportable
+      // set and an entry took it out: that is disclosed through
+      // `suppressed`/`outOfScope`, and is not re-reported here. Asked of the
+      // set the disclosure was built from, NOT of the entries again. An entry
+      // can also cover a finding this scan had already withheld (no file, or
+      // a check outside the project type), which the entry did not set aside
+      // and no disclosure names. Re-matching the entries here skipped those
+      // too, so a failed finding left this ledger with nothing saying so: on
+      // a library, a path rule for `app.log` took the failing LOG-003 out of
+      // `suppressedFailures`, `outOfScope` stayed empty and the rule read
+      // `matched: 0`. Every failed finding is now in exactly one place:
+      // reported, disclosed as set aside, or counted below.
+      if (setAsideByEntry.has(f)) continue;
       if (!f.file) {
         unevidencedFailures++;
         continue;
@@ -7537,6 +7576,13 @@ export class HardeningScanner {
         f.inArchive = true;
       }
     }
+
+    // The list is final here: nothing below adds a finding. Every finding gets
+    // the technique ids of its check, among them the ones added after
+    // `enrichWithTaxonomy` ran above: the semantic pass, the history pass, the
+    // unread inputs and the fixes that did not land. The ids are looked up by
+    // check id alone; no score, verdict, severity or `attackClass` reads them.
+    setTechniqueIds(findings);
 
     // In dry-run mode, mark fixable failed findings with wouldFix
     if (dryRun && autoFix) {
@@ -10419,13 +10465,20 @@ dist/
         guidance: 'Private key files (.pem, .key) in a project directory are easily committed to git. Once pushed, the keys are compromised and must be rotated.'
           + (hasEmbeddedKey ? ' A private key stored as a JSON field value carries the same exposure as a key file.' : ''),
       });
-    } else if (keyScanBounded) {
-      // No key found, but a BOUND stopped the walk (tree too deep/large, or
-      // an un-ignored node_modules). Do NOT report clean — a key could hide
-      // in the unscanned portion. Fail-safe HIGH so the scan does not award a
-      // false clean bill (adversarial-review finding, #250). A directory the
-      // walk could not list is not a bound: SCAN-UNREAD-001 discloses it at
-      // the exit-2 floor, and this finding takes the passed branch (#588).
+    }
+    if (keyScanBounded) {
+      // A BOUND stopped the walk (tree too deep/large, or an un-ignored
+      // node_modules). Do NOT report clean — a key could hide in the
+      // unscanned portion. Fail-safe HIGH so the scan does not award a false
+      // clean bill (adversarial-review finding, #250). A directory the walk
+      // could not list is not a bound: SCAN-UNREAD-001 discloses it at the
+      // exit-2 floor, and this finding takes the passed branch (#588).
+      //
+      // Reported whatever the walk did find. It is a statement about the part
+      // of the tree that was not read, so a key found in the part that was
+      // read is reported beside it, naming its file, and never in its place:
+      // an ignore entry for that file then sets aside the key finding alone,
+      // and the unread part stays in the findings and the score.
       findings.push({
         checkId: 'CRED-002',
         name: 'Private Key Files',
@@ -10439,7 +10492,7 @@ dist/
         fix: `List candidate key files yourself: find . -type f \\( -name '*.pem' -o -name '*.key' \\) -not -path '*/node_modules/*'`,
         guidance: 'The project tree is too large or deep, or contains an un-ignored node_modules — so the scanner could not confirm no private keys are committed. Verify manually and ensure keys are outside the repo or in a secrets manager.',
       });
-    } else if (this.coverage.unreadableInputs.directories === 0) {
+    } else if (foundKeys.length === 0 && this.coverage.unreadableInputs.directories === 0) {
       // #458 — "no private key files" is measured only over what the walk
       // listed. A directory it could not list makes that absence unmeasurable:
       // no verdict, rather than a pass with a caveat. SCAN-UNREAD-001 names
@@ -10943,7 +10996,20 @@ dist/
         message: worldReadableLogs.length === 0
           ? 'No world-readable log files found'
           : `World-readable log files: ${worldReadableLogs.join(', ')}`,
-        fixable: true,
+        // #426 — the check measured a mode on a file, so it names that file:
+        // `findings` and the score are built from the failed findings that
+        // name one (`isReportableFinding`). A passing LOG-003 stays pathless:
+        // it has nothing to point at.
+        file: worldReadableLogs.length === 0 ? undefined : worldReadableLogs[0],
+        // EVERY world-readable log, as PERM-001 does. `file` is one stand-in;
+        // the paths a finding covers (`coveredFilesOfFinding`) are what an
+        // `.hmaignore` path rule is matched against, so a rule for one log
+        // leaves the finding on the others.
+        details: worldReadableLogs.length === 0 ? undefined : { files: worldReadableLogs },
+        // No fix changes a log's mode, and now that the finding is listed the
+        // claim is read: a dry run marks every listed `fixable` finding as one
+        // `--fix` would repair (`wouldFix`), and the report counts them.
+        fixable: false,
         fixed: false,
         guidance: 'World-readable log files let any local user read application logs, which often contain request details, internal errors, and sometimes credentials.',
       });
@@ -12143,7 +12209,9 @@ dist/
 
   private async checkIOSecurity(
     targetDir: string,
-    autoFix: boolean
+    autoFix: boolean,
+    ignorePaths: string[] = [],
+    ignoredChecks: ReadonlySet<string> = new Set(),
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
 
@@ -12256,7 +12324,7 @@ dist/
     }
 
     // IO-004: Check for path traversal protection
-    let hasPathTraversal = false;
+    const pathTraversal: Array<{ file: string; line: number }> = [];
     const dirReadIo004 = await readSourceCheckDir(targetDir, () => this.sourceCheckFiles(targetDir), (file) => file.endsWith('.ts') || file.endsWith('.js'));
     if (dirReadIo004.state === 'read') {
       for (const file of dirReadIo004.entries) {
@@ -12266,7 +12334,8 @@ dist/
             // Check for dangerous patterns
             if (content.includes('req.params') && content.includes('readFile')) {
               if (!content.includes('path.normalize') && !content.includes('path.resolve')) {
-                hasPathTraversal = true;
+                const before = content.slice(0, content.indexOf('readFile'));
+                pathTraversal.push({ file, line: before.split('\n').length });
               }
             }
           } catch {}
@@ -12277,19 +12346,43 @@ dist/
     if (dirReadIo004.state === 'absent') {
       findings.push(notApplicableRecord({ checkId: 'IO-004', name: 'Path Traversal Protection', description: 'Potential path traversal vulnerability', category: 'io' }, 'source files (.ts, .js)', 'No .ts or .js files in the scanned tree, so there is no source to inspect.'));
     } else if (dirReadIo004.state === 'read') {
-      findings.push({
-        checkId: 'IO-004',
-        name: 'Path Traversal Protection',
-        description: 'Potential path traversal vulnerability',
-        category: 'io',
-        severity: 'high',
-        passed: !hasPathTraversal,
-        message: hasPathTraversal
-          ? 'Potential path traversal detected - use path.resolve/normalize'
-          : 'No obvious path traversal vulnerabilities found',
-        fixable: false,
-        guidance: 'Path traversal (../) in file paths lets attackers read sensitive files like /etc/passwd or .env by escaping the intended directory.',
-      });
+      // A match the person's own path rule or `ignorePaths` setting covers goes
+      // on a record of its own, one per file, which the scope pass moves to
+      // `outOfScope` with the rule that covered it (as GIT-002 does). The
+      // matches left share one record, so its `file` and `line` always describe
+      // the same uncovered file and the scope pass never re-points it. Under
+      // `--ignore IO-004` the whole check is suppressed and stays scored, so
+      // nothing is split and its penalty is counted once.
+      const scopeRules = this.currentRun.hmaIgnore
+        ?? { present: false, file: '.hmaignore', rules: [], errors: [] };
+      const isSetAside = (file: string): boolean => {
+        if (ignoredChecks.has('IO-004')) return false;
+        const m = matchHmaIgnore({ checkId: 'IO-004', file }, scopeRules, ignorePaths);
+        return !!m && isScopeChannel(m.channel);
+      };
+      const setAside = pathTraversal.filter((hit) => isSetAside(hit.file));
+      const inScope = pathTraversal.filter((hit) => !setAside.includes(hit));
+      const records = pathTraversal.length === 0
+        ? [[]]
+        : [...setAside.map((hit) => [hit]), ...(inScope.length > 0 ? [inScope] : [])];
+      for (const hits of records) {
+        findings.push({
+          checkId: 'IO-004',
+          name: 'Path Traversal Protection',
+          description: 'Potential path traversal vulnerability',
+          category: 'io',
+          severity: 'high',
+          passed: hits.length === 0,
+          message: hits.length > 0
+            ? 'Potential path traversal detected - use path.resolve/normalize'
+            : 'No obvious path traversal vulnerabilities found',
+          file: hits[0]?.file,
+          line: hits[0]?.line,
+          ...(hits.length > 0 ? { details: { files: hits.map((hit) => hit.file) } } : {}),
+          fixable: false,
+          guidance: 'Path traversal (../) in file paths lets attackers read sensitive files like /etc/passwd or .env by escaping the intended directory.',
+        });
+      }
     }
 
     return findings;
@@ -13664,6 +13757,17 @@ dist/
    */
   beginExternalBackup(targetDir: string): Promise<string | null> {
     return this.backups.beginExternalBackup(targetDir);
+  }
+
+  /**
+   * The gate in front of a write made outside `scan()`, after
+   * `beginExternalBackup`: `fix-all` asks it before Credential Protection
+   * writes a file. `filePath` is the path the write lands on. False when no
+   * recoverable copy could be made, and a false must abandon the write. See
+   * `BackupStore.ensureBackupCovers`.
+   */
+  ensureExternalBackupCovers(filePath: string): Promise<boolean> {
+    return this.backups.ensureBackupCovers(filePath);
   }
 
   /**
@@ -16506,7 +16610,7 @@ dist/
   ): Promise<string[]> {
     if (depth > 10) return [];
 
-    const sourceExtensions = new Set(['.ts', '.js', '.mjs', '.cjs', '.tsx', '.jsx']);
+    const sourceExtensions = new Set<string>(JS_FAMILY_EXTENSIONS);
     const skipDirs = new Set(['node_modules', '.git', ...(this.includeDist ? [] : [DIST_DIR])]);
     const files: string[] = [];
 
@@ -17281,7 +17385,7 @@ dist/
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
     // Scan expanded file types beyond JS/TS (configs, docs, and Python are attack surfaces too)
-    const stegoExtensions = ['.ts', '.js', '.mjs', '.cjs', '.tsx', '.jsx', '.py', '.md', '.txt', '.yaml', '.yml', '.json', '.toml'];
+    const stegoExtensions = [...JS_FAMILY_EXTENSIONS, '.py', '.md', '.txt', '.yaml', '.yml', '.json', '.toml'];
     const sourceFiles = await this.walkDirectory(targetDir, stegoExtensions);
 
     for (const filePath of sourceFiles) {
@@ -20619,12 +20723,30 @@ dist/
 
     const allFiles: Array<{ path: string; rel: string }> = [];
 
+    // #920 — the root's own listing, read once, so a probe hit can be named as
+    // the file is spelled on disk. Without a listing the probe runs as before.
+    let rootListing: string[] | null = null;
+    try {
+      rootListing = await fs.readdir(targetDir);
+    } catch { /* the probe below still runs */ }
+    // The on-disk names the probe queued, so the walk does not queue them twice.
+    const probedRootNames = new Set<string>();
+
     // Check known file names
     for (const name of promptFileNames) {
       const filePath = path.join(targetDir, name);
       try {
         await fs.access(filePath);
-        allFiles.push({ path: filePath, rel: name });
+        // On a case-insensitive file system the probe for `SOUL.md` opens a
+        // file spelled `soul.md`. The file read and its place in the queue are
+        // unchanged; only the name it is reported under becomes its own.
+        let onDisk = name;
+        if (rootListing && !rootListing.includes(name)) {
+          const folded = name.toLowerCase();
+          onDisk = rootListing.find(entry => entry.toLowerCase() === folded) ?? name;
+        }
+        allFiles.push({ path: filePath, rel: onDisk });
+        probedRootNames.add(onDisk);
       } catch { /* skip */ }
     }
 
@@ -20635,23 +20757,35 @@ dist/
     // the same bytes `CLAUDE.md` is reported for. Nested hits from the same
     // walk are appended AFTER everything above, sorted, so a root-only tree
     // reads exactly the files it read before and none can be pushed past the
-    // cap below. Root-level hits on the four probed names are left to the
-    // probe, which stays their only reader at the scan root; a root-level
+    // cap below. A root-level hit on one of the four probed names that the
+    // probe already queued is left to the probe; a root-level
     // `system-prompt.ts` or `.js` is still added by this walk, as before.
     //
     // #548 — the `.mjs`, `.cjs`, `.tsx` and `.jsx` source names are queued
     // last of all, sorted, for the same reason: every file the cap admitted
     // before them is still admitted, at the same position, and the cap's
     // disclosure counts the ones it leaves unread.
+    //
+    // #920 — the probe asks for the four names by their exact spelling, so on
+    // a case-sensitive file system a root `soul.md` was not read while
+    // `sub/soul.md` was. This walk matches the four names without regard to
+    // case at the root as it does below it: a root-level hit the probe did not
+    // queue is queued after everything else, sorted, so again every file the
+    // cap admitted before is still admitted at the same position.
     const nestedPromptFiles: Array<{ path: string; rel: string }> = [];
     const widenedPromptFiles: Array<{ path: string; rel: string }> = [];
+    const rootCasePromptFiles: Array<{ path: string; rel: string }> = [];
     for (const file of srcFiles) {
       const basename = path.basename(file).toLowerCase();
       const rel = path.relative(targetDir, file);
       if (promptFilePatterns.some(p => basename === p.toLowerCase())) {
         allFiles.push({ path: file, rel });
-      } else if (rel.includes(path.sep) && promptFileNames.some(n => basename === n.toLowerCase())) {
-        nestedPromptFiles.push({ path: file, rel });
+      } else if (promptFileNames.some(n => basename === n.toLowerCase())) {
+        if (rel.includes(path.sep)) {
+          nestedPromptFiles.push({ path: file, rel });
+        } else if (!probedRootNames.has(rel)) {
+          rootCasePromptFiles.push({ path: file, rel });
+        }
       } else if (widenedPromptFilePatterns.some(p => basename === p)) {
         widenedPromptFiles.push({ path: file, rel });
       }
@@ -20661,6 +20795,8 @@ dist/
     allFiles.push(...nestedPromptFiles);
     widenedPromptFiles.sort(byRel);
     allFiles.push(...widenedPromptFiles);
+    rootCasePromptFiles.sort(byRel);
+    allFiles.push(...rootCasePromptFiles);
 
     // A cap that fires is disclosed, never silent: the prompt files past it
     // are never opened, and a clean result over the ones that were read is

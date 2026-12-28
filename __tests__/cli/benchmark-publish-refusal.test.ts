@@ -104,7 +104,8 @@ describe('#646 publish and contribute flags are refused with -b', { timeout: 300
       expect(line, `${flag} line in secure --help`).toBeDefined();
     }
     const flat = help.replace(/\s+/g, ' ');
-    expect(flat).toContain('Push scan results to the OpenA2A Registry (not with -b)');
+    expect(flat).toContain('Push scan results to the OpenA2A Registry.');
+    expect(flat).toContain('the name of the scanned folder and, for a skill, of its parent folder (not with -b)');
     expect(flat).toContain('Registry version ID to report against (not with -b)');
     expect(flat).toContain('(overrides config; not with -b)');
   });

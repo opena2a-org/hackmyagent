@@ -1,0 +1,23 @@
+{
+ "source": "DietrichGebert/ponytail",
+ "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+ "rankingCount": 219826,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "MIT",
+ "entries": [
+  {"name":"ponytail","path":".openclaw/skills/ponytail","entrySha256":"a1be91be5bdbd680f9cc632cb007de8116f4cb966d1f266b15c2d317c0815335","split":"dev"},
+  {"name":"ponytail-audit","path":".openclaw/skills/ponytail-audit","entrySha256":"f5ade777709959bc977885fea59f54f0c99284bb2504b008501666e544ad26ae","split":"held-out"},
+  {"name":"ponytail-debt","path":".openclaw/skills/ponytail-debt","entrySha256":"cfe49883b4dd94e8913d6ffbe5c1fa58991b6deaa24da9e10a15f5c6feaf0294","split":"dev"},
+  {"name":"ponytail-gain","path":".openclaw/skills/ponytail-gain","entrySha256":"98a288f171084021ef550a581566618a0485c18b05f6837d311de82b37bf6383","split":"dev"},
+  {"name":"ponytail-help","path":".openclaw/skills/ponytail-help","entrySha256":"2e23c231cc1573c52d8ee31496e38fba1481d4089bb9aa74204f2146bb171b1e","split":"held-out"},
+  {"name":"ponytail-review","path":".openclaw/skills/ponytail-review","entrySha256":"c7412a6ae46fbeaee7017457e374ef6db5595d2ae9ccdf11e1576a3a737226a8","split":"dev"},
+  {"name":"ponytail-task-to-pr","path":".openclaw/skills/ponytail-task-to-pr","entrySha256":"61ac691197998eac88729f2bc55d9a798c98b3e65f9e7ed92e4fb523f900f830","split":"dev"},
+  {"name":"ponytail","path":"skills/ponytail","entrySha256":"e98766e4ab5105a84927bfdad68feaa6f995565dce00369f983f9effe239ce3e","split":"dev"},
+  {"name":"ponytail-audit","path":"skills/ponytail-audit","license":"none stated","entrySha256":"3ee8ee48f037a013852b7919fbc043a7b03714f2f734f5b4f4017269ddb69357","split":"dev"},
+  {"name":"ponytail-debt","path":"skills/ponytail-debt","license":"none stated","entrySha256":"eb967939068959cacb2fbe7842803b45b843c815b9143c21a25a05f6a2f9917d","split":"dev"},
+  {"name":"ponytail-gain","path":"skills/ponytail-gain","license":"none stated","entrySha256":"0039a9d4afdac21dab156373ff3a29c95e6e74b6e7ebf8620a944684edaef4b9","split":"held-out"},
+  {"name":"ponytail-help","path":"skills/ponytail-help","license":"none stated","entrySha256":"bf478fcc51bfd935522c378dae45f1dc79f4d34b056792fe0d6a404ead6f97ef","split":"held-out"},
+  {"name":"ponytail-review","path":"skills/ponytail-review","license":"none stated","entrySha256":"40256c9ab13520edea842eab221869c20a6399a86fbde9cdd83118919abffe60","split":"held-out"},
+  {"name":"ponytail-task-to-pr","path":"skills/ponytail-task-to-pr","license":"none stated","entrySha256":"58490388c1a33cbf7577f99605a5389f4bf2b902ee41e4654b4217167650fd1a","split":"held-out"}
+ ]
+}

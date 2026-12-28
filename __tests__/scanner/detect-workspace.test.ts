@@ -41,11 +41,14 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, readFileSync,
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
+import { tempDir } from '../helpers/temp-dir';
 import {
   discoverAgentProjects,
   GOVERNANCE_TITLE_GAPS,
   GOVERNANCE_TITLE_NO_FILE,
   parseMcpConfig,
+  scanAiConfigs,
 } from '../../src/scanner/detect';
 
 /** Shaped like the real thing, obviously not real. */
@@ -261,9 +264,13 @@ describe('detect from a workspace root', () => {
       const single = JSON.parse(run(['--json', project.scanDirectory]).out);
       expect(single).not.toHaveProperty('projects');
       const strip = (r: Record<string, unknown>) => {
-        const { scanTimestamp: _t, coverage: _c, ...rest } = r;
+        // `hackmyagentVersion` is a key of the document, as the timestamp
+        // and the coverage are: a workspace entry does not repeat it.
+        const { scanTimestamp: _t, coverage: _c, hackmyagentVersion: _v, ...rest } = r;
         return rest;
       };
+      expect(typeof single.hackmyagentVersion).toBe('string');
+      expect(single.hackmyagentVersion).toBe(doc.hackmyagentVersion);
       expect(strip(project), `workspace entry differs from detect ${project.scanDirectory}`)
         .toEqual(strip(single));
     }
@@ -285,7 +292,7 @@ describe('detect from a workspace root', () => {
     const { out } = run(['--export-csv', csv]);
     expect(out).toContain('Asset inventory:');
     const rows = readFileSync(csv, 'utf8').trim().split('\n');
-    expect(rows[0]).toBe('Hostname,Username,Scan Directory,Scan Timestamp,Asset Type,Name,Source,Transport,Capabilities,Risk');
+    expect(rows[0]).toBe('Hostname,Username,Scan Directory,Scan Timestamp,Asset Type,Name,Source,Transport,Capabilities,Risk,Tool Version');
     const dirs = new Set(rows.slice(1).map((r) => r.split(',')[2]));
     // Every project, including the one identified only by its governance
     // document and capability policy (release-notes-agent has no AI config
@@ -300,7 +307,9 @@ describe('detect from a workspace root', () => {
     expect(gov.map((r) => r.split(',')[2]).some((d) => d.endsWith('release-notes-agent'))).toBe(true);
     const subverted = gov.find((r) => r.split(',')[2].endsWith('support-triage-agent'));
     expect(subverted, 'no governance row for support-triage-agent').toBeTruthy();
-    expect(subverted!.endsWith(',high')).toBe(true);
+    // Risk is the tenth column; the version that wrote the row follows it.
+    expect(subverted!).toMatch(/,high,[^,]+$/);
+    for (const row of rows.slice(1)) expect(row.split(',').pop()).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it('keeps --json parseable when --export-csv is also given', () => {
@@ -310,15 +319,24 @@ describe('detect from a workspace root', () => {
     expect(err).toContain('Asset inventory:');
   });
 
-  it('reads a config with one very long line in linear time and shows no body of an unknown-shape value', () => {
-    // The key-name capture was quadratic on a class-only run (146 s at 300k
-    // characters); the reader admits 1 MB files from the scanned tree.
+  it('reads a config with one very long line in linear time', () => {
+    // The key-name capture was quadratic on a class-only run: 146 s at 300k
+    // characters, so about 7 s on the longer of these two.
+    const config = (bytes: number): string => {
+      const dir = tempDir('hma-detect-long-');
+      writeFileSync(path.join(dir, 'CLAUDE.md'), `# Agent\n\n${'a'.repeat(bytes / 16)}\n`);
+      return dir;
+    };
+    const time = timeScaling(() => (dir: string) => scanAiConfigs(dir), config);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+  });
+
+  it('reads a config with one 300,000-character line and shows no body of an unknown-shape value', () => {
+    // The reader admits 1 MB files from the scanned tree.
     const long = mkdtempSync(path.join(tmpdir(), 'hma-detect-long-'));
     const password = 'correct-horse-battery-staple-9';
     writeFileSync(path.join(long, 'CLAUDE.md'), `# Agent\n\n${'a'.repeat(300_000)}\npassword = ${password}\n`);
-    const started = Date.now();
     const { out } = run([long]);
-    expect(Date.now() - started).toBeLessThan(15_000);
     expect(out).toMatch(/"password" = Credential: \[REDACTED\]/);
     expect(out).not.toContain('battery');
     rmSync(long, { recursive: true, force: true });

@@ -12,7 +12,7 @@
  * Each writer is its own process, started by tsx on the TypeScript source,
  * and all of them wait for one start file, so their appends overlap.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { existsSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -112,9 +112,18 @@ describe('#1123 concurrent appends to the integrity event log', () => {
     // too new to remove as stale, so the append waits out its limit and then
     // appends, because a log write must not fail the check it records.
     writeFileSync(chain.lockPath, '');
+    // The clock the append reads moves 20 ms at each reading, so the wait is
+    // measured in the append's own time and not in the machine's.
     const started = Date.now();
-    const event = chain.append('startup', 'first');
-    const waited = Date.now() - started;
+    let clock = started;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 20));
+    let event: ReturnType<EventChain['append']>;
+    try {
+      event = chain.append('startup', 'first');
+    } finally {
+      now.mockRestore();
+    }
+    const waited = clock - started;
     expect(event.seq).toBe(0);
     expect(waited).toBeGreaterThanOrEqual(1_900);
     expect(waited).toBeLessThan(5_000);

@@ -22,6 +22,7 @@ import { routeAnalystVerdict, combineVerdict } from './analyst-coverage.js';
 import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
 import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
+import { getTechniqueIds } from '../hardening/technique-map';
 
 export type { ArtifactSummary } from './scanner-bridge.js';
 
@@ -255,6 +256,15 @@ export async function orchestrateNanoMind(
       import('../telemetry/nanomind-telemetry.js')
         .then(m => m.flushNanoMindTelemetry())
         .catch(() => {});
+    }
+
+    // A finding this pass created has no technique ids yet, and three callers
+    // (`check` on a fetched target and the two deprecated commands) merge
+    // after their scan returned, past the point where the scan sets them. So
+    // the merged list gets them here, by check id alone; a finding that
+    // already carries the key is given the same list again.
+    for (const f of nmResult.mergedFindings) {
+      f.techniqueIds = getTechniqueIds(f.checkId);
     }
 
     const result: OrchestrationResult = {
@@ -591,6 +601,9 @@ export async function runCoverageSweep(
     if (f.passed || f.fixed || !f.file) continue;
     if (f.severity !== 'critical' && f.severity !== 'high') continue;
     if (POSTURE_HARDENING_CHECKS.has(f.checkId)) continue;
+    // IO-004 matches two words anywhere in a file. Naming that file is no
+    // reason for the sweep to stop reading it.
+    if (f.checkId === 'IO-004') continue;
     if (findingVisible && !findingVisible(f)) continue;
     structurallyFlagged.add(f.file);
   }

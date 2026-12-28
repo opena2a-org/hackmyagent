@@ -69,7 +69,7 @@ const TOOL_DEFINITIONS = [
   {
     name: 'hackmyagent_scan',
     description:
-      `Scan a directory inside this server's allowed roots for AI agent security issues. Runs ${MCP_CHECK_COUNTS.total} security checks across ${MCP_CHECK_COUNTS.totalCategories} categories: credentials, MCP configs, permissions, git security, dependencies, and more. Read-only: this tool never modifies files. Each finding carries its fix command. Fixes are applied from a terminal with \`hackmyagent secure --fix <directory>\`, so the person running it sees the change before it is written.`,
+      `Scan a directory inside this server's allowed roots for AI agent security issues. Runs ${MCP_CHECK_COUNTS.static} static checks across ${MCP_CHECK_COUNTS.staticCategories} categories: credentials, MCP configs, permissions, git security, dependencies, and more. Read-only: this tool never modifies files. Each finding carries its fix command. Fixes are applied from a terminal with \`hackmyagent secure --fix <directory>\`, so the person running it sees the change before it is written.`,
     inputSchema: {
       type: 'object' as const,
       properties: {

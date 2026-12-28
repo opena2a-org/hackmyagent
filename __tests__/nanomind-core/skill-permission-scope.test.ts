@@ -35,6 +35,7 @@ import { MAX_SKILL_PERMISSION_GRANTS } from '../../src/nanomind-core/compiler/sk
 import type { ASTFinding } from '../../src/nanomind-core/analyzers/capability-analyzer';
 import type { SecurityAST } from '../../src/nanomind-core/types';
 import { tempDir } from '../helpers/temp-dir';
+import { timeScaling, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 const compiler = new SemanticCompiler({ useNanoMind: false }); // heuristic mode
 const pass = () => true;
@@ -229,19 +230,23 @@ describe('#471 failure mode 4: the conventional spelling has its line', () => {
 
 describe('#471 failure mode 5: an attacker-sized list is bounded and linear', () => {
   it('40,000 bullets: the first grants are read, the rest disclosed, in linear time', async () => {
-    const lines = ['# Big', '', '## Permissions'];
-    for (let i = 0; i < 40_000; i++) lines.push('- shell: *');
-    const md = lines.join('\n') + '\n';
-
-    const t0 = performance.now();
-    const { ast } = await compiler.compile(md, 'SKILL.md');
-    const t1 = performance.now();
-    const scope = analyzeScope(ast, pass, undefined, md);
-    const t2 = performance.now();
-    console.log(
-      `#471 40,000 bullets (${md.length} bytes): compile ${(t1 - t0).toFixed(0)}ms, ` +
-        `analyzeScope ${(t2 - t1).toFixed(0)}ms`,
+    const compiled = async (bullets: number) => {
+      const md = ['# Big', '', '## Permissions', ...Array(bullets).fill('- shell: *')].join('\n') + '\n';
+      return { md, ast: (await compiler.compile(md, 'SKILL.md')).ast };
+    };
+    // The first attempt measured 27,528ms for analyzeScope alone at 40,000
+    // bullets. Timed at 320 and 5,120, compiled beforehand.
+    const small = await compiled(320);
+    const large = await compiled(5_120);
+    const time = timeScaling(
+      () => (skill: typeof small) => analyzeScope(skill.ast, pass, undefined, skill.md),
+      (bytes) => (bytes === FULL_BYTES ? large : small),
     );
+    console.log(`#471 analyzeScope, 320 and 5,120 bullets: ${describeScaling(time)}`);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+
+    const { md, ast } = await compiled(40_000);
+    const scope = analyzeScope(ast, pass, undefined, md);
 
     expect(grantsOf(ast)).toHaveLength(MAX_SKILL_PERMISSION_GRANTS);
     expect(unboundedGrants(scope)).toHaveLength(MAX_SKILL_PERMISSION_GRANTS);
@@ -250,8 +255,6 @@ describe('#471 failure mode 5: an attacker-sized list is bounded and linear', ()
     expect(unread[0].severity).toBe('low');
     expect(unread[0].line).toBe(3 + MAX_SKILL_PERMISSION_GRANTS + 1);
     expect(unread[0].message).toContain(String(40_000 - MAX_SKILL_PERMISSION_GRANTS));
-    // The first attempt measured 27,528ms for analyzeScope alone at this size.
-    expect(t2 - t1).toBeLessThan(2_000);
   });
 });
 

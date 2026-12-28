@@ -38,6 +38,7 @@ import {
 } from '../../src/hardening/path-context';
 import { analyzeCredentials } from '../../src/nanomind-core/analyzers/credential-analyzer';
 import type { SecurityAST } from '../../src/nanomind-core/types';
+import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const passVerifier = () => true;
 
@@ -194,14 +195,14 @@ describe('NEMO-009 FP regression (nanomind#26 finding 1)', () => {
     // unbounded if not for the j < line.length bound and the
     // MAX_WALK_ITERATIONS cap. Asserts the helper terminates and
     // returns a boolean rather than hanging the scanner.
-    const malformed = '`' + '${'.repeat(500) + 'eval(x)';
-    const idx = malformed.indexOf('eval(');
-    const start = Date.now();
-    const result = isMatchInsideStringLiteral(malformed, idx);
-    const elapsedMs = Date.now() - start;
-    expect(typeof result).toBe('boolean');
-    // Should complete in well under 100ms on any reasonable hardware.
-    expect(elapsedMs).toBeLessThan(1000);
+    const malformed = (depth: number): string => '`' + '${'.repeat(depth) + 'eval(x)';
+    const inside = (line: string): boolean => isMatchInsideStringLiteral(line, line.indexOf('eval('));
+    expect(typeof inside(malformed(500))).toBe('boolean');
+    // 2,048 and 32,768 openers. The predicate keeps its answer for the last
+    // line it read, and here the small and the large line alternate; a run
+    // that finds its line still kept only makes that round cheaper.
+    const time = timeScaling(() => inside, (bytes) => malformed(bytes / 32));
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 
   it('treats deeply nested ${expr containing eval as real code (not inside string)', () => {

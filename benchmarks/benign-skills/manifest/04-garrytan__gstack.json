@@ -1,0 +1,10 @@
+{
+ "source": "garrytan/gstack",
+ "commit": "759ed4243758be37786b2d61ba9630a17188f624",
+ "rankingCount": 145835,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "LICENSE: MIT License",
+ "entries": [
+  {"name":"gstack","path":".","entrySha256":"8d587eb499493bbe8fd9e4cc7fa90f8fcbd8c3cb8146ea2db09fb3fef61d1542","split":"dev","excluded":"over the size cap (5418 files, 102331909 bytes): only SKILL.md is in its sha256"}
+ ]
+}

@@ -11,6 +11,7 @@ import {
   isUnboundedGrantValue,
   parseSkillPermissions,
 } from '../../src/nanomind-core/compiler/skill-permissions';
+import { timeScaling, scalesLinearly, describeScaling, FULL_BYTES } from '../helpers/scaling-time';
 
 /** domain/value/line triples, in file order. */
 function grants(md: string): Array<[string, string, number]> {
@@ -246,46 +247,37 @@ describe('#471 bound and running time', () => {
     expect(parsed.grants[MAX_SKILL_PERMISSION_GRANTS - 1].line).toBe(3 + MAX_SKILL_PERMISSION_GRANTS);
   });
 
-  it('40,000 bullets parse in linear time', () => {
-    const small = bullets(10_000);
-    const large = bullets(40_000);
-    const time = (md: string) => {
-      let best = Infinity;
-      for (let r = 0; r < 3; r++) {
-        const t0 = performance.now();
-        parseSkillPermissions(md);
-        best = Math.min(best, performance.now() - t0);
-      }
-      return best;
-    };
-    time(small); // warm-up
-    const tSmall = time(small);
-    const tLarge = time(large);
-    console.log(
-      `#471 parse: 10,000 bullets (${small.length} bytes) ${tSmall.toFixed(1)}ms; ` +
-        `40,000 bullets (${large.length} bytes) ${tLarge.toFixed(1)}ms`,
-    );
-    expect(parseSkillPermissions(large).unread).toBe(40_000 - MAX_SKILL_PERMISSION_GRANTS);
-    // 4x the input: a linear parse is ~4x; the quadratic this replaces was ~16-19x.
-    // The floor keeps sub-millisecond noise from failing the ratio.
-    expect(tLarge).toBeLessThan(Math.max(tSmall * 8, 50));
-    expect(tLarge).toBeLessThan(2_000);
+  it('bullets parse in linear time, and 40,000 of them are counted', () => {
+    // 625 bullets against 10,000: the quadratic this replaces took about
+    // 256 times as long on the second.
+    const time = timeScaling(() => parseSkillPermissions, (bytes) => bullets(Math.round((bytes / FULL_BYTES) * 10_000)));
+    console.log(`#471 parse, 625 and 10,000 bullets: ${describeScaling(time)}`);
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
+    expect(parseSkillPermissions(bullets(40_000)).unread).toBe(40_000 - MAX_SKILL_PERMISSION_GRANTS);
   });
 
   it('long runs of markup, spaces or hashes stay linear', () => {
-    const n = 200_000;
-    const md = [
-      '## Permissions',
-      `- \`shell:${'*'.repeat(n)}x`,
-      `## ${' '.repeat(n)}x`,
-      `## Permissions${' '.repeat(n)}#x`,
-      `| ${'*'.repeat(n)}x | y |`,
-    ].join('\n');
-    const t0 = performance.now();
-    parseSkillPermissions(md);
-    isUnboundedGrantValue(`${'*'.repeat(n)}x`);
-    isUnboundedGrantValue(`${'/'.repeat(n)}x`);
-    expect(performance.now() - t0).toBeLessThan(2_000);
+    // Runs of 4,096 characters against 65,536.
+    const runs = (n: number) => ({
+      md: [
+        '## Permissions',
+        `- \`shell:${'*'.repeat(n)}x`,
+        `## ${' '.repeat(n)}x`,
+        `## Permissions${' '.repeat(n)}#x`,
+        `| ${'*'.repeat(n)}x | y |`,
+      ].join('\n'),
+      stars: `${'*'.repeat(n)}x`,
+      slashes: `${'/'.repeat(n)}x`,
+    });
+    const time = timeScaling(
+      () => ({ md, stars, slashes }: ReturnType<typeof runs>) => {
+        parseSkillPermissions(md);
+        isUnboundedGrantValue(stars);
+        isUnboundedGrantValue(slashes);
+      },
+      (bytes) => runs(bytes / 16),
+    );
+    expect(scalesLinearly(time), describeScaling(time)).toBe(true);
   });
 });
 

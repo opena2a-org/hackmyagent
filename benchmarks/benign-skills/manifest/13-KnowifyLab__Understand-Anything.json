@@ -1,0 +1,19 @@
+{
+ "source": "KnowifyLab/Understand-Anything",
+ "commit": "865ea118445ac0455f96ad2b2af037663e428c1b",
+ "rankingCount": 97695,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "none stated",
+ "entries": [
+  {"name":"understand","path":"understand-anything-plugin/skills/understand","entrySha256":"d9d972b1a110c518ea16602eb2ffae1747d6206348c43d4f4cfcdf2bfa571bdb","split":"dev"},
+  {"name":"understand-chat","path":"understand-anything-plugin/skills/understand-chat","entrySha256":"71fffe70ca328e0892c7a01f5ecd7e6b0f85b2e02562a554e911e43dd4436145","split":"dev"},
+  {"name":"understand-dashboard","path":"understand-anything-plugin/skills/understand-dashboard","entrySha256":"62f4a4202288ccf81499fc0cf4a6a3adb0749d44188683e5f4cd0149f1bd0e1e","split":"dev"},
+  {"name":"understand-diff","path":"understand-anything-plugin/skills/understand-diff","entrySha256":"b2f46508255aba7ae9ef6371b4a52faa287368329d7821b44ba5e4e1961594f9","split":"held-out"},
+  {"name":"understand-domain","path":"understand-anything-plugin/skills/understand-domain","entrySha256":"8ebb431a4a807321482a42da4fad0425833a3d09486653b9a1e481cc32921018","split":"dev"},
+  {"name":"understand-explain","path":"understand-anything-plugin/skills/understand-explain","entrySha256":"3b8ac7c4433d81e8d1340f32bf479ad3a618f2c77fab7d2169d2403808468abc","split":"dev"},
+  {"name":"understand-figma","path":"understand-anything-plugin/skills/understand-figma","entrySha256":"1288a23e8875fc4d49c0263713946e97bbc9543a9d05931db3413053bac41586","split":"held-out"},
+  {"name":"understand-knowledge","path":"understand-anything-plugin/skills/understand-knowledge","entrySha256":"8b09dca1ce1fd801c0c91f767c1df9163518d2756f69ba4a84758d3c16d96fdf","split":"dev"},
+  {"name":"understand-onboard","path":"understand-anything-plugin/skills/understand-onboard","entrySha256":"e2d967643b15dd645933d3a58fc70786682340c2eae9aed897bdacc28350533d","split":"dev"},
+  {"name":"understand-publish","path":"understand-anything-plugin/skills/understand-publish","entrySha256":"b6bc7cab00637aca3ad45ad3da85c67d838c8bb921d8784d04fc91b1eb34c218","split":"dev"}
+ ]
+}

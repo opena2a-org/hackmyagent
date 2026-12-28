@@ -1,0 +1,15 @@
+{
+ "source": "tt-a1i/archify",
+ "commit": "61a8366a3cb50b2c6c69a0b9570adce324bcce15",
+ "rankingCount": 114176,
+ "rankingCountIs": "GitHub stars of the repository on the day of the fetch",
+ "license": "none stated",
+ "entries": [
+  {"name":"archify-review","path":".agents/skills/archify-review","entrySha256":"d2f9ea88c4a86c4d0db2a4e2a9b18f42661235efcf410ce7cf0c8fbce1e00646","split":"dev"},
+  {"name":"archify-tuning","path":".agents/skills/archify-tuning","entrySha256":"c3cb048181a00d434932cd7048bbea58a3d43e56e4d1d27bd91326c2da4c3bcd","split":"held-out"},
+  {"name":"simplify-codebase","path":".agents/skills/simplify-codebase","license":"LICENSE: MIT License","entrySha256":"bfd1185fdbe1c3ae09fcb6a07ce6737a1f1d788015275f40de47c449f81f8811","split":"held-out"},
+  {"name":"test-value","path":".agents/skills/test-value","license":"LICENSE: MIT License","entrySha256":"8a68f612d7a235eeb71890b1fef9c9a5931edebbfb1a2cf5be9715b49edc2688","split":"dev"},
+  {"name":"archify","path":"archify","license":"Apache-2.0","entrySha256":"9f0ac034e99a3581cd2ad8c7ee02d2741744f982979a68923f5fda5c1c43bfbe","split":"dev","excluded":"over the size cap (789 files, 27609015 bytes): only SKILL.md is in its sha256"},
+  {"name":"archify-pr","path":"archify-pr","license":"Apache-2.0","entrySha256":"01d542fb7aaa853fc09b4fa0615fc8437adc9e6d73bdb8b5e662f1de3baf6151","split":"held-out"}
+ ]
+}

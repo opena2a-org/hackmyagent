@@ -125,7 +125,7 @@ export interface BenchmarkResult {
 /**
  * What the run's own suppression set aside from one control: the mapped
  * check IDs, and the channel (`ignore-flag`, `hmaignore-check`,
- * `hmaignore-path`, `hmaignore-path-check`) of each.
+ * `hmaignore-path`, `hmaignore-path-check`, `ignorePaths`) of each.
  */
 export interface BenchmarkControlSuppression {
   checkIds: string[];
@@ -200,6 +200,12 @@ export interface BenchmarkControlResult {
    * outside every denominator.
    */
   suppressed?: BenchmarkControlSuppression;
+  /**
+   * The catalogue's framework mappings for this control
+   * (`BenchmarkControl.frameworkMappings`), copied as written. Present on
+   * every status when the catalogue has them; absent when it has none.
+   */
+  frameworkMappings?: NonNullable<BenchmarkControl['frameworkMappings']>;
 }
 
 /**

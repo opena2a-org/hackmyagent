@@ -27,6 +27,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { timeScaling, scalesLinearly, describeScaling, cpuTimeMs } from '../helpers/scaling-time';
 import {
   isCredibleEntropyBlob,
   isVisualFiller,
@@ -575,23 +576,21 @@ describe('credential-format entropy floor', () => {
     // linear scan, and each blob run is judged exactly once by sliding window,
     // so there is no resume to bound and no budget to exhaust.
     //
-    // A regression here is quadratic, so it blows past the limit by orders of
-    // magnitude rather than drifting past it.
-    const megabyte: Array<[string, string]> = [
-      ['dot-free JWT filler', '_'.repeat(47) + '-' + 'eyJ-'.repeat((1024 * 1024) / 4)],
-      ['overlapping large candidates', ('a'.repeat(40) + '=').repeat(Math.floor((1024 * 1024) / 41))],
-      ['rejected filler runs', ('_'.repeat(47) + '\n').repeat((1024 * 1024) / 48)],
-      ['a single 1 MB periodic run', 'ab'.repeat((1024 * 1024) / 2)],
-      ['a single 1 MB uniform run', 'a'.repeat(1024 * 1024)],
-      ['1 MB of near-uniform aperiodic filler', ('_'.repeat(999) + 'q').repeat(1024)],
+    // A regression here is quadratic: 256 times the cost for 16 times the input.
+    const fillers: Array<[string, (bytes: number) => string]> = [
+      ['dot-free JWT filler', (n) => '_'.repeat(47) + '-' + 'eyJ-'.repeat(n / 4)],
+      ['overlapping large candidates', (n) => ('a'.repeat(40) + '=').repeat(Math.floor(n / 41))],
+      ['rejected filler runs', (n) => ('_'.repeat(47) + '\n').repeat(n / 48)],
+      ['a single periodic run', (n) => 'ab'.repeat(n / 2)],
+      ['a single uniform run', (n) => 'a'.repeat(n)],
+      ['near-uniform aperiodic filler', (n) => ('_'.repeat(999) + 'q').repeat(n / 1024)],
     ];
 
-    for (const [label, payload] of megabyte) {
-      it(`scans 1 MB of ${label} in well under a second`, () => {
-        const started = performance.now();
-        expect(hasCredentialFormat(payload)).toBe(false);
-        const elapsed = performance.now() - started;
-        expect(elapsed, `1 MB ${label} took ${elapsed.toFixed(0)} ms`).toBeLessThan(2000);
+    for (const [label, filler] of fillers) {
+      it(`scans ${label} in linear time, and 1 MB of it to no match`, () => {
+        const time = timeScaling(() => hasCredentialFormat, (bytes) => filler(bytes / 4));
+        expect(scalesLinearly(time), `${label}: ${describeScaling(time)}`).toBe(true);
+        expect(hasCredentialFormat(filler(1024 * 1024))).toBe(false);
       });
     }
 
@@ -605,9 +604,9 @@ describe('credential-format entropy floor', () => {
       const uniform = 'a'.repeat(1024 * 1024);
       const periodic = 'ab'.repeat((1024 * 1024) / 2);
       const time = (payload: string) => {
-        const started = performance.now();
+        const started = cpuTimeMs();
         hasCredentialFormat(payload);
-        return performance.now() - started;
+        return cpuTimeMs() - started;
       };
       // INTERLEAVED medians, not one sample each. Vitest runs test files in
       // parallel, so a single pair of samples straddles whatever else the

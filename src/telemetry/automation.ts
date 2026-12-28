@@ -19,6 +19,13 @@
  * `telemetry on|off` choice is not consulted for the opt-in: the default and an
  * explicit `on` look the same in the config file.
  *
+ * `DO_NOT_TRACK` comes before all of that. The pinned `@opena2a/telemetry`
+ * (0.3.0) does not read the variable, so a run with it set sent a usage event
+ * like any other. This gate reads it: a run with `DO_NOT_TRACK` set sends no
+ * usage event, with or without a marker, and `OPENA2A_TELEMETRY=on` does not
+ * turn the event back on. The variable is read, never written: the tool does
+ * not set it for child processes.
+ *
  * Lives outside `src/cli.ts` so it can be tested as a function (see the note
  * at the top of command-success.ts).
  */
@@ -77,28 +84,49 @@ export function automationMarker(env: NodeJS.ProcessEnv): string | undefined {
   return undefined;
 }
 
+/** The name `automationOptOut` returns when `DO_NOT_TRACK` is what keeps the event back. */
+export const DO_NOT_TRACK = 'DO_NOT_TRACK';
+
+/**
+ * Whether `DO_NOT_TRACK` is set for this run: any value other than unset,
+ * empty, `0`, `false` or `no`, after trimming and lower-casing. `DO_NOT_TRACK=0`
+ * is the variable's own way of saying "not set".
+ */
+export function doNotTrack(env: NodeJS.ProcessEnv): boolean {
+  const v = env.DO_NOT_TRACK?.trim().toLowerCase() ?? '';
+  return v !== '' && v !== '0' && v !== 'false' && v !== 'no';
+}
+
 /** Whether `OPENA2A_TELEMETRY` turns usage telemetry on for this run. */
 export function telemetryExplicitlyOn(env: NodeJS.ProcessEnv): boolean {
   return OPT_IN_VALUES.has(env.OPENA2A_TELEMETRY?.trim().toLowerCase() ?? '');
 }
 
 /**
- * The marker that keeps usage telemetry off for this run, or undefined when
- * the run is not automated or `OPENA2A_TELEMETRY` turns telemetry on.
+ * The variable that keeps usage telemetry off for this run: `DO_NOT_TRACK`
+ * when it is set, else the CI or test-runner marker. Undefined when neither
+ * applies, or when the run carries a marker and `OPENA2A_TELEMETRY` turns
+ * telemetry on. `DO_NOT_TRACK` is looked at first, so `OPENA2A_TELEMETRY=on`
+ * does not turn the event back on beside it.
  */
 export function automationOptOut(env: NodeJS.ProcessEnv): string | undefined {
+  if (doNotTrack(env)) return DO_NOT_TRACK;
   if (telemetryExplicitlyOn(env)) return undefined;
   return automationMarker(env);
 }
 
 /**
- * Why usage telemetry is off for this run, when a CI or test-runner marker is
- * the reason, or undefined when it is not (#999).
+ * Why usage telemetry is off for this run, when `DO_NOT_TRACK` or a CI or
+ * test-runner marker is the reason, or undefined when it is not (#999).
  *
  * `enabledOtherwise` is the state the user's own settings give (the persisted
  * `telemetry on|off` and `OPENA2A_TELEMETRY=off`): when those already turn
  * telemetry off, the marker is not the reason, and `OPENA2A_TELEMETRY=on`
- * would not turn it back on, so no reason naming the marker is given.
+ * would not turn it back on, so no reason naming the marker is given. The
+ * same holds for `DO_NOT_TRACK`: unsetting it would not turn telemetry on.
+ *
+ * `DO_NOT_TRACK` has a sentence of its own, which does not offer
+ * `OPENA2A_TELEMETRY=on`: that switch does nothing while the variable is set.
  *
  * Without it, `CI=true hackmyagent telemetry on` printed `state: on` and the
  * next `telemetry status` printed `state: off`, and `--version` printed
@@ -108,13 +136,14 @@ export function automationOffReason(env: NodeJS.ProcessEnv, enabledOtherwise: bo
   if (!enabledOtherwise) return undefined;
   const marker = automationOptOut(env);
   if (!marker) return undefined;
+  if (marker === DO_NOT_TRACK) return 'DO_NOT_TRACK is set, so usage telemetry is off; unset it to turn telemetry on';
   const named = marker === 'NODE_ENV' ? 'NODE_ENV=test' : marker;
   return `${named} is set, and usage telemetry is off under CI and test runners unless OPENA2A_TELEMETRY=on is set for the run`;
 }
 
 /**
- * Run the SDK's `init` with usage telemetry off when `automationOptOut` names a
- * marker in `env`.
+ * Run the SDK's `init` with usage telemetry off when `automationOptOut` names
+ * `DO_NOT_TRACK` or a marker in `env`.
  *
  * The SDK reads its opt-out from `process.env.OPENA2A_TELEMETRY` inside `init`
  * and keeps the result for the session, and it takes no option for it. So the

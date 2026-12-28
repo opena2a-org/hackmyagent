@@ -100,7 +100,8 @@ describe('#463 the root policy is one predicate, not one per caller', () => {
   });
 
   it('init-mcp still accepts a real project root', () => {
-    expect(() => initMcp(root, undefined, [root])).not.toThrow();
+    // The client is named: the project shows none, and none is assumed.
+    expect(() => initMcp(root, 'claude', [root])).not.toThrow();
   });
 
   it('refuses a home directory reached through a symlinked ancestor', async () => {
