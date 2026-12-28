@@ -11,6 +11,11 @@ issue: 1035
   device and inode number and another creation time, a store that could not
   be used or listed, and backup directories none of which can be used. The
   first line of each error reads as it did.
+- A `.hackmyagent-backup` directory inside the project that could not be
+  listed ended `rollback` with the system's `EACCES` message alone. The error
+  now names that directory, says that nothing was restored, names a store
+  kept under another creation time when there is one, and ends with the same
+  line.
 - `rollback --help` names `hackmyagent backups` and what it lists.
 - When a backup store under the scanned directory's key was not recorded for
   that directory, `secure --fix` moved it to

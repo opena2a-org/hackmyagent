@@ -1873,6 +1873,9 @@ export class BackupStore {
     let backupBaseDir: string;
     let backupSource: 'store' | 'in-tree';
     let otherBirthStores: OtherBirthStore[] = [];
+    const named = (stores: OtherBirthStore[]): string => stores
+      .map((s) => `${s.dir}${s.lastKnownPath ? ` (last seen at ${s.lastKnownPath})` : ''}`)
+      .join(', ');
     if (store.kind === 'store' && storeRuns.length > 0) {
       backupBaseDir = fsSync.realpathSync.native(store.dir);
       backupSource = 'store';
@@ -1907,9 +1910,6 @@ export class BackupStore {
         );
       }
       otherBirthStores = others.stores;
-      const named = (stores: OtherBirthStore[]): string => stores
-        .map((s) => `${s.dir}${s.lastKnownPath ? ` (last seen at ${s.lastKnownPath})` : ''}`)
-        .join(', ');
       const own = otherBirthStores.filter((s) => s.targetBornEarlier);
       if (own.length > 0) {
         throw refused(
@@ -1959,7 +1959,30 @@ export class BackupStore {
     // was selected as "the latest backup", and every legitimate rollback in that
     // tree failed on it. `withFileTypes` decides by what the entry IS rather
     // than by what it is called.
-    const sortedBackups = (await listArchiveRuns(backupBaseDir)).sort().reverse();
+    //
+    // #1035 — a base that cannot be listed restores nothing, and the error
+    // ends with the line that names `backups` as every other refusal here
+    // does. This listing was unguarded, so a `.hackmyagent-backup` in the tree
+    // that could be examined and not read ended the command with the raw
+    // `EACCES`. `inTreeArchiveHoldsRun` counts such a directory as holding a
+    // run and leaves the failure to this listing, so a store kept under
+    // another creation time is named here too.
+    let listedBackups: string[];
+    try {
+      listedBackups = await listArchiveRuns(backupBaseDir);
+    } catch {
+      throw refused(
+        (backupSource === 'store'
+          ? `The backup store ${backupBaseDir} for this directory could not be listed. Nothing was restored.`
+          : `The backup directory ${backupBaseDir} inside this directory could not be listed, so whether it holds a `
+            + 'backup is not known. Nothing was restored. Check that directory, then run rollback again.')
+        + (otherBirthStores.length > 0
+          ? ' A backup store with this directory\'s device and inode number, kept under another creation time, '
+            + `was not used: ${named(otherBirthStores)}. ${OTHER_BIRTH_STORE_MEANING}`
+          : ''),
+      );
+    }
+    const sortedBackups = listedBackups.sort().reverse();
 
     if (sortedBackups.length === 0) {
       throw noBackupFound();

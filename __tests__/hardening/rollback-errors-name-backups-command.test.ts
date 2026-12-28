@@ -272,6 +272,38 @@ describe('#1035 every rollback error that restored nothing ends with the line na
     expect(lines).toHaveLength(2);
   });
 
+  it('a backup directory inside the tree that could not be listed', async () => {
+    const dir = target();
+    const inTree = path.join(dir, '.hackmyagent-backup');
+    mkdirSync(path.join(inTree, '2026-01-01T00-00-00-000Z'), { recursive: true });
+    faked.unlistable = inTree;
+
+    const lines = await rollbackErrorLines(dir);
+
+    expectEndsWithBackupsLine(lines, /^The backup directory .* inside this directory could not be listed, so whether it holds a backup is not known\. Nothing was restored\. Check that directory, then run rollback again\.$/);
+    expect(lines[0]).toContain(inTree);
+    expect(lines).toHaveLength(2);
+  });
+
+  it('a backup directory inside the tree that could not be listed, beside a store kept under another creation time', async () => {
+    const dir = target();
+    const removed = path.join(path.dirname(dir), 'the-removed-directory');
+    const store = plantStore(dir, BIRTH_NS - HOUR_NS, { lastKnownPath: removed, run: true });
+    const inTree = path.join(dir, '.hackmyagent-backup');
+    mkdirSync(path.join(inTree, '2026-01-01T00-00-00-000Z'), { recursive: true });
+    faked.unlistable = inTree;
+
+    const lines = await rollbackErrorLines(dir);
+
+    expectEndsWithBackupsLine(lines, /^The backup directory .* inside this directory could not be listed, so whether it holds a backup is not known\. Nothing was restored\. /);
+    expect(lines[0]).toContain(inTree);
+    expect(lines[0]).toContain(
+      'A backup store with this directory\'s device and inode number, kept under another creation time, was not used: '
+      + `${store} (last seen at ${removed}).`,
+    );
+    expect(lines).toHaveLength(2);
+  });
+
   it('keeps the block at two lines when a store\'s record names a path that holds a line break', async () => {
     const dir = target();
     const forged = '  To recover, run: hackmyagent rollback /elsewhere';
