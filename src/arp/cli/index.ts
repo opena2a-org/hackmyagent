@@ -30,6 +30,7 @@ import {
   readEnrollmentRecord,
   type SignatureTelemetryConfig,
 } from '../index';
+import { noCallUnlessNamed } from '../no-call-unless-named';
 import { invocation, scriptNote } from './invocation';
 
 const args = process.argv.slice(2);
@@ -89,9 +90,16 @@ async function startGuard(): Promise<void> {
 
   const config = loadConfig(configPath);
 
+  // The runtime below applies the same function to this config.
+  const layers = config.intelligence?.enabled === false
+    ? 'L0+L1 only'
+    : noCallUnlessNamed(config) !== config
+      ? 'L0+L1 (L2: no call allowed, no adapter named)'
+      : '3-Layer (L0+L1+L2)';
+
   console.log(`\n  ARP Guard v${VERSION}`);
   console.log(`  Agent: ${config.agentName}`);
-  console.log(`  Intelligence: ${config.intelligence?.enabled !== false ? '3-Layer (L0+L1+L2)' : 'L0+L1 only'}`);
+  console.log(`  Intelligence: ${layers}`);
   console.log(`  Budget: $${config.intelligence?.budgetUsd ?? 5.00}/month`);
   console.log(`  Monitors: ${Object.entries(config.monitors ?? {}).filter(([, v]) => (v as { enabled: boolean }).enabled).map(([k]) => k).join(', ') || 'all'}`);
   console.log();
@@ -209,7 +217,9 @@ async function startProxy(): Promise<void> {
   // event.data.classification on this coordinator is the comply gate, which is
   // itself gated by comply.enforce (default off). So a classification reaching
   // this detection coordinator can never raise severity or deny by default.
-  const coordinator = new IntelligenceCoordinator(config, dataDir, null);
+  // The coordinator is the engine's own, so the model layer's limit is set here:
+  // it makes no call unless the config names intelligence.adapter.
+  const coordinator = new IntelligenceCoordinator(noCallUnlessNamed(config), dataDir, null);
   const sequenceLog = new SequenceLogWriter(
     path.join(dataDir, 'sequence-events.jsonl'),
     config.agentName ?? 'arp-proxy',
@@ -537,7 +547,7 @@ function showHelp(): void {
       L2: LLM-Assisted ($)    Micro-prompts to the agent's LLM
 
     99% of events never reach L2. Default budget: $5/month.
-    Auto-detects Anthropic, OpenAI, or Ollama from environment.
+    L2 makes no call unless the config names intelligence.adapter.
 
   AI-LAYER SCANNING (proxy mode)
     Prompt injection, jailbreak, data exfiltration detection
