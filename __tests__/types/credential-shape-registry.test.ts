@@ -153,12 +153,12 @@ describe('credential shape registry — marker totality', () => {
   });
 
   it('the marker vocabulary is small and shared, so a marker cannot encode a value', () => {
-    // 22 shapes, far fewer markers: GitHub's five token types share one, and
+    // 23 shapes, far fewer markers: GitHub's five token types share one, and
     // Stripe's two share one. A per-value marker would show up here as a
     // marker count approaching the shape count.
     const markers = new Set(Object.values(CREDENTIAL_REDACTION_MARKERS));
     expect(markers.size).toBeLessThan(CREDENTIAL_SHAPES.length);
-    expect(markers.size).toBe(16); // 22 shapes: GitHub 5 -> 1, OpenAI 2 -> 1, Stripe 2 -> 1
+    expect(markers.size).toBe(16); // 23 shapes: GitHub 5 -> 1, OpenAI 2 -> 1, Stripe 2 -> 1, private keys 2 -> 1
   });
 });
 
@@ -197,9 +197,10 @@ describe('credential shape registry — surfaces carry their reason', () => {
 
   it('the ast-canonical surface carries exactly 14 shapes', () => {
     // Pinned so the count cannot move — in either direction — without a
-    // recorded decision. 22 shapes are known to this tree and 14 of them can
-    // produce a finding; that eight-shape gap is the whole of the detection
-    // half of this unit, and it is the number a reader should be able to cite.
+    // recorded decision. 23 shapes are known to this tree and 14 of them
+    // reach this surface; that nine-shape gap is the number a reader should
+    // be able to cite. One of the nine, the PGP armor header, is reported by
+    // the CRED-002 file check instead.
     // 12 -> 14 is #543: `hf_` and `glpat-` joined the canonical list.
     expect(shapesFor('ast-canonical').length).toBe(14);
   });
@@ -246,6 +247,7 @@ describe('credential shape registry — surfaces carry their reason', () => {
       'defense-in-depth.ts': 'src/nanomind-core/security/defense-in-depth.ts',
       'credential-format.ts': 'src/types/credential-format.ts',
       'credential-context.ts': 'src/semantic/structural/credential-context.ts',
+      'armored-private-key.ts': 'src/hardening/armored-private-key.ts',
     };
     const DECLARATION = /^(?:export\s+)?(?:const|function)\s+([A-Za-z_$][\w$]*)/;
     const CLOSE = /^[\]}];?\s*$/;
