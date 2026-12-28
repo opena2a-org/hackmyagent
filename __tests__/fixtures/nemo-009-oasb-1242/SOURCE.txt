@@ -1,0 +1,14 @@
+check-documented-commands.test.mjs.txt
+
+An unmodified copy of scripts/check-documented-commands.test.mjs from
+https://github.com/opena2a-org/oasb at commit
+8b26d245d182681a1e42abdc3313e9f48947364c, the file issue #1242 cites.
+Licensed under the Apache License, Version 2.0, the licence of this
+repository (see LICENSE at the root).
+
+SHA-256: 6bcecedbe1079744a65b081f266f7a24b0c7f2ed4f3e5cc3957d1c38b6284037
+
+The copy carries a .txt suffix so that nothing in this repository loads it
+as a script. __tests__/hardening/nemo-009-new-function-findings.test.ts
+holds the hash and writes the text into a scanned tree under the file's
+own name.
