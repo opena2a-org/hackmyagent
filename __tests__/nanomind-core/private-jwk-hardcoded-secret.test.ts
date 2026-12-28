@@ -13,6 +13,13 @@
  *      or after it;
  *   3. the `secure` command itself, on a directory and on a single file.
  *
+ * Three further pairs are held on the same routes. Their row is the row of the
+ * public `x`, since the `d` beside it is not one unbroken run of 40 letters and
+ * digits: an Ed25519 and a P-256 pair whose `d` has a `-` in its middle, and
+ * the Ed25519 pair of 32 zero bytes, whose `d` is one letter 43 times. A group
+ * of its own holds the line of that row when `d` stands ahead of `x`, and the
+ * row of a P-256 pair that is the row of its `y`.
+ *
  * The last four groups hold the row for a private or symmetric key where the
  * rest of the file could change how the key is read: other keys beside it, the
  * way the private member is written, the words and the file name around it,
@@ -45,10 +52,10 @@ type Jwk = Record<string, unknown>;
 /** 32 bytes, the same on every run. */
 const bytes = (label: string): Buffer => createHash('sha512').update(`jwk:${label}`).digest().subarray(0, 32);
 
-/** The Ed25519 pair whose seed is `bytes(label)`; PKCS#8 is a fixed 16-byte prefix and the seed. */
-function ed25519(label: string): { kty: string; crv: string; x: string; d: string } {
+/** The Ed25519 pair whose seed is `bytes(label)`, or `seed` when given; PKCS#8 is a fixed 16-byte prefix and the seed. */
+function ed25519(label: string, seed: Buffer = bytes(label)): { kty: string; crv: string; x: string; d: string } {
   const key = createPrivateKey({
-    key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), bytes(label)]),
+    key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]),
     format: 'der',
     type: 'pkcs8',
   });
@@ -77,10 +84,25 @@ const OCT = { kty: 'oct', k: bytes('oct-2').toString('base64url') };
 const { d: OKP_D, ...OKP_PUBLIC } = OKP;
 const { d: EC_D, ...EC_PUBLIC } = EC;
 
+/** Pairs whose row is the row of `x`: the `d`, and for P-256 the `y`, has a `-` in its middle. */
+const OKP_SPLIT_D = ed25519('ed25519-5');
+const EC_SPLIT_D = p256('p256-5');
+/** The pair of 32 zero bytes: its `d` is the letter A 43 times. */
+const OKP_ZERO_D = ed25519('32 zero bytes', Buffer.alloc(32));
+/** A pair whose row is the row of `y`: the `d` and the `x` each have a `-` in their middle. */
+const EC_SPLIT_D_AND_X = p256('p256-12');
+
+const KEYS_BY_X: Array<{ key: string; jwk: Jwk }> = [
+  { key: 'an Ed25519 JWK whose d has a - in its middle', jwk: OKP_SPLIT_D },
+  { key: 'a P-256 JWK whose d and y have a - in their middle', jwk: EC_SPLIT_D },
+  { key: 'an Ed25519 JWK whose d is one letter 43 times', jwk: OKP_ZERO_D },
+];
+
 const KEYS: Array<{ key: string; jwk: Jwk }> = [
   { key: 'an Ed25519 JWK with d', jwk: OKP },
   { key: 'a P-256 JWK with d', jwk: EC },
   { key: 'an oct JWK with k', jwk: OCT },
+  ...KEYS_BY_X,
 ];
 
 const text = (...lines: string[]): string => lines.join('\n') + '\n';
@@ -122,6 +144,31 @@ describe('the keys', () => {
       expect(derived).toEqual(publicJwk);
     }
     expect(Buffer.from(OCT.k, 'base64url')).toHaveLength(32);
+  });
+
+  it('include pairs whose d is not one run of 40 letters and digits while a public coordinate is', () => {
+    /** The longest stretch of `value` made of letters, digits, `+`, `=` and `_`. */
+    const longestRun = (value: string): number => Math.max(...value.split(/[^A-Za-z0-9+=_]/).map((run) => run.length));
+
+    for (const jwk of [OKP_SPLIT_D, EC_SPLIT_D, OKP_ZERO_D, EC_SPLIT_D_AND_X]) {
+      const { d, ...publicJwk } = jwk;
+      expect(createPublicKey(createPrivateKey({ key: jwk, format: 'jwk' })).export({ format: 'jwk' })).toEqual(publicJwk);
+      expect(Buffer.from(d, 'base64url')).toHaveLength(32);
+    }
+
+    expect(longestRun(OKP_SPLIT_D.d)).toBeLessThan(40);
+    expect(longestRun(OKP_SPLIT_D.x)).toBe(43);
+
+    expect(longestRun(EC_SPLIT_D.d)).toBeLessThan(40);
+    expect(longestRun(EC_SPLIT_D.y)).toBeLessThan(40);
+    expect(longestRun(EC_SPLIT_D.x)).toBe(43);
+
+    expect(OKP_ZERO_D.d).toBe('A'.repeat(43));
+    expect(longestRun(OKP_ZERO_D.x)).toBe(43);
+
+    expect(longestRun(EC_SPLIT_D_AND_X.d)).toBeLessThan(40);
+    expect(longestRun(EC_SPLIT_D_AND_X.x)).toBeLessThan(40);
+    expect(longestRun(EC_SPLIT_D_AND_X.y)).toBe(43);
   });
 });
 
@@ -227,6 +274,41 @@ describe('a private or symmetric JWK reported by the secure command, as today', 
       expect(rows.map((f) => [f.checkId, f.name, f.severity, f.line]), `rows for ${target}`).toEqual([hardcoded(1)]);
       expect(path.basename(rows[0].file ?? '')).toBe('keys.json');
       expect(run.status, 'exit code').toBe(1);
+    }
+  });
+});
+
+describe('a private JWK whose row is the row of a public coordinate, as reported today', () => {
+  const ASKS = 'Ask the user for their password.';
+  const lineOf = (content: string, member: string): number =>
+    content.split('\n').findIndex((l) => l.trimStart().startsWith(`"${member}": `)) + 1;
+  const dFirst = ({ d, ...rest }: Jwk): Jwk => ({ d, ...rest });
+
+  it.each(KEYS_BY_X)('$key, d ahead of x beside a sentence that asks for a credential: the line of x', async ({ jwk }) => {
+    const content = pretty({ description: ASKS, key: dFirst(jwk) });
+    expect(lineOf(content, 'd')).toBeLessThan(lineOf(content, 'x'));
+    expect(await secretRows('keys.json', content)).toEqual([hardcoded(lineOf(content, 'x'))]);
+  });
+
+  it.each(KEYS_BY_X)('$key, d ahead of a kid that names a token key and of x: the line of x', async ({ jwk }) => {
+    const { d, x, ...rest } = jwk;
+    const content = pretty({ keys: [{ d, kid: 'token-1', x, ...rest }] });
+    expect(lineOf(content, 'd')).toBeLessThan(lineOf(content, 'x'));
+    expect(await secretRows('jwks.json', content)).toEqual([hardcoded(lineOf(content, 'x'))]);
+  });
+
+  it.each(KEYS.filter(({ jwk }) => 'd' in jwk))('$key, with one character of d written as an escape', async ({ jwk }) => {
+    const d = String(jwk.d);
+    const escaped = `${d.slice(0, 21)}\\u${d.charCodeAt(21).toString(16).padStart(4, '0')}${d.slice(22)}`;
+    const content = compact({ tokenKey: { ...jwk, d: '@D@' } }).replace('@D@', escaped);
+    expect(JSON.parse(content).tokenKey).toEqual(jwk);
+    expect(await secretRows('keys.json', content)).toEqual([hardcoded(1)]);
+  });
+
+  it('a P-256 JWK whose d and x have a - in their middle, beside a sentence that asks for a credential: the line of y', async () => {
+    for (const key of [EC_SPLIT_D_AND_X, dFirst(EC_SPLIT_D_AND_X)]) {
+      const content = pretty({ description: ASKS, key });
+      expect(await secretRows('keys.json', content)).toEqual([hardcoded(lineOf(content, 'y'))]);
     }
   });
 });
