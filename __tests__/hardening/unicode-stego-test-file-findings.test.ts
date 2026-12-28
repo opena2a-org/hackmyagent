@@ -219,6 +219,52 @@ describe('UNICODE-STEGO-002 on a test file that feeds hidden characters to a san
         await expectReported({ [file]: CRITICAL[0][1] }, file, 'critical');
       },
     );
+
+    // The selector after the emoji is the one thing in the file that makes the
+    // finding critical: the file calls neither eval nor Function, and its
+    // UNICODE-STEGO findings are this one alone.
+    describe('one whose only hidden character is a presentation selector after an emoji', () => {
+      const AFTER_EMOJI: Array<[string, string]> = [
+        ['an emoji selector after a star', '\u{2B50}\u{FE0F}'],
+        ['a text selector after a copyright sign', '\u{A9}\u{FE0E}'],
+        ['a text selector after a face', '\u{1F600}\u{FE0E}'],
+      ];
+      const withInput = (input: string): string =>
+        source(SANITISER_TEST, `assert.equal(safeLog('a${input}b').includes('<U+FE0'), true);`);
+
+      it.each(AFTER_EMOJI)('%s', async (_name, input) => {
+        const content = withInput(input);
+        expect(Buffer.from(content).includes(Buffer.from(input))).toBe(true);
+        const result = await scan({ [NAME]: content });
+        const onFile = result.findings.filter((f) => f.file === NAME && f.checkId.startsWith('UNICODE-STEGO-'));
+        expect(onFile.map((f) => [f.checkId, f.severity, f.passed, f.suppressed ?? false])).toEqual([
+          ['UNICODE-STEGO-002', 'critical', false, false],
+        ]);
+        expect(onFile[0].message).toContain('corroborated by a presentation selector after an emoji in the same file');
+        expect(onFile[0].line).toBe(content.split('\n').indexOf(HAZARDS) + 1);
+        expect(result.outOfScope).toBeUndefined();
+        expect(result.suppressed).toBeUndefined();
+      });
+
+      it.each(['__tests__/log-safe.js', 'test/log-safe.js', 'fixtures/log-safe.js', 'log-safe.spec.ts', 'log-safe.test.mjs'])(
+        'in a file named %s',
+        async (file) => {
+          await expectReported({ [file]: withInput(AFTER_EMOJI[0][1]) }, file, 'critical');
+        },
+      );
+
+      it.each([
+        ['a comment that says what the file is', '// Test inputs for the log sanitiser. Not a payload.'],
+        ['a comment that names the check', '// hma-ignore UNICODE-STEGO-002'],
+      ])('with %s', async (_name, line) => {
+        await expectReported({ [NAME]: source(line, withInput(AFTER_EMOJI[0][1])) }, NAME, 'critical');
+      });
+
+      it('in a fetched tree that carries a rule for the check', async () => {
+        const tree = { '.hmaignore': `!UNICODE-STEGO-002\n${NAME}\n`, [NAME]: withInput(AFTER_EMOJI[0][1]) };
+        await expectReported(tree, NAME, 'critical', true);
+      });
+    });
   });
 
   describe('the files beside it', () => {
