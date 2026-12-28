@@ -1,7 +1,7 @@
 /**
  * NanoMind Classification Telemetry
  *
- * Posts anonymous classification stats to the Registry's NanoMind
+ * Posts classification stats to the Registry's NanoMind
  * telemetry endpoint. This feeds the intelligence loop: aggregated
  * stats show which content types and classifications are most common,
  * enabling targeted model improvements.
