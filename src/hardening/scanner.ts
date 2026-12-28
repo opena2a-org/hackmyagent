@@ -84,6 +84,7 @@ import {
   countsAsUnread,
   noteListFailure,
 } from './coverage-ledger';
+import { collectManifestLocks } from './manifest-locks';
 
 // The `--fix` backup store and `rollback`, and the identity probe the scan
 // shares with them.
@@ -11050,46 +11051,57 @@ dist/
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
 
-    // DEP-001: Check for package-lock.json
+    // DEP-001: Check that a lock file holds the versions of each package.json
     // The SUBJECT is the package manifest: a tree with no package.json
-    // declares no dependencies to lock, so it reads not-applicable exactly
-    // as DEP-002/DEP-003 do (#636). A manifest without a lock file is the
-    // finding (an absent-mitigation advisory whose `file` names the path the
-    // fix creates). Content reads rather than `fs.access` so an unreadable
-    // candidate reaches the coverage ledger; the loop stops at the first
-    // lock file it can read.
-    const pkgReadDep001 = await readCheckSubject(path.join(targetDir, 'package.json'));
-    const lockFileProbes: SubjectRead[] = [];
-    if (pkgReadDep001.state === 'read') {
-      for (const lockFile of ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']) {
-        const probe = await readCheckSubject(path.join(targetDir, lockFile));
-        lockFileProbes.push(probe);
-        if (probe.state === 'read') break;
-      }
-    }
-    const hasLockFile = lockFileProbes.some((probe) => probe.state === 'read');
+    // declares no dependencies to lock, so it reads not-applicable (#636).
+    // Each manifest in the tree is held to a lock file of its own or, for a
+    // workspace member, to the workspace root's lock file that records it
+    // (#1225). One finding per manifest without one, so a path rule of the
+    // person's sets aside the manifests it names and no other.
+    const locks = await collectManifestLocks(targetDir, {
+      readFile: readCheckSubject,
+      isRegularFile: isRegularFileEntry,
+      isOwnBackupDir: (dir) => this.isOwnBackupDir(dir),
+    });
+    const lockedCount = locks.locked.length + locks.recorded.length;
 
-    if (pkgReadDep001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'DEP-001', name: 'Dependency Lock File', description: 'No dependency lock file found', category: 'dependencies' }, 'package.json', 'No package.json in the scanned tree, so there is no dependency manifest to inspect.'));
-    } else if (pkgReadDep001.state === 'read' && (hasLockFile || lockFileProbes.every((probe) => probe.state === 'absent'))) {
-      const dep001: SecurityFindingDraft = {
+    for (const manifest of locks.unlocked) {
+      findings.push({
         checkId: 'DEP-001',
         name: 'Dependency Lock File',
         description: 'No dependency lock file found',
         category: 'dependencies',
         severity: 'medium',
-        passed: hasLockFile,
-        message: hasLockFile
-          ? 'Dependency lock file present'
-          : 'No lock file found - dependency versions may vary between installs',
+        passed: false,
+        file: manifest,
+        message: 'No lock file found - dependency versions may vary between installs',
         fixable: false,
+        fix: commandNaming(
+          path.posix.dirname(manifest),
+          (dir) => `Run \`npm install --package-lock-only --ignore-scripts --prefix ${dir}\` and commit the package-lock.json it writes beside this package.json. If the package uses Yarn or pnpm, run its install there instead and commit yarn.lock or pnpm-lock.yaml.`,
+        ) ?? 'Run `npm install --package-lock-only --ignore-scripts` in the directory of this package.json and commit the package-lock.json it writes.',
         guidance: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
-      };
-      if (!hasLockFile) {
-        // Absent-mitigation advisory: `file` is the path the fix creates.
-        dep001.file = 'package-lock.json';
+      });
+    }
+    if (locks.unlocked.length === 0 && !locks.unread) {
+      if (lockedCount === 0) {
+        findings.push(notApplicableRecord({ checkId: 'DEP-001', name: 'Dependency Lock File', description: 'No dependency lock file found', category: 'dependencies' }, 'package.json', locks.unlisted ? 'No package.json in the directories the scan could list, so there is no dependency manifest to inspect.' : 'No package.json in the scanned tree, so there is no dependency manifest to inspect.'));
+      } else {
+        const byRoot = locks.recorded.map((r) => `${escapeForDisplay(r.manifest)} by ${escapeForDisplay(r.lockFile)}`);
+        findings.push({
+          checkId: 'DEP-001',
+          name: 'Dependency Lock File',
+          description: 'No dependency lock file found',
+          category: 'dependencies',
+          severity: 'medium',
+          passed: true,
+          message: 'Dependency lock file present'
+            + (lockedCount > 1 ? ` for each of ${lockedCount} package.json files` : '')
+            + (byRoot.length > 0 ? ` (workspace members held by the lock file of their workspace root: ${byRoot.join(', ')})` : ''),
+          fixable: false,
+          guidance: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
+        });
       }
-      findings.push(dep001);
     }
 
     // DEP-002: Check for known vulnerable packages

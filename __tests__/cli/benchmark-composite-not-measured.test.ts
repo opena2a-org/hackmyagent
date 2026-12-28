@@ -144,8 +144,9 @@ describe('#458 step 4: the OASB-2 composite refuses to average an unmeasured OAS
  * Two failing records, both from static checks so no model download is
  * needed and neither needing a credential-shaped value: SEM-MCP-001 carries
  * `.mcp.json:1` (a server scoped to the root filesystem) and its own fix, and
- * DEP-001 names `package-lock.json` with no line, so its control falls back
- * to the catalogue remediation.
+ * DEP-001 names `package.json` with no line and its own fix (#1225). DEP-003,
+ * on a tree whose lock file is there, carries neither a line nor a fix, so its
+ * control falls back to the catalogue remediation.
  */
 const STATIC = ['--static-only', '--no-machine-posture'];
 
@@ -194,15 +195,26 @@ describe('a failed OASB-1 control under --verbose prints a Verify and a Fix', { 
 
   it('RED-ON-BASE a record with no line: Verify says it is not available, and the catalogue remediation renders as the Fix', () => {
     const dir = lineAndNoLineTree();
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fx', version: '1.0.0', dependencies: { 'left-pad': 'latest' } }) + '\n');
+    fs.writeFileSync(path.join(dir, 'package-lock.json'), '{"name":"fx","lockfileVersion":3,"packages":{}}\n');
     const res = run(['secure', dir, '-b', 'oasb-1', '--verbose', ...STATIC]);
     const block = controlBlock(res.out, '6.1');
     expect(block[0], res.out).toContain('[-] 6.1: Verified Component Sources');
-    expect(block[1]).toMatch(/^ {8}└─ DEP-001: .*\(package-lock\.json\)$/);
+    expect(block[1]).toMatch(/^ {8}└─ DEP-003: \S/);
     expect(block[2]).toBe(`${' '.repeat(11)}Verify: not available (the record carries no line)`);
     // Prose gets the `Fix:` marker; its authored lines follow under the text.
     expect(block[3]).toMatch(/^ {8}Fix: 1\. \S/);
     expect(block[4]).toMatch(/^ {13}2\. \S/);
     expect(block.join('\n')).not.toMatch(/\\n/);
+  });
+
+  it('a DEP-001 record names the package.json, and its own fix renders as the Fix with the scanned directory in the command (#1225)', () => {
+    const dir = lineAndNoLineTree();
+    const res = run(['secure', dir, '-b', 'oasb-1', '--verbose', ...STATIC]);
+    const block = controlBlock(res.out, '6.1');
+    expect(block[1], res.out).toMatch(/^ {8}└─ DEP-001: .*\(package\.json\)$/);
+    expect(block[2]).toBe(`${' '.repeat(11)}Verify: not available (the record carries no line)`);
+    expect(block[3]).toContain(`        Fix: Run \`npm install --package-lock-only --ignore-scripts --prefix ${dir}\` and commit`);
   });
 
   it('RED-ON-BASE the composite arm renders the same Verify and Fix for its OASB-1 report', () => {
@@ -235,7 +247,7 @@ describe('a failed OASB-1 control under --verbose prints a Verify and a Fix', { 
     expect(c21.findings[0]).toMatch(/^SEM-MCP-001: .*\(\.mcp\.json:1\)$/);
     expect(c21.remediation).toMatch(/^Scope "fs" to the project directory\b/);
     const c61 = controls.find((c: { controlId: string }) => c.controlId === '6.1');
-    expect(c61.failingRecords).toEqual([{ checkId: 'DEP-001', file: 'package-lock.json' }]);
-    expect(c61.remediation).toMatch(/^1\. /);
+    expect(c61.failingRecords).toEqual([{ checkId: 'DEP-001', file: 'package.json' }]);
+    expect(c61.remediation).toMatch(/^Run `npm install --package-lock-only --ignore-scripts --prefix \.` /);
   });
 });

@@ -92,9 +92,10 @@ NanoMind: 7 artifact(s) compiled, 3 semantic finding(s) added
   │ Check: AST-GOV-003
 
   │ MEDIUM  Dependency Lock File
-  │ package-lock.json
+  │ package.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
   │ Verify: test -e .../demo-agents/deploy-runbook-agent/package-lock.json || echo "package-lock.json absent"
+  │ Fix: Run `npm install --package-lock-only --ignore-scripts --prefix .../demo-agents/deploy-runbook-agent` and commit the package-lock.json it writes beside this package.json. If the package uses Yarn or pnpm, run its install there instead and commit yarn.lock or pnpm-lock.yaml.
   │ Check: DEP-001
 
   Path forward: 54 -> 99 by fixing 3 critical

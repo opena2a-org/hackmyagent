@@ -164,6 +164,8 @@ describe.skipIf(process.platform === 'win32' || !existsSync(CLI))('#384 secure -
     // store, so it is no finding at all, and none of the live-tree steps that
     // could not have moved it is offered.
     const dir = await makeFixture('hma-384-cli-');
+    // A lock file beside the manifest: without one DEP-001 is a remaining issue with a fix (#1225).
+    await writeFile(path.join(dir, 'package-lock.json'), '{"name":"f","version":"1.0.0","lockfileVersion":3,"packages":{}}\n');
     const home = tempDir('hma-384-home-');
     try {
       const out = secureFix(dir, home);
