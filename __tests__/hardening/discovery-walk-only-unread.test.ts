@@ -7,10 +7,17 @@
  * `check <dir>` withholds its risk level when every input the run tried to
  * read was unread, and reads `lostOnlyToDiscoveryWalk` so a file nothing
  * reads does not count toward that.
+ *
+ * Records that name one file under two spellings are merged into one lost
+ * input. The answer is given over every record merged into it, so a reader
+ * that failed on the file under another name (a link to it, another letter
+ * case) keeps it an input the run tried to read.
  */
 import { describe, it, expect } from 'vitest';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CoverageLedger } from '../../src/hardening/coverage-ledger';
+import { tempDir } from '../helpers/temp-dir';
 
 const TARGET = path.join(path.sep, 'tmp', 'hma-discovery-walk-target');
 const inside = (p: string) => path.join(TARGET, p);
@@ -82,5 +89,81 @@ describe('CoverageLedger.lostOnlyToDiscoveryWalk', () => {
     expect(ledger.unreadableInputs).toEqual({ count: 1, codes: { EACCES: 1 }, directories: 1 });
     expect(ledger.lostOnlyToDiscoveryWalk(dir, 'directory')).toBe(false);
     expect(ledger.lostOnlyToDiscoveryWalk(inside('never-seen.bin'), 'file')).toBe(false);
+  });
+});
+
+describe('one file recorded under two names', () => {
+  /** A real tree: `sub/data.bin`, and `mcp.json`, a link to it at the top level. */
+  function linkedTree(): { root: string; file: string; link: string } {
+    const root = tempDir('hma-588-two-names-');
+    const file = path.join(root, 'sub', 'data.bin');
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, 'x');
+    const link = path.join(root, 'mcp.json');
+    fs.symlinkSync(path.join('sub', 'data.bin'), link);
+    return { root, file, link };
+  }
+  /** Whether the fixture volume treats `Data.bin` and `data.bin` as one name. */
+  function foldsCase(root: string): boolean {
+    fs.writeFileSync(path.join(root, 'Probe'), 'x');
+    return fs.existsSync(path.join(root, 'probe'));
+  }
+
+  it.each([
+    ['the walk first', true],
+    ['the check first', false],
+  ])('a check that failed on a link to a file the walk could not open: one record, not the walk\'s alone (%s)', async (_order, walkFirst) => {
+    const { root, file, link } = linkedTree();
+    const ledger = new CoverageLedger(root);
+    const check = () => ledger.run('checkMcpConfig', async () => { ledger.noteReadFailure(link, 'EACCES'); });
+    if (!walkFirst) await check();
+    ledger.noteDiscoveredUnopenable(file, 'EACCES');
+    if (walkFirst) await check();
+    // One file, named as the disk names it.
+    expect(ledger.unreadableInputs).toEqual({ count: 1, codes: { EACCES: 1 }, directories: 0 });
+    expect(ledger.unreadablePaths()).toEqual([{ path: file, code: 'EACCES', kind: 'file' }]);
+    expect(ledger.lostOnlyToDiscoveryWalk(file, 'file')).toBe(false);
+    expect(ledger.lostInputReaders(file, 'file')).toEqual({ succeeded: 0, failedChecks: 1, failedOutsideChecks: true });
+    expect(ledger.unreadInputs()).toEqual([{
+      path: file, code: 'EACCES', kind: 'file', walkOnly: false,
+      readers: { succeeded: 0, failedChecks: 1, failedOutsideChecks: true },
+    }]);
+  });
+
+  it('a reader outside any check that failed on the link keeps the file an input the run tried to read', () => {
+    const { root, file, link } = linkedTree();
+    const ledger = new CoverageLedger(root);
+    ledger.noteDiscoveredUnopenable(file, 'EACCES');
+    ledger.noteReadFailure(link, 'EACCES');
+    expect(ledger.unreadableInputs.count).toBe(1);
+    expect(ledger.lostOnlyToDiscoveryWalk(file, 'file')).toBe(false);
+  });
+
+  it('a check that failed on the file under another letter case is merged where the volume folds case', async () => {
+    const root = tempDir('hma-588-two-cases-');
+    const file = path.join(root, 'Data.bin');
+    fs.writeFileSync(file, 'x');
+    const typed = path.join(root, 'data.bin');
+    const ledger = new CoverageLedger(root);
+    ledger.noteDiscoveredUnopenable(file, 'EACCES');
+    await ledger.run('checkMcpConfig', async () => { ledger.noteReadFailure(typed, 'EACCES'); });
+    // One file where the volume folds case: the check tried to read it. Two
+    // names of two files where it does not: the walk's record is its own.
+    const oneFile = foldsCase(root);
+    expect(ledger.unreadableInputs.count).toBe(oneFile ? 1 : 2);
+    expect(ledger.lostOnlyToDiscoveryWalk(file, 'file')).toBe(!oneFile);
+  });
+
+  it('CONTROL: a link the walk\'s file does not sit behind leaves the walk\'s record its own', async () => {
+    const { root, file } = linkedTree();
+    const other = path.join(root, 'other.json');
+    fs.writeFileSync(other, '{}');
+    const ledger = new CoverageLedger(root);
+    ledger.noteDiscoveredUnopenable(file, 'EACCES');
+    await ledger.run('checkMcpConfig', async () => { ledger.noteReadFailure(other, 'EACCES'); });
+    expect(ledger.unreadableInputs.count).toBe(2);
+    expect(ledger.lostOnlyToDiscoveryWalk(file, 'file')).toBe(true);
+    expect(ledger.lostOnlyToDiscoveryWalk(other, 'file')).toBe(false);
+    expect(ledger.unreadInputs().map((u) => [path.basename(u.path), u.walkOnly])).toEqual([['other.json', false], ['data.bin', true]]);
   });
 });

@@ -301,6 +301,16 @@ function scanResultVerdict(
   result: { coverage?: { filesExamined: number; unreadableInputs?: ReadFailureRecord; executions?: unknown[] } },
   counts: { critical: number; high: number; issues?: number },
   displayTarget: string,
+  /**
+   * The inputs behind the record, as the scanner that produced `result` holds
+   * them (`lastUnreadInputs`). Required of every arm, downloaded and local: a
+   * `walkOnly` input is a file only the discovery walk could not open, which
+   * nothing in the run reads (#588). Such a file is counted and named like
+   * every unread input and settles exit 2, but it is not an input the run
+   * tried to read, so it does not make "every input was unread" true and does
+   * not withhold the band or the findings of what the run did read.
+   */
+  unread: ReadonlyArray<{ walkOnly?: true }>,
   /** The nothing-to-examine sentence, when the arm words it itself (#740, the local arm). */
   nothingToExamineDetail?: string,
   /**
@@ -311,14 +321,6 @@ function scanResultVerdict(
    * read stays unmeasured.
    */
   localTarget = false,
-  /**
-   * How many of the record's inputs are files only the discovery walk could
-   * not open: nothing in the run reads them (#588). They are counted and
-   * named like every unread input and settle exit 2, but they are not inputs
-   * the run tried to read, so they do not make "every input was unread" true
-   * and do not withhold the band or the findings of what the run did read.
-   */
-  unreadByWalkOnly = 0,
 ): CheckVerdict {
   const filesExamined = result.coverage?.filesExamined ?? 0;
   const executed = result.coverage?.executions?.length ?? 0;
@@ -329,7 +331,11 @@ function scanResultVerdict(
   // carries the denominator, and every input was unread is said as such
   // rather than as "nothing to examine".
   const record = result.coverage?.unreadableInputs ?? { count: 0, codes: {}, directories: 0 };
-  const triedAndUnread = record.count - unreadByWalkOnly;
+  // Never below zero, and never above the record: the list and the record
+  // are two readings of one scan, and the record is the one the count, the
+  // finding and the exit code are settled on.
+  const walkOnly = Math.min(record.count, unread.filter((u) => u.walkOnly === true).length);
+  const triedAndUnread = record.count - walkOnly;
   const allUnread = filesExamined === 0 && triedAndUnread > 0;
   const measuredAbsence = localTarget && filesExamined === 0 && triedAndUnread === 0 && executed > 0;
   const target = escapeForDisplay(displayTarget);
@@ -1193,12 +1199,12 @@ Examples:
           result,
           { critical: critical.length, high: high.length, issues: gated.length },
           resolved,
+          unreadPaths,
           // Worded to read after the renderer's band word and separator.
           `no file was read from ${escapePathForDisplay(resolved)}, so no risk level can be reported for it.`,
           // An existing, readable directory the scanner walked is measured
           // even when it read no file, as `secure` reads the same tree.
           true,
-          unreadPaths.filter((u) => u.walkOnly).length,
         );
         await settleCheckVerdict(verdict);
 
@@ -15963,7 +15969,7 @@ async function checkGitHubRepo(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the clone actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16336,7 +16342,7 @@ async function checkPyPiPackage(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the download actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16638,7 +16644,7 @@ async function checkRawUrl(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the fetch actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16935,7 +16941,7 @@ async function checkNpmPackage(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the download actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 

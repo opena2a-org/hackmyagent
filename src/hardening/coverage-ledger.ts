@@ -79,6 +79,12 @@ const DISCOVERY_WALK = '(discovery walk)';
 type FailingReaders = Map<string, string>;
 
 /**
+ * One discovered-and-lost input: the path reported for it, and every recorded
+ * spelling merged into it (the reported one among them).
+ */
+type LostInput = { resolved: string; code: string; kind: 'file' | 'directory'; spellings: string[] };
+
+/**
  * The readers behind one lost input (#510), as counts: `CoverageLedger.lostInputReaders`.
  */
 export interface LostInputReaders {
@@ -996,7 +1002,7 @@ export class CoverageLedger {
    * stays raw, so a later success under the spelling that failed still
    * subtracts.
    */
-  private lostInputs(): { resolved: string; code: string; kind: 'file' | 'directory' }[] {
+  private lostInputs(): LostInput[] {
     const lostDirs = new Map<string, string>(); // resolved dir -> errno
     for (const [resolved, readers] of this.listFailures) {
       const code = CoverageLedger.stillFailing(resolved, readers, this.listedByMethod);
@@ -1026,14 +1032,17 @@ export class CoverageLedger {
     // rule already attributed serve as an ancestor here would break that: a
     // lost directory and a link under it that points back up would each be
     // attributed to the other, and nothing would be reported lost.
-    type Lost = { resolved: string; code: string };
+    type Lost = { resolved: string; code: string; spellings: string[] };
     const fold = (into: Map<string, Lost>, onDisk: string, resolved: string, code: string): void => {
       const first = into.get(onDisk);
       // The first record's errno wins; the path reported is the on-disk
       // spelling when a record carries it, because that is the name a listing
-      // of the parent shows.
-      if (!first) into.set(onDisk, { resolved, code });
-      else if (resolved === onDisk) first.resolved = resolved;
+      // of the parent shows. Every record folded in is kept by its recorded
+      // spelling, so what is said about the one input (who failed on it, who
+      // read it) is said over all of them and not over the reported one alone.
+      if (!first) { into.set(onDisk, { resolved, code, spellings: [resolved] }); return; }
+      first.spellings.push(resolved);
+      if (resolved === onDisk) first.resolved = resolved;
     };
     const dirsOnDisk = new Map<string, Lost>(); // on-disk spelling -> the record reported for it
     for (const [resolved, code] of lostDirs) {
@@ -1049,12 +1058,12 @@ export class CoverageLedger {
       if (dirsOnDisk.has(onDisk) || beneath(onDisk, dirsOnDisk)) continue;
       fold(filesOnDisk, onDisk, resolved, code);
     }
-    const out: { resolved: string; code: string; kind: 'file' | 'directory' }[] = [];
-    for (const [onDisk, { resolved, code }] of dirsOnDisk) {
+    const out: LostInput[] = [];
+    for (const [onDisk, { resolved, code, spellings }] of dirsOnDisk) {
       if (beneath(onDisk, dirsOnDisk)) continue;
-      out.push({ resolved, code, kind: 'directory' });
+      out.push({ resolved, code, kind: 'directory', spellings });
     }
-    for (const { resolved, code } of filesOnDisk.values()) out.push({ resolved, code, kind: 'file' });
+    for (const { resolved, code, spellings } of filesOnDisk.values()) out.push({ resolved, code, kind: 'file', spellings });
     return out;
   }
 
@@ -1105,35 +1114,69 @@ export class CoverageLedger {
    * of the two it is.
    */
   lostInputReaders(target: string, kind: 'file' | 'directory'): LostInputReaders {
-    const failures = (kind === 'directory' ? this.listFailures : this.readFailures).get(target);
-    const successes = kind === 'directory' ? this.listedByMethod : this.readsByMethod;
-    let succeeded = 0;
-    for (const set of successes.values()) if (set.has(target)) succeeded++;
-    let failedChecks = 0;
-    let failedOutsideChecks = false;
-    for (const [method] of failures ? CoverageLedger.stillFailingReaders(target, failures, successes) : []) {
-      if (method === UNATTRIBUTED || method === DISCOVERY_WALK) failedOutsideChecks = true;
-      else failedChecks++;
-    }
-    return { succeeded, failedChecks, failedOutsideChecks };
+    return this.readersOf(this.recordsOf(target, kind), kind).readers;
   }
 
   /**
    * True when the only reader still failing on a lost file is the discovery
    * walk's open-and-close (#588): no check and no analyzer tried to read the
-   * file's contents in this scan. False for a directory, for a path any
-   * other reader failed on, and for a path with no record.
+   * file's contents in this scan. False for a directory, for a file any
+   * other reader failed on under any of its names, and for a path with no
+   * record.
    *
    * `check <dir>` reads this to keep "every input the run tried to read was
    * unread" apart from "a file nothing reads could not be opened": the first
    * withholds the risk band, the second is counted and named beside it.
    */
   lostOnlyToDiscoveryWalk(target: string, kind: 'file' | 'directory'): boolean {
-    if (kind !== 'file') return false;
-    const failures = this.readFailures.get(target);
-    if (!failures) return false;
-    const standing = CoverageLedger.stillFailingReaders(target, failures, this.readsByMethod);
-    return standing.length > 0 && standing.every(([method]) => method === DISCOVERY_WALK);
+    return this.readersOf(this.recordsOf(target, kind), kind).walkOnly;
+  }
+
+  /**
+   * Every recorded spelling of the lost input reported as `target`: the
+   * records `lostInputs` merged into it. A path that is not a reported lost
+   * input stands for itself.
+   */
+  private recordsOf(target: string, kind: 'file' | 'directory'): readonly string[] {
+    return this.lostInputs().find((l) => l.kind === kind && l.resolved === target)?.spellings ?? [target];
+  }
+
+  /**
+   * The readers of ONE lost input, over every spelling recorded for it.
+   *
+   * `lostInputs` merges the records that name one file or directory (a link
+   * beside its target, another letter case) and reports one of them. A reader
+   * that failed under a spelling other than the reported one is a reader of
+   * the same input, so the answers here are given over all of `spellings`,
+   * the set of failure records the merge folded. Reading the reported key alone
+   * let the walk's record of a file hide a check's failed read of a link to
+   * it, and the file was then taken for one nothing tried to read.
+   *
+   * Each record subtracts as it does in `lostInputs`: a reader is failing
+   * while it has no success of its own under the spelling it failed on.
+   */
+  private readersOf(
+    spellings: readonly string[],
+    kind: 'file' | 'directory',
+  ): { readers: LostInputReaders; walkOnly: boolean } {
+    const failuresBy = kind === 'directory' ? this.listFailures : this.readFailures;
+    const successes = kind === 'directory' ? this.listedByMethod : this.readsByMethod;
+    let succeeded = 0;
+    for (const set of successes.values()) if (spellings.some((s) => set.has(s))) succeeded++;
+    const failing = new Set<string>();
+    for (const spelling of spellings) {
+      const failures = failuresBy.get(spelling);
+      if (!failures) continue;
+      for (const [method] of CoverageLedger.stillFailingReaders(spelling, failures, successes)) failing.add(method);
+    }
+    let failedChecks = 0;
+    let failedOutsideChecks = false;
+    for (const method of failing) {
+      if (method === UNATTRIBUTED || method === DISCOVERY_WALK) failedOutsideChecks = true;
+      else failedChecks++;
+    }
+    const walkOnly = kind === 'file' && failing.size > 0 && [...failing].every((m) => m === DISCOVERY_WALK);
+    return { readers: { succeeded, failedChecks, failedOutsideChecks }, walkOnly };
   }
 
   /**
@@ -1183,6 +1226,21 @@ export class CoverageLedger {
   unreadablePaths(): { path: string; code: string; kind: 'file' | 'directory' }[] {
     return this.lostInputs()
       .map(({ resolved, code, kind }) => ({ path: resolved, code, kind }))
+      .sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /**
+   * The unreadable paths with who read each and who did not, in the order of
+   * `unreadablePaths()`: what the finding that names an input and the verdict
+   * over the record are built from.
+   *
+   * One pass over the merged records, so `readers` and `walkOnly` are always
+   * answered over the same spellings the count was merged on. `walkOnly` is
+   * `lostOnlyToDiscoveryWalk` for the input.
+   */
+  unreadInputs(): { path: string; code: string; kind: 'file' | 'directory'; readers: LostInputReaders; walkOnly: boolean }[] {
+    return this.lostInputs()
+      .map(({ resolved, code, kind, spellings }) => ({ path: resolved, code, kind, ...this.readersOf(spellings, kind) }))
       .sort((a, b) => a.path.localeCompare(b.path));
   }
 
