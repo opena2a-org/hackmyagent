@@ -6115,10 +6115,11 @@ export class HardeningScanner {
    * file though nothing there was repaired; the record asks here before it
    * may call the earlier finding gone.
    */
-  pathSetAsideBy(at: { checkId: string; file: string }): SuppressionChannel | undefined {
+  pathSetAsideBy(f: { checkId: string; file: string }): SuppressionChannel | undefined {
     const rules = this.lastPathRules;
     if (!rules || (rules.parsed.rules.length === 0 && rules.extraPaths.length === 0)) return undefined;
-    const m = matchHmaIgnore({ checkId: at.checkId, file: at.file }, rules.parsed, rules.extraPaths);
+    // A copy with these two fields only: `matchHmaIgnore` may re-point what it is given.
+    const m = matchHmaIgnore({ checkId: f.checkId, file: f.file }, rules.parsed, rules.extraPaths);
     return m && isScopeChannel(m.channel) ? disclosedChannel(m) : undefined;
   }
 
