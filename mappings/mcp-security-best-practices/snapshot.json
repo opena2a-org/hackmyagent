@@ -1,0 +1,313 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "id": "mcp-security-best-practices",
+    "title": "MCP Security Best Practices",
+    "page": "https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices",
+    "repository": "modelcontextprotocol/modelcontextprotocol",
+    "branch": "main",
+    "path": "docs/docs/2026-07-28/tutorials/security/security_best_practices.mdx",
+    "version": "2026-07-28",
+    "commit": "b7a22b5b15a5db59de002a08699091e0808b7784",
+    "committedAt": "2026-11-24T21:47:46Z",
+    "readAt": "2026-12-27",
+    "pageSha256": "22c52ade544886c640e6d0eb40c0109f2dc5c8b6bd754131555792100baca11c"
+  },
+  "headingsSha256": "8b0017af3955ff456e455e1c1968bb44698701d0d5f1017db8f11a5d3cefd173",
+  "headings": [
+    {
+      "id": "introduction",
+      "level": 2,
+      "title": "Introduction",
+      "anchor": "introduction"
+    },
+    {
+      "id": "introduction/purpose-and-scope",
+      "level": 3,
+      "title": "Purpose and Scope",
+      "anchor": "purpose-and-scope"
+    },
+    {
+      "id": "attacks-and-mitigations",
+      "level": 2,
+      "title": "Attacks and Mitigations",
+      "anchor": "attacks-and-mitigations"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem",
+      "level": 3,
+      "title": "Confused Deputy Problem",
+      "anchor": "confused-deputy-problem"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/terminology",
+      "level": 4,
+      "title": "Terminology",
+      "anchor": "terminology"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/vulnerable-conditions",
+      "level": 4,
+      "title": "Vulnerable Conditions",
+      "anchor": "vulnerable-conditions"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/architecture-and-attack-flows",
+      "level": 4,
+      "title": "Architecture and Attack Flows",
+      "anchor": "architecture-and-attack-flows"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/architecture-and-attack-flows/normal-oauth-proxy-usage-preserves-user-consent",
+      "level": 5,
+      "title": "Normal OAuth proxy usage (preserves user consent)",
+      "anchor": "normal-oauth-proxy-usage-preserves-user-consent"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/architecture-and-attack-flows/malicious-oauth-proxy-usage-skips-user-consent",
+      "level": 5,
+      "title": "Malicious OAuth proxy usage (skips user consent)",
+      "anchor": "malicious-oauth-proxy-usage-skips-user-consent"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/mitigation/consent-flow-implementation",
+      "level": 5,
+      "title": "Consent Flow Implementation",
+      "anchor": "consent-flow-implementation"
+    },
+    {
+      "id": "attacks-and-mitigations/confused-deputy-problem/mitigation/required-protections",
+      "level": 5,
+      "title": "Required Protections",
+      "anchor": "required-protections"
+    },
+    {
+      "id": "attacks-and-mitigations/token-passthrough",
+      "level": 3,
+      "title": "Token Passthrough",
+      "anchor": "token-passthrough"
+    },
+    {
+      "id": "attacks-and-mitigations/token-passthrough/risks",
+      "level": 4,
+      "title": "Risks",
+      "anchor": "risks"
+    },
+    {
+      "id": "attacks-and-mitigations/token-passthrough/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/server-side-request-forgery-ssrf",
+      "level": 3,
+      "title": "Server-Side Request Forgery (SSRF)",
+      "anchor": "server-side-request-forgery-ssrf"
+    },
+    {
+      "id": "attacks-and-mitigations/server-side-request-forgery-ssrf/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/server-side-request-forgery-ssrf/risks",
+      "level": 4,
+      "title": "Risks",
+      "anchor": "risks"
+    },
+    {
+      "id": "attacks-and-mitigations/server-side-request-forgery-ssrf/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/server-side-request-forgery-ssrf/ssrf-against-authorization-servers",
+      "level": 4,
+      "title": "SSRF Against Authorization Servers",
+      "anchor": "ssrf-against-authorization-servers"
+    },
+    {
+      "id": "attacks-and-mitigations/server-side-request-forgery-ssrf/resources-and-tools",
+      "level": 4,
+      "title": "Resources and Tools",
+      "anchor": "resources-and-tools"
+    },
+    {
+      "id": "attacks-and-mitigations/state-handle-hijacking",
+      "level": 3,
+      "title": "State Handle Hijacking",
+      "anchor": "state-handle-hijacking"
+    },
+    {
+      "id": "attacks-and-mitigations/state-handle-hijacking/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/state-handle-hijacking/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/local-mcp-server-compromise",
+      "level": 3,
+      "title": "Local MCP Server Compromise",
+      "anchor": "local-mcp-server-compromise"
+    },
+    {
+      "id": "attacks-and-mitigations/local-mcp-server-compromise/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/local-mcp-server-compromise/risks",
+      "level": 4,
+      "title": "Risks",
+      "anchor": "risks"
+    },
+    {
+      "id": "attacks-and-mitigations/local-mcp-server-compromise/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/oauth-authorization-url-validation",
+      "level": 3,
+      "title": "OAuth Authorization URL Validation",
+      "anchor": "oauth-authorization-url-validation"
+    },
+    {
+      "id": "attacks-and-mitigations/oauth-authorization-url-validation/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/oauth-authorization-url-validation/risks",
+      "level": 4,
+      "title": "Risks",
+      "anchor": "risks"
+    },
+    {
+      "id": "attacks-and-mitigations/oauth-authorization-url-validation/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/stdio-transport-security-in-proxy-scenarios",
+      "level": 3,
+      "title": "stdio Transport Security in Proxy Scenarios",
+      "anchor": "stdio-transport-security-in-proxy-scenarios"
+    },
+    {
+      "id": "attacks-and-mitigations/stdio-transport-security-in-proxy-scenarios/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/stdio-transport-security-in-proxy-scenarios/risks",
+      "level": 4,
+      "title": "Risks",
+      "anchor": "risks"
+    },
+    {
+      "id": "attacks-and-mitigations/stdio-transport-security-in-proxy-scenarios/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/mix-up-attacks",
+      "level": 3,
+      "title": "Mix-Up Attacks",
+      "anchor": "mix-up-attacks"
+    },
+    {
+      "id": "attacks-and-mitigations/mix-up-attacks/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/mix-up-attacks/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/localhost-redirect-uri-impersonation",
+      "level": 3,
+      "title": "Localhost Redirect URI Impersonation",
+      "anchor": "localhost-redirect-uri-impersonation"
+    },
+    {
+      "id": "attacks-and-mitigations/localhost-redirect-uri-impersonation/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/localhost-redirect-uri-impersonation/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/cimd-trust-policies",
+      "level": 3,
+      "title": "CIMD Trust Policies",
+      "anchor": "cimd-trust-policies"
+    },
+    {
+      "id": "attacks-and-mitigations/scope-minimization",
+      "level": 3,
+      "title": "Scope Minimization",
+      "anchor": "scope-minimization"
+    },
+    {
+      "id": "attacks-and-mitigations/scope-minimization/attack-description",
+      "level": 4,
+      "title": "Attack Description",
+      "anchor": "attack-description"
+    },
+    {
+      "id": "attacks-and-mitigations/scope-minimization/risks",
+      "level": 4,
+      "title": "Risks",
+      "anchor": "risks"
+    },
+    {
+      "id": "attacks-and-mitigations/scope-minimization/mitigation",
+      "level": 4,
+      "title": "Mitigation",
+      "anchor": "mitigation"
+    },
+    {
+      "id": "attacks-and-mitigations/scope-minimization/common-mistakes",
+      "level": 4,
+      "title": "Common Mistakes",
+      "anchor": "common-mistakes"
+    }
+  ]
+}

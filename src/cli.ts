@@ -494,6 +494,35 @@ import {
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
+import {
+  PROVIDER_VARIABLE,
+  BASE_URL_VARIABLE,
+  MODEL_VARIABLE,
+  KEY_VARIABLE_VARIABLE,
+  CONTEXT_TOKENS_VARIABLE,
+} from './semantic/llm/client';
+
+/**
+ * Copy the `--llm-*` options of `secure` and `scan-soul` into the variables
+ * `resolveProvider` reads, so every stage of the run (Layer 3, the simulation,
+ * the governance deep tier) resolves the same provider. An option that was
+ * given replaces the variable; one that was not leaves the variable as it is.
+ */
+function applyProviderOptions(options: {
+  llmProvider?: unknown; llmBaseUrl?: unknown; llmModel?: unknown; llmKeyVariable?: unknown;
+  llmContextTokens?: unknown;
+}): void {
+  const pairs: Array<[unknown, string]> = [
+    [options.llmProvider, PROVIDER_VARIABLE],
+    [options.llmBaseUrl, BASE_URL_VARIABLE],
+    [options.llmModel, MODEL_VARIABLE],
+    [options.llmKeyVariable, KEY_VARIABLE_VARIABLE],
+    [options.llmContextTokens, CONTEXT_TOKENS_VARIABLE],
+  ];
+  for (const [value, variable] of pairs) {
+    if (typeof value === 'string') process.env[variable] = value;
+  }
+}
 import { collapsedLocation } from './ui/collapse-label';
 import { SARIF_SCHEMA_URL } from './output/sarif-schema';
 import {
@@ -5677,12 +5706,17 @@ Backups (--fix):
   .option('-b, --benchmark <name>', 'Run benchmark compliance check (e.g., oasb-1)')
   .option('-l, --level <level>', 'Benchmark level: L1 (Essential), L2 (Standard), L3 (Hardened)', 'L1')
   .option('-c, --category <name>', 'Filter to specific benchmark category')
-  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to api.anthropic.com, and says so on stderr first; .env and config files are never sent')
+  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first; .env and config files are never sent')
+  .option('--llm-provider <id>', 'With --deep or --scan-depth deep: the one provider deep analysis and the simulation send to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 for each stage of a run and each at most four bytes for each token of the stated window less 4096, the first before any file. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown, so a request of more bytes than the stated window less 8704 is never sent. A request that is not sent has its file reported as not analyzed, with both numbers. The deep analysis shows the size once more after its last answer and keeps an answer only when its request, by the same sum, is not over that showing. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
   .option('--triage-notes <sha256>', 'Off by default. Attach an advisory note to each finding in the text and json reports: the probability that it is real, from the triage model whose file (nanomind-triage.onnx in a model folder on this machine) has this sha256. Nothing is fetched, a model that is absent attaches no note, and no score, severity or exit code uses the note (not with -b)')
-  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
+  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set or a provider chosen with --llm-provider, sends files to that provider as --deep does)', 'standard')
   .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
   .option('--since <ref>', 'With --scan-history: read only commits not reachable from <ref>')
@@ -5699,7 +5733,7 @@ Backups (--fix):
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string }, cmd: Command) => {
+  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6064,6 +6098,8 @@ Backups (--fix):
           process.stderr.write(`\nScanning ${escapePathForDisplay(displayDir)}${scopeLabel}...\n\n`);
         }
       }
+
+      applyProviderOptions(options);
 
       // Validate scan depth
       const validDepths = ['quick', 'standard', 'deep'];
@@ -10500,8 +10536,13 @@ The private key never enters the project tree: it lives in your user
 store, $OPENA2A_HOME/projects/<key>/aim/ (default root ~/.opena2a); each
 run prints the exact path.
 
-fix-all keeps no backup: commit before running it, or preview with
---dry-run. rollback does not cover fix-all.
+Step 1 copies each file it rewrites into a backup before the write, and
+records a file it creates, so ${CLI_PREFIX} rollback restores them. A file
+the backup cannot cover is not written: it is printed as FIX-WRITE-FAILED
+and its findings stay listed. So is a file reached through a link that
+leaves the directory. --dry-run and --scan-only take no backup.
+Steps 3 and 4 keep no backup, and rollback does not undo them: commit
+before running fix-all, or preview with --dry-run.
 
 Exit codes:
   ${EXIT_PASS}  no critical or high issue remains after fixing
@@ -10685,7 +10726,39 @@ Examples:
         // Each write a plugin computed and could not make, by file, with the
         // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
         // a refused write. The finding it would have fixed stays outstanding.
-        const writeFailures: Array<{ plugin: string; file: string; reason: string }> = [];
+        const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
+
+        // A real write gets a real backup, as harden-soul's does. Credential
+        // Protection rewrites config files, and with no backup `rollback` had
+        // nothing of this run to restore. The backup is started by the first
+        // file the plugin is about to write, so a dry run, --scan-only and a
+        // run with nothing to rewrite take none.
+        //
+        // `undefined`: not started. `null`: it could not be started, and then
+        // no file is written.
+        let fixBackup: { scanner: HardeningScanner; dir: string } | null | undefined;
+        // `filePath` is where the write lands: the plugin resolves a link
+        // before it asks, and the backup refuses a path that does not resolve
+        // to a place inside the directory, as `rollback` would refuse to
+        // restore it.
+        const backupBeforeWrite = async (filePath: string): Promise<string | null> => {
+          if (fixBackup === undefined) {
+            const backupScanner = new HardeningScanner();
+            const dir = await backupScanner.beginExternalBackup(targetDir);
+            fixBackup = dir === null ? null : { scanner: backupScanner, dir };
+          }
+          if (fixBackup === null) {
+            return 'no backup could be started, so the file was left as it is';
+          }
+          if (!(await fixBackup.scanner.ensureExternalBackupCovers(filePath))) {
+            return 'the backup could not take a copy of it, so the file was left as it is';
+          }
+          coveredByBackup.push(filePath);
+          return null;
+        };
+        // The files the backup covers: each was copied, or recorded as absent,
+        // before Credential Protection wrote it.
+        const coveredByBackup: string[] = [];
 
         for (const { name, plugin } of plugins) {
           if (!options.json) {
@@ -10697,19 +10770,44 @@ Examples:
             const findings = await plugin.scan(targetDir);
 
             let remediations: Remediation[] = [];
-            const failedHere: Array<{ plugin: string; file: string; reason: string }> = [];
+            const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
             if (!options.scanOnly && findings.length > 0) {
-              remediations = await plugin.fix(targetDir, {
-                dryRun: options.dryRun ?? false,
-                onWriteFailed: (filePath, reason) => {
-                  const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
-                  failedHere.push({ plugin: name, file: rel || path.basename(filePath), reason });
-                },
-                // Every write is one the plugin names and makes itself, so a
-                // refused one is reported above; a step another package
-                // writes for (secretless-ai's init) does not run.
-                externalWrites: false,
-              });
+              try {
+                remediations = await plugin.fix(targetDir, {
+                  dryRun: options.dryRun ?? false,
+                  onWriteFailed: (filePath, reason, kind) => {
+                    const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
+                    failedHere.push({
+                      plugin: name,
+                      file: rel || path.basename(filePath),
+                      reason,
+                      // Who refused, so the line under it says what to change:
+                      // the backup, a link, or the file's own permissions.
+                      ...(kind === 'refused' ? { noBackup: true } : {}),
+                      ...(kind === 'uncontained' ? { uncontained: true } : {}),
+                    });
+                  },
+                  // Every write is one the plugin names and makes itself, so a
+                  // refused one is reported above; a step another package
+                  // writes for (secretless-ai's init) does not run.
+                  externalWrites: false,
+                  // Only this plugin's writes go through the backup so far.
+                  ...(name === 'Credential Protection' ? { beforeWrite: backupBeforeWrite } : {}),
+                });
+              } finally {
+                // What the step wrote is recorded whether or not it finished:
+                // a file it created with its hash, so `rollback` removes it,
+                // and each rewritten file as the fix left it, so `rollback`
+                // can tell a later edit from the fix. A run that changed
+                // nothing leaves no backup: `rollback` undoes the newest run.
+                // That holds when a file was copied and its write was then
+                // refused: a copy of a file that still holds the copied bytes
+                // is nothing to undo, and is removed with the run.
+                if (name === 'Credential Protection' && fixBackup) {
+                  await fixBackup.scanner.recordCreatedFiles(targetDir, fixBackup.dir, coveredByBackup);
+                  if (await fixBackup.scanner.discardExternalBackupIfEmpty()) fixBackup = undefined;
+                }
+              }
             }
             writeFailures.push(...failedHere);
 
@@ -10726,7 +10824,13 @@ Examples:
                   console.log(
                     `  ${colors.brightRed}[!!] FIX-WRITE-FAILED ${escapePathForDisplay(failure.file)} — ${escapeForDisplay(failure.reason)}${RESET()}`
                   );
-                  console.log(`       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`);
+                  console.log(
+                    failure.uncontained
+                      ? `       Not written; its finding stays below. fix-all writes only files inside the directory it was given, and follows a link only to a file inside it. Put the file itself in the directory, or run fix-all on the directory that holds the file.`
+                    : failure.noBackup
+                      ? `       Not written; its finding stays below. fix-all writes a file only once a backup can put it back. Make the file readable and the backup store ($HMA_BACKUP_HOME, else $OPENA2A_HOME/backups, else ~/.opena2a/backups) writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                      : `       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                  );
                 }
                 if (
                   name === 'AI Visibility Protection'
@@ -10817,6 +10921,11 @@ Examples:
               file: w.file,
               reason: w.reason,
             })),
+            // The backup this run kept, or null: the directory that holds a
+            // copy of each file Credential Protection rewrote, as it was, so
+            // with the credentials the fix took out of the tree. `rollback`
+            // restores from it; deleting the directory removes the copies.
+            backup: fixBackup ? { path: fixBackup.dir, holdsRewrittenFiles: true } : null,
             pluginErrors,
             scanComplete: pluginErrors === 0,
             plugins: results.map((r) => ({
@@ -10926,7 +11035,21 @@ Examples:
             console.log(`  Public key   ${escapeForDisplay(identity.publicKey)}`);
           }
           const credentialFixes = results.find((r) => r.name === 'Credential Protection')?.remediations.length ?? 0;
-          if (credentialFixes > 0) {
+          if (fixBackup) {
+            // The backup holds each rewritten file as it was, so it holds
+            // the values this run took out of the tree. Said whenever a
+            // backup was kept, with the place and the way to remove it: a
+            // reader told only that nothing is stored would leave the
+            // credentials on disk. The removal is named in words and through
+            // `backups`, which prints the command for the whole store; this
+            // report prints no deleting command of its own.
+            const backupPath = citationPath(fixBackup.dir);
+            console.log(`Credential vault: none. A copy of each rewritten file, with its credentials, is kept in the backup store:`);
+            console.log(`  ${backupPath ?? `${escapePathForDisplay(fixBackup.dir)} (shown escaped: the path holds characters that cannot be printed as they are)`}`);
+            console.log(`  ${CLI_PREFIX} rollback ${citationTarget(targetDir)} puts the files back from it.`);
+            console.log(`  To remove the copies: set each value in the environment, then delete that directory.`);
+            console.log(`  ${CLI_PREFIX} backups lists each backup store with the command that deletes it.`);
+          } else if (credentialFixes > 0) {
             console.log(`Credential vault: none — fix-all removes credentials from config files and stores nothing;`);
             console.log(`  recover each value from your provider or from history, then set it in the environment.`);
           }
@@ -10947,7 +11070,12 @@ Examples:
               console.log(`  ${rel.padEnd(36)} ${what}`);
             }
           }
-          console.log(`fix-all keeps no backup: commit before running it, or preview with --dry-run. rollback does not cover fix-all.\n`);
+          if (fixBackup) {
+            console.log(`Backup: the files Credential Protection rewrote or created. Undo: ${CLI_PREFIX} rollback ${citationTarget(targetDir)}`);
+            console.log(`File Signing and Skill Safety Scanner keep no backup, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          } else {
+            console.log(`This run kept no backup. Credential Protection copies a file into a backup before it rewrites it; File Signing and Skill Safety Scanner keep none, and rollback does not undo them: commit before running fix-all, or preview with --dry-run.\n`);
+          }
         }
 
         // All clear message
@@ -11550,7 +11678,12 @@ Examples:
   .option('--tier <tier>', 'Override agent tier detection (BASIC, TOOL-USING, AGENTIC, MULTI-AGENT)')
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
-  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, sends the governance file, with credential values removed, to api.anthropic.com, and says so on stderr first')
+  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the governance file, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first')
+  .option('--llm-provider <id>', 'With --deep: the one provider the governance file is sent to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 in a run and each at most four bytes for each token of the stated window less 4096, the first before the file. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown, so a request of more bytes than the stated window less 8704 is never sent. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
   .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
@@ -11558,7 +11691,7 @@ Examples:
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
   .option('--explain', 'Print the 9-domain governance model and exit (no scan)')
-  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean }, cmd: Command) => {
+  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
     try {
       if (options.explain) {
         const { printGovernanceModel } = await import('./soul/governance-model');
@@ -11604,6 +11737,8 @@ Examples:
         process.exit(formatRefused ? 1 : EXIT_UNMEASURED); // exit-unsettled(#350/S026): pre-work refusal; events await the schema reason field (#525)
       }
       if (format === 'json') options.json = true;
+
+      applyProviderOptions(options);
 
       const prefix = getCommandPrefix();
       const scanner = new SoulScanner();
@@ -12170,10 +12305,17 @@ Examples:
       // and the line that carries it says so.
       const hostedNotRun = options.deep ? result.deepHostedTierNotRun : undefined;
       const hostedNote = hostedNotRun
-        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? 'ANTHROPIC_API_KEY not set' : 'file over the redaction size limit'}; `
+        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? (hostedNotRun.cause ?? 'ANTHROPIC_API_KEY not set') : 'file over the redaction size limit'}; `
           + `${hostedNotRun.controls} control${hostedNotRun.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
         : '';
-      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}`);
+      // The same for controls the named provider was asked about and gave no
+      // answer on.
+      const hostedFailed = options.deep ? result.deepHostedTierFailed : undefined;
+      const hostedFailedNote = hostedFailed
+        ? `  ${colors.yellow}(${hostedFailed.controls} of ${hostedFailed.requests} call${hostedFailed.requests === 1 ? '' : 's'} to the provider failed -- ${hostedFailed.cause}; `
+          + `${hostedFailed.controls} control${hostedFailed.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
+        : '';
+      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}${hostedFailedNote}`);
 
       // ── Domain Scores ──────────────────────────────────────────────
       const DOMAIN_DESCRIPTIONS: Record<string, string> = {

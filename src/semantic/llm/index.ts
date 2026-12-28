@@ -2,17 +2,18 @@
  * LLM Analyzer (Layer 3 Orchestrator)
  *
  * Coordinates LLM-powered analysis for standalone CLI mode (--deep).
- * Uses the Anthropic API directly with caching and budget control.
+ * Sends to one provider, the default or the one the run chose (`./client.ts`),
+ * with caching and, for the default provider, budget control.
  *
  * NOT used in MCP server mode — there, the host LLM does the reasoning.
  */
 
 import type { SemanticFinding, AnalysisFile, LLMAnalysisOptions } from '../types';
-import { AnthropicClient, type AnthropicToolResponse } from './client';
+import { AnthropicClient, requestBytes, type AnthropicToolResponse, type DeepProvider, type ProviderMessage, type ProviderReply } from './client';
 import { LLMCache, layer3CacheDir } from './cache';
 import { BudgetTracker } from './budget';
 import { getPromptForFileType, buildFileAnalysisMessage, REPORT_FINDINGS_TOOL } from './prompts';
-import { describeAnalysisFailure } from './failure';
+import { describeAnalysisFailure, withFileSize } from './failure';
 import {
   partitionForEgress,
   redactForEgress,
@@ -54,6 +55,8 @@ interface LLMFindingRaw {
 
 export class LLMAnalyzer {
   private client: AnthropicClient;
+  /** The provider the run chose, with its one model. Absent, the default provider answers as before. */
+  private chosen?: { provider: DeepProvider; model: string };
   private cache: LLMCache;
   private budget: BudgetTracker;
   private onProgress?: (message: string) => void;
@@ -61,6 +64,7 @@ export class LLMAnalyzer {
 
   constructor(options: LLMAnalysisOptions) {
     this.client = new AnthropicClient(options.apiKey);
+    this.chosen = options.provider;
     const cacheDir = options.cacheDir !== undefined
       ? options.cacheDir
       : layer3CacheDir(options.scanRoot ?? process.cwd());
@@ -116,11 +120,31 @@ export class LLMAnalyzer {
         unanalyzed.push({ path: file.path, reason: OVER_REDACTION_LIMIT_REASON });
         continue;
       }
+      // A provider whose context window this tool knows is sent a request
+      // only when the tool can count that all of it fits. A longer one is not
+      // sent and nothing is kept for it: the file is reported, with its size.
+      const limit = this.chosen?.provider.requestByteLimit;
+      if (this.chosen && limit !== undefined) {
+        const bytes = requestBytes(
+          findingsRequest(prompt.systemPrompt, buildFileAnalysisMessage(file.path, text, file.type)),
+        );
+        if (bytes > limit) {
+          unanalyzed.push({
+            path: file.path,
+            reason: `it is ${Buffer.byteLength(file.content, 'utf8')} bytes and its request ${bytes} bytes, `
+              + `more than the ${limit} bytes the ${this.chosen.provider.id} provider is asked to read whole, so it was not sent`,
+          });
+          continue;
+        }
+      }
       // The cache key is the REDACTED text with the prompt and the tool schema:
       // the three together are what the cached answer was given in reply to.
+      // An answer from a chosen provider is kept under that provider, the
+      // address it was asked at and the model, so it never answers for another.
       const contentHash = this.cache.hash(
         text,
         prompt.systemPrompt + JSON.stringify(REPORT_FINDINGS_TOOL)
+          + (this.chosen ? `\n${this.chosen.provider.id}\n${this.chosen.provider.endpoint}\n${this.chosen.model}` : '')
       );
       const cached = await this.cache.get(contentHash);
       plan.push({ file, text, systemPrompt: prompt.systemPrompt, model: prompt.model, contentHash, cached });
@@ -128,6 +152,15 @@ export class LLMAnalyzer {
 
     const toSend = plan.filter((p) => !isUsableCacheEntry(p.cached)).length;
     if (toSend > 0) this.onSend?.({ files: toSend, requests: toSend });
+
+    // Answers of a provider that shows the size it reads (`settle`) wait here
+    // until the size is shown once more after the last of them. Nothing is
+    // reported or kept for one before that.
+    const settle = this.chosen?.provider.settle?.bind(this.chosen.provider);
+    const held: Array<{
+      file: AnalysisFile; contentHash: string; findings: SemanticFinding[]; reply: ProviderReply | undefined;
+      inputTokens: number; outputTokens: number;
+    }> = [];
 
     for (let i = 0; i < plan.length; i++) {
       const { file, text, systemPrompt, model, contentHash, cached } = plan[i];
@@ -151,8 +184,10 @@ export class LLMAnalyzer {
         continue;
       }
 
-      // Check budget
-      const withinBudget = await this.budget.isWithinBudget();
+      // Check budget. The record is the default provider's spend, priced from
+      // its rates; no price is known for a chosen provider, so its requests are
+      // neither stopped by that record nor added to it.
+      const withinBudget = this.chosen !== undefined || await this.budget.isWithinBudget();
       if (!withinBudget) {
         this.onProgress?.(
           `[${i + 1}/${plan.length}] ${file.path} .............. skipped (budget exceeded)`
@@ -174,15 +209,17 @@ export class LLMAnalyzer {
           file.type
         );
 
-        const result = await this.client.callTool(
-          model,
-          systemPrompt,
-          userMessage,
-          REPORT_FINDINGS_TOOL
-        );
+        const result = this.chosen
+          ? await askForFindingsAsText(this.chosen, systemPrompt, userMessage)
+          : await this.client.callTool(
+            model,
+            systemPrompt,
+            userMessage,
+            REPORT_FINDINGS_TOOL
+          );
 
         // Record cost. Billed whether or not the answer was readable.
-        const cost = await this.budget.recordCost(
+        const cost = this.chosen ? 0 : await this.budget.recordCost(
           model,
           result.inputTokens,
           result.outputTokens
@@ -199,10 +236,19 @@ export class LLMAnalyzer {
           continue;
         }
 
+        if (settle) {
+          held.push({
+            file, contentHash, findings: outcome.findings, reply: (result as { reply?: ProviderReply }).reply,
+            inputTokens: result.inputTokens, outputTokens: result.outputTokens,
+          });
+          this.onProgress?.(' answered');
+          continue;
+        }
+
         await this.cache.set(contentHash, {
           hash: contentHash,
           findings: outcome.findings,
-          model,
+          model: this.chosen ? this.chosen.model : model,
           timestamp: new Date().toISOString(),
           inputTokens: result.inputTokens,
           outputTokens: result.outputTokens,
@@ -216,12 +262,39 @@ export class LLMAnalyzer {
       } catch (error) {
         // A fixed phrase for a failed call to the provider, and bounded text
         // for anything else: never the error's own message as it came (#918).
-        const reason = describeAnalysisFailure(error);
+        // A cause that says the file may not have been read whole carries the
+        // file's size, and nothing is kept for the file.
+        const reason = withFileSize(describeAnalysisFailure(error), file.content);
         this.onProgress?.(` error: ${reason}`);
         // A file whose analysis errored is not a clean file. Degrading
         // gracefully means continuing with the OTHER files, not reporting this
         // one as examined.
         unanalyzed.push({ path: file.path, reason });
+      }
+    }
+
+    if (settle && this.chosen && held.length > 0) {
+      const refusal = await settle();
+      for (const answer of held) {
+        const refused = answer.reply ? refusal(answer.reply) : null;
+        if (refused) {
+          const reason = withFileSize(describeAnalysisFailure(refused), answer.file.content);
+          this.onProgress?.(`${answer.file.path} not analyzed: ${reason}`);
+          unanalyzed.push({ path: answer.file.path, reason });
+          continue;
+        }
+        await this.cache.set(answer.contentHash, {
+          hash: answer.contentHash,
+          findings: answer.findings,
+          model: this.chosen.model,
+          timestamp: new Date().toISOString(),
+          inputTokens: answer.inputTokens,
+          outputTokens: answer.outputTokens,
+        });
+        allFindings.push(...answer.findings);
+        this.onProgress?.(
+          `${answer.file.path} ${answer.findings.length} finding${answer.findings.length === 1 ? '' : 's'}`
+        );
       }
     }
 
@@ -321,6 +394,50 @@ export class LLMAnalyzer {
 }
 
 /**
+ * What a provider that answers in text is told in place of the tool offer.
+ * The schema is the tool's own, so both kinds of provider are asked for the
+ * same report.
+ */
+const FINDINGS_AS_JSON_INSTRUCTION =
+  '\n\nYou have no tools in this conversation. In place of a report_findings call, answer with one JSON object '
+  + 'and nothing else, before or after it. The object follows this JSON schema:\n'
+  + JSON.stringify(REPORT_FINDINGS_TOOL.input_schema)
+  + '\nWhen there is nothing to report, answer {"findings": []}.';
+
+/** The messages a chosen provider is sent for one file. */
+function findingsRequest(systemPrompt: string, userMessage: string): ProviderMessage[] {
+  return [
+    { role: 'system', content: systemPrompt + FINDINGS_AS_JSON_INSTRUCTION },
+    { role: 'user', content: userMessage },
+  ];
+}
+
+/**
+ * Ask a chosen provider for the findings report and carry its answer in the
+ * shape `readToolResponse` reads.
+ *
+ * The whole reply must parse as one JSON value. Nothing is searched for inside
+ * it and nothing around it is trimmed away but whitespace: a reply that is
+ * not JSON from its first character to its last carries no report, which
+ * `readToolResponse` reports as a file that was not analysed (#462). The
+ * parsed value is then held to the same checks as a tool call's input.
+ */
+async function askForFindingsAsText(
+  chosen: { provider: DeepProvider; model: string },
+  systemPrompt: string,
+  userMessage: string,
+): Promise<AnthropicToolResponse & { reply: ProviderReply }> {
+  const reply = await chosen.provider.complete(findingsRequest(systemPrompt, userMessage), chosen.model, { json: true });
+  const toolCalls: AnthropicToolResponse['toolCalls'] = [];
+  try {
+    toolCalls.push({ name: REPORT_FINDINGS_TOOL.name, input: JSON.parse(reply.text) as unknown });
+  } catch {
+    // No report: `toolCalls` stays empty.
+  }
+  return { stopReason: 'tool_use', toolCalls, inputTokens: reply.inputTokens, outputTokens: reply.outputTokens, reply };
+}
+
+/**
  * A cache entry that answers for its file. An entry written by 0.27.0 or
  * earlier holds no parsed `findings` and is a miss (see `analyze`).
  */
@@ -361,6 +478,7 @@ function describeStop(stopReason: unknown): string {
   return `the analyst stopped (${JSON.stringify(stopReason)}) without returning its findings report`;
 }
 
-export { AnthropicClient } from './client';
+export { AnthropicClient, ChatCompletionsClient, OllamaClient, resolveProvider, PROVIDER_IDS } from './client';
+export type { DeepProvider, ProviderChoice, ProviderId, ProviderMessage, ProviderReply } from './client';
 export { LLMCache } from './cache';
 export { BudgetTracker } from './budget';
