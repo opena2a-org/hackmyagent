@@ -27,6 +27,14 @@ breaking: true
   after it. A skill where it would not stay (one with no `description`, or
   with no frontmatter) is listed as SUPPLY-004 and left as it is; SUPPLY-004
   and the listing both say to add a `description` and run the command again.
+- The field is also written only where the frontmatter, loaded as YAML with
+  the field, holds every field it held before and the new one. A skill whose
+  frontmatter is laid out another way (top-level keys indented, braces around
+  the mapping, a `...` line, an `installed_hash` key in quotes) is listed as
+  SUPPLY-004 and left as it is, so the capabilities it declares and the
+  findings on them (AST-CAP-002, AST-SCOPE-001) are the same after the run.
+  SUPPLY-004 and the listing both say how to lay the frontmatter out before
+  running the command again.
 - A skill pinned in `.opena2a/skillguard/pins.json` keeps its pin across this
   write when the pin held before it. A pin that did not hold is still reported
   as SKILL-TAMPER.

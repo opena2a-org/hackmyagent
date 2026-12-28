@@ -31,6 +31,7 @@ import {
 } from '../../src/plugins/installed-hash';
 import { runNanoMindScan } from '../../src/nanomind-core/scanner-bridge';
 import { declaredPurposeText } from '../../src/nanomind-core/compiler/semantic-compiler';
+import { parseArtifact } from '../../src/nanomind-core/ingestion/artifact-parser';
 import { signcryptSigned, signingPlugin, testSigner, trustSigner } from '../helpers/signcrypt-signed';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
@@ -440,6 +441,129 @@ describe('the installed_hash write leaves what the purpose checks report as it w
       expect(declaredPurposeText(withInstalledHash(skill) as string), label).toMatch(/^installed_hash: sha256:[0-9a-f]{64}$/);
     }
     expect(installedHashBlocker(SKILL.replace(/\n/g, '\r\n'))).toMatch(/^Make the frontmatter readable/);
+  });
+});
+
+/**
+ * The scan loads a skill's frontmatter as YAML, and that load gives the
+ * capabilities the skill declares. The field is a line added in the first
+ * column, which is not a key of every YAML document. So it is written only
+ * where the frontmatter loads, with the field, to what it loaded to before
+ * and the field. Elsewhere the skill is listed with what to do, its file is
+ * left as it is, and every finding reported before the run is reported after.
+ *
+ * Each layout below is valid YAML that declares `shell.exec`, and keeps its
+ * declared purpose (a long frontmatter line) with the field added, so the
+ * purpose alone does not stop the write.
+ */
+describe('the installed_hash write leaves the frontmatter the scan loads as it was', () => {
+  const PURPOSE = 'Formats calendar dates into friendly strings for readers.';
+  const BODY = '# Demo\n\nSummarize a file.\n';
+  const LAYOUTS: Array<[string, string]> = [
+    ['indented keys', `---\n  name: demo\n  summary: ${PURPOSE}\n  capabilities:\n    - shell.exec\n---\n${BODY}`],
+    ['a flow mapping', `---\n{name: demo, summary: "${PURPOSE}", capabilities: [shell.exec]}\n---\n${BODY}`],
+    [
+      'a quoted "installed_hash" key',
+      `---\nname: demo\nsummary: ${PURPOSE}\n"installed_hash": none\ncapabilities:\n  - shell.exec\n---\n${BODY}`,
+    ],
+    ['a document end line above the closing line', `---\nname: demo\nsummary: ${PURPOSE}\ncapabilities:\n  - shell.exec\n...\n---\n${BODY}`],
+  ];
+  /** The purpose stops these too; each has a description, so the layout is what there is to change. */
+  const OTHER_LAYOUTS: Array<[string, string]> = [
+    ['a blank line above the opening line', `\n---\nname: demo\ndescription: ${PURPOSE}\ncapabilities:\n  - shell.exec\n---\n${BODY}`],
+    ['a frontmatter that holds one word', `---\ndemo\n---\n# Demo\n\n${PURPOSE}\n`],
+  ];
+  const DECLARED = [
+    'AST-CAP-002|medium|shell.exec is critical-risk with no constraint',
+    'AST-SCOPE-001|medium|shell.exec seems unrelated to declared purpose',
+  ];
+  const PLAIN = 'Lay the frontmatter out as key: value lines with its top-level keys in the first column';
+  const REL = 'skills/a/SKILL.md';
+
+  /** Every failed finding of the static scan and of the AST scan, as `id|severity|message`. */
+  async function reported(dir: string): Promise<string[]> {
+    const scanned = await new HardeningScanner().scan({ targetDir: dir });
+    const ast = await runNanoMindScan(dir, []);
+    return [...((scanned.allFindings || scanned.findings) as Finding[]), ...(ast.astFindings as Finding[])]
+      .filter((f) => !f.passed)
+      .map((f) => `${f.checkId}|${f.severity}|${f.message}`)
+      .sort();
+  }
+
+  it.each(LAYOUTS)('%s: the file is left as it is, and every finding stays', async (_label, skill) => {
+    // The purpose is the same with the field, so it is not what stops the write.
+    const written = withInstalledHash(skill);
+    if (written !== null) expect(declaredPurposeText(written)).toBe(declaredPurposeText(skill));
+
+    const signer = await signingPlugin();
+    const dir = tree({ [REL]: skill });
+    const before = await reported(dir);
+    for (const finding of DECLARED) expect(before).toContain(finding);
+
+    const listed = (await signer.plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004');
+    expect(listed.map((f) => f.autoFixable)).toEqual([false]);
+    expect(listed[0].description).toContain(PLAIN);
+    const remediations = await signer.plugin.fix(dir);
+    expect(remediations.filter((r) => r.findingId === 'SUPPLY-004')).toEqual([]);
+    expect((await signer.plugin.fix(dir, { dryRun: true })).filter((r) => r.findingId === 'SUPPLY-004')).toEqual([]);
+
+    expect(fs.readFileSync(path.join(dir, REL), 'utf-8')).toBe(skill);
+    expect(await reported(dir)).toEqual(before);
+  });
+
+  it.each(LAYOUTS)('%s: SUPPLY-004 names the layout as what to change before the command can write', async (_label, skill) => {
+    const dir = tree({ 'SKILL.md': skill });
+    const [finding] = await supply004(dir);
+    expect(finding.passed).toBe(false);
+    expect(finding.severity).toBe('medium');
+    expect(finding.fix?.startsWith(PLAIN)).toBe(true);
+  });
+
+  it.each(LAYOUTS)('%s, with a description: the layout is what is named, not the description', (_label, skill) => {
+    expect(installedHashBlocker(skill.replace('summary:', 'description:'))).toMatch(new RegExp(`^${PLAIN}`));
+  });
+
+  it.each(OTHER_LAYOUTS)('%s: the layout is what is named, and the file is left as it is', async (_label, skill) => {
+    expect(installedHashBlocker(skill)).toMatch(new RegExp(`^${PLAIN}`));
+    const signer = await signingPlugin();
+    const dir = tree({ [REL]: skill });
+    const before = await reported(dir);
+    await signer.plugin.fix(dir);
+    expect(fs.readFileSync(path.join(dir, REL), 'utf-8')).toBe(skill);
+    expect(await reported(dir)).toEqual(before);
+  });
+
+  it.each(LAYOUTS)('%s, written as plain lines: the field is written and the declared findings stay', async (_label, skill) => {
+    const plain = `---\nname: demo\nsummary: ${PURPOSE}\ncapabilities:\n  - shell.exec\n---\n${BODY}`;
+    expect(parseArtifact(plain, REL).frontmatter).toEqual(
+      Object.fromEntries(Object.entries(parseArtifact(skill, REL).frontmatter ?? {}).filter(([key]) => key !== 'installed_hash' && key !== 'extra')),
+    );
+    const signer = await signingPlugin();
+    const dir = tree({ [REL]: plain });
+    const before = (await reported(dir)).filter((f) => f.startsWith('AST-'));
+    for (const finding of DECLARED) expect(before).toContain(finding);
+    await signer.plugin.fix(dir);
+    const written = fs.readFileSync(path.join(dir, REL), 'utf-8');
+    expect(readInstalledHash(written)).toBe('match');
+    expect((await reported(dir)).filter((f) => f.startsWith('AST-'))).toEqual(before);
+  });
+
+  it('where the field is written, the frontmatter loads to what it did before and the field', () => {
+    const skills = [
+      SKILL,
+      `---\nname: demo\ndescription: >\n  ${PURPOSE}\n  And more.\ncapabilities: [shell.exec, net.fetch]\nmetadata:\n  openclaw:\n    emoji: "x"\n# a comment\n---\n${BODY}`,
+      `---\nname: demo\ndescription: ${PURPOSE}\nreleased: 2026-01-02\ntools:\n- read\n- write\n---\n${BODY}`,
+    ];
+    for (const skill of skills) {
+      expect(installedHashBlocker(skill), skill).toBeUndefined();
+      const written = withInstalledHash(skill) as string;
+      const value = /^installed_hash: (sha256:[0-9a-f]{64})$/m.exec(written)?.[1];
+      expect(parseArtifact(written, REL).frontmatter, skill).toEqual({ ...parseArtifact(skill, REL).frontmatter, installed_hash: value });
+    }
+  });
+
+  it('a value written since the scan listed the file is not written over', () => {
+    expect(installedHashBlocker(withField('sha256:' + '0'.repeat(64)))).toMatch(new RegExp(`^${PLAIN}`));
   });
 });
 

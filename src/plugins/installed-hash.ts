@@ -17,8 +17,10 @@
  * Nothing else is normalized: line endings, whitespace and every other field
  * are covered as they are.
  */
+import { isDeepStrictEqual } from 'node:util';
 import { sha256Hex, stripExactSigncryptBlock, stripSigncryptBlock } from './signcrypt-block';
 import { declaredPurposeText } from '../nanomind-core/compiler/semantic-compiler';
+import { parseArtifact } from '../nanomind-core/ingestion/artifact-parser';
 
 /** The same frontmatter match the SUPPLY-* checks use. */
 const FRONTMATTER = /^---\n([\s\S]*?)\n---/;
@@ -104,19 +106,47 @@ export const DECLARE_PURPOSE =
   'Add a description field to the skill\'s frontmatter, then run hackmyagent fix-all --with-aim to write the installed_hash. ' +
   'The command writes the field only where the skill\'s declared purpose stays as the scan read it, and this skill\'s frontmatter has no description to hold it.';
 
+export const PLAIN_FRONTMATTER =
+  'Lay the frontmatter out as key: value lines with its top-level keys in the first column, between a --- line first in the file and a closing --- line, ' +
+  'with no braces around it and no ... line in it, and take out any installed_hash key written in quotes. Then run hackmyagent fix-all --with-aim to write the installed_hash. ' +
+  'The command writes the field only where the scan loads every other field of the frontmatter as it did before the write, and it would not here.';
+
+/**
+ * True when the frontmatter the scan loads from `written` is the one it loads
+ * from `content` with one more key, `installed_hash`, holding the value just
+ * written. The scan loads the frontmatter as YAML (`parseArtifact`), and that
+ * load gives the capabilities a skill declares. A line added in the first
+ * column is not a key of every YAML document: under indented keys, after a
+ * flow mapping or beside a quoted `"installed_hash"` key the document no
+ * longer loads, and every field it declared would be read as absent.
+ */
+function frontmatterStaysAsLoaded(content: string, written: string): boolean {
+  const before = parseArtifact(content).frontmatter ?? {};
+  const after = parseArtifact(written).frontmatter;
+  if (after === undefined || Object.prototype.hasOwnProperty.call(before, 'installed_hash')) return false;
+  const { installed_hash: value, ...others } = after;
+  const line = FRONTMATTER.exec(written)?.[1].split('\n').find((l) => FIELD_LINE.test(l));
+  return typeof value === 'string'
+    && line === `installed_hash: ${value}`
+    && isDeepStrictEqual(others, before);
+}
+
 /**
  * Why `fix-all --with-aim` leaves a file with no `installed_hash` as it is, as
  * the action that lets it write; undefined when it writes.
  *
- * The field is a line of the file, and the scan reads it like any other. The
- * purpose checks (AST-SCOPE-001, AST-SCOPE-003) compare a skill's capabilities
- * with its declared purpose, and a write by this tool must not change what
- * they report. So the field is written only where the purpose the compiler
- * reads is the same with the field as without it.
+ * The field is a line of the file, and the scan reads it like any other. A
+ * write by this tool must not change what the scan reports of the rest of the
+ * file, so the field is written only where two readings are the same with the
+ * field as without it: the frontmatter the scan loads, which holds the
+ * capabilities the skill declares (AST-CAP-002, AST-SCOPE-001), and the
+ * declared purpose the purpose checks (AST-SCOPE-001, AST-SCOPE-003) compare
+ * those capabilities with.
  */
 export function installedHashBlocker(content: string): string | undefined {
   const written = withInstalledHash(content);
   if (written === null) return REPAIR_FRONTMATTER;
+  if (!frontmatterStaysAsLoaded(content, written)) return PLAIN_FRONTMATTER;
   if (declaredPurposeText(written) !== declaredPurposeText(content)) return DECLARE_PURPOSE;
   return undefined;
 }
