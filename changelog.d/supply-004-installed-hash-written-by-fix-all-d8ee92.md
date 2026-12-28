@@ -24,9 +24,9 @@ breaking: true
 - The field is written only where the skill's declared purpose stays what
   `secure` read before the write, so the findings that compare a skill's
   capabilities with its purpose (AST-SCOPE-001, AST-SCOPE-003) are the same
-  after it. A skill whose frontmatter has no `description` is listed as
-  SUPPLY-004 and left as it is; SUPPLY-004 and the listing both say to add a
-  `description` and run the command again.
+  after it. A skill where it would not stay (one with no `description`, or
+  with no frontmatter) is listed as SUPPLY-004 and left as it is; SUPPLY-004
+  and the listing both say to add a `description` and run the command again.
 - A skill pinned in `.opena2a/skillguard/pins.json` keeps its pin across this
   write when the pin held before it. A pin that did not hold is still reported
   as SKILL-TAMPER.
