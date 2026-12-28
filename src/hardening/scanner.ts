@@ -814,6 +814,12 @@ export function buildUnreadInputFinding(
   } as any;
 }
 
+/** DEP-001: the manifest it reads, and the lock files it looks for beside one. */
+const DEP001_MANIFEST = 'package.json';
+const DEP001_LOCK_FILES = ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'] as const;
+const DEP001_NO_LOCK_MESSAGE =
+  'No lock file beside this package.json (expected package-lock.json, yarn.lock or pnpm-lock.yaml) - dependency versions may vary between installs';
+
 /**
  * #458 — one errno vocabulary for a check whose subject may be absent.
  *
@@ -11044,52 +11050,109 @@ dist/
     return findings;
   }
 
+  /**
+   * #1148 - the package.json files below the root of the scanned tree, as
+   * paths relative to `targetDir`, sorted. The root manifest is not listed
+   * here: DEP-001 reads it by path.
+   *
+   * Every directory of the tree is listed except `.git` (git's own storage)
+   * and `node_modules` (installed copies of other packages, each with a
+   * manifest that is not this tree's to lock). No directory symlink is
+   * entered, so the walk ends on any tree. An entry named package.json is
+   * returned whether it is a file or a link; the read that follows decides
+   * what it is. A directory that cannot be listed goes to the coverage
+   * ledger as an unread input.
+   */
+  private async findNestedPackageManifests(targetDir: string): Promise<string[]> {
+    const manifests: string[] = [];
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      let dirents;
+      try {
+        dirents = await fs.readdir(dir, { withFileTypes: true });
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        // A target that is not a directory has no tree below it.
+        if (depth > 0 || (code !== 'ENOTDIR' && code !== 'ENOENT')) noteListFailure(dir, code);
+        return;
+      }
+      for (const dirent of dirents) {
+        const abs = path.join(dir, dirent.name);
+        if (dirent.isDirectory()) {
+          if (dirent.name === '.git' || dirent.name === 'node_modules') continue;
+          await walk(abs, depth + 1);
+        } else if (depth > 0 && dirent.name === DEP001_MANIFEST && (dirent.isFile() || dirent.isSymbolicLink())) {
+          manifests.push(path.relative(targetDir, abs));
+        }
+      }
+    };
+    await walk(targetDir, 0);
+    return manifests.sort();
+  }
+
   private async checkDependencySecurity(
     targetDir: string,
     autoFix: boolean
   ): Promise<SecurityFindingDraft[]> {
     const findings: SecurityFindingDraft[] = [];
 
-    // DEP-001: Check for package-lock.json
-    // The SUBJECT is the package manifest: a tree with no package.json
+    // DEP-001: one record per package manifest that has no lock file
+    // The SUBJECT is a package manifest: a tree with no package.json
     // declares no dependencies to lock, so it reads not-applicable exactly
-    // as DEP-002/DEP-003 do (#636). A manifest without a lock file is the
-    // finding (an absent-mitigation advisory whose `file` names the path the
-    // fix creates). Content reads rather than `fs.access` so an unreadable
-    // candidate reaches the coverage ledger; the loop stops at the first
-    // lock file it can read.
-    const pkgReadDep001 = await readCheckSubject(path.join(targetDir, 'package.json'));
-    const lockFileProbes: SubjectRead[] = [];
-    if (pkgReadDep001.state === 'read') {
-      for (const lockFile of ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']) {
-        const probe = await readCheckSubject(path.join(targetDir, lockFile));
+    // as DEP-002/DEP-003 do (#636). Every package.json of the tree is a
+    // subject, the root one and each one below it (#1148), and each manifest
+    // with no lock file in its own directory is one finding whose `file` is
+    // that manifest; the lock file the fix creates is named in the message.
+    // Content reads rather than `fs.access` so an unreadable candidate
+    // reaches the coverage ledger; the probes of one manifest stop at the
+    // first lock file they can read.
+    const dep001Meta = { checkId: 'DEP-001', name: 'Dependency Lock File', description: 'No dependency lock file found', category: 'dependencies' };
+    // The root manifest is read by path, as it always was; the walk adds the
+    // manifests below the root.
+    const manifestRels = [DEP001_MANIFEST, ...(await this.findNestedPackageManifests(targetDir))];
+    const unlockedManifests: string[] = [];
+    let lockedManifests = 0;
+    let undecidedManifests = 0;
+    for (const manifestRel of manifestRels) {
+      const manifestRead = await readCheckSubject(path.join(targetDir, manifestRel));
+      if (manifestRead.state === 'absent') continue;
+      if (manifestRead.state === 'unread') {
+        undecidedManifests++;
+        continue;
+      }
+      const lockFileProbes: SubjectRead[] = [];
+      for (const lockFile of DEP001_LOCK_FILES) {
+        const probe = await readCheckSubject(path.join(targetDir, path.dirname(manifestRel), lockFile));
         lockFileProbes.push(probe);
         if (probe.state === 'read') break;
       }
+      if (lockFileProbes.some((probe) => probe.state === 'read')) lockedManifests++;
+      else if (lockFileProbes.every((probe) => probe.state === 'absent')) unlockedManifests.push(manifestRel);
+      // A lock file that could not be read decides nothing for its manifest.
+      else undecidedManifests++;
     }
-    const hasLockFile = lockFileProbes.some((probe) => probe.state === 'read');
 
-    if (pkgReadDep001.state === 'absent') {
-      findings.push(notApplicableRecord({ checkId: 'DEP-001', name: 'Dependency Lock File', description: 'No dependency lock file found', category: 'dependencies' }, 'package.json', 'No package.json in the scanned tree, so there is no dependency manifest to inspect.'));
-    } else if (pkgReadDep001.state === 'read' && (hasLockFile || lockFileProbes.every((probe) => probe.state === 'absent'))) {
-      const dep001: SecurityFindingDraft = {
-        checkId: 'DEP-001',
-        name: 'Dependency Lock File',
-        description: 'No dependency lock file found',
-        category: 'dependencies',
+    for (const manifestRel of unlockedManifests) {
+      findings.push({
+        ...dep001Meta,
         severity: 'medium',
-        passed: hasLockFile,
-        message: hasLockFile
-          ? 'Dependency lock file present'
-          : 'No lock file found - dependency versions may vary between installs',
+        passed: false,
+        message: DEP001_NO_LOCK_MESSAGE,
+        file: manifestRel,
         fixable: false,
         guidance: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
-      };
-      if (!hasLockFile) {
-        // Absent-mitigation advisory: `file` is the path the fix creates.
-        dep001.file = 'package-lock.json';
-      }
-      findings.push(dep001);
+      });
+    }
+    if (unlockedManifests.length === 0 && lockedManifests > 0 && undecidedManifests === 0) {
+      findings.push({
+        ...dep001Meta,
+        severity: 'medium',
+        passed: true,
+        message: 'Dependency lock file present',
+        fixable: false,
+        guidance: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
+      });
+    } else if (unlockedManifests.length === 0 && lockedManifests === 0 && undecidedManifests === 0) {
+      findings.push(notApplicableRecord(dep001Meta, 'package.json', 'No package.json in the scanned tree, so there is no dependency manifest to inspect.'));
     }
 
     // DEP-002: Check for known vulnerable packages

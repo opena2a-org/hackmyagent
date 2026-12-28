@@ -19,7 +19,7 @@
  * item 3 (Verify command must verify the flagged trigger).
  */
 
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 
 import type { Evidence } from '../types/finding-evidence';
 import { citationPath } from './shell-quote';
@@ -45,12 +45,16 @@ export interface VerifyCommandInput {
 }
 
 /**
- * The checks whose failing record names, as `file`, the path their fix would
- * create, and carries no line because that path is absent by construction.
- * The value is the name the scanner itself writes for that path
- * (`checkDependencySecurity`, `checkSandboxing`); it is the only text put
- * inside the double quotes of the command, so nothing from the record reaches
- * a place where the shell would expand it.
+ * The checks whose failing record says a path is absent, and carries no line
+ * because that path is absent by construction. The value is the name the
+ * scanner itself gives that path (`checkDependencySecurity`,
+ * `checkSandboxing`); it is the only text put inside the double quotes of the
+ * command, so nothing from the record reaches a place where the shell would
+ * expand it.
+ *
+ * SANDBOX-001 records the absent path itself as `file`. DEP-001 records the
+ * package.json that has no lock file (#1148), so the path tested is the lock
+ * file beside that manifest: see `absentPathOf`.
  *
  * Keyed on the exact check id. Every other record with no line, GIT-001
  * included, still gets no Verify.
@@ -59,6 +63,19 @@ const ABSENT_FILE_CHECKS: ReadonlyMap<string, string> = new Map([
   ['DEP-001', 'package-lock.json'],
   ['SANDBOX-001', 'Dockerfile'],
 ]);
+
+/** The manifest a DEP-001 record names as `file`. */
+const DEP_001_MANIFEST = 'package.json';
+
+/**
+ * The path a record of `ABSENT_FILE_CHECKS` says is absent. A DEP-001 record
+ * located at a package.json reports the lock file beside it; every other
+ * record names the absent path as its `file`.
+ */
+function absentPathOf(checkId: string, file: string, name: string): string {
+  if (checkId === 'DEP-001' && basename(file) === DEP_001_MANIFEST) return join(dirname(file), name);
+  return file;
+}
 
 /**
  * POSIX shell-escape a path for interpolation into a single-quoted command.
@@ -188,7 +205,7 @@ function absentFileVerifyCommand(
   const name = ABSENT_FILE_CHECKS.get(f.checkId);
   if (name === undefined) return undefined;
 
-  const quoted = verifyOperand(f.file, scanRoot);
+  const quoted = verifyOperand(absentPathOf(f.checkId, f.file, name), scanRoot);
   if (!quoted) return undefined;
 
   return `test -e ${quoted} || echo "${name} absent"`;

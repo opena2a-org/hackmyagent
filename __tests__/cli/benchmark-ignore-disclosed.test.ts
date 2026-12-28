@@ -108,8 +108,8 @@ describe('secure -b with --ignore discloses what it left unscored', () => {
     fs.mkdirSync(scoped);
     fs.copyFileSync(path.join(tree, 'package.json'), path.join(scoped, 'package.json'));
     fs.copyFileSync(path.join(tree, '.gitignore'), path.join(scoped, '.gitignore'));
-    // DEP-001 reports against the lock file it looked for.
-    fs.writeFileSync(path.join(scoped, '.hmaignore'), 'package-lock.json\n');
+    // DEP-001 reports against the package.json that has no lock file.
+    fs.writeFileSync(path.join(scoped, '.hmaignore'), 'package.json\n');
 
     const doc = jsonOf(run(['secure', scoped, '-b', 'oasb-1', ...BASE, '--json']).stdout);
     expect(doc.outOfScope.map((r: { checkId: string; suppressedBy: string }) => `${r.checkId}:${r.suppressedBy}`))

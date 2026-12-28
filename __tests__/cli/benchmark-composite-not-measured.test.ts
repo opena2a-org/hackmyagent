@@ -144,7 +144,7 @@ describe('#458 step 4: the OASB-2 composite refuses to average an unmeasured OAS
  * Two failing records, both from static checks so no model download is
  * needed and neither needing a credential-shaped value: SEM-MCP-001 carries
  * `.mcp.json:1` (a server scoped to the root filesystem) and its own fix, and
- * DEP-001 names `package-lock.json` with no line, so its control falls back
+ * DEP-001 names the `package.json` that has no lock file, with no line, so its control falls back
  * to the catalogue remediation.
  */
 const STATIC = ['--static-only', '--no-machine-posture'];
@@ -197,7 +197,7 @@ describe('a failed OASB-1 control under --verbose prints a Verify and a Fix', { 
     const res = run(['secure', dir, '-b', 'oasb-1', '--verbose', ...STATIC]);
     const block = controlBlock(res.out, '6.1');
     expect(block[0], res.out).toContain('[-] 6.1: Verified Component Sources');
-    expect(block[1]).toMatch(/^ {8}└─ DEP-001: .*\(package-lock\.json\)$/);
+    expect(block[1]).toMatch(/^ {8}└─ DEP-001: .*\(package\.json\)$/);
     expect(block[2]).toBe(`${' '.repeat(11)}Verify: not available (the record carries no line)`);
     // Prose gets the `Fix:` marker; its authored lines follow under the text.
     expect(block[3]).toMatch(/^ {8}Fix: 1\. \S/);
@@ -235,7 +235,7 @@ describe('a failed OASB-1 control under --verbose prints a Verify and a Fix', { 
     expect(c21.findings[0]).toMatch(/^SEM-MCP-001: .*\(\.mcp\.json:1\)$/);
     expect(c21.remediation).toMatch(/^Scope "fs" to the project directory\b/);
     const c61 = controls.find((c: { controlId: string }) => c.controlId === '6.1');
-    expect(c61.failingRecords).toEqual([{ checkId: 'DEP-001', file: 'package-lock.json' }]);
+    expect(c61.failingRecords).toEqual([{ checkId: 'DEP-001', file: 'package.json' }]);
     expect(c61.remediation).toMatch(/^1\. /);
   });
 });

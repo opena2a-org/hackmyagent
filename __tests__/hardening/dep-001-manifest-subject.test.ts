@@ -14,8 +14,9 @@
  *   package.json absent            -> not-applicable record naming package.json,
  *                                     no severity, `passed` omitted, never on
  *                                     the render channel, no score deduction;
- *   package.json read, no lock     -> the MEDIUM advisory, byte-identical to
- *                                     before, `file: 'package-lock.json'`;
+ *   package.json read, no lock     -> the MEDIUM advisory, located at that
+ *                                     package.json (#1148), the lock file
+ *                                     names in its message;
  *   package.json read, lock read   -> measured pass.
  *
  * The lock file stays the MEASURED substance; only the subject moved.
@@ -129,15 +130,17 @@ describe('DEP-001 with a package manifest and no lock file', () => {
     result = await scanTree(await makeTree({ 'package.json': MANIFEST }));
   }, SCAN_TIMEOUT);
 
-  it('keeps the MEDIUM advisory with file naming the path the fix creates', () => {
+  it('keeps the MEDIUM advisory, located at the manifest that has no lock file', () => {
     const records = dep001(result.allFindings);
     expect(records).toHaveLength(1);
     const f = records[0];
     expect(f.passed).toBe(false);
     expect(f.severity).toBe('medium');
-    expect(f.file).toBe('package-lock.json');
+    expect(f.file).toBe('package.json');
     expect(f.notApplicable).toBeUndefined();
-    expect(f.message).toBe('No lock file found - dependency versions may vary between installs');
+    expect(f.message).toBe(
+      'No lock file beside this package.json (expected package-lock.json, yarn.lock or pnpm-lock.yaml) - dependency versions may vary between installs',
+    );
   });
 
   it('renders the advisory', () => {
