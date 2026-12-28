@@ -29,6 +29,18 @@ type: added
 - A finding whose path is now a link that leads out of the directory or
   nowhere, or a pipe, socket or device, is counted as `file_gone`, not
   `gone`.
+- A line says `gone` only when none of these holds. Two scans made by two
+  versions of the tool are not compared. An earlier finding whose file a
+  path entry of the ignore file now covers is recorded as `suppressed` with
+  the channel (`hmaignore-path`, or `hmaignore-path-check` for a
+  `<path>:<CHECK>` entry), whether or not its cause is still in the file; a
+  finding that names several files is then listed under another of them
+  and counted as new there. An earlier finding whose file a finding of the
+  same check still names, listed under another file, is recorded as what
+  that finding is: `still_there`, `suppressed` or `fixed_by_tool`. When
+  `--fix` wrote for a check and the scan after it still reports the check,
+  an earlier finding of that check no longer listed at its place is
+  `fixed_by_tool`.
 - A finding that `--fix` fixed is recorded as `fixed_by_tool` once and is
   not counted as `gone` by a later scan. This holds too when the same run
   sets its check id aside with `--ignore` or a check id rule of the ignore

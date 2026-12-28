@@ -524,7 +524,7 @@ import {
 } from './ui/fail-closed-commands';
 import { describeArchiveStore, listBackupStores, backupStoreRootSource } from './store/archive-store';
 import { renderBackupsReport } from './store/backups-report';
-import { RollbackNothingRestoredError } from './hardening/scanner';
+import { RollbackNothingRestoredError, coveredFilesOfFinding } from './hardening/scanner';
 import {
   preflight,
   probeReachability,
@@ -5667,6 +5667,16 @@ What became of earlier findings (local files, sent nowhere):
   where that layer ran. A scan that left an input unread, reached a cap or
   got no answer for a file records nothing and leaves the earlier snapshot
   in place. Not written for a single file, or with -b, --range or --staged.
+  A line says gone only when none of these holds. Two scans made by two
+  versions of the tool are not compared. An earlier finding whose file a
+  path entry of the ignore file now covers is suppressed, with the channel,
+  whether or not its cause is still in the file; a finding that names
+  several files is then listed under another of them and counted as new
+  there. An earlier finding whose file a finding of the same check still
+  names, listed under another file, is what that finding is. When --fix
+  wrote for a check and the scan after it still reports the check, an
+  earlier finding of that check no longer listed at its place is
+  fixed_by_tool.
   Turn both off with --no-outcomes or HMA_OUTCOMES=off. Delete the two files
   to start over.
 
@@ -6268,7 +6278,7 @@ Backups (--fix):
       let suppressedLocations: SuppressedLocation[] = [];
       // The findings `--ignore` set aside in the block below, by identity, for
       // the local outcomes record only.
-      let ignoredByFlag: Array<{ checkId: string; file: string; line?: number; suppressedBy: string; fixedByTool?: true }> = [];
+      let ignoredByFlag: FindingLocation[] = [];
       {
         // Re-apply all filters after NanoMind merge. Shared with `check`'s
         // local-directory arm (#740), which runs this same scan.
@@ -6309,6 +6319,8 @@ Backups (--fix):
                 ...(typeof f.line === 'number' ? { line: f.line } : {}),
                 suppressedBy: 'ignore-flag',
                 ...(confirmedFix(f) ? { fixedByTool: true as const } : {}),
+                ...(f.fixed === true && f.fixVerified === false ? { fixUnconfirmed: true as const } : {}),
+                ...(coveredFilesOfFinding(f).length > 1 ? { covers: coveredFilesOfFinding(f) } : {}),
               }));
           }
           result.findings = (result.findings || []).filter((f: any) => !hit(f));
@@ -6400,6 +6412,12 @@ Backups (--fix):
                 file: f.file as string,
                 ...(typeof f.line === 'number' ? { line: f.line } : {}),
                 ...(confirmedFix(f) ? { fixedByTool: true } : {}),
+                // The two below are read by the comparison and written to
+                // neither file: a `--fix` the re-scan disproved may have
+                // re-pointed the finding, and a finding that names several
+                // files is listed under one of them.
+                ...(f.fixed === true && f.fixVerified === false ? { fixUnconfirmed: true } : {}),
+                ...(coveredFilesOfFinding(f).length > 1 ? { covers: coveredFilesOfFinding(f) } : {}),
               } as FindingLocation,
             }));
           const setAside: FindingLocation[] = [...scanner.lastSetAsideLocations, ...ignoredByFlag];
@@ -6423,6 +6441,10 @@ Backups (--fix):
             scannedDir: targetDir,
             current: [...located.map((l) => l.at), ...setAside],
             ...meta,
+            // Asked before an earlier finding may be called gone: a path
+            // entry that now covers its file set it aside, whatever file the
+            // finding names in this scan.
+            pathSetAsideBy: (at) => scanner.pathSetAsideBy(at),
           });
           rewriteSnapshotWithout = (dropped) => {
             try {

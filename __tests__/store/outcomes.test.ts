@@ -22,6 +22,7 @@ import {
   OUTCOME_KINDS, type FindingsSnapshot, type LayersRun, type ScanMode,
 } from '../../src/store/outcomes';
 import { OUTCOME_FILE_NAMES, resolveProjectStore } from '../../src/store/project-store';
+import { HardeningScanner } from '../../src/hardening/scanner';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
 
@@ -713,5 +714,296 @@ describe('where the names and the record are read', () => {
     expect(said).toContain('the same layers (static, structural, semantic, deep) run in full');
     expect(said).toContain('A --deep scan with no key, or a scan whose semantic pass did not run, is not compared');
     expect(said).not.toContain('when they ran the same checks (same');
+  });
+});
+
+// A scan can stop listing a finding at its earlier place with nothing
+// repaired there. Each way it can has its own answer, and none is `gone`.
+describe('a finding that the later scan lists elsewhere, with nothing repaired', { timeout: 600_000 }, () => {
+  /** The fixture with two files of loose mode, which one finding of PERM-001 names together. */
+  function twoLooseFiles(): string {
+    const dir = fixture();
+    for (const [name, text] of [['.env', 'REGION=eu\n'], ['secrets.json', '{"region":"eu"}\n']] as const) {
+      writeFileSync(path.join(dir, name), text, { mode: 0o644 });
+      chmodSync(path.join(dir, name), 0o644);
+    }
+    return dir;
+  }
+  const permOf = (doc: any): any[] => doc.findings.filter((f: any) => f.checkId === 'PERM-001');
+  const permLines = (all: any[]): any[] => all.filter((l) => l.checkId === 'PERM-001');
+
+  describe('the file it is listed under is newly listed in the ignore file, then the entry is removed', () => {
+    let named: string;
+    let other: string;
+    let firstDoc: any;
+    let secondDoc: any;
+    let thirdDoc: any;
+    let secondLines: any[];
+    let thirdLines: any[];
+    let snapshotAfterSecond: FindingsSnapshot;
+    let exits: Array<number | null>;
+    let exitsWithoutRecord: Array<number | null>;
+
+    beforeAll(() => {
+      const dir = twoLooseFiles();
+      const home = tempDir('hma-outcomes-home-');
+      const store = storeOf(dir, home);
+      const first = secure(dir, home, ['--json']);
+      firstDoc = parse(first.stdout);
+      named = permOf(firstDoc)[0].file;
+      other = named === '.env' ? 'secrets.json' : '.env';
+      writeFileSync(path.join(dir, '.hmaignore'), `${named}\n`);
+      const second = secure(dir, home, ['--json']);
+      secondDoc = parse(second.stdout);
+      secondLines = readLines(store.outcomesPath);
+      snapshotAfterSecond = JSON.parse(readFileSync(store.findingsSnapshotPath, 'utf8'));
+      rmSync(path.join(dir, '.hmaignore'));
+      const third = secure(dir, home, ['--json']);
+      thirdDoc = parse(third.stdout);
+      thirdLines = readLines(store.outcomesPath).slice(secondLines.length);
+      exits = [first.status, second.status, third.status];
+
+      // The same three scans of the same tree with the record turned off.
+      const plain = twoLooseFiles();
+      const plainHome = tempDir('hma-outcomes-home-');
+      const a = secure(plain, plainHome, ['--json', '--no-outcomes']);
+      writeFileSync(path.join(plain, '.hmaignore'), `${named}\n`);
+      const b = secure(plain, plainHome, ['--json', '--no-outcomes']);
+      rmSync(path.join(plain, '.hmaignore'));
+      const c = secure(plain, plainHome, ['--json', '--no-outcomes']);
+      exitsWithoutRecord = [a.status, b.status, c.status];
+    });
+
+    it('the first scan lists one finding that names both files, so the rest measures something', () => {
+      expect(permOf(firstDoc)).toHaveLength(1);
+      expect([...permOf(firstDoc)[0].details.files].sort()).toEqual(['.env', 'secrets.json']);
+      expect(['.env', 'secrets.json']).toContain(named);
+    });
+
+    it('the second scan lists the finding under the other file', () => {
+      expect(permOf(secondDoc).map((f) => f.file)).toEqual([other]);
+    });
+
+    it('the earlier finding is recorded as suppressed with the channel, and not as gone', () => {
+      const ofPerm = permLines(secondLines);
+      expect(ofPerm.map((l) => [l.file, l.outcome, l.suppressedBy])).toEqual([[named, 'suppressed', 'hmaignore-path']]);
+      // Nothing was repaired between the two scans: no line of any check says gone.
+      expect(secondLines.filter((l) => l.outcome === 'gone')).toEqual([]);
+      expect(secondDoc.outcomes.gone).toBe(0);
+      expect(secondDoc.outcomes.suppressed).toBe(secondLines.filter((l) => l.outcome === 'suppressed').length);
+      expect(secondDoc.outcomes.suppressed).toBeGreaterThanOrEqual(1);
+    });
+
+    it('the listing under the other file is counted as new, as the help text says', () => {
+      expect(secondDoc.outcomes.new).toBe(1);
+      expect(snapshotAfterSecond.findings.filter((e) => e.checkId === 'PERM-001').map((e) => [e.file, e.suppressed])).toEqual([[other, false]]);
+    });
+
+    it('with the entry removed the finding is listed under the first file again, and the earlier one is still_there, not gone and not new', () => {
+      expect(permOf(thirdDoc).map((f) => f.file)).toEqual([named]);
+      expect(permLines(thirdLines).map((l) => [l.file, l.outcome])).toEqual([[other, 'still_there']]);
+      expect(thirdLines.filter((l) => l.outcome === 'gone')).toEqual([]);
+      expect(thirdDoc.outcomes).toMatchObject({ gone: 0, new: 0 });
+    });
+
+    it('no line holds a key the record did not have before', () => {
+      for (const l of [...secondLines, ...thirdLines]) {
+        for (const k of Object.keys(l)) {
+          expect(['checkId', 'file', 'line', 'place', 'earlierScanAt', 'scanAt', 'toolVersion', 'outcome', 'suppressedBy', 'verdict']).toContain(k);
+        }
+      }
+      for (const e of snapshotAfterSecond.findings) {
+        for (const k of Object.keys(e)) expect(['checkId', 'file', 'line', 'place', 'suppressed', 'suppressedBy']).toContain(k);
+      }
+    });
+
+    it('the three scans exit with the codes the same scans give with the record turned off', () => {
+      expect(exits).toEqual(exitsWithoutRecord);
+    });
+  });
+
+  it('the file it is not listed under is newly listed: the finding stays where it was and is still_there', () => {
+    const dir = twoLooseFiles();
+    const home = tempDir('hma-outcomes-home-');
+    const store = storeOf(dir, home);
+    const named = permOf(parse(secure(dir, home, ['--json']).stdout))[0].file;
+    const other = named === '.env' ? 'secrets.json' : '.env';
+    writeFileSync(path.join(dir, '.hmaignore'), `${other}\n`);
+    const doc = parse(secure(dir, home, ['--json']).stdout);
+    const all = readLines(store.outcomesPath);
+    expect(permLines(all).map((l) => [l.file, l.outcome])).toEqual([[named, 'still_there']]);
+    expect(all.filter((l) => l.outcome === 'gone')).toEqual([]);
+    expect(doc.outcomes.gone).toBe(0);
+  });
+
+  it('a second file joins the finding and it is listed under that one: the earlier finding is still_there', () => {
+    // Which of the two the check lists a pair under is read off a scan of both.
+    const both = twoLooseFiles();
+    const named = permOf(parse(secure(both, tempDir('hma-outcomes-home-'), ['--json', '--no-outcomes']).stdout))[0].file;
+    const other = named === '.env' ? 'secrets.json' : '.env';
+
+    const dir = twoLooseFiles();
+    const held = readFileSync(path.join(dir, named), 'utf8');
+    rmSync(path.join(dir, named));
+    const home = tempDir('hma-outcomes-home-');
+    const store = storeOf(dir, home);
+    expect(permOf(parse(secure(dir, home, ['--json']).stdout)).map((f) => f.file)).toEqual([other]);
+    writeFileSync(path.join(dir, named), held, { mode: 0o644 });
+    chmodSync(path.join(dir, named), 0o644);
+    const doc = parse(secure(dir, home, ['--json']).stdout);
+    expect(permOf(doc).map((f) => f.file)).toEqual([named]);
+    const all = readLines(store.outcomesPath);
+    expect(permLines(all).map((l) => [l.file, l.outcome])).toEqual([[other, 'still_there']]);
+    expect(all.filter((l) => l.outcome === 'gone')).toEqual([]);
+    expect(doc.outcomes.gone).toBe(0);
+  });
+
+  it('a repair of the file it is listed under is still one gone line: the rules above take no real one away', () => {
+    const dir = twoLooseFiles();
+    const home = tempDir('hma-outcomes-home-');
+    const store = storeOf(dir, home);
+    const named = permOf(parse(secure(dir, home, ['--json']).stdout))[0].file;
+    chmodSync(path.join(dir, named), 0o600);
+    const doc = parse(secure(dir, home, ['--json']).stdout);
+    const all = readLines(store.outcomesPath);
+    expect(permLines(all).map((l) => [l.file, l.outcome])).toEqual([[named, 'gone']]);
+    expect(doc.outcomes.gone).toBe(1);
+  });
+});
+
+describe('what is asked before an earlier finding is called gone', () => {
+  const mode: ScanMode = {
+    scanDepth: 'standard', staticOnly: false, deep: false, includeDist: false, projectType: 'library',
+    layers: { static: 'full', structural: 'full', semantic: 'full', deep: 'off' }, checksLeftOut: [], semanticIntegrity: 'CLEAN',
+  };
+  const meta = { scanAt: '2026-01-02T00:00:00.000Z', toolVersion: '9.9.9', mode };
+  const earlierMeta = { ...meta, scanAt: '2026-01-01T00:00:00.000Z' };
+  const listed = (covered: string[]) => (at: { file: string }) => (covered.includes(at.file) ? 'hmaignore-path' : undefined);
+
+  it('a path entry that now covers the file gives suppressed with the channel, whatever file the finding names now', () => {
+    const earlier = buildSnapshot([{ checkId: 'A-1', file: 'x' }, { checkId: 'B-1', file: 'x' }, { checkId: 'A-1', file: 'z' }], earlierMeta);
+    const { lines, summary } = compareWithEarlier(earlier, [{ checkId: 'A-1', file: 'y' }], {
+      ...meta, fileExists: () => true, pathSetAsideBy: listed(['x']),
+    });
+    expect(lines.map((l) => [l.checkId, l.file, l.outcome, l.suppressedBy])).toEqual([
+      ['A-1', 'x', 'suppressed', 'hmaignore-path'],
+      ['A-1', 'z', 'gone', undefined],
+      ['B-1', 'x', 'suppressed', 'hmaignore-path'],
+    ]);
+    expect(summary).toMatchObject({ suppressed: 2, gone: 1, still_there: 0, new: 1 });
+  });
+
+  it('a file that is gone is file_gone though a path entry covers it, and a finding still at its place is not asked about', () => {
+    const asked: string[] = [];
+    const earlier = buildSnapshot([{ checkId: 'A-1', file: 'x' }, { checkId: 'A-1', file: 'y' }], earlierMeta);
+    const { lines } = compareWithEarlier(earlier, [{ checkId: 'A-1', file: 'y' }], {
+      ...meta,
+      fileExists: (file) => file !== 'x',
+      pathSetAsideBy: (at) => { asked.push(at.file); return 'hmaignore-path'; },
+    });
+    expect(lines.map((l) => [l.file, l.outcome, l.suppressedBy])).toEqual([['x', 'file_gone', undefined], ['y', 'still_there', undefined]]);
+    expect(asked).toEqual([]);
+  });
+
+  it('a finding listed under another file that still names the earlier file gives what that finding is, and is not counted as new', () => {
+    const earlier = buildSnapshot([{ checkId: 'A-1', file: 'y' }], earlierMeta);
+    const cases: Array<[object, string, string | undefined]> = [
+      [{}, 'still_there', undefined],
+      [{ suppressedBy: 'ignore-flag' }, 'suppressed', 'ignore-flag'],
+      [{ fixedByTool: true }, 'fixed_by_tool', undefined],
+    ];
+    for (const [state, outcome, channel] of cases) {
+      const { lines, summary } = compareWithEarlier(earlier, [{ checkId: 'A-1', file: 'x', covers: ['x', 'y'], ...state }], { ...meta, fileExists: () => true });
+      expect(lines.map((l) => [l.file, l.outcome, l.suppressedBy])).toEqual([['y', outcome, channel]]);
+      expect(summary).toMatchObject({ gone: 0, new: 0 });
+    }
+    // A finding of another check that names the file answers nothing.
+    const otherCheck = compareWithEarlier(earlier, [{ checkId: 'B-1', file: 'x', covers: ['x', 'y'] }], { ...meta, fileExists: () => true });
+    expect(otherCheck.summary).toMatchObject({ gone: 1, new: 1 });
+  });
+
+  it('the files a finding names never hide a finding that left its own file', () => {
+    const earlier = buildSnapshot([{ checkId: 'A-1', file: 'x', line: 3 }, { checkId: 'A-1', file: 'x', line: 9 }], earlierMeta);
+    const { summary } = compareWithEarlier(earlier, [{ checkId: 'A-1', file: 'x', line: 3, covers: ['x', 'y'] }], { ...meta, fileExists: () => true });
+    expect(summary).toMatchObject({ still_there: 1, gone: 1, new: 0 });
+  });
+
+  it('a check this run wrote a fix for, and still reports elsewhere, gives fixed_by_tool for the earlier place, and other checks are untouched', () => {
+    const earlier = buildSnapshot([{ checkId: 'A-1', file: 'x' }, { checkId: 'B-1', file: 'x' }], earlierMeta);
+    const { lines, summary } = compareWithEarlier(earlier, [{ checkId: 'A-1', file: 'y', fixUnconfirmed: true }], { ...meta, fileExists: () => true });
+    expect(lines.map((l) => [l.checkId, l.outcome])).toEqual([['A-1', 'fixed_by_tool'], ['B-1', 'gone']]);
+    expect(summary).toMatchObject({ fixed_by_tool: 1, gone: 1, new: 1 });
+    // Still at its place, it is still there: the fix was not confirmed.
+    const same = compareWithEarlier(earlier, [{ checkId: 'A-1', file: 'x', fixUnconfirmed: true }, { checkId: 'B-1', file: 'x' }], { ...meta, fileExists: () => true });
+    expect(same.lines.map((l) => l.outcome)).toEqual(['still_there', 'still_there']);
+  });
+
+  it('what the comparison reads of a finding beyond its identity is written to neither file', () => {
+    const snapshot = buildSnapshot([{ checkId: 'A-1', file: 'x', covers: ['x', 'y'], fixUnconfirmed: true }], meta);
+    expect(snapshot.findings).toEqual([{ checkId: 'A-1', file: 'x', place: 1, suppressed: false }]);
+    const { lines } = compareWithEarlier(buildSnapshot([{ checkId: 'A-1', file: 'y' }], earlierMeta), [{ checkId: 'A-1', file: 'x', covers: ['x', 'y'] }], { ...meta, fileExists: () => true });
+    expect(Object.keys(lines[0]).sort()).toEqual(['checkId', 'earlierScanAt', 'file', 'outcome', 'place', 'scanAt', 'toolVersion']);
+  });
+
+  it('two scans made by two versions of the tool are not compared, and the snapshot is still replaced', () => {
+    const earlier = buildSnapshot([{ checkId: 'A-1', file: 'x' }], { ...earlierMeta, toolVersion: '9.9.8' });
+    expect(compareWithEarlier(earlier, [], { ...meta, fileExists: () => true })).toEqual({ lines: [] });
+
+    const root = realpathSync.native(tempDir('hma-outcomes-unit-'));
+    const store = { findingsSnapshotPath: path.join(root, 'snapshot.json'), outcomesPath: path.join(root, 'lines.jsonl'), ensure: () => undefined };
+    writeSnapshot(store.findingsSnapshotPath, earlier);
+    const summary = recordOutcomes({ store, scannedDir: root, current: [], ...meta });
+    expect(summary).toBeUndefined();
+    expect(existsSync(store.outcomesPath)).toBe(false);
+    expect(readSnapshot(store.findingsSnapshotPath)).toMatchObject({ toolVersion: '9.9.9', findings: [] });
+    // The next scan by the same version is compared.
+    writeSnapshot(store.findingsSnapshotPath, buildSnapshot([{ checkId: 'A-1', file: 'x' }], earlierMeta));
+    expect(recordOutcomes({ store, scannedDir: root, current: [], ...meta })).toMatchObject({ file_gone: 1 });
+  });
+
+  it('the scanner answers for a path entry of the ignore file and for no other rule', async () => {
+    const dir = realpathSync.native(tempDir('hma-outcomes-rules-'));
+    const scanner = new HardeningScanner();
+    // Before any rule is read, and with no ignore file, nothing is set aside.
+    expect(scanner.pathSetAsideBy({ checkId: 'PERM-001', file: '.env' })).toBeUndefined();
+    await scanner.reapplyIgnoreFilters([], dir, 'library');
+    expect(scanner.pathSetAsideBy({ checkId: 'PERM-001', file: '.env' })).toBeUndefined();
+
+    writeFileSync(path.join(dir, '.hmaignore'), '.env\nsvc/\nsrc/a.ts:IO-004 # read by hand\n!CRED-001\n');
+    await scanner.reapplyIgnoreFilters([], dir, 'library');
+    expect(scanner.pathSetAsideBy({ checkId: 'PERM-001', file: '.env' })).toBe('hmaignore-path');
+    expect(scanner.pathSetAsideBy({ checkId: 'CRED-001', file: 'svc/config.json' })).toBe('hmaignore-path');
+    expect(scanner.pathSetAsideBy({ checkId: 'IO-004', file: 'src/a.ts' })).toBe('hmaignore-path-check');
+    // Another check in that file, another file, and a check id rule: not a path entry.
+    expect(scanner.pathSetAsideBy({ checkId: 'IO-005', file: 'src/a.ts' })).toBeUndefined();
+    expect(scanner.pathSetAsideBy({ checkId: 'PERM-001', file: 'secrets.json' })).toBeUndefined();
+    expect(scanner.pathSetAsideBy({ checkId: 'CRED-001', file: 'config.yaml' })).toBeUndefined();
+    // The setting is named as the setting.
+    await scanner.reapplyIgnoreFilters([], dir, 'library', ['vendor']);
+    expect(scanner.pathSetAsideBy({ checkId: 'CRED-001', file: 'vendor/x.js' })).toBe('ignorePaths');
+
+    // The answer follows the rules of the last call: with the file gone, none.
+    rmSync(path.join(dir, '.hmaignore'));
+    await scanner.reapplyIgnoreFilters([], dir, 'library');
+    expect(scanner.pathSetAsideBy({ checkId: 'PERM-001', file: '.env' })).toBeUndefined();
+  });
+});
+
+describe('the help text on when a line says gone', () => {
+  it('secure --help states each rule the comparison follows before it says gone', () => {
+    const r = spawnSync(process.execPath, [BUILT_CLI, 'secure', '--help'], { encoding: 'utf8', timeout: 60_000 });
+    const from = r.stdout.indexOf('What became of earlier findings');
+    const section = r.stdout.slice(from, r.stdout.indexOf('Backups (--fix):')).split('\n');
+    expect(from).toBeGreaterThan(-1);
+    for (const line of section) expect(line.length, `wider than 80 columns: ${line}`).toBeLessThanOrEqual(80);
+    const said = section.join(' ').replace(/\s+/g, ' ');
+    for (const rule of [
+      'A line says gone only when none of these holds.',
+      'Two scans made by two versions of the tool are not compared.',
+      'An earlier finding whose file a path entry of the ignore file now covers is suppressed, with the channel, whether or not its cause is still in the file',
+      'a finding that names several files is then listed under another of them and counted as new there',
+      'An earlier finding whose file a finding of the same check still names, listed under another file, is what that finding is.',
+      'When --fix wrote for a check and the scan after it still reports the check, an earlier finding of that check no longer listed at its place is fixed_by_tool.',
+    ]) expect(said).toContain(rule);
   });
 });

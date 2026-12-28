@@ -5963,6 +5963,7 @@ export class HardeningScanner {
     this.lastSuppressed = [];
     this.lastSuppressedLocations = [];
     this.lastSetAsideLocations = [];
+    this.lastPathRules = { parsed, extraPaths };
     // Presence rule, not rule-count rule: an empty or all-error file still
     // discloses itself (and its errors) on this run.
     this.lastHmaIgnore = buildHmaIgnoreDisclosure(parsed, new Map());
@@ -6046,6 +6047,8 @@ export class HardeningScanner {
         ...(typeof f.line === 'number' ? { line: f.line } : {}),
         suppressedBy: f.suppressedBy || 'ignore-flag',
         ...(confirmedFix(f) ? { fixedByTool: true as const } : {}),
+        ...(f.fixed === true && f.fixVerified === false ? { fixUnconfirmed: true as const } : {}),
+        ...(coveredFilesOfFinding(f).length > 1 ? { covers: coveredFilesOfFinding(f) } : {}),
       }));
     // Σ matched per rule ≡ the Row counts above: counted over the same arrays,
     // through the same reportable + countsAgainstScore gates the summaries use.
@@ -6092,7 +6095,32 @@ export class HardeningScanner {
    * the re-scan did not disprove). Not a `ScanResult` field, for the reason
    * above; its one reader is the local outcomes record of `secure`.
    */
-  lastSetAsideLocations: Array<{ checkId: string; file: string; line?: number; suppressedBy: string; fixedByTool?: true }> = [];
+  lastSetAsideLocations: Array<{ checkId: string; file: string; line?: number; suppressedBy: string; fixedByTool?: true; fixUnconfirmed?: true; covers?: string[] }> = [];
+
+  /** The path rules the most recent `reapplyIgnoreFilters` call applied. */
+  private lastPathRules: { parsed: ParsedHmaIgnore; extraPaths: string[] } | undefined;
+
+  /**
+   * The channel by which a path entry of the person running the scan sets
+   * `file` aside for `checkId`, by the rules of the most recent
+   * `reapplyIgnoreFilters` call: a whole-path rule or a `<path>:<CHECK>` rule
+   * of their ignore file, or the `ignorePaths` setting. Undefined when none
+   * covers it. Asked through `matchHmaIgnore`, the one rulebook, for a
+   * finding that names this file alone. A question only: nothing is marked,
+   * removed or counted by it.
+   *
+   * Its one reader is the local outcomes record of `secure`. A finding that
+   * names several files is re-pointed off a file a path rule covers
+   * (`retainAfterPathSuppression`), so the scan no longer reports it at that
+   * file though nothing there was repaired; the record asks here before it
+   * may call the earlier finding gone.
+   */
+  pathSetAsideBy(at: { checkId: string; file: string }): SuppressionChannel | undefined {
+    const rules = this.lastPathRules;
+    if (!rules || (rules.parsed.rules.length === 0 && rules.extraPaths.length === 0)) return undefined;
+    const m = matchHmaIgnore({ checkId: at.checkId, file: at.file }, rules.parsed, rules.extraPaths);
+    return m && isScopeChannel(m.channel) ? disclosedChannel(m) : undefined;
+  }
 
   /**
    * The passes of the most recent scan that threw and were carried on from

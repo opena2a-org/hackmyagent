@@ -32,6 +32,21 @@
  * reading the file and decides nothing: an edit above a finding moves its
  * line and leaves its place.
  *
+ * `gone` is what a person's repair looks like, so it is said last. A scan can
+ * stop reporting a finding at its earlier place with nothing repaired there,
+ * and each such way has its own answer (`compareWithEarlier`):
+ *
+ *   - the scans were made by two versions of the tool, whose checks may
+ *     differ: not compared;
+ *   - a path entry of the person running the scan now covers the file. A
+ *     finding that names several files then names another one, and no
+ *     finding is listed at the covered file: `suppressed`, with the channel;
+ *   - a finding that names several files is listed under another of them
+ *     (a path entry was removed, or another file joined it), and still
+ *     names the earlier file: what became of that finding;
+ *   - this run's `--fix` wrote for the check and the re-scan re-pointed the
+ *     finding at a file still open: `fixed_by_tool`.
+ *
  * Nothing here sends anything, and no module that sends anything imports
  * this one. Nothing here changes a finding, a score or an exit code: the
  * functions read identity fields and return counts.
@@ -53,6 +68,17 @@ export interface FindingLocation {
   suppressedBy?: string;
   /** This run's `--fix` fixed it and the re-scan did not disprove the fix. */
   fixedByTool?: boolean;
+  /**
+   * This run's `--fix` wrote for it and the re-scan found the check still
+   * reporting. The scan then names a file still open, which may not be the
+   * file it named before. Read by the comparison, written to neither file.
+   */
+  fixUnconfirmed?: boolean;
+  /**
+   * Every file the finding names, `file` among them, when it names more than
+   * one. Read by the comparison, written to neither file.
+   */
+  covers?: readonly string[];
 }
 
 export interface SnapshotEntry {
@@ -298,14 +324,33 @@ export function comparable(earlier: ScanMode, later: ScanMode): boolean {
  * finding; a finding of this scan with no earlier match is counted as `new`
  * and gets no line.
  *
- * `mode` is this scan's. When the two scans are not `comparable` there are no
- * lines and no summary: this is the one place an outcome is decided, so no
- * caller can write `gone` for a finding the later scan did not look for.
+ * `mode` is this scan's. When the two scans are not `comparable`, or were
+ * made by two versions of the tool, there are no lines and no summary: this
+ * is the one place an outcome is decided, so no caller can write `gone` for a
+ * finding the later scan did not look for.
  *
  * `fileExists` answers for a `file` of the earlier snapshot (`stillInTree`
  * in a scan). A finding whose file is no longer there is `file_gone`, never
  * `gone`: deleting a file is not the same act as repairing it, and is counted
  * apart.
+ *
+ * An earlier finding with no finding at its identity in this scan, in a file
+ * that is still there, is `gone` only after three questions, in this order:
+ *
+ *   1. `pathSetAsideBy`: does a path entry of the person running the scan
+ *      cover the file now? Then it is `suppressed`, with that channel. A
+ *      finding at a covered file is set aside, and one that names several
+ *      files is re-pointed onto another of them, so its absence at the
+ *      earlier place says nothing of a repair. This holds whether or not
+ *      the cause is still in the file.
+ *   2. Does a finding of the same check in this scan name the file among
+ *      several (`covers`), listed under another of them? Then the earlier
+ *      finding is what that one is: `still_there`, `suppressed` or
+ *      `fixed_by_tool`. That finding is then not counted as `new`.
+ *   3. Did this run's `--fix` write for the check, and the re-scan find the
+ *      check still reporting (`fixUnconfirmed`)? The finding was re-pointed
+ *      at what is still open, so the earlier place was changed by the tool:
+ *      `fixed_by_tool`, never a person's `gone`.
  */
 export function compareWithEarlier(
   earlier: FindingsSnapshot,
@@ -315,15 +360,38 @@ export function compareWithEarlier(
     toolVersion: string;
     mode: ScanMode;
     fileExists: (file: string) => boolean;
+    /**
+     * The channel by which a path entry of the person running the scan sets
+     * that file aside for that check now, if one does (`pathSetAsideBy` of
+     * the scanner in a scan).
+     */
+    pathSetAsideBy?: (at: { checkId: string; file: string }) => string | undefined;
     /** The person's own verdict on that identity, when a local file of them exists. */
     verdictFor?: (identity: { checkId: string; file: string; place: number }) => string | undefined;
   },
 ): { lines: OutcomeLine[]; summary?: OutcomesSummary } {
-  if (!comparable(earlier.mode, opts.mode)) return { lines: [] };
+  if (earlier.toolVersion !== opts.toolVersion || !comparable(earlier.mode, opts.mode)) return { lines: [] };
   const now = new Map<string, FindingLocation>();
+  // By check: the findings that name several files, and whether this run's
+  // `--fix` wrote for the check without the re-scan confirming it.
+  const namingSeveral = new Map<string, Array<{ key: string; at: FindingLocation }>>();
+  const fixUnconfirmed = new Set<string>();
   for (const { at, place } of placeFindings(current)) {
-    now.set(identityKey({ checkId: at.checkId, file: at.file, place }), at);
+    const key = identityKey({ checkId: at.checkId, file: at.file, place });
+    now.set(key, at);
+    if (at.fixUnconfirmed) fixUnconfirmed.add(at.checkId);
+    if (at.covers && at.covers.length > 1) {
+      const group = namingSeveral.get(at.checkId);
+      if (group) group.push({ key, at });
+      else namingSeveral.set(at.checkId, [{ key, at }]);
+    }
   }
+  // A listed finding before one set aside, and either before a fixed one.
+  const rank = (at: FindingLocation): number => (at.fixedByTool ? 2 : at.suppressedBy !== undefined ? 1 : 0);
+  const outcomeOf = (at: FindingLocation): { outcome: OutcomeKind; suppressedBy?: string } =>
+    at.fixedByTool ? { outcome: 'fixed_by_tool' }
+      : at.suppressedBy !== undefined ? { outcome: 'suppressed', suppressedBy: at.suppressedBy }
+        : { outcome: 'still_there' };
   const summary: OutcomesSummary = {
     earlierScanAt: earlier.scanAt,
     gone: 0,
@@ -343,16 +411,31 @@ export function compareWithEarlier(
     let suppressedBy: string | undefined;
     if (match) {
       matched.add(key);
-      if (match.fixedByTool) outcome = 'fixed_by_tool';
-      else if (match.suppressedBy !== undefined) { outcome = 'suppressed'; suppressedBy = match.suppressedBy; }
-      else outcome = 'still_there';
+      ({ outcome, suppressedBy } = outcomeOf(match));
     } else {
       let exists = existence.get(e.file);
       if (exists === undefined) {
         exists = opts.fileExists(e.file);
         existence.set(e.file, exists);
       }
-      outcome = exists ? 'gone' : 'file_gone';
+      const channel = exists ? opts.pathSetAsideBy?.({ checkId: e.checkId, file: e.file }) : undefined;
+      const naming = !exists || channel !== undefined ? undefined
+        : (namingSeveral.get(e.checkId) ?? [])
+          .filter((n) => n.at.file !== e.file && n.at.covers!.includes(e.file))
+          .sort((a, b) => rank(a.at) - rank(b.at))[0];
+      if (!exists) {
+        outcome = 'file_gone';
+      } else if (typeof channel === 'string' && channel.length > 0) {
+        outcome = 'suppressed';
+        suppressedBy = channel;
+      } else if (naming) {
+        matched.add(naming.key);
+        ({ outcome, suppressedBy } = outcomeOf(naming.at));
+      } else if (fixUnconfirmed.has(e.checkId)) {
+        outcome = 'fixed_by_tool';
+      } else {
+        outcome = 'gone';
+      }
     }
     summary[outcome] += 1;
     const verdict = opts.verdictFor?.({ checkId: e.checkId, file: e.file, place: e.place });
@@ -498,8 +581,8 @@ export interface OutcomesStore {
 
 /**
  * The whole step for one scan: compare with the earlier snapshot when there is
- * one from a scan in which the same layers ran, append the outcome lines, then
- * replace the snapshot. Returns the counts when a comparison was made.
+ * one from a scan by this version of the tool in which the same layers ran,
+ * append the outcome lines, then replace the snapshot. Returns the counts when a comparison was made.
  *
  * A scan that ran a layer in part reads and writes nothing: the earlier
  * snapshot stays for the next scan that runs in full.
@@ -514,6 +597,7 @@ export function recordOutcomes(args: {
   scanAt: string;
   toolVersion: string;
   mode: ScanMode;
+  pathSetAsideBy?: (at: { checkId: string; file: string }) => string | undefined;
   verdictFor?: (identity: { checkId: string; file: string; place: number }) => string | undefined;
 }): OutcomesSummary | undefined {
   const { store, scannedDir, current, scanAt, toolVersion, mode } = args;
@@ -521,12 +605,13 @@ export function recordOutcomes(args: {
   const earlier = readSnapshot(store.findingsSnapshotPath);
   let summary: OutcomesSummary | undefined;
   store.ensure();
-  if (earlier && comparable(earlier.mode, mode)) {
+  if (earlier && earlier.toolVersion === toolVersion && comparable(earlier.mode, mode)) {
     const compared = compareWithEarlier(earlier, current, {
       scanAt,
       toolVersion,
       mode,
       fileExists: (file) => stillInTree(scannedDir, file),
+      pathSetAsideBy: args.pathSetAsideBy,
       verdictFor: args.verdictFor,
     });
     appendOutcomes(store.outcomesPath, compared.lines);
