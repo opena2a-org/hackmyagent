@@ -13,12 +13,17 @@
  * than white space, `/` and `@`. A placeholder in angle brackets counts as a
  * part like any other text.
  *
+ * A release moves every entry into CHANGELOG.md and leaves README.md alone
+ * in the folder. The read holds then too: it asks for README.md and for no
+ * count of entries.
+ *
  * A plain read of every file, no network. The sample addresses below are
  * joined from their parts, so this file holds none on a line of its own.
  */
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { tempDir } from '../helpers/temp-dir';
 
 const ROOT = path.join(__dirname, '..', '..');
 const FRAGMENT_DIR = path.join(ROOT, 'changelog.d');
@@ -41,6 +46,13 @@ function hits(file: string, text: string): string[] {
     .filter((hit): hit is string => hit !== null);
 }
 
+/** The hits of every file under `dir`, each named by its path below `base`. */
+function hitsUnder(dir: string, base: string): string[] {
+  return walk(dir).flatMap((f) =>
+    hits(path.relative(base, f).split(path.sep).join('/'), readFileSync(f, 'utf8')),
+  );
+}
+
 const address = (scheme: string, user: string, password: string, rest: string): string =>
   [scheme, '://', user, ':', password, '@', rest].join('');
 
@@ -48,11 +60,24 @@ describe('changelog entries write no address with a user name and a password bef
   it('no line of any file under changelog.d/ holds one', () => {
     const files = walk(FRAGMENT_DIR);
     expect(files.map((f) => path.basename(f))).toContain('README.md');
-    expect(files.length).toBeGreaterThan(1);
-    const found = files.flatMap((f) =>
-      hits(path.relative(ROOT, f).split(path.sep).join('/'), readFileSync(f, 'utf8')),
-    );
-    expect(found).toEqual([]);
+    expect(hitsUnder(FRAGMENT_DIR, ROOT)).toEqual([]);
+  });
+
+  it('the folder a release leaves, README.md alone, holds none', () => {
+    const dir = tempDir('changelog-released-');
+    copyFileSync(path.join(FRAGMENT_DIR, 'README.md'), path.join(dir, 'README.md'));
+    expect(walk(dir).map((f) => path.basename(f))).toEqual(['README.md']);
+    expect(hitsUnder(dir, dir)).toEqual([]);
+  });
+
+  it('an entry added beside README.md, or in a folder below it, is read', () => {
+    const dir = tempDir('changelog-entry-');
+    const line = address('https', 'user', 'secret', 'host.example/org/repo.git');
+    copyFileSync(path.join(FRAGMENT_DIR, 'README.md'), path.join(dir, 'README.md'));
+    writeFileSync(path.join(dir, 'entry.md'), `### Fixed\n\n- A remote such as \`${line}\`.\n`);
+    mkdirSync(path.join(dir, 'below'));
+    writeFileSync(path.join(dir, 'below', 'entry.md'), `${line}\n`);
+    expect(hitsUnder(dir, dir).sort()).toEqual(['below/entry.md:1', 'entry.md:3']);
   });
 
   it.each([
