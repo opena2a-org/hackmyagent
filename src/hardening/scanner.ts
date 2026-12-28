@@ -250,6 +250,69 @@ async function skippedDistDirectories(targetDir: string, ignoredPaths: string[])
 }
 
 /**
+ * Every dot-directory the source walkers and the semantic analysis did not
+ * enter, with the number of files under it (#358).
+ *
+ * A scan of a repository root leaves `.github/` to the few checks that look
+ * inside dot-directories, while a scan of `.github/` itself analyzes every
+ * file there, so the root result has to name it. Found in every directory the
+ * source walkers descend into, and in `.claude`, which the semantic walk
+ * enters like any other directory. `.git` is not listed: it is git's own
+ * store, and `--scan-history` reads it through git. An ignore rule does not take
+ * a directory off this list: the list says what was not analyzed, whatever the
+ * reason. Read with the untracked `fs`, for the reason
+ * `skippedDistDirectories` gives. Shallowest first, then by name, so the
+ * directories at the root lead a report that shows only the first few.
+ */
+async function skippedDotDirectories(targetDir: string, includeDist: boolean): Promise<SkippedDirectoryRecord[]> {
+  const found: SkippedDirectoryRecord[] = [];
+  const list = async (dir: string): Promise<fsSync.Dirent[]> => {
+    try {
+      return await fsSync.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  // The bound is per directory, so a large cache cannot use up the count of
+  // the directory listed after it.
+  const count = async (dir: string, depth: number, soFar: number): Promise<number> => {
+    if (depth > 10) return soFar;
+    let n = soFar;
+    for (const entry of await list(dir)) {
+      if (n >= MAX_SKIPPED_DIST_FILES) break;
+      if (entry.isFile()) n++;
+      else if (entry.isDirectory()) n = await count(path.join(dir, entry.name), depth + 1, n);
+    }
+    return n;
+  };
+  const discover = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 10) return;
+    for (const entry of await list(dir)) {
+      // A Dirent for a symlink is never `isDirectory()`, so links stay out.
+      if (!entry.isDirectory()) continue;
+      if (entry.name === 'node_modules' || entry.name === '__pycache__') continue;
+      if (entry.name === DIST_DIR && !includeDist) continue;
+      const full = path.join(dir, entry.name);
+      if (!entry.name.startsWith('.') || entry.name === '.claude') {
+        await discover(full, depth + 1);
+        continue;
+      }
+      if (entry.name === '.git') continue;
+      const files = await count(full, 0, 0);
+      if (files === 0) continue;
+      found.push({
+        path: path.relative(targetDir, full).split(path.sep).join('/'),
+        files,
+        ...(files >= MAX_SKIPPED_DIST_FILES ? { countCapped: true as const } : {}),
+      });
+    }
+  };
+  await discover(targetDir, 0);
+  const levels = (p: string) => p.split('/').length;
+  return found.sort((a, b) => levels(a.path) - levels(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/**
  * Artifacts one decode pass reads.
  *
  * A cap and not a timeout, so the pass costs the same on the same tree twice.
@@ -7665,6 +7728,8 @@ export class HardeningScanner {
     // tell "nothing examined" from "nothing found". Nothing to name when the
     // run walked `dist/`.
     const skippedDirectories = this.includeDist ? [] : await skippedDistDirectories(targetDir, allIgnoredPaths);
+    // #358 — and the dot-directories a scan of this root does not analyze.
+    const dotDirectories = await skippedDotDirectories(targetDir, this.includeDist);
     // The top-level FIFOs, sockets and devices the root-reading checks did
     // not open (`isRegularFileEntry`), named for the same reason.
     const skippedEntries = await skippedTopLevelEntries(targetDir, allIgnoredPaths);
@@ -7760,6 +7825,8 @@ export class HardeningScanner {
         // #1010 — absent when no `dist/` was skipped, so a tree without one
         // produces the document it produced before this key existed.
         ...(skippedDirectories.length > 0 ? { skippedDirectories } : {}),
+        // #358 — absent when the tree has no such directory with a file in it.
+        ...(dotDirectories.length > 0 ? { skippedDotDirectories: dotDirectories } : {}),
         // Absent when every top-level entry is a regular file, a directory or
         // a link to one, so such a tree produces the document it did before.
         ...(skippedEntries.length > 0 ? { skippedEntries } : {}),
