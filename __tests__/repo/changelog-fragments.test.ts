@@ -16,6 +16,10 @@
  *   check R6        the conversion change preserves every entry line
  *   preview         the section alone, and the whole file with --virtual
  *   release         layout, order, bump rules, date rules
+ *   part files      a release's entries under changelog/<version>/, of bounded
+ *                   size, linked from CHANGELOG.md, proved by check --base, read
+ *                   back by preview --virtual; and the sizes this repository's
+ *                   pending entries would be written at
  *   verify-release  the tag-time proof
  *   convert         a branch's additions become fragments; edits are refused
  *   convert --legacy
@@ -27,6 +31,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
 import { gitFreeEnv, initThrowawayRepo } from '../helpers/throwaway-repo';
+import { tempDir } from '../helpers/temp-dir';
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'changelog.mjs');
@@ -46,8 +51,8 @@ const CONVERTED = ['# Changelog', '', 'Notable changes.', '', '## [Unreleased]',
 
 interface Run { status: number | null; stdout: string; stderr: string }
 
-function run(dir: string, args: string[], input = ''): Run {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env: gitFreeEnv(), input, encoding: 'utf8' });
+function run(dir: string, args: string[], input = '', env: Record<string, string> = {}): Run {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, env: { ...gitFreeEnv(), ...env }, input, encoding: 'utf8', maxBuffer: 1 << 26 });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
@@ -384,7 +389,10 @@ describe('check R3: CHANGELOG.md changes only by assembly or by amendment', () =
     try {
       bumpPackage(dir, '0.5.1');
       run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']);
-      write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace('fix a', 'fix A'));
+      // The entries are in the part files now; what CHANGELOG.md holds of the release is its list lines.
+      const edited = read(dir, 'CHANGELOG.md').replace('[Fixed, 1 entry]', '[Fixes, 1 entry]');
+      expect(edited).not.toBe(read(dir, 'CHANGELOG.md'));
+      write(dir, 'CHANGELOG.md', edited);
       expect(run(dir, ['check', '--base', base]).status).not.toBe(0);
     } finally { cleanup(dir); }
   });
@@ -540,7 +548,7 @@ describe('check R3(d): the import of a release cut on another branch', () => {
    * A converted repository whose main is at B, and a tag cut on a release branch
    * from B whose CHANGELOG.md carries `section` inserted above `above`.
    */
-  function taggedRepo(opts: { tag: string; section: string; above: string; changelog?: string; sub?: string }): { dir: string; base: string } {
+  function taggedRepo(opts: { tag: string; section: string; above: string; changelog?: string; sub?: string; files?: Record<string, string> }): { dir: string; base: string } {
     const sub = opts.sub ?? '';
     const dir = mkdtempSync(path.join(tmpdir(), 'hma-changelog-import-'));
     initThrowawayRepo(dir);
@@ -552,6 +560,7 @@ describe('check R3(d): the import of a release cut on another branch', () => {
     const base = commitAll(dir, 'main');
     git(dir, 'checkout', '-q', '-b', 'release/cut', base);
     write(dir, `${sub}CHANGELOG.md`, cl.replace(opts.above, opts.section + opts.above));
+    for (const [rel, text] of Object.entries(opts.files ?? {})) write(dir, `${sub}${rel}`, text);
     commitAll(dir, 'release cut');
     git(dir, 'tag', opts.tag);
     git(dir, 'checkout', '-q', '-b', 'work', base);
@@ -659,6 +668,42 @@ describe('check R3(d): the import of a release cut on another branch', () => {
       importInto(dir, placeholder, RELEASED);
       expect(run(dir, ['check', '--base', base]).status).not.toBe(0);
     } finally { cleanup(dir); }
+  });
+
+  describe('a release cut with part files', () => {
+    const P051 = '## [0.5.1] - 2026-02-01\n\n- [Fixed, 1 entry](changelog/0.5.1/01-fixed.md)\n\n';
+    const PART = 'changelog/0.5.1/01-fixed.md';
+    const PART_TEXT = '# 0.5.1: Fixed\n\n- a patch fix cut on the release branch (#8)\n\n';
+    const cut = () => taggedRepo({ tag: 'v0.5.1', section: P051, above: RELEASED, files: { [PART]: PART_TEXT } });
+
+    it('passes when the section and the part files both equal the tag', () => {
+      const { dir, base } = cut();
+      try {
+        importInto(dir, P051, RELEASED);
+        write(dir, PART, PART_TEXT);
+        const r = run(dir, ['check', '--base', base]);
+        expect(r.status, r.stderr).toBe(0);
+      } finally { cleanup(dir); }
+    });
+
+    const wrong: Array<[string, (dir: string) => void, string]> = [
+      ['the part file is not imported', () => {}, PART],
+      ['the part file differs from the tag by one byte', dir => write(dir, PART, PART_TEXT.replace('patch fix', 'patch fiX')), PART],
+      ['a file the tag does not hold is added beside it', dir => { write(dir, PART, PART_TEXT); write(dir, 'changelog/0.5.1/02-fixed.md', '# 0.5.1: Fixed\n\n- more\n\n'); }, 'changelog/0.5.1/02-fixed.md'],
+      ['a file of another release changes too', dir => { write(dir, PART, PART_TEXT); write(dir, 'changelog/0.4.0/01-fixed.md', '# 0.4.0: Fixed\n\n- x\n\n'); }, 'changelog/0.4.0/01-fixed.md'],
+    ];
+    for (const [what, change, named] of wrong) {
+      it(`fails, naming the file, when ${what}`, () => {
+        const { dir, base } = cut();
+        try {
+          importInto(dir, P051, RELEASED);
+          change(dir);
+          const r = run(dir, ['check', '--base', base]);
+          expect(r.status).not.toBe(0);
+          expect(r.stderr).toContain(named);
+        } finally { cleanup(dir); }
+      });
+    }
   });
 
   it('uses --tag-prefix for a changelog whose tags carry a package prefix', () => {
@@ -955,7 +1000,10 @@ describe('release', () => {
     try {
       const r = run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']);
       expect(r.status, r.stderr).toBe(0);
-      expect(read(dir, 'CHANGELOG.md')).toBe(CONVERTED.replace(RELEASED, '## [0.5.1] - 2026-02-01\n\n### Fixed\n\n- fix (#5)\n\n' + RELEASED));
+      expect(read(dir, 'CHANGELOG.md')).toBe(
+        CONVERTED.replace(RELEASED, '## [0.5.1] - 2026-02-01\n\n- [Fixed, 1 entry](changelog/0.5.1/01-fixed.md)\n\n' + RELEASED),
+      );
+      expect(read(dir, 'changelog/0.5.1/01-fixed.md')).toBe('# 0.5.1: Fixed\n\n- fix (#5)\n\n');
       expect(fragments(dir)).toEqual([]);
       expect(existsSync(path.join(dir, 'changelog.d', 'README.md'))).toBe(true);
     } finally { cleanup(dir); }
@@ -1017,6 +1065,391 @@ describe('release', () => {
     try {
       expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).not.toBe(0);
     } finally { cleanup(dir); }
+  });
+});
+
+describe('part files: a release writes its entries under changelog/<version>/', () => {
+  const LIMIT = 'CHANGELOG_PART_MAX_BYTES';
+  const three = {
+    'a-111111.md': fragment('fixed', '- fix a (#5)', ['issue: 5']),
+    'b-222222.md': fragment('added', '#### New thing (#3)\n\nIt does a thing.', ['issue: 3']),
+    'c-333333.md': fragment('security', '- tightened'),
+    'd-444444.md': fragment('fixed', '- fix b (#7)', ['issue: 7']),
+  };
+  const INDEX = [
+    '## [0.5.1] - 2026-02-01',
+    '',
+    '- [Added, 1 entry](changelog/0.5.1/01-added.md)',
+    '- [Fixed, 2 entries](changelog/0.5.1/02-fixed.md)',
+    '- [Security, 1 entry](changelog/0.5.1/03-security.md)',
+    '',
+    '',
+  ].join('\n');
+  const PARTS: Record<string, string> = {
+    '01-added.md': '# 0.5.1: Added\n\n#### New thing (#3)\n\nIt does a thing.\n\n',
+    '02-fixed.md': '# 0.5.1: Fixed\n\n- fix a (#5)\n\n- fix b (#7)\n\n',
+    '03-security.md': '# 0.5.1: Security\n\n- tightened\n\n',
+  };
+  /** The section as it read when a release held its entries inline: what a reader of the parts sees. */
+  const INLINE = [
+    '## [0.5.1] - 2026-02-01',
+    '',
+    '### Added',
+    '',
+    '#### New thing (#3)',
+    '',
+    'It does a thing.',
+    '',
+    '### Fixed',
+    '',
+    '- fix a (#5)',
+    '',
+    '- fix b (#7)',
+    '',
+    '### Security',
+    '',
+    '- tightened',
+    '',
+    '',
+  ].join('\n');
+
+  /** Six fixed entries of 39 bytes each with their blank line (three fit a file of 150 bytes under its title), and one added entry. */
+  const sixBodies = [1, 2, 3, 4, 5, 6].map(n => `- entry ${n} ${'x'.repeat(22)} (#${n})`);
+  const six: Record<string, string> = {
+    'n-aaaaaa.md': fragment('added', '- a new thing'),
+    ...Object.fromEntries(sixBodies.map((b, i) => [`f${i + 1}-${String(i + 1).repeat(6)}.md`, fragment('fixed', b, [`issue: ${i + 1}`])])),
+  };
+
+  function released(files: Record<string, string> = three, env: Record<string, string> = {}): { dir: string; base: string; out: Run } {
+    const { dir, base } = repoWithFragments(files);
+    bumpPackage(dir, '0.5.1');
+    const out = run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01'], '', env);
+    return { dir, base, out };
+  }
+
+  it('writes one part per type, links each from CHANGELOG.md, and removes the fragments; check --base and verify-release pass', () => {
+    const { dir, base, out } = released();
+    try {
+      expect(out.status, out.stderr).toBe(0);
+      expect(readdirSync(path.join(dir, 'changelog'))).toEqual(['0.5.1']);
+      expect(readdirSync(path.join(dir, 'changelog', '0.5.1')).sort()).toEqual(Object.keys(PARTS));
+      for (const [name, text] of Object.entries(PARTS)) expect(read(dir, `changelog/0.5.1/${name}`), name).toBe(text);
+      expect(read(dir, 'CHANGELOG.md')).toBe(CONVERTED.replace(RELEASED, INDEX + RELEASED));
+      expect(fragments(dir)).toEqual([]);
+      const check = run(dir, ['check', '--base', base]);
+      expect(check.status, check.stderr).toBe(0);
+      const verify = run(dir, ['verify-release', '--version', '0.5.1']);
+      expect(verify.status, verify.stderr).toBe(0);
+    } finally { cleanup(dir); }
+  });
+
+  it('prints the line count of the new section and the size of each part', () => {
+    const { dir, out } = released();
+    try {
+      expect(out.stdout).toContain('the new section is 6 lines');
+      for (const [name, text] of Object.entries(PARTS)) {
+        expect(out.stdout).toContain(`${path.join('changelog', '0.5.1', name)}: `);
+        expect(out.stdout).toContain(`, ${Buffer.byteLength(text)} bytes`);
+      }
+    } finally { cleanup(dir); }
+  });
+
+  it('holds 150,000 bytes a file unless the environment lowers it, and the environment cannot raise it', () => {
+    expect(readFileSync(SCRIPT, 'utf8')).toMatch(/^const PART_MAX_BYTES = 150000;$/m);
+    const { dir, out } = released(three, { [LIMIT]: '9000000' });
+    try {
+      expect(out.status, out.stderr).toBe(0);
+      expect(out.stdout).toContain('(limit 150000)');
+    } finally { cleanup(dir); }
+  });
+
+  it('cuts a type between entries when it passes the limit: two files, each under it, titled part 1 of 2 and part 2 of 2', () => {
+    const limit = 150;
+    const { dir, base, out } = released(six, { [LIMIT]: String(limit) });
+    try {
+      expect(out.status, out.stderr).toBe(0);
+      const names = readdirSync(path.join(dir, 'changelog', '0.5.1')).sort();
+      expect(names).toEqual(['01-added.md', '02-fixed.md', '03-fixed.md']);
+      const first = read(dir, 'changelog/0.5.1/02-fixed.md');
+      const second = read(dir, 'changelog/0.5.1/03-fixed.md');
+      for (const text of [first, second]) expect(Buffer.byteLength(text)).toBeLessThanOrEqual(limit);
+      expect(first.split('\n')[0]).toBe('# 0.5.1: Fixed, part 1 of 2');
+      expect(second.split('\n')[0]).toBe('# 0.5.1: Fixed, part 2 of 2');
+      const entries = (text: string) => text.slice(text.indexOf('\n\n') + 2);
+      expect(entries(first) + entries(second)).toBe(sixBodies.map(b => `${b}\n\n`).join(''));
+      // Cut between entries: each file ends where an entry ends, and neither is empty of entries.
+      for (const text of [first, second]) expect(entries(text)).toMatch(/^- entry \d [^]*\(#\d\)\n\n$/);
+      expect(read(dir, 'CHANGELOG.md')).toContain([
+        '- [Added, 1 entry](changelog/0.5.1/01-added.md)',
+        '- [Fixed, part 1 of 2, 3 entries](changelog/0.5.1/02-fixed.md)',
+        '- [Fixed, part 2 of 2, 3 entries](changelog/0.5.1/03-fixed.md)',
+        '',
+      ].join('\n'));
+      const check = run(dir, ['check', '--base', base], '', { [LIMIT]: String(limit) });
+      expect(check.status, check.stderr).toBe(0);
+    } finally { cleanup(dir); }
+  });
+
+  it('refuses an entry that is over the limit on its own: exit 1, the entry named, no file written, no fragment deleted', () => {
+    const files = { ...three, 'big-999999.md': fragment('fixed', `- ${'y'.repeat(300)}`) };
+    const { dir } = repoWithFragments(files);
+    try {
+      const r = run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01'], '', { [LIMIT]: '200' });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('big-999999.md');
+      expect(existsSync(path.join(dir, 'changelog'))).toBe(false);
+      expect(read(dir, 'CHANGELOG.md')).toBe(CONVERTED);
+      expect(fragments(dir)).toEqual(Object.keys(files).sort());
+    } finally { cleanup(dir); }
+  });
+
+  it('refuses a version whose directory is already there, and changes nothing', () => {
+    const { dir } = repoWithFragments(three);
+    try {
+      write(dir, 'changelog/0.5.1/01-added.md', 'left from an earlier run\n');
+      const r = run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']);
+      expect(r.status).toBe(1);
+      expect(read(dir, 'changelog/0.5.1/01-added.md')).toBe('left from an earlier run\n');
+      expect(read(dir, 'CHANGELOG.md')).toBe(CONVERTED);
+      expect(fragments(dir)).toHaveLength(4);
+    } finally { cleanup(dir); }
+  });
+
+  describe('check --base proves the part files with CHANGELOG.md', () => {
+    const tampered: Array<[string, (dir: string) => void, string]> = [
+      ['a part file is edited after release', dir => write(dir, 'changelog/0.5.1/02-fixed.md', PARTS['02-fixed.md'].replace('fix a', 'fix A')), 'changelog/0.5.1/02-fixed.md'],
+      ['a part file is removed', dir => unlinkSync(path.join(dir, 'changelog', '0.5.1', '03-security.md')), 'changelog/0.5.1/03-security.md'],
+      ['a part file is emptied', dir => write(dir, 'changelog/0.5.1/01-added.md', ''), 'changelog/0.5.1/01-added.md'],
+      ['an unlisted file is added under changelog/0.5.1/', dir => write(dir, 'changelog/0.5.1/04-notes.md', '# 0.5.1: Notes\n\n- extra\n\n'), 'changelog/0.5.1/04-notes.md'],
+      ['an unlisted directory is added under changelog/0.5.1/', dir => write(dir, 'changelog/0.5.1/more/01-added.md', PARTS['01-added.md']), 'changelog/0.5.1/more/01-added.md'],
+      ['a file of another version is added in the release change', dir => write(dir, 'changelog/0.4.0/01-fixed.md', '# 0.4.0: Fixed\n\n- x\n\n'), 'changelog/0.4.0/01-fixed.md'],
+    ];
+    for (const [what, change, named] of tampered) {
+      it(`fails, naming the file, when ${what}`, () => {
+        const { dir, base, out } = released();
+        try {
+          expect(out.status, out.stderr).toBe(0);
+          change(dir);
+          const r = run(dir, ['check', '--base', base]);
+          expect(r.status).toBe(1);
+          expect(r.stderr).toContain(named);
+        } finally { cleanup(dir); }
+      });
+    }
+
+    it('fails when the section is hand-written inline: a release is written in the parts form only', () => {
+      const { dir, base } = repoWithFragments(three);
+      try {
+        bumpPackage(dir, '0.5.1');
+        write(dir, 'CHANGELOG.md', CONVERTED.replace(RELEASED, INLINE + RELEASED));
+        for (const name of Object.keys(three)) unlinkSync(path.join(dir, 'changelog.d', name));
+        const r = run(dir, ['check', '--base', base]);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('changelog/0.5.1/01-added.md is missing');
+      } finally { cleanup(dir); }
+    });
+
+    const later: Array<[string, (dir: string) => void, string]> = [
+      ['a part file is edited', dir => write(dir, 'changelog/0.5.1/02-fixed.md', PARTS['02-fixed.md'].replace('fix a', 'fix A')), 'changelog/0.5.1/02-fixed.md'],
+      ['a part file is removed', dir => unlinkSync(path.join(dir, 'changelog', '0.5.1', '01-added.md')), 'changelog/0.5.1/01-added.md'],
+      ['a file is added under changelog/', dir => write(dir, 'changelog/0.5.1/04-fixed.md', '# 0.5.1: Fixed\n\n- late\n\n'), 'changelog/0.5.1/04-fixed.md'],
+    ];
+    for (const [what, change, named] of later) {
+      it(`fails, naming the file, when ${what} in a change with no version bump`, () => {
+        const { dir, out } = released();
+        try {
+          expect(out.status, out.stderr).toBe(0);
+          const after = commitAll(dir, 'release 0.5.1');
+          expect(run(dir, ['check', '--base', after]).status).toBe(0);
+          change(dir);
+          const r = run(dir, ['check', '--base', after]);
+          expect(r.status).toBe(1);
+          expect(r.stderr).toContain(named);
+        } finally { cleanup(dir); }
+      });
+    }
+
+    it('fails, naming the file, when a part file is edited beside an amendment of an older section', () => {
+      const { dir, out } = released();
+      try {
+        expect(out.status, out.stderr).toBe(0);
+        const after = commitAll(dir, 'release 0.5.1');
+        write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace('an old fix (#1)', 'an old fix, corrected (#1)'));
+        const alone = run(dir, ['check', '--base', after]);
+        expect(alone.status, alone.stderr).toBe(0);
+        write(dir, 'changelog/0.5.1/03-security.md', PARTS['03-security.md'].replace('tightened', 'loosened'));
+        const r = run(dir, ['check', '--base', after]);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('changelog/0.5.1/03-security.md');
+      } finally { cleanup(dir); }
+    });
+
+    it('a fragment added after a parts release passes, and the next release stacks above it', () => {
+      const { dir, out } = released();
+      try {
+        expect(out.status, out.stderr).toBe(0);
+        commitAll(dir, 'release 0.5.1');
+        write(dir, 'changelog.d/e-555555.md', fragment('fixed', '- a later fix'));
+        const base2 = commitAll(dir, 'a later fix');
+        bumpPackage(dir, '0.5.2');
+        const next = run(dir, ['release', '--version', '0.5.2', '--date', '2026-03-01']);
+        expect(next.status, next.stderr).toBe(0);
+        expect(read(dir, 'CHANGELOG.md')).toBe(
+          CONVERTED.replace(RELEASED, '## [0.5.2] - 2026-03-01\n\n- [Fixed, 1 entry](changelog/0.5.2/01-fixed.md)\n\n' + INDEX + RELEASED),
+        );
+        const r = run(dir, ['check', '--base', base2]);
+        expect(r.status, r.stderr).toBe(0);
+      } finally { cleanup(dir); }
+    });
+  });
+
+  describe('verify-release reads the files the newest section links', () => {
+    it('fails, naming the file, when a linked part file is missing', () => {
+      const { dir } = released();
+      try {
+        unlinkSync(path.join(dir, 'changelog', '0.5.1', '02-fixed.md'));
+        const r = run(dir, ['verify-release', '--version', '0.5.1']);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('changelog/0.5.1/02-fixed.md');
+      } finally { cleanup(dir); }
+    });
+
+    it('fails, naming the file, when a linked part file is empty', () => {
+      const { dir } = released();
+      try {
+        write(dir, 'changelog/0.5.1/03-security.md', '');
+        const r = run(dir, ['verify-release', '--version', '0.5.1']);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('changelog/0.5.1/03-security.md');
+        expect(r.stderr).toMatch(/empty/);
+      } finally { cleanup(dir); }
+    });
+  });
+
+  describe('preview --virtual reads a parts release as a reader follows it', () => {
+    const count = (text: string, needle: string) => text.split(needle).length - 1;
+
+    it('prints each entry once, under ### <Label>, inside the ## [X.Y.Z] section, and leaves the older inline section as it is', () => {
+      const { dir, out } = released();
+      try {
+        expect(out.status, out.stderr).toBe(0);
+        const r = run(dir, ['preview', '--virtual']);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toBe(CONVERTED.replace(RELEASED, INLINE + RELEASED));
+        const from = r.stdout.indexOf('## [0.5.1]');
+        const section = r.stdout.slice(from, r.stdout.indexOf('## [0.5.0]'));
+        for (const entry of ['#### New thing (#3)\n\nIt does a thing.\n', '- fix a (#5)\n', '- fix b (#7)\n', '- tightened\n']) {
+          expect(count(r.stdout, entry), entry).toBe(1);
+          expect(section).toContain(entry);
+        }
+        expect(section).toContain('### Added\n\n#### New thing (#3)');
+        expect(section).toContain('### Fixed\n\n- fix a (#5)');
+        expect(section).toContain('### Security\n\n- tightened');
+        expect(r.stdout.endsWith(RELEASED)).toBe(true);
+        expect(r.stdout).not.toContain('changelog/0.5.1/');
+      } finally { cleanup(dir); }
+    });
+
+    it('prints the heading of a type cut into several files once, with the entries in the uncut order', () => {
+      const { dir, out } = released(six, { [LIMIT]: '150' });
+      try {
+        expect(out.status, out.stderr).toBe(0);
+        const r = run(dir, ['preview', '--virtual']);
+        expect(r.status, r.stderr).toBe(0);
+        expect(count(r.stdout, '### Fixed\n')).toBe(2); // this release's, and the one of 0.5.0
+        expect(r.stdout).toContain(`## [0.5.1] - 2026-02-01\n\n### Added\n\n- a new thing\n\n### Fixed\n\n${sixBodies.map(b => `${b}\n\n`).join('')}## [0.5.0]`);
+        expect(r.stdout).not.toContain('part 1 of 2');
+      } finally { cleanup(dir); }
+    });
+
+    it('reads the same entries before and after the release: only the version heading is new', () => {
+      const { dir } = repoWithFragments(three);
+      try {
+        const before = run(dir, ['preview', '--virtual']).stdout;
+        expect(before).toBe(CONVERTED.replace(RELEASED, INLINE.split('\n').slice(2).join('\n') + RELEASED));
+        expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+        const after = run(dir, ['preview', '--virtual']).stdout;
+        expect(after).toBe(before.replace('### Added', '## [0.5.1] - 2026-02-01\n\n### Added'));
+      } finally { cleanup(dir); }
+    });
+
+    it('puts a fragment added after the release above the release heading', () => {
+      const { dir } = released();
+      try {
+        write(dir, 'changelog.d/e-555555.md', fragment('fixed', '- a later fix'));
+        const r = run(dir, ['preview', '--virtual']);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).toBe(CONVERTED.replace(RELEASED, '### Fixed\n\n- a later fix\n\n' + INLINE + RELEASED));
+      } finally { cleanup(dir); }
+    });
+
+    it('fails, naming the file, when a linked part file is missing: a record is never read as absent', () => {
+      const { dir } = released();
+      try {
+        unlinkSync(path.join(dir, 'changelog', '0.5.1', '02-fixed.md'));
+        const r = run(dir, ['preview', '--virtual']);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('changelog/0.5.1/02-fixed.md');
+        expect(r.stdout).toBe('');
+      } finally { cleanup(dir); }
+    });
+  });
+
+  it('this repository: the pending entries, released in a scratch copy, fit the part limit and add under 20,000 bytes to CHANGELOG.md', () => {
+    // A measurement, not a write: the repository's own files are copied and only the copy is released.
+    const pending = fragments(REPO_ROOT);
+    if (pending.length === 0) {
+      // Nothing is pending right after a release; the last release's own part files are then the measure.
+      const dirs = existsSync(path.join(REPO_ROOT, 'changelog')) ? readdirSync(path.join(REPO_ROOT, 'changelog')) : [];
+      for (const v of dirs) {
+        for (const name of readdirSync(path.join(REPO_ROOT, 'changelog', v))) {
+          expect(readFileSync(path.join(REPO_ROOT, 'changelog', v, name)).length, `changelog/${v}/${name}`).toBeLessThanOrEqual(150000);
+        }
+      }
+      return;
+    }
+    const scratch = tempDir('hma-changelog-measure-');
+    const source = readFileSync(path.join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+    write(scratch, 'CHANGELOG.md', source);
+    for (const name of readdirSync(path.join(REPO_ROOT, 'changelog.d'))) {
+      write(scratch, `changelog.d/${name}`, readFileSync(path.join(REPO_ROOT, 'changelog.d', name), 'utf8'));
+    }
+    const newest = /^## \[(\d+)\.(\d+)\.(\d+)\] - /m.exec(source);
+    expect(newest, 'CHANGELOG.md has no dated release heading').not.toBeNull();
+    // The next version a release with a breaking entry may carry: the minor rises below 1.0.0, the major from it on.
+    const version = Number(newest![1]) === 0 ? `0.${Number(newest![2]) + 1}.0` : `${Number(newest![1]) + 1}.0.0`;
+    const before = run(scratch, ['preview', '--virtual']);
+    expect(before.status, before.stderr).toBe(0);
+
+    const r = run(scratch, ['release', '--version', version, '--date', '2026-01-01']);
+    expect(r.status, r.stderr).toBe(0);
+    expect(fragments(scratch)).toEqual([]);
+
+    const names = readdirSync(path.join(scratch, 'changelog', version)).sort();
+    const sizes = names.map(name => ({ name, bytes: readFileSync(path.join(scratch, 'changelog', version, name)).length }));
+    for (const s of sizes) expect(s.bytes, `changelog/${version}/${s.name}`).toBeLessThanOrEqual(150000);
+
+    // CHANGELOG.md changes by one inserted block and nothing else, so the block's size is the size of its diff.
+    const assembled = read(scratch, 'CHANGELOG.md');
+    const at = source.indexOf(newest![0]);
+    const added = assembled.length - source.length;
+    expect(assembled.slice(0, at)).toBe(source.slice(0, at));
+    expect(assembled.slice(at + added)).toBe(source.slice(at));
+    const block = assembled.slice(at, at + added);
+    expect(block.split('\n').filter(l => l.startsWith('- ['))).toHaveLength(names.length);
+    expect(Buffer.byteLength(block)).toBeLessThan(20000);
+
+    // A reader, and a test that finds a record by its content, sees the same entries after the release as before it.
+    const after = run(scratch, ['preview', '--virtual']);
+    expect(after.status, after.stderr).toBe(0);
+    // The pending entries are printed where the newest release heading stood in the file, at `at`.
+    expect(before.stdout.slice(0, at)).toBe(source.slice(0, at));
+    expect(after.stdout).toBe(`${before.stdout.slice(0, at)}## [${version}] - 2026-01-01\n\n${before.stdout.slice(at)}`);
+
+    console.log(
+      `changelog measurement: ${pending.length} pending entries -> ${names.length} part files for ${version}: ` +
+        `${sizes.map(s => `${s.name} ${s.bytes}`).join(', ')} bytes; CHANGELOG.md gains ${Buffer.byteLength(block)} bytes`,
+    );
   });
 });
 

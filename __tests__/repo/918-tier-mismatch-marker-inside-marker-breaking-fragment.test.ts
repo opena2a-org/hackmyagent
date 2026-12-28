@@ -12,12 +12,14 @@
  *
  * The fragment is found by its own title, not by its issue number: #918 has
  * several pending fragments, and one of them being breaking says nothing
- * about this one. Once the release has moved the entry into `CHANGELOG.md`,
- * the version rule has been applied and the entry is read there.
+ * about this one. Once the release has moved the entry out of `changelog.d/`,
+ * the version rule has been applied and the entry is read in the changelog as
+ * a reader follows it: `CHANGELOG.md` with the entries of the files it links.
  */
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { virtualChangelog } from '../helpers/changelog-record';
 
 const ROOT = path.join(__dirname, '..', '..');
 const FRAGMENT_DIR = path.join(ROOT, 'changelog.d');
@@ -59,7 +61,8 @@ describe('#918: the SOUL-TIER-MISMATCH marker-inside-marker fragment is breaking
       expect(recording.map((f) => f.name)).toHaveLength(1);
       return;
     }
-    expect(readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8')).toMatch(TITLE);
+    // Read as a reader follows it: a release holds its entries in the files CHANGELOG.md links.
+    expect(virtualChangelog()).toMatch(TITLE);
   });
 
   it('while pending, it is a fixed entry for #918 that carries breaking: true', () => {

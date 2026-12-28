@@ -92,10 +92,16 @@ describe('#394 SARIF $schema', () => {
     // and every changelog note that cites the URL must name the keyword that is there.
     const repo = path.resolve(__dirname, '../..');
     const notes = [path.join(repo, 'src', 'output', 'sarif-schema.ts')];
-    const changelogDir = path.join(repo, 'changelog.d');
-    for (const name of fs.readdirSync(changelogDir)) {
-      const abs = path.join(changelogDir, name);
-      if (name.endsWith('.md') && fs.readFileSync(abs, 'utf8').includes(SARIF_SCHEMA_URL)) notes.push(abs);
+    // A note waits in changelog.d until a release moves it into a file under
+    // changelog/<version>/, so both places are read.
+    const noteDirs = [path.join(repo, 'changelog.d')];
+    const released = path.join(repo, 'changelog');
+    if (fs.existsSync(released)) for (const version of fs.readdirSync(released)) noteDirs.push(path.join(released, version));
+    for (const dir of noteDirs) {
+      for (const name of fs.readdirSync(dir)) {
+        const abs = path.join(dir, name);
+        if (name.endsWith('.md') && fs.readFileSync(abs, 'utf8').includes(SARIF_SCHEMA_URL)) notes.push(abs);
+      }
     }
     const wrong = notes.filter((abs) => fs.readFileSync(abs, 'utf8').includes('`$id`'));
     expect(wrong.map((abs) => path.relative(repo, abs))).toEqual([]);

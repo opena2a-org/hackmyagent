@@ -20,6 +20,20 @@ npm run build                       # zero output, zero errors
 npm test                            # all green
 ```
 
+The release command, `node scripts/changelog.mjs release --version X.Y.Z`,
+writes the release's entries to files under `changelog/X.Y.Z/` and adds the
+heading `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md` with one list line per
+file. The new section of `CHANGELOG.md` holds links and no entry text. To read
+the entries, open the linked files, or print them under their heading:
+
+```bash
+node scripts/changelog.mjs preview --virtual | less
+node scripts/changelog.mjs verify-release --version X.Y.Z
+# Expected: ok: CHANGELOG.md is assembled for X.Y.Z
+```
+
+`verify-release` fails when a file the new section links is missing or empty.
+
 In the change that cuts the release, after the version in `package.json` is
 raised, record the release's check IDs. `npm test` fails on the release's dated
 `CHANGELOG.md` heading until the entry is there

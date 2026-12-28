@@ -2,9 +2,10 @@
 
 Each user-visible change to HackMyAgent is recorded as a fragment: one file in
 this directory. New entries go in a fragment, never in `CHANGELOG.md`. When a
-release is cut, the fragments are moved into [`CHANGELOG.md`](../CHANGELOG.md)
-under the new version heading. Until then a merged fragment stays here, and
-only the release process removes it. A change a user of the tool cannot
+release is cut, the entries are moved into files under `changelog/<version>/`
+at the repository root, and [`CHANGELOG.md`](../CHANGELOG.md) gets the new
+version heading with a link to each of those files. Until then a merged
+fragment stays here, and only the release process removes it. A change a user of the tool cannot
 observe, such as a test, CI or refactoring change, needs no fragment.
 
 ## Write a fragment
@@ -69,13 +70,33 @@ Commit that file with the change. The entry can also come from a file:
   issue numbers are those of `--issue`, or without it the `#<number>`
   references in its first line. `--name <slug>` sets the first part.
 
-The entry text is copied into `CHANGELOG.md` as written. Its headings are
-level 4 (`####`) or lower, because the release places it under a level 3 type
+The entry text is copied into the release's files as written. Its headings are
+level 4 (`####`) or lower, because a reader sees it under a level 3 type
 heading. A long entry starts with `#### <title> (#<number>)`; a short one is a
 `- ` bullet or a paragraph.
+
+## Where a release puts the entries
+
+`node scripts/changelog.mjs release --version X.Y.Z` writes the entries of
+version `X.Y.Z` to `changelog/X.Y.Z/`, in files named `01-added.md`,
+`02-fixed.md` and so on: one file per type, in the order of the types above.
+A file starts with the line `# X.Y.Z: <Label>` and holds at most 150,000
+bytes. A type with more than that is cut between two entries into several
+files, titled `part 1 of 2`, `part 2 of 2` and so on. An entry too large for
+one file is refused by name, and nothing is written.
+
+`CHANGELOG.md` gets the heading `## [X.Y.Z] - YYYY-MM-DD` and, under it, one
+list line per file: the label, the number of entries and a link to the file.
+The entries themselves are in the linked files and are not copied into
+`CHANGELOG.md`. Releases cut before this layout keep their entries in
+`CHANGELOG.md`.
+
+A file under `changelog/` is written by `release` only. `check --base` fails a
+change that edits, removes or adds one outside a release.
 
 ## Check and preview
 
 `node scripts/changelog.mjs check` validates every fragment in this directory,
 and `node scripts/changelog.mjs preview --virtual` prints `CHANGELOG.md` with
-the pending fragments in place.
+the pending fragments in place and with the entries of each release's files
+under its heading.

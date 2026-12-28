@@ -1,15 +1,27 @@
 #!/usr/bin/env node
-// CHANGELOG entries as one file per change, assembled into CHANGELOG.md at release.
+// CHANGELOG entries as one file per change, assembled at release into part files
+// that CHANGELOG.md links.
 //
 // Each change is recorded as a fragment in `changelog.d/` beside the CHANGELOG.md
-// it feeds. CHANGELOG.md is written only by `release`, in the version-bump change,
-// and `check --base` proves that assembly byte for byte. Node standard library only.
+// it feeds. `release`, in the version-bump change, moves the entries of version
+// X.Y.Z into `changelog/X.Y.Z/NN-<type>.md` beside CHANGELOG.md: one file per type,
+// in the fixed order of types, and more than one when a type's entries pass
+// PART_MAX_BYTES (a type is cut between entries, never inside one). Each file
+// starts with `# X.Y.Z: <Label>`, with `, part n of m` when the type has several.
+// CHANGELOG.md gets the version heading and one list line per part file: the
+// label, the number of entries and a link. `check --base` proves CHANGELOG.md and
+// every part file byte for byte against the base's fragments, and admits no other
+// change under `changelog/` except the import of a release cut elsewhere.
+// `preview --virtual` prints the changelog as a reader follows it, with each part
+// file's entries under its release heading. Sections written before the part
+// files hold their entries inline and stay as they are. Node standard library only.
 //
 //   new --type <type> [--issue <n>[,<n>]] [--breaking] [--name <slug>] [--changelog <path>] < entry.md
 //   check [--changelog <path>] [--base <sha>] [--tag-prefix <prefix>]
 //   preview [--changelog <path>] [--virtual | --version X.Y.Z [--date YYYY-MM-DD]]
 //   release --version X.Y.Z [--date YYYY-MM-DD] [--changelog <path>]
 //   verify-release --version X.Y.Z [--changelog <path>]
+//       (also: every part file the newest section links exists and is not empty)
 //   convert --base <ref> [--type <type>] [--name <slug>] [--changelog <path>]
 //   convert --legacy [--type <type>] [--changelog <path>]
 //
@@ -43,6 +55,14 @@ const HEADING_RE = /^ {0,3}#{1,6}(\s|$)/;
 const LIST_ITEM_RE = /^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)/;
 const SCRIPT_PATH = 'scripts/changelog.mjs';
 const FRAGMENT_DIR = 'changelog.d';
+// A release's entries are written beside CHANGELOG.md, under changelog/<version>/.
+const PARTS_DIR = 'changelog';
+// The most bytes one part file holds.
+const PART_MAX_BYTES = 150000;
+// Lowers the limit for a run, so a test can cut a type with small entries. It never raises it.
+const PART_MAX_ENV = 'CHANGELOG_PART_MAX_BYTES';
+const PART_TITLE_RE = /^# (\S+): (.+?)(?:, part (\d+) of (\d+))?$/;
+const PART_LINE_RE = new RegExp(`^- \\[([^\\]]+)\\]\\((${PARTS_DIR}/([^/()\\s]+)/(\\d{2,}-[a-z]+(?:-[a-z]+)*\\.md))\\)$`);
 
 // The Unreleased block of every converted CHANGELOG.md holds this paragraph only.
 const POINTER =
@@ -96,7 +116,8 @@ function treeReader(rev) {
       read: abs => (fs.existsSync(abs) && fs.statSync(abs).isFile() ? fs.readFileSync(abs) : null),
       list: absDir => {
         if (!fs.existsSync(absDir)) return null;
-        return fs.readdirSync(absDir, { withFileTypes: true }).map(d => ({ name: d.name, isFile: d.isFile() }));
+        if (!fs.statSync(absDir).isDirectory()) return null;
+        return fs.readdirSync(absDir, { withFileTypes: true }).map(d => ({ name: d.name, isFile: d.isFile(), isDir: d.isDirectory() }));
       },
     };
   }
@@ -107,7 +128,8 @@ function treeReader(rev) {
       if (!out) return null;
       const entries = out.split('\0').filter(Boolean).map(e => {
         const [meta, p] = e.split('\t');
-        return { name: path.posix.basename(p), isFile: meta.split(' ')[1] === 'blob' };
+        const kind = meta.split(' ')[1];
+        return { name: path.posix.basename(p), isFile: kind === 'blob', isDir: kind === 'tree' };
       });
       return entries.length ? entries : null;
     },
@@ -116,6 +138,27 @@ function treeReader(rev) {
 
 const text = buf => (buf === null ? null : buf.toString('utf8'));
 const fragmentDir = changelog => path.join(path.dirname(changelog), FRAGMENT_DIR);
+const partsDir = changelog => path.join(path.dirname(changelog), PARTS_DIR);
+
+/**
+ * Every entry under a directory, by its path below it with `/` separators. A
+ * regular file maps to its bytes; anything else that is not a directory maps to null.
+ */
+function treeFiles(reader, absDir, prefix = '', out = new Map()) {
+  for (const e of reader.list(absDir) ?? []) {
+    const abs = path.join(absDir, e.name);
+    if (e.isDir) treeFiles(reader, abs, `${prefix}${e.name}/`, out);
+    else out.set(`${prefix}${e.name}`, e.isFile ? reader.read(abs) : null);
+  }
+  return out;
+}
+
+/** The paths, sorted, that two readings of one directory do not hold with the same bytes. */
+function treeDifferences(a, b) {
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .filter(n => !a.has(n) || !b.has(n) || a.get(n) === null || b.get(n) === null || Buffer.compare(a.get(n), b.get(n)) !== 0)
+    .sort();
+}
 
 // ---------------------------------------------------------------- markdown
 
@@ -343,6 +386,85 @@ function renderGroups(fragments) {
 
 const renderSection = (fragments, version, date) => [`## [${version}] - ${date}`, '', ...renderGroups(fragments)];
 
+const bytes = s => Buffer.byteLength(s, 'utf8');
+
+/** The limit of one part file: PART_MAX_BYTES, or a lower number given in the environment. */
+function partLimit() {
+  const raw = process.env[PART_MAX_ENV];
+  if (raw === undefined || raw === '') return PART_MAX_BYTES;
+  if (!/^[1-9]\d*$/.test(raw)) throw new Refusal(`${PART_MAX_ENV} "${raw}" is not a positive whole number`);
+  return Math.min(PART_MAX_BYTES, Number(raw));
+}
+
+/**
+ * The part files of a release, in the order and with the entry text of renderGroups:
+ * one file per type, and several when the type's entries pass `limit` bytes. A file
+ * is its title line, a blank line, then each entry followed by one blank line.
+ * Returns { parts, errors }; an entry that cannot fit a file is an error naming its fragment.
+ */
+function planParts(fragments, version, limit) {
+  const parts = [];
+  const errors = [];
+  for (const [type, label] of TYPES) {
+    const group = fragments.filter(f => f.type === type).sort(byOrder).map(f => ({ name: f.name, text: `${f.body}\n\n` }));
+    if (!group.length) continue;
+    const title = `# ${version}: ${label}`;
+    let chunks = [group];
+    if (bytes(`${title}\n\n`) + group.reduce((n, e) => n + bytes(e.text), 0) > limit) {
+      // The room left for entries allows for the longest title this type can get.
+      const room = limit - bytes(`${title}, part ${group.length} of ${group.length}\n\n`);
+      chunks = [];
+      let used = 0;
+      for (const e of group) {
+        const size = bytes(e.text);
+        if (size > room) {
+          errors.push(`${FRAGMENT_DIR}/${e.name}: the entry is ${size} bytes and does not fit one part file of ${limit} bytes with its title line; shorten the entry`);
+          continue;
+        }
+        if (!chunks.length || used + size > room) {
+          chunks.push([]);
+          used = 0;
+        }
+        chunks[chunks.length - 1].push(e);
+        used += size;
+      }
+    }
+    chunks.forEach((chunk, i) => {
+      const suffix = chunks.length > 1 ? `, part ${i + 1} of ${chunks.length}` : '';
+      parts.push({ type, label: `${label}${suffix}`, count: chunk.length, text: `${title}${suffix}\n\n${chunk.map(e => e.text).join('')}` });
+    });
+  }
+  parts.forEach((p, i) => {
+    p.name = `${String(i + 1).padStart(2, '0')}-${p.type}.md`;
+    p.size = bytes(p.text);
+  });
+  return { parts: errors.length ? [] : parts, errors };
+}
+
+/** The section CHANGELOG.md gets for a release: the heading and one list line per part file. */
+const renderIndex = (parts, version, date) => [
+  `## [${version}] - ${date}`,
+  '',
+  ...parts.map(p => `- [${p.label}, ${p.count} ${p.count === 1 ? 'entry' : 'entries'}](${PARTS_DIR}/${version}/${p.name})`),
+  '',
+];
+
+/**
+ * The part files a release section links, in order, when the section is written in the
+ * parts form: every line of its body that is not blank is a list line linking a file under
+ * changelog/<its version>/. Any other section holds its entries inline, and this returns null.
+ */
+function partLinks(cl, release) {
+  const out = [];
+  for (let i = release.index + 1; i < cl.nextH2(release.index); i++) {
+    if (cl.lines[i].trim() === '') continue;
+    const m = cl.mask[i] ? null : PART_LINE_RE.exec(cl.lines[i]);
+    if (!m || m[3] !== release.version) return null;
+    out.push({ target: m[2], name: m[4] });
+  }
+  return out.length ? out : null;
+}
+
 /** Inserts lines directly above the newest release heading (below the Unreleased block). */
 function insertBlock(src, block) {
   const cl = parseChangelog(src);
@@ -355,8 +477,41 @@ function insertBlock(src, block) {
   return [...lines, '', ...block].join('\n');
 }
 
-const assemble = (src, fragments, version, date) => insertBlock(src, renderSection(fragments, version, date));
-const virtual = (src, fragments) => (fragments.length ? insertBlock(src, renderGroups(fragments)) : src);
+/**
+ * The changelog as a reader follows it. Under each release heading written in the parts
+ * form, the list lines give way to the entries of the files they link: the title line of a
+ * part becomes its `### <Label>` heading, once per type. The pending fragments go above the
+ * newest release heading. `readPart` returns the text of a linked file, or null.
+ */
+function virtual(src, fragments, readPart) {
+  const cl = parseChangelog(src);
+  const lines = [...cl.lines];
+  for (const release of [...cl.releases].reverse()) {
+    const links = partLinks(cl, release);
+    if (!links) continue;
+    const body = [];
+    let shownLabel = null;
+    for (const link of links) {
+      const part = readPart(link.target);
+      if (part === null) throw new Refusal(`${link.target}: linked from "${release.heading}" but missing`);
+      const partLines = part.split('\n');
+      if (partLines[partLines.length - 1] === '') partLines.pop();
+      const title = PART_TITLE_RE.exec(partLines[0] ?? '');
+      if (!title || title[1] !== release.version) throw new Refusal(`${link.target}: the first line is not "# ${release.version}: <Label>"`);
+      if (title[2] !== shownLabel) {
+        shownLabel = title[2];
+        body.push(`### ${shownLabel}`, '');
+      }
+      let from = 1;
+      while (from < partLines.length && partLines[from] === '') from++;
+      body.push(...partLines.slice(from));
+    }
+    const end = cl.nextH2(release.index);
+    lines.splice(release.index + 1, end - release.index - 1, '', ...body);
+  }
+  const text = lines.join('\n');
+  return fragments.length ? insertBlock(text, renderGroups(fragments)) : text;
+}
 
 // ---------------------------------------------------------------- shared by convert and convert --legacy
 
@@ -556,7 +711,8 @@ function cmdPreview(opts) {
   const src = readChangelog(changelog);
   const fragments = loadFragments(changelog);
   if (opts.virtual) {
-    process.stdout.write(virtual(src, fragments));
+    const reader = treeReader();
+    process.stdout.write(virtual(src, fragments, target => text(reader.read(path.join(path.dirname(changelog), target)))));
     return;
   }
   const { version, date } = releaseInputs(opts, src, fragments);
@@ -581,9 +737,20 @@ function cmdRelease(opts) {
   const src = readChangelog(changelog);
   const fragments = loadFragments(changelog);
   const { version, date } = releaseInputs(opts, src, fragments);
-  fs.writeFileSync(changelog, assemble(src, fragments, version, date));
+  const limit = partLimit();
+  const { parts, errors } = planParts(fragments, version, limit);
+  if (errors.length) throw new Refusal(errors);
+  const dir = path.join(partsDir(changelog), version);
+  if (fs.existsSync(dir)) throw new Refusal(`${shown(dir)} already exists; a release writes its part files into a new directory`);
+  const section = renderIndex(parts, version, date);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const p of parts) fs.writeFileSync(path.join(dir, p.name), p.text, { flag: 'wx' });
+  fs.writeFileSync(changelog, insertBlock(src, section));
   for (const f of fragments) fs.unlinkSync(path.join(fragmentDir(changelog), f.name));
-  process.stdout.write(`${shown(changelog)}: released ${version} - ${date} from ${fragments.length} fragment${fragments.length === 1 ? '' : 's'}\n`);
+  process.stdout.write(`${shown(changelog)}: released ${version} - ${date} from ${fragments.length} fragment${fragments.length === 1 ? '' : 's'}; the new section is ${section.length} lines\n`);
+  for (const p of parts) {
+    process.stdout.write(`${shown(path.join(dir, p.name))}: ${p.count} ${p.count === 1 ? 'entry' : 'entries'}, ${p.size} bytes (limit ${limit})\n`);
+  }
 }
 
 function cmdVerifyRelease(opts) {
@@ -594,11 +761,22 @@ function cmdVerifyRelease(opts) {
   if (!parseSemver(opts.version)) errs.push(`version "${opts.version}" is not semver X.Y.Z`);
   const remaining = (treeReader().list(fragmentDir(changelog)) ?? []).filter(e => e.name !== 'README.md');
   if (remaining.length) errs.push(`${remaining.length} fragment${remaining.length === 1 ? '' : 's'} not assembled: ${remaining.map(e => e.name).join(', ')}`);
-  const newest = parseChangelog(src).releases[0];
+  const cl = parseChangelog(src);
+  const newest = cl.releases[0];
   const m = newest ? DATED_HEADING_RE.exec(newest.heading) : null;
   if (!newest) errs.push('has no release heading');
   else if (!m || m[1] !== opts.version || !isRealDate(m[2])) {
     errs.push(`the newest release heading is "${newest.heading}", not "## [${opts.version}] - <YYYY-MM-DD>" with a real date`);
+  }
+  // Every file under changelog/ that a list line of the newest section links must be there, with content.
+  if (newest) {
+    for (let i = newest.index + 1; i < cl.nextH2(newest.index); i++) {
+      const link = cl.mask[i] ? null : PART_LINE_RE.exec(cl.lines[i]);
+      if (!link) continue;
+      const file = path.join(path.dirname(changelog), link[2]);
+      if (!fs.existsSync(file) || !fs.statSync(file).isFile()) errs.push(`"${newest.heading}" links ${link[2]}, which does not exist`);
+      else if (fs.statSync(file).size === 0) errs.push(`"${newest.heading}" links ${link[2]}, which is empty`);
+    }
   }
   if (errs.length) throw new Refusal(errs.map(e => `${shown(changelog)}: ${e}`));
   process.stdout.write(`ok: ${shown(changelog)} is assembled for ${opts.version}\n`);
@@ -839,19 +1017,22 @@ function checkOne(changelog, base, tagPrefix = 'v') {
   const headPkgV = packageVersion(head.read(pkg));
   const versionChanged = basePkgV !== headPkgV;
   const changelogChanged = baseText !== headText;
+  // Every path under changelog/ whose bytes differ between the base and the head.
+  const headParts = treeFiles(head, partsDir(changelog));
+  const partsChanged = treeDifferences(treeFiles(baseTree, partsDir(changelog)), headParts);
   if (changelogChanged) {
-    const aErrs = assemblyErrors({ baseText, headText, baseFr, headFr, headPkgV, pkgExists: head.read(pkg) !== null });
+    const aErrs = assemblyErrors({ baseText, headText, baseFr, headFr, headPkgV, pkgExists: head.read(pkg) !== null, headParts, partsChanged });
     if (aErrs.length) {
-      const bErrs = amendmentErrors({ baseText, headText, baseFr, headFr });
+      const bErrs = amendmentErrors({ baseText, headText, baseFr, headFr, partsChanged });
       if (versionChanged) {
         errs.push(`R4: package.json version changed (${basePkgV} -> ${headPkgV}), so CHANGELOG.md must be an assembly:`, ...aErrs.map(e => `  ${e}`));
       } else if (bErrs.length) {
-        const cErrs = rewordingErrors({ baseText, headText, baseFr, headFr });
+        const cErrs = rewordingErrors({ baseText, headText, baseFr, headFr, partsChanged });
         if (cErrs.length) {
-          const shape = importShape({ baseText, headText, baseFr, headFr });
+          const shape = importShape({ baseText, headText, baseFr, headFr, partsChanged });
           if (!shape.errors.length) {
             // R3(d): the shape holds, so the tag is read now, and only now.
-            errs.push(...importTagErrors(changelog, shape, tagPrefix).map(e => `R3: import of ${shape.version}: ${e}`));
+            errs.push(...importTagErrors(changelog, shape, tagPrefix, headParts).map(e => `R3: import of ${shape.version}: ${e}`));
           } else {
             errs.push('R3: CHANGELOG.md changed, but not in any admitted shape.');
             errs.push('  (a) as an assembly:', ...aErrs.map(e => `    ${e}`));
@@ -864,6 +1045,9 @@ function checkOne(changelog, base, tagPrefix = 'v') {
     }
   } else if (versionChanged) {
     errs.push(`R4: package.json version changed (${basePkgV} -> ${headPkgV}) without assembling CHANGELOG.md; run release`);
+    errs.push(...partsChangedErrors(partsChanged).map(e => `R4: ${e}`));
+  } else {
+    errs.push(...partsChangedErrors(partsChanged).map(e => `R3: ${e}`));
   }
 
   // R5
@@ -872,13 +1056,19 @@ function checkOne(changelog, base, tagPrefix = 'v') {
   const baseScript = baseTree.read(script);
   if (baseScript !== null && !sameBytes(baseScript, head.read(script))) {
     if (changelogChanged) errs.push(`R5: ${SCRIPT_PATH} changed, so CHANGELOG.md must not change in the same change`);
+    if (partsChanged.length) errs.push(`R5: ${SCRIPT_PATH} changed, so no file under ${PARTS_DIR}/ may change in the same change (${partsChanged.map(n => `${PARTS_DIR}/${n}`).join(', ')})`);
     const deleted = [...baseFr.raw.keys()].filter(n => !headFr.raw.has(n));
     if (deleted.length) errs.push(`R5: ${SCRIPT_PATH} changed, so no fragment may be deleted in the same change (${deleted.join(', ')})`);
   }
   return { errs, count: headFr.fragments.length };
 }
 
-function assemblyErrors({ baseText, headText, baseFr, headFr, headPkgV, pkgExists }) {
+/** A file under changelog/ changes only where a release writes it or an import brings it. */
+function partsChangedErrors(partsChanged) {
+  return partsChanged.map(n => `${PARTS_DIR}/${n} changed; a file under ${PARTS_DIR}/ changes only in the release that writes it, or in the import of a release cut elsewhere`);
+}
+
+function assemblyErrors({ baseText, headText, baseFr, headFr, headPkgV, pkgExists, headParts, partsChanged }) {
   const errs = [];
   const b = parseChangelog(baseText);
   const h = parseChangelog(headText);
@@ -899,7 +1089,23 @@ function assemblyErrors({ baseText, headText, baseFr, headFr, headPkgV, pkgExist
   if (headFr.raw.size) errs.push(`fragments remain or were added: ${[...headFr.raw.keys()].join(', ')}`);
   errs.push(...bumpErrors(baseFr.fragments, version, bv[0]));
   if (pkgExists && headPkgV !== version) errs.push(`package.json version ${headPkgV} does not equal the new heading's ${version}`);
-  const expected = assemble(baseText, baseFr.fragments, version, date);
+  const plan = planParts(baseFr.fragments, version, partLimit());
+  errs.push(...plan.errors);
+  const expected = insertBlock(baseText, renderIndex(plan.parts, version, date));
+  // The part files: exactly the expected ones under changelog/<version>/, and no other change under changelog/.
+  const prefix = `${version}/`;
+  const want = new Map(plan.parts.map(p => [`${prefix}${p.name}`, Buffer.from(p.text, 'utf8')]));
+  for (const [n, buf] of want) {
+    const got = headParts.get(n);
+    if (got === undefined) errs.push(`${PARTS_DIR}/${n} is missing; run release again`);
+    else if (got === null || Buffer.compare(got, buf) !== 0) errs.push(`${PARTS_DIR}/${n} is not byte-identical to the part assembled from the base fragments; run release again`);
+  }
+  for (const n of headParts.keys()) {
+    if (n.startsWith(prefix) && !want.has(n)) errs.push(`${PARTS_DIR}/${n} is not a part file of this release; remove it`);
+  }
+  for (const n of partsChanged) {
+    if (!n.startsWith(prefix)) errs.push(`${PARTS_DIR}/${n} changed; the release of ${version} writes only under ${PARTS_DIR}/${prefix}`);
+  }
   if (expected !== headText) {
     const e = expected.split('\n');
     const a = headText.split('\n');
@@ -910,7 +1116,7 @@ function assemblyErrors({ baseText, headText, baseFr, headFr, headPkgV, pkgExist
   return errs;
 }
 
-function amendmentErrors({ baseText, headText, baseFr, headFr }) {
+function amendmentErrors({ baseText, headText, baseFr, headFr, partsChanged }) {
   const errs = [];
   const b = parseChangelog(baseText);
   const h = parseChangelog(headText);
@@ -921,11 +1127,12 @@ function amendmentErrors({ baseText, headText, baseFr, headFr }) {
   if (above(b) !== above(h)) errs.push('the text above the newest release heading changed');
   const names = [...new Set([...baseFr.raw.keys(), ...headFr.raw.keys()])];
   if (names.some(n => !sameBytes(baseFr.raw.get(n) ?? null, headFr.raw.get(n) ?? null))) errs.push(`${FRAGMENT_DIR}/ changed`);
+  errs.push(...partsChangedErrors(partsChanged));
   return errs;
 }
 
 /** Every release section and changelog.d unchanged; the head's Unreleased block is the pointer only. */
-function rewordingErrors({ baseText, headText, baseFr, headFr }) {
+function rewordingErrors({ baseText, headText, baseFr, headFr, partsChanged }) {
   const errs = [];
   const b = parseChangelog(baseText);
   const h = parseChangelog(headText);
@@ -933,6 +1140,7 @@ function rewordingErrors({ baseText, headText, baseFr, headFr }) {
   if (released(b) !== released(h)) errs.push('a release section changed');
   if (!sameFragments(baseFr, headFr)) errs.push(`${FRAGMENT_DIR}/ changed`);
   errs.push(...pointerOnlyErrors(h));
+  errs.push(...partsChangedErrors(partsChanged));
   return errs;
 }
 
@@ -940,7 +1148,7 @@ function rewordingErrors({ baseText, headText, baseFr, headFr }) {
  * The R3(d) shape, read without the tag: exactly one dated release heading added in
  * descending semver position, and the head minus that section equal to the base.
  */
-function importShape({ baseText, headText, baseFr, headFr }) {
+function importShape({ baseText, headText, baseFr, headFr, partsChanged }) {
   const b = parseChangelog(baseText);
   const h = parseChangelog(headText);
   const bv = b.releases.map(r => r.version);
@@ -964,11 +1172,17 @@ function importShape({ baseText, headText, baseFr, headFr }) {
   const end = h.nextH2(start);
   if ([...h.lines.slice(0, start), ...h.lines.slice(end)].join('\n') !== baseText) errors.push('something besides the added section changed');
   if (!sameFragments(baseFr, headFr)) errors.push(`${FRAGMENT_DIR}/ changed`);
+  for (const n of partsChanged) {
+    if (!n.startsWith(`${added.version}/`)) errors.push(`${PARTS_DIR}/${n} changed; the import of ${added.version} brings only ${PARTS_DIR}/${added.version}/`);
+  }
   return { errors, version: added.version, section: h.lines.slice(start, end).join('\n') };
 }
 
-/** The added section must be byte-identical to the same path's section at the release tag. Fails closed. */
-function importTagErrors(changelog, { version, section }, prefix) {
+/**
+ * The added section must be byte-identical to the same path's section at the release tag,
+ * and changelog/<version>/ must hold the tag's files, byte for byte, and no other. Fails closed.
+ */
+function importTagErrors(changelog, { version, section }, prefix, headParts) {
   const tag = `${prefix}${version}`;
   const ref = `refs/tags/${tag}`;
   const remotes = (git(['remote'], { allowFail: true }) ?? '').split('\n');
@@ -984,7 +1198,14 @@ function importTagErrors(changelog, { version, section }, prefix) {
   const at = t.releases.find(r => r.version === version);
   if (!at) return [`tag ${tag} has no "## [${version}]" section in ${relTop(changelog)}`];
   const want = t.lines.slice(at.index, t.nextH2(at.index)).join('\n');
-  if (want === section) return [];
+  if (want === section) {
+    const taggedParts = treeFiles(treeReader(ref), path.join(partsDir(changelog), version));
+    const mine = new Map([...headParts].filter(([n]) => n.startsWith(`${version}/`)).map(([n, buf]) => [n.slice(version.length + 1), buf]));
+    return treeDifferences(taggedParts, mine).map(n =>
+      !mine.has(n) ? `${PARTS_DIR}/${version}/${n} is at tag ${tag} but missing here`
+        : !taggedParts.has(n) ? `${PARTS_DIR}/${version}/${n} is not at tag ${tag}`
+          : `${PARTS_DIR}/${version}/${n} differs from the file at tag ${tag}`);
+  }
   const w = want.split('\n');
   const g = section.split('\n');
   let i = 0;

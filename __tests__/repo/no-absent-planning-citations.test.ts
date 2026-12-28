@@ -21,6 +21,11 @@ const SELF_PATH = '__tests__/repo/no-absent-planning-citations.test.ts';
 // The roots walked. Every regular file under a directory root is read.
 const ROOTS: readonly string[] = ['CHANGELOG.md', 'changelog.d', '__tests__'];
 
+// A release moves its entries out of changelog.d into files under this
+// directory, which CHANGELOG.md links. It is walked from the first release
+// that writes it; until then it does not exist.
+const RELEASED_ENTRIES = 'changelog';
+
 // Files the walk reads but does not hold to these shapes, each by exact path:
 // byte-identical copies of an upstream gitleaks configuration, pinned by
 // sha256 as scanner input, whose comments are the upstream author's.
@@ -87,6 +92,7 @@ function walk(roots: readonly string[] = ROOTS): string[] {
     if (stat.isFile()) files.push(path.relative(REPO_ROOT, abs).split(path.sep).join('/'));
   };
   for (const root of roots) visit(path.join(REPO_ROOT, root));
+  if (roots === ROOTS && fs.existsSync(path.join(REPO_ROOT, RELEASED_ENTRIES))) visit(path.join(REPO_ROOT, RELEASED_ENTRIES));
   return files;
 }
 
