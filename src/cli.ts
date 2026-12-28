@@ -493,6 +493,7 @@ import {
   type PendingScan,
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
+import { loadSignatureBundle, bundleRefusalLine, bundleUsedLine, type SignatureBundle, type ProtectionBundleSummary, type ProtectionBundleRefusal } from './protection-bundle/aiis-signatures';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
 import { collapsedLocation } from './ui/collapse-label';
 import { SARIF_SCHEMA_URL } from './output/sarif-schema';
@@ -3185,6 +3186,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         }
         // The check ID closes the block, as in the list below.
         if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.signatureId !== undefined && f.bundleVersion !== undefined) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Signature: ${escapeForDisplay(f.signatureId)} of protection bundle ${escapeForDisplay(f.bundleVersion)}${RESET()}`);
       }
     } else {
       // Normal mode: individual findings sorted by attack-class tier first
@@ -3233,6 +3235,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         // can be searched for it. It is the last line of the finding's own
         // block, under the fix, so the lines above it keep their places.
         if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.signatureId !== undefined && f.bundleVersion !== undefined) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Signature: ${escapeForDisplay(f.signatureId)} of protection bundle ${escapeForDisplay(f.bundleVersion)}${RESET()}`);
         if (verbose) {
           if (f.category) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Category: ${f.category}${RESET()}`);
         }
@@ -4660,6 +4663,7 @@ function generateScanSarif(
   targetDir: string,
   disclosure: SuppressionDisclosure = {},
   truncations: readonly CoverageTruncationRecord[] = [],
+  protectionBundle?: ProtectionBundleSummary | ProtectionBundleRefusal,
 ): string {
   assertRedactionProvenance(findings, 'sarif-scan');
   const issues = findings.filter(f => countsAgainstScore(f));
@@ -4720,6 +4724,10 @@ function generateScanSarif(
     }] : undefined,
     // #536 — the path of a history finding is read at this commit, not HEAD.
     ...(f.commit ? { properties: { commit: f.commit } } : {}),
+    // A finding from a protection bundle names its signature and its bundle.
+    ...(f.signatureId !== undefined && f.bundleVersion !== undefined
+      ? { properties: { signatureId: f.signatureId, bundleVersion: f.bundleVersion } }
+      : {}),
   }));
 
   // #926 — every cap that stopped the scan short of the whole tree, on the key
@@ -4727,6 +4735,7 @@ function generateScanSarif(
   const runProperties = {
     ...sarifRunProperties(disclosure),
     ...(truncations.length > 0 ? { truncations: [...truncations] } : {}),
+    ...(protectionBundle ? { protectionBundle } : {}),
   };
 
   return JSON.stringify({
@@ -5668,6 +5677,7 @@ Backups (--fix):
   // says what the benchmark does instead.
   .option('--ignore <checks>', 'Comma-separated check IDs to leave out of the findings list (e.g., CRED-001,GIT-002). Suppressed checks are still scored and still set the exit code for this command; use --fail-below for a score floor. With --benchmark a control any ignored check maps to is not scored: it is marked suppressed in the report and left out of compliance, the rating and --fail-below')
   .option('--json', 'Output as JSON (shorthand for --format json)')
+  .option('--protection-bundle <file>', 'Match the signatures of a protection bundle (a local .tar file with its .manifest.json beside it) against the tree. The pair is verified first; a bundle that does not verify is refused whole, on one line, and the scan runs as it does without one. Nothing is fetched and nothing is sent. Also read from HMA_PROTECTION_BUNDLE; the flag wins')
   .option('-f, --format <format>', 'Output format: text, json, sarif, html (sarif/html not with -b oasb-2); asff without -b; asp with -b oasb-1', 'text')
   .option('--aws-account-id <id>', 'AWS account ID for ASFF format')
   .option('--aws-region <region>', 'AWS region for ASFF format')
@@ -5699,7 +5709,7 @@ Backups (--fix):
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string }, cmd: Command) => {
+  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string; protectionBundle?: string }, cmd: Command) => {
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6135,6 +6145,31 @@ Backups (--fix):
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       let nmResult: Awaited<ReturnType<typeof orchestrateNanoMind>> | undefined;
 
+      // The protection bundle, when the person who runs the scan names one:
+      // the flag, or HMA_PROTECTION_BUNDLE when the flag is not given. It is
+      // verified here, before the scan, and handed over only when it verified.
+      // A refusal is one line and changes nothing else about the run.
+      const bundlePath: string | undefined = typeof options.protectionBundle === 'string' && options.protectionBundle !== ''
+        ? options.protectionBundle
+        : (process.env.HMA_PROTECTION_BUNDLE || undefined);
+      let signatureBundle: SignatureBundle | undefined;
+      let bundleRefusal: ProtectionBundleRefusal | undefined;
+      // Text prints the line with the report; every other format keeps stdout
+      // for its document, so the line goes to stderr beside it.
+      const bundleLine = (line: string): void => {
+        if (format === 'text') console.log(line);
+        else console.error(line);
+      };
+      if (bundlePath !== undefined) {
+        const verdict = loadSignatureBundle(require("path").resolve(bundlePath));
+        if (verdict.ok) {
+          signatureBundle = verdict.bundle;
+        } else {
+          bundleRefusal = { status: 'refused', reason: verdict.reason, exitCodeChanged: false };
+          bundleLine(bundleRefusalLine(escapePathForDisplay(bundlePath), verdict.reason));
+        }
+      }
+
       const result = await scanner.scan({
         targetDir,
         autoFix: options.fix ?? false,
@@ -6144,6 +6179,7 @@ Backups (--fix):
         deep: isDeep,
         scanDepth,
         includeDist: options.includeDist === true,
+        ...(signatureBundle ? { protectionBundle: signatureBundle } : {}),
         cliName: RAW_CLI_PREFIX,
         onProgress,
         semanticPass: async ({ findings: existingFindings, projectType }) => {
@@ -6169,6 +6205,8 @@ Backups (--fix):
       const scanDurationMs = Date.now() - scanStartMs;
       // The end of the scan: what a report of this run is dated with.
       const scanEndedAt = new Date(scanStartMs + scanDurationMs);
+      // Which bundle the scan used, on one line, in every format.
+      if (result.protectionBundle) bundleLine(bundleUsedLine(result.protectionBundle));
       // A single-file target withheld before the scan joins the scan's own
       // withheld links, so every channel below discloses it the same way.
       if (singleFileWithheld) {
@@ -6203,6 +6241,8 @@ Backups (--fix):
           // The base is walked like the head, or a dist/ finding the base
           // already holds would be reported as introduced.
           includeDist: options.includeDist === true,
+          // The base is matched against the same bundle as the head.
+          ...(signatureBundle ? { protectionBundle: signatureBundle } : {}),
           cliName: RAW_CLI_PREFIX,
           semanticPass: async ({ findings: existingFindings, projectType }) => {
             const baseNm = await orchestrateNanoMind(baseDir, existingFindings, {
@@ -6986,6 +7026,10 @@ Backups (--fix):
         const { withTriageNotes } = await import('./nanomind-core/scanner-bridge.js');
         const jsonBase = {
           ...result,
+          // A refused bundle, so the document says the same as the line on
+          // stderr. A bundle that was used is `result.protectionBundle`, in
+          // the spread above; with no bundle the key is absent.
+          ...(bundleRefusal ? { protectionBundle: bundleRefusal } : {}),
           // `--triage-notes`: each note beside its finding as `triageNote`,
           // in this document only. Without notes both keys are left to the
           // spread above, so the document is the one printed without the flag.
@@ -7068,7 +7112,7 @@ Backups (--fix):
 
       // Handle SARIF/HTML/ASP for non-benchmark mode
       if (format === 'sarif') {
-        const output = generateScanSarif(result.findings, targetDir, result, reportCaps);
+        const output = generateScanSarif(result.findings, targetDir, result, reportCaps, result.protectionBundle ?? bundleRefusal);
         if (options.output) {
           require('fs').writeFileSync(options.output, output);
           console.error(`Report written to ${options.output}`);

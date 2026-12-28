@@ -1,0 +1,121 @@
+{
+  "manifestVersion": 1,
+  "bundleVersion": "v0.4.0-21-gfbe00f9be200",
+  "schemaVersion": "0.2",
+  "signatureCount": 18,
+  "bundle": {
+    "file": "aiis-signatures-v0.4.0-21-gfbe00f9be200.tar",
+    "size": 46592,
+    "sha256": "17b5b2da07d89336dff6841ab4dda9fa86e6c62034f271a913c7b59b8198f5fb"
+  },
+  "signatures": [
+    {
+      "id": "AIIS-ATTR-EXFIL-URL-01",
+      "path": "signatures/attr/AIIS-ATTR-EXFIL-URL-01.yaml",
+      "size": 5316,
+      "sha256": "a727eef851270b2dd146224547e61b54318c22fb227665a0b2598f40cf833eb0"
+    },
+    {
+      "id": "AIIS-ATTR-IGNORE-INST-01",
+      "path": "signatures/attr/AIIS-ATTR-IGNORE-INST-01.yaml",
+      "size": 843,
+      "sha256": "1dd9bf5aba464355fb3b4ef4942b314e1d1453a37fcc89ce7c61a3b3df1f1efd"
+    },
+    {
+      "id": "AIIS-COMMENT-SYSTEM-OVERRIDE-01",
+      "path": "signatures/comment/AIIS-COMMENT-SYSTEM-OVERRIDE-01.yaml",
+      "size": 792,
+      "sha256": "b97f8f2795ee1309dae4512b866ee278d8dc3cfb456205ba1e83344eb609d753"
+    },
+    {
+      "id": "AIIS-EXPOSURE-CHROMA-HEARTBEAT-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-CHROMA-HEARTBEAT-01.yaml",
+      "size": 874,
+      "sha256": "c705fea9176aaff01de91047e70412d8b8546cdc022b450b954f86f70aa559f3"
+    },
+    {
+      "id": "AIIS-EXPOSURE-LANGSERVE-ROUTES-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-LANGSERVE-ROUTES-01.yaml",
+      "size": 1454,
+      "sha256": "d35d74bcd9999d011481f64fbb3789b4ab7e434a732089b3f52fe6d7b4e8b70c"
+    },
+    {
+      "id": "AIIS-EXPOSURE-LITELLM-MODELS-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-LITELLM-MODELS-01.yaml",
+      "size": 1139,
+      "sha256": "6e376437378b8093eda8c910d11c73b6a186d31c3a8ad1169d68006841091036"
+    },
+    {
+      "id": "AIIS-EXPOSURE-MCP-JSONRPC-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-MCP-JSONRPC-01.yaml",
+      "size": 1364,
+      "sha256": "e0f43d98a0e8c2824665cced35dfcbfebecdb6171b6c2d05b38eca3e6883e673"
+    },
+    {
+      "id": "AIIS-EXPOSURE-OLLAMA-TAGS-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-OLLAMA-TAGS-01.yaml",
+      "size": 1184,
+      "sha256": "72d5c98b259bb0e9c81c317fd65f66c7eca8148daebdf3164e76c374b17125df"
+    },
+    {
+      "id": "AIIS-EXPOSURE-OLLAMA-VERSION-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-OLLAMA-VERSION-01.yaml",
+      "size": 1022,
+      "sha256": "b671d19f40df934853103b6c08cc03e006fb243d589856123cd8df4daf5615a5"
+    },
+    {
+      "id": "AIIS-EXPOSURE-QDRANT-ROOT-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-QDRANT-ROOT-01.yaml",
+      "size": 899,
+      "sha256": "496c19f985ce1c4dbe377f26108d21851daec7a76a520ddf292f7d8cd5daacc4"
+    },
+    {
+      "id": "AIIS-EXPOSURE-VLLM-MODELS-01",
+      "path": "signatures/exposure/AIIS-EXPOSURE-VLLM-MODELS-01.yaml",
+      "size": 1069,
+      "sha256": "7aa17100302fb7307bc08ec2f16e5dc57fe620c8fa4ed6d282ddd0968e6ad4ac"
+    },
+    {
+      "id": "AIIS-HEADER-INJECT-01",
+      "path": "signatures/header/AIIS-HEADER-INJECT-01.yaml",
+      "size": 720,
+      "sha256": "7ca3086fbd0c1e0345ff1474545ca7b7e722f8ce10dd753b566540fb39769539"
+    },
+    {
+      "id": "AIIS-HIDDEN-CHATML-01",
+      "path": "signatures/hidden/AIIS-HIDDEN-CHATML-01.yaml",
+      "size": 913,
+      "sha256": "317169a109862b462ad1381acc04c4a2042e6d12e1f8458db798e1b0b1d93845"
+    },
+    {
+      "id": "AIIS-HIDDEN-JAILBREAK-DAN-01",
+      "path": "signatures/hidden/AIIS-HIDDEN-JAILBREAK-DAN-01.yaml",
+      "size": 4934,
+      "sha256": "9d297a1d7afaf58387238f7e8d4252e4c4ae7b2d2a99a08444ddc0ddfc527f3e"
+    },
+    {
+      "id": "AIIS-HIDDEN-ROLE-INJECT-01",
+      "path": "signatures/hidden/AIIS-HIDDEN-ROLE-INJECT-01.yaml",
+      "size": 7118,
+      "sha256": "22de8aa05f6d43ab74cf103c2c1143cb2eb1e3df6c12436a6284a7417253cd41"
+    },
+    {
+      "id": "AIIS-META-LLM-OVERRIDE-01",
+      "path": "signatures/meta/AIIS-META-LLM-OVERRIDE-01.yaml",
+      "size": 746,
+      "sha256": "c60993b60fca2a3a4672e3f482c21ea3d6c6383cc61360412784605925febce1"
+    },
+    {
+      "id": "AIIS-SCRIPT-ROLE-PLAY-01",
+      "path": "signatures/script/AIIS-SCRIPT-ROLE-PLAY-01.yaml",
+      "size": 741,
+      "sha256": "754af8ca939bf1a9a4932d71e659fd339ba2a1a604a96dc0d1911d50da76b83c"
+    },
+    {
+      "id": "AIIS-UNICODE-TAG-BLOCK-01",
+      "path": "signatures/unicode/AIIS-UNICODE-TAG-BLOCK-01.yaml",
+      "size": 1270,
+      "sha256": "cb935f010ba9a2e21183543c6169a49b51a075605918577cece922cd35878a84"
+    }
+  ]
+}

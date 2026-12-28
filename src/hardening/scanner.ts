@@ -18,6 +18,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { execFile } from 'child_process';
 import type { ScanResult, SecurityFinding, SecurityFindingDraft, Severity, ProjectType, HmaIgnoreDisclosure, SkippedDirectoryRecord, SkippedEntryRecord, ExcludedFixWrite, SuppressionChannel } from './security-check';
 import { isScopeChannel } from './security-check';
+import type { SignatureBundle, ProtectionBundleSummary } from '../protection-bundle/aiis-signatures';
 import { emitFinding, reemitFinding } from './finding-emit';
 import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic';
 import { boundCauseText } from '../semantic/llm/failure';
@@ -1401,6 +1402,15 @@ export interface ScanOptions {
    * found" are different documents.
    */
   includeDist?: boolean;
+  /**
+   * A verified protection bundle (`loadSignatureBundle`). Its injection
+   * signatures are matched against the text files of the tree, each match is a
+   * finding that carries the signature id and the bundle version, and
+   * `ScanResult.protectionBundle` says what was matched and what was not.
+   * Absent: nothing of this runs and the result is the one it was before the
+   * option existed.
+   */
+  protectionBundle?: SignatureBundle;
   /**
    * Read `.hmaignore` from `targetDir` (default true). Set false when the
    * target is a tree the operator did not author — a package, archive or
@@ -4075,6 +4085,11 @@ export function buildHmaIgnoreDisclosure(
 }
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB max file size to prevent memory exhaustion
+
+// The files a protection bundle's signatures are matched against, and the
+// size above which one is listed as not read instead.
+export const PROTECTION_BUNDLE_EXTENSIONS: readonly string[] = [...JS_FAMILY_EXTENSIONS, '.py', '.sh', '.md', '.mdx', '.txt', '.yaml', '.yml', '.json', '.toml', '.html', '.htm', '.xml'];
+export const PROTECTION_BUNDLE_MAX_FILE_BYTES = MAX_FILE_SIZE;
 const MAX_LINE_LENGTH = 10000; // 10KB max line length for regex safety
 
 /** Read cap for a `.json` key-file candidate (#577). */
@@ -7001,6 +7016,15 @@ export class HardeningScanner {
       }
     }
 
+    // The bundle pass. After the semantic merge, which returns the whole set
+    // it was handed, so a bundle finding is never part of what it rewrites.
+    let protectionBundle: ProtectionBundleSummary | undefined;
+    if (options.protectionBundle) {
+      const matched = await this.matchProtectionBundle(targetDir, options.protectionBundle);
+      findings.push(...matched.findings);
+      protectionBundle = matched.summary;
+    }
+
     // #536 — the history pass. After the semantic merge, so the merge is never
     // handed a finding whose path may not exist in the tree it reads; before the
     // filters, suppressions and the score, so a history finding travels every
@@ -7717,6 +7741,79 @@ export class HardeningScanner {
         : {}),
       // #536 — present only when the history was asked for and read.
       ...(history ? { history } : {}),
+      // Present only when the run was given a bundle that verified.
+      ...(protectionBundle ? { protectionBundle } : {}),
+    };
+  }
+
+  /**
+   * Matches the injection signatures of a verified bundle against the text
+   * files of the tree. Exposure signatures describe what a host answers over
+   * HTTP, not a file, and are listed as not used. A file that is over the size
+   * bound or cannot be read is listed as not read; nothing is left out without
+   * a record of it in the summary.
+   */
+  private async matchProtectionBundle(
+    targetDir: string,
+    bundle: SignatureBundle,
+  ): Promise<{ findings: SecurityFindingDraft[]; summary: ProtectionBundleSummary }> {
+    const used = bundle.signatures.filter((sig) => sig.category === 'injection');
+    const signaturesNotUsed = bundle.signatures
+      .filter((sig) => sig.category !== 'injection')
+      .map((sig) => ({ id: sig.id, reason: 'an exposure signature matches a host response, not a file' }));
+    const files = await this.walkDirectory(targetDir, [...PROTECTION_BUNDLE_EXTENSIONS]);
+    const findings: SecurityFindingDraft[] = [];
+    const filesNotRead: Array<{ file: string; reason: string }> = [];
+    let filesRead = 0;
+    for (const filePath of files) {
+      const rel = path.relative(targetDir, filePath);
+      let text: string;
+      try {
+        const raw = await fs.readFile(filePath);
+        if (raw.length > PROTECTION_BUNDLE_MAX_FILE_BYTES) {
+          filesNotRead.push({ file: rel, reason: `larger than ${PROTECTION_BUNDLE_MAX_FILE_BYTES} bytes` });
+          continue;
+        }
+        text = raw.toString('utf8');
+      } catch (err) {
+        filesNotRead.push({ file: rel, reason: `cannot be read (${(err as NodeJS.ErrnoException).code ?? 'error'})` });
+        continue;
+      }
+      filesRead++;
+      for (const sig of used) {
+        const at = sig.match(text);
+        if (at === -1) continue;
+        const line = lineFromOffset(text, at);
+        findings.push({
+          checkId: sig.id,
+          name: sig.name,
+          description: `Text that matches signature ${sig.id} of protection bundle ${bundle.version}: ${sig.name}`,
+          category: 'protection-bundle',
+          severity: sig.severity,
+          passed: false,
+          message: `${rel}:${line} matches signature ${sig.id} of protection bundle ${bundle.version}`,
+          fixable: false,
+          file: rel,
+          line,
+          fix: `Read ${rel} at line ${line} and remove the matched text unless the file is meant to hold it.`,
+          signatureId: sig.id,
+          bundleVersion: bundle.version,
+        });
+      }
+    }
+    return {
+      findings,
+      summary: {
+        status: 'used',
+        version: bundle.version,
+        schemaVersion: bundle.schemaVersion,
+        sha256: bundle.sha256,
+        signatures: bundle.signatures.length,
+        signaturesUsed: used.length,
+        signaturesNotUsed,
+        filesRead,
+        filesNotRead,
+      },
     };
   }
 
