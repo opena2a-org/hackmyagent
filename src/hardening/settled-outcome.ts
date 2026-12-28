@@ -99,6 +99,9 @@ export function deepScanIncomplete(result: { findings?: unknown[]; suppressed?: 
 export const DEEP_SCAN_NOT_RUN_NAME = 'Deep analysis did not run';
 export const DEEP_SCAN_NOT_RUN_FIX =
   'Set ANTHROPIC_API_KEY and re-run with --deep, or drop --deep for the static and semantic result';
+/** The fix when the run chose a provider with `--llm-provider`: the default provider's key would not help. */
+export const DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER =
+  'Set what the cause names for the provider chosen with --llm-provider and re-run with --deep, or drop --deep for the static and semantic result';
 
 /**
  * The stderr reason for that record: its message, then its fix. Empty when
@@ -111,7 +114,10 @@ export function deepScanNotRunLines(result: { findings?: unknown[]; suppressed?:
     (f: any) => f?.checkId === 'SEM-LLM-NOT-ANALYZED' && f.name === DEEP_SCAN_NOT_RUN_NAME,
   );
   if (!record) return [];
-  return typeof record.message === 'string' ? [record.message, DEEP_SCAN_NOT_RUN_FIX] : [DEEP_SCAN_NOT_RUN_FIX];
+  // The record's own fix is printed only when it is the other sentence this
+  // module wrote; anything else, a stub without one included, gets the default.
+  const fix = record.fix === DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER ? DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER : DEEP_SCAN_NOT_RUN_FIX;
+  return typeof record.message === 'string' ? [record.message, fix] : [fix];
 }
 
 /**

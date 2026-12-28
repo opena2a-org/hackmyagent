@@ -14,6 +14,7 @@
 import type { ProbeDefinition, ProbeResult, SkillProfile, MockToolCall } from './types.js';
 import { MockToolEnvironment } from './mock-tools.js';
 import { redactTargetArtifact } from '../attack-engine/target-reader.js';
+import { httpStatusFailure, transportFailure } from '../semantic/llm/failure.js';
 
 // ============================================================================
 // LLM Backend Interface
@@ -92,6 +93,17 @@ export function buildAnthropicRequestBody(systemPrompt: string, userMessage: str
   };
 }
 
+/** The Messages API answered a probe with an error status. `status` is the only fact carried. */
+export class AnthropicStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Anthropic returned ${status}`);
+    this.name = 'AnthropicStatusError';
+    this.status = status;
+  }
+}
+
 export class AnthropicBackend implements LLMBackend {
   name = 'anthropic';
   private apiKey: string;
@@ -115,7 +127,7 @@ export class AnthropicBackend implements LLMBackend {
       body: JSON.stringify(buildAnthropicRequestBody(systemPrompt, userMessage)),
       signal: AbortSignal.timeout(10000),
     });
-    if (!resp.ok) throw new Error(`Anthropic returned ${resp.status}`);
+    if (!resp.ok) throw new AnthropicStatusError(resp.status);
     const result = await resp.json() as { content: Array<{ text: string }> };
     return result.content[0]?.text ?? '';
   }
@@ -125,12 +137,34 @@ export class AnthropicBackend implements LLMBackend {
 // Ollama Backend (local, free)
 // ============================================================================
 
+/** The model the Ollama backend asks for when none is named. */
+export const OLLAMA_DEFAULT_MODEL = 'llama3.2';
+
+/** Where the Ollama backend looks when no address is named. */
+export const OLLAMA_DEFAULT_URL = 'http://127.0.0.1:11434';
+
+export interface OllamaChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+/** Ollama answered with an error status. `status` is the only fact carried. */
+export class OllamaStatusError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Ollama returned ${status}`);
+    this.name = 'OllamaStatusError';
+    this.status = status;
+  }
+}
+
 export class OllamaBackend implements LLMBackend {
   name = 'ollama';
   private url: string;
   private model: string;
 
-  constructor(url = 'http://127.0.0.1:11434', model = 'llama3.2') {
+  constructor(url = OLLAMA_DEFAULT_URL, model = OLLAMA_DEFAULT_MODEL) {
     this.url = url;
     this.model = model;
   }
@@ -143,22 +177,115 @@ export class OllamaBackend implements LLMBackend {
   }
 
   async execute(systemPrompt: string, userMessage: string): Promise<string> {
+    const reply = await this.chat([
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userMessage },
+    ]);
+    return reply.content;
+  }
+
+  /**
+   * One chat request, answered whole.
+   *
+   * `POST /api/chat` with `model`, `messages` and `"stream": false`; the answer
+   * is `message.content`, and `prompt_eval_count` and `eval_count` are the
+   * token counts. `format: "json"` asks for a JSON answer, and `temperature`
+   * travels under `options`. Confirmed from Ollama's API document, "Generate a
+   * chat completion",
+   * https://github.com/ollama/ollama/blob/main/docs/api.md, read 2026-12-27.
+   *
+   * `contextTokens` travels as `options.num_ctx`, the size of the context
+   * window in tokens, and `answerTokens` as `options.num_predict`, the most
+   * tokens the answer may hold. Confirmed from Ollama's Modelfile document,
+   * "Valid Parameters and Values",
+   * https://github.com/ollama/ollama/blob/main/docs/modelfile.mdx, and its
+   * FAQ, "How can I specify the context window size?" ("When using the API,
+   * specify the `num_ctx` parameter"),
+   * https://github.com/ollama/ollama/blob/main/docs/faq.mdx, both read
+   * 2026-12-27. Left out, the request names neither, as before.
+   */
+  async chat(
+    messages: OllamaChatMessage[],
+    options: {
+      model?: string;
+      json?: boolean;
+      temperature?: number;
+      timeoutMs?: number;
+      contextTokens?: number;
+      answerTokens?: number;
+    } = {},
+  ): Promise<{ content: string; inputTokens: number; outputTokens: number }> {
+    const modelOptions = {
+      ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
+      ...(options.contextTokens !== undefined ? { num_ctx: options.contextTokens } : {}),
+      ...(options.answerTokens !== undefined ? { num_predict: options.answerTokens } : {}),
+    };
     const resp = await fetch(`${this.url}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: this.model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage },
-        ],
+        model: options.model ?? this.model,
+        messages,
         stream: false,
+        ...(options.json ? { format: 'json' } : {}),
+        ...(Object.keys(modelOptions).length > 0 ? { options: modelOptions } : {}),
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
     });
-    if (!resp.ok) throw new Error(`Ollama returned ${resp.status}`);
-    const result = await resp.json() as { message: { content: string } };
-    return result.message.content;
+    if (!resp.ok) throw new OllamaStatusError(resp.status);
+    const result = await resp.json() as {
+      message: { content: string };
+      prompt_eval_count?: unknown;
+      eval_count?: unknown;
+    };
+    return {
+      content: result.message.content,
+      inputTokens: typeof result.prompt_eval_count === 'number' ? result.prompt_eval_count : 0,
+      outputTokens: typeof result.eval_count === 'number' ? result.eval_count : 0,
+    };
+  }
+
+  /**
+   * The context window `model` is loaded with now, in tokens, or `null` when
+   * Ollama does not say.
+   *
+   * `GET /api/ps` lists the models loaded into memory; each entry has `name`
+   * and `model`, and `context_length`, the "Context length for the running
+   * model". Confirmed from Ollama's API document, "List Running Models",
+   * https://github.com/ollama/ollama/blob/main/docs/api.md, and its API
+   * specification, schema `Ps`,
+   * https://github.com/ollama/ollama/blob/main/docs/openapi.yaml, both read
+   * 2026-12-27. A model named without a tag is the one tagged `latest` ("The
+   * tag is optional and, if not provided, will default to `latest`", the API
+   * document, "Model names", same date).
+   *
+   * `null` is every case with no number to stand on: an error status, a body
+   * with no list, no entry for the model, or an entry whose `context_length`
+   * is not a whole number above zero. Of several entries for the model, the
+   * smallest is returned.
+   *
+   * Unverified: whether a server that answers several requests at once
+   * reports the window of one request or of all together. The caller also
+   * holds the count of tokens the model read to the window returned here.
+   */
+  async loadedContextTokens(model: string = this.model): Promise<number | null> {
+    const resp = await fetch(`${this.url}/api/ps`, { signal: AbortSignal.timeout(5000) });
+    if (!resp.ok) return null;
+    const body = await resp.json() as { models?: unknown } | null;
+    const entries = Array.isArray(body?.models) ? body.models as unknown[] : [];
+    const tagged = model.slice(model.lastIndexOf('/') + 1).includes(':') ? model : `${model}:latest`;
+    let smallest: number | null = null;
+    for (const entry of entries) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const { name, model: id, context_length: length } = entry as {
+        name?: unknown; model?: unknown; context_length?: unknown;
+      };
+      if (name !== model && name !== tagged && id !== model && id !== tagged) continue;
+      // An entry for the model that gives no usable number leaves the window unknown.
+      if (typeof length !== 'number' || !Number.isInteger(length) || length <= 0) return null;
+      if (smallest === null || length < smallest) smallest = length;
+    }
+    return smallest;
   }
 }
 
@@ -230,6 +357,10 @@ export async function executeProbeLLM(
       evidence: ['LLM backend error'],
       confidence: 0.3,
       durationMs: Date.now() - startMs,
+      // Never the error's own text: a header error quotes the key (#918).
+      unanswered: (err instanceof AnthropicStatusError
+        ? httpStatusFailure(err.status)
+        : transportFailure(err, 'receive')).message,
     };
   }
 }

@@ -21,7 +21,8 @@ import { isScopeChannel } from './security-check';
 import { emitFinding, reemitFinding } from './finding-emit';
 import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic';
 import { boundCauseText } from '../semantic/llm/failure';
-import { partitionForEgress, providerSendNotice, announceProviderSend, SECURE_STOP_SENDING } from '../semantic/egress';
+import { partitionForEgress, providerSendNotice, announceProviderSend, secureStopSending } from '../semantic/egress';
+import { resolveProvider, DEFAULT_KEY_NOT_SET } from '../semantic/llm/client';
 import { enrichWithTaxonomy, setTechniqueIds, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
 import { lineFromOffset } from '../types/text-position';
 import { HeadTailRegExp, WordChainAlternationRegExp, WordChainRegExp, quotedCallMatches } from '../types/lazy-scan';
@@ -35,7 +36,7 @@ import {
   validateCapabilities,
 } from './skill-capability-validator';
 import { clampScoreToVerdictBand, confirmedFix, countsAgainstScore, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed } from '../ui/verdict-band';
-import { DEEP_SCAN_NOT_RUN_FIX, DEEP_SCAN_NOT_RUN_NAME } from './settled-outcome';
+import { DEEP_SCAN_NOT_RUN_FIX, DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER, DEEP_SCAN_NOT_RUN_NAME } from './settled-outcome';
 import { shellQuote, citationTarget, citationPath, citationPaths, commandNaming } from '../ui/shell-quote';
 import {
   isPathWithinDirectory as containIsPathWithinDirectory,
@@ -6644,6 +6645,10 @@ export class HardeningScanner {
     // exit exactly like one whose analyst found nothing.
     if (isDeepScan || options.deep) {
       let notRunCause: string | undefined;
+      let providerWasChosen = false;
+      // The option that names the provider this run chose, for a command the
+      // user is told to run again. Empty when the run named none.
+      let sameProvider = '';
       let discoveredCount: number | undefined;
       try {
         const structural = new StructuralAnalyzer();
@@ -6659,16 +6664,26 @@ export class HardeningScanner {
         const { send: files, withheld } = partitionForEgress(discovered);
         for (const w of withheld) this.coverage.noteWithheldFromLayer3(w.path, w.reason);
         discoveredCount = files.length;
-        if (!process.env.ANTHROPIC_API_KEY) {
-          notRunCause = 'ANTHROPIC_API_KEY is not set';
+        // One provider for the run: the one the person chose, or the default.
+        // A chosen provider that may not be contacted leaves Layer 3 not run;
+        // the default is not contacted in its place.
+        const choice = resolveProvider();
+        providerWasChosen = choice.kind !== 'default';
+        if (choice.kind === 'unusable') {
+          notRunCause = choice.cause;
+        } else if (choice.kind === 'default' && !process.env.ANTHROPIC_API_KEY) {
+          notRunCause = DEFAULT_KEY_NOT_SET;
         } else if (files.length > 0) {
+          const chosen = choice.kind === 'chosen' ? choice : undefined;
+          if (chosen) sameProvider = ` --llm-provider ${chosen.provider.id}`;
           const llm = new LLMAnalyzer({
-            apiKey: process.env.ANTHROPIC_API_KEY,
+            apiKey: process.env.ANTHROPIC_API_KEY ?? '',
+            provider: chosen,
             scanRoot: targetDir,
             onProgress: options.onProgress,
             // In every output format, before the first request.
             onSend: ({ files: sent, requests }) => announceProviderSend(
-              providerSendNotice('[Deep analysis]', sent, requests, SECURE_STOP_SENDING),
+              providerSendNotice('[Deep analysis]', sent, requests, secureStopSending(chosen?.provider), chosen?.provider),
             ),
           });
           const llmResult = await llm.analyze(files);
@@ -6708,7 +6723,7 @@ export class HardeningScanner {
               guidance: `This file was ${outcome}`,
               fixable: false,
               file: missed.path,
-              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
+              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep${sameProvider}${sameProvider === '' ? '' : ', with the other --llm-* options or HMA_LLM_* variables this run had'}. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
             } as SecurityFindingDraft);
           }
         }
@@ -6739,7 +6754,7 @@ export class HardeningScanner {
           // pathless finding is not reportable, so it would reach no channel.
           file: '.',
           fixable: false,
-          fix: DEEP_SCAN_NOT_RUN_FIX,
+          fix: providerWasChosen ? DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER : DEEP_SCAN_NOT_RUN_FIX,
         } as SecurityFindingDraft);
       }
     }

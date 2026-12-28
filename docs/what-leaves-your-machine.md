@@ -209,6 +209,8 @@ Sender: `submitCIScanResult`.
 
 [NanoMind semantic analysis](commands.md#nanomind-semantic-analysis) and [How it works](how-it-works.md) say which files are sent, which are never sent, and what is printed on stderr before the first request. Without `ANTHROPIC_API_KEY` this request is not made.
 
+With `--llm-provider chat-completions` or `--llm-provider ollama` the same text goes to the one endpoint you name, or to Ollama on this machine, and not to `api.anthropic.com`. A `chat-completions` endpoint is also sent sizing requests: one message of filler text, digits and spaces, that holds nothing of a file, no name and no path. A run sends at most 8 of them for each stage, each at most four bytes for each token of the stated window less 4096 (the window is the one stated with `--llm-context-tokens`), the first before any file, and the stderr line printed before the first request says so. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown; a request over it is not sent.
+
 ### R20: targets you name
 
 `attack <url>` posts each payload to the URL, with the headers you give with `-H`. `scan <target>` opens TCP connections to the target's ports and makes HTTP requests to it. `wild <url>` requests the target's pages. Apart from the usage event (R1), nothing about these runs reaches the Registry. `attack` sends its results there only with one of the flags in R7 to R12; `scan` and `wild` have no such flag.
