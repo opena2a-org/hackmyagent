@@ -8234,6 +8234,12 @@ Examples:
         console.log();
         console.log(`${colors.cyan}Note:${RESET()} If you replaced tokens with env vars, set OPENCLAW_AUTH_TOKEN`);
         console.log(`      in your environment before starting OpenClaw.\n`);
+      } else if (scanner.backupStoreSetAside()) {
+        // #1035 — the store is moved before the run's backup directory is
+        // made, so a run whose backup then failed has moved it too and took no
+        // backup: the line is owed here as it is on the unmeasured arm.
+        printBackupDisclosure();
+        console.log();
       }
 
       // Show passed checks in verbose mode

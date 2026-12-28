@@ -110,11 +110,11 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
   interface Spawned { stdout: string; stderr: string; status: number | null }
 
   /** The built CLI, with this cell's store root and a home directory of its own. */
-  function hma(args: string[]): Spawned {
+  function hma(args: string[], nodeArgs: string[] = []): Spawned {
     const home = tempDir('hma-1035-home-');
     const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1', HOME: home, OPENA2A_HOME: home };
     delete env.HMA_CLI_PREFIX;
-    const res = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 120_000, cwd: home, env });
+    const res = spawnSync(process.execPath, [...nodeArgs, CLI, ...args], { encoding: 'utf8', timeout: 120_000, cwd: home, env });
     // eslint-disable-next-line no-control-regex
     const strip = (s: string | null): string => (s ?? '').replace(/\x1b\[[0-9;]*m/g, '');
     return { stdout: strip(res.stdout), stderr: strip(res.stderr), status: res.status };
@@ -209,5 +209,85 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
 
     expect(setAsideLines(run.stdout)).toEqual([setAsideLine(onlySetAside(store))]);
     expect(setAsideLines(run.stderr)).toEqual([]);
+  }, 300_000);
+
+  /**
+   * Node arguments that make the run's backup fail after its store was
+   * prepared: writing the backup's manifest under the store root ends as a
+   * full disk would end it. The store is moved aside before that write, so the
+   * run has moved a store and taken no backup.
+   */
+  function backupFailsAtItsManifest(): string[] {
+    const preload = path.join(tempDir('hma-1035-preload-'), 'manifest-write-fails.cjs');
+    writeFileSync(preload, [
+      'const fs = require(\'node:fs\');',
+      'const path = require(\'node:path\');',
+      'const root = process.env.HMA_BACKUP_HOME;',
+      'const writeFile = fs.promises.writeFile;',
+      'fs.promises.writeFile = async function (p, ...rest) {',
+      '  if (typeof p === \'string\' && path.basename(p) === \'.manifest.json\' && p.startsWith(root + path.sep)) {',
+      '    throw Object.assign(new Error(\'ENOSPC: no space left on device, write\'), { code: \'ENOSPC\', path: p });',
+      '  }',
+      '  return writeFile.call(this, p, ...rest);',
+      '};',
+      '',
+    ].join('\n'));
+    return ['--require', preload];
+  }
+
+  const SKILL_LINE = 'filesystem: * and more';
+
+  /** A tree with a skill file, so `secure-openclaw` has a check to evaluate and a fix to apply. */
+  function skillTree(): string {
+    const dir = realpathSync.native(tempDir('hma-1035-skill-'));
+    mkdirSync(path.join(dir, 'skills', 'demo'), { recursive: true });
+    writeFileSync(path.join(dir, 'skills', 'demo', 'SKILL.md'), `---\nname: demo\ndescription: demo skill\n---\n# Demo\n\n${SKILL_LINE}\n`);
+    return dir;
+  }
+
+  // The store is moved before the run's backup directory is made, so a run
+  // whose backup then failed has moved it too. Each report names the store
+  // it moved, with no "Backup created:" beside the line.
+  it.each([
+    {
+      channel: 'secure-openclaw --fix, the report with a risk level',
+      tree: skillTree,
+      args: (t: string) => ['secure-openclaw', '--fix', t],
+      reached: (run: Spawned) => expect(run.stdout, 'the run printed no risk level; this cell measures nothing').toMatch(/^Risk Level: /m),
+    },
+    {
+      channel: 'secure-openclaw --fix, the report with no OpenClaw check to evaluate',
+      tree: fixableTree,
+      args: (t: string) => ['secure-openclaw', '--fix', t],
+      reached: (run: Spawned) => expect(run.stderr, 'the run was measured; this cell measures nothing').toContain('NOT MEASURED'),
+    },
+    {
+      channel: 'secure --fix',
+      tree: fixableTree,
+      args: (t: string) => ['secure', t, ...FIX_ARGS],
+      reached: (run: Spawned) => expect(run.stdout, 'the run did not report the failed backup; this cell measures nothing').toContain('FIX-BACKUP-FAILED'),
+    },
+  ])('$channel, when the backup failed after the store was moved: prints the line on stdout', async ({ tree, args, reached }) => {
+    const target = tree();
+    const store = await spoiledStore(target);
+
+    const run = hma(args(target), backupFailsAtItsManifest());
+    const aside = onlySetAside(store);
+
+    reached(run);
+    expect(run.stdout, 'the run took a backup; this cell measures nothing').not.toContain('Backup created:');
+    expect(setAsideLines(run.stdout)).toEqual([setAsideLine(aside)]);
+    expect(setAsideLines(run.stderr)).toEqual([]);
+  }, 300_000);
+
+  it('secure-openclaw --fix, the report with a risk level: a run whose backup failed and that moved no store prints no line', () => {
+    const target = skillTree();
+
+    const run = hma(['secure-openclaw', '--fix', target], backupFailsAtItsManifest());
+
+    expect(run.stdout).toMatch(/^Risk Level: /m);
+    expect(run.stdout).not.toContain('Backup created:');
+    expect(readFileSync(path.join(target, 'skills', 'demo', 'SKILL.md'), 'utf-8').split('\n')[6], 'a fix was written with no backup').toBe(SKILL_LINE);
+    expect(setAsideLines(run.stdout + run.stderr)).toEqual([]);
   }, 300_000);
 });
