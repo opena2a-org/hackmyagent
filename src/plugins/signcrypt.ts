@@ -24,7 +24,7 @@ import {
   readInstalledHash,
   withInstalledHash,
   describeInstalledHash,
-  REPAIR_FRONTMATTER,
+  installedHashBlocker,
   REWRITE_INSTALLED_HASH,
 } from './installed-hash';
 import { renewPinAfterOwnWrite, SKILL_PINS_FILE } from './skillguard';
@@ -217,12 +217,8 @@ function scanInstalledHashes(
     if (state === 'match') continue;
 
     const signature = verifySigncryptSignature(content, trusted);
-    let blocker: string | undefined;
-    if (state !== 'missing') {
-      blocker = REWRITE_INSTALLED_HASH;
-    } else if (withInstalledHash(content) === null) {
-      blocker = REPAIR_FRONTMATTER;
-    } else if (signature.signed && signature.signer !== ownSigner) {
+    let blocker = state !== 'missing' ? REWRITE_INSTALLED_HASH : installedHashBlocker(content);
+    if (!blocker && signature.signed && signature.signer !== ownSigner) {
       blocker = `It is signed by ${signature.signer}, and writing the field would remove that signature. ` +
         'Ask the signer for a copy with an installed_hash, or delete the signcrypt block and run hackmyagent fix-all --with-aim to sign it yourself.';
     }
@@ -507,7 +503,8 @@ export class SignCryptPlugin implements OpenA2APlugin {
     try {
       const before = fs.readFileSync(fullPath);
       const body = withInstalledHash(before.toString('utf-8'));
-      if (body === null) return [];
+      // Judged again on the bytes read here: the file may have changed since the scan listed it.
+      if (body === null || installedHashBlocker(before.toString('utf-8'))) return [];
       const signed = signatureBlockOver(body, this.aimCore);
       if (!signed.signer) return []; // The identity did not sign: leave the file as it is.
       ({ hash, signer } = { hash: signed.hash, signer: signed.signer });

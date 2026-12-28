@@ -25,9 +25,12 @@ import { findingResolved } from '../../src/plugins/core';
 import { verifySigncryptSignature } from '../../src/plugins/signcrypt-block';
 import {
   computeInstalledHash,
+  installedHashBlocker,
   readInstalledHash,
   withInstalledHash,
 } from '../../src/plugins/installed-hash';
+import { runNanoMindScan } from '../../src/nanomind-core/scanner-bridge';
+import { declaredPurposeText } from '../../src/nanomind-core/compiler/semantic-compiler';
 import { signcryptSigned, signingPlugin, testSigner, trustSigner } from '../helpers/signcrypt-signed';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
@@ -312,6 +315,131 @@ describe('fix-all --with-aim writes installed_hash (signcrypt plugin)', () => {
     expect((await plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004')).toEqual([]);
     await plugin.fix(dir);
     expect(readInstalledHash(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8'))).toBe('missing');
+  });
+});
+
+/**
+ * The field is a line of the file, and the scan reads it like any other. A
+ * write by this tool must not change what the purpose checks (AST-SCOPE-001,
+ * AST-SCOPE-003) report, so the field is written only where the skill's
+ * declared purpose stays as it was: its `description`, or a long line above
+ * the field. Elsewhere the skill is listed with what to do, its file is left
+ * as it is, and every finding reported before the run is reported after it.
+ */
+describe('the installed_hash write leaves what the purpose checks report as it was', () => {
+  const PURPOSE = 'Formats calendar dates into friendly strings for readers.';
+  /** Each has no description, and no long line in its frontmatter. */
+  const NO_DESCRIPTION: Array<[string, string, string]> = [
+    [
+      'a declared capability, the purpose in the body',
+      `---\nname: demo\ncapabilities:\n  - shell.exec\n---\n# Demo\n\n${PURPOSE}\n`,
+      'AST-SCOPE-001|medium|shell.exec seems unrelated to declared purpose',
+    ],
+    [
+      'an unbounded grant, the purpose in the body',
+      `---\nname: demo\n---\n# Demo\n\n${PURPOSE}\n\n## Permissions\n\n- shell: *\n`,
+      'AST-SCOPE-001|high|Unbounded shell grant "*" does not match purpose "Formats calendar dates into friendly strings fo..."',
+    ],
+    [
+      'a frontmatter of short lines only, and no long line anywhere',
+      '---\nname: demo\ncapabilities:\n  - shell.exec\n---\n# Demo\n\nFormats dates.\n',
+      'AST-CAP-002|medium|shell.exec is critical-risk with no constraint',
+    ],
+  ];
+  const WITH_DESCRIPTION =
+    `---\nname: demo\ndescription: ${PURPOSE}\ncapabilities:\n  - shell.exec\n---\n# Demo\n\nSummarize a file.\n`;
+  const REL = 'skills/a/SKILL.md';
+
+  /** Every failed finding of the static scan and of the AST scan, as `id|severity|message`. */
+  async function reported(dir: string): Promise<string[]> {
+    const scanned = await new HardeningScanner().scan({ targetDir: dir });
+    const ast = await runNanoMindScan(dir, []);
+    return [...((scanned.allFindings || scanned.findings) as Finding[]), ...(ast.astFindings as Finding[])]
+      .filter((f) => !f.passed)
+      .map((f) => `${f.checkId}|${f.severity}|${f.message}`)
+      .sort();
+  }
+
+  it.each(NO_DESCRIPTION)('%s: the file is left as it is, and every finding stays', async (_label, skill, finding) => {
+    const signer = await signingPlugin();
+    const dir = tree({ [REL]: skill });
+    const before = await reported(dir);
+    expect(before).toContain(finding);
+
+    const listed = (await signer.plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004');
+    expect(listed.map((f) => f.autoFixable)).toEqual([false]);
+    expect(listed[0].description).toContain('Add a description field to the skill\'s frontmatter, then run hackmyagent fix-all --with-aim');
+    const remediations = await signer.plugin.fix(dir);
+    expect(remediations.filter((r) => r.findingId === 'SUPPLY-004')).toEqual([]);
+    expect((await signer.plugin.fix(dir, { dryRun: true })).filter((r) => r.findingId === 'SUPPLY-004')).toEqual([]);
+
+    expect(fs.readFileSync(path.join(dir, REL), 'utf-8')).toBe(skill);
+    expect(await reported(dir)).toEqual(before);
+  });
+
+  it('a file with no frontmatter is left as it is, and every finding stays', async () => {
+    const signer = await signingPlugin();
+    const skill = `# Demo\n\n${PURPOSE}\n\n## Permissions\n\n- shell: *\n`;
+    const dir = tree({ [REL]: skill });
+    const before = await reported(dir);
+    expect(before.filter((f) => f.startsWith('AST-SCOPE-001|'))).toHaveLength(1);
+    await signer.plugin.fix(dir);
+    expect(fs.readFileSync(path.join(dir, REL), 'utf-8')).toBe(skill);
+    expect(await reported(dir)).toEqual(before);
+  });
+
+  it('SUPPLY-004 names the description as what to add before the command can write', async () => {
+    const dir = tree({ 'SKILL.md': NO_DESCRIPTION[0][1] });
+    const [finding] = await supply004(dir);
+    expect(finding.passed).toBe(false);
+    expect(finding.severity).toBe('medium');
+    expect(finding.fix).toMatch(/^Add a description field to the skill's frontmatter, then run hackmyagent fix-all --with-aim/);
+  });
+
+  it('with a description the field is written, and the purpose findings are the ones reported before', async () => {
+    const signer = await signingPlugin();
+    const dir = tree({ [REL]: WITH_DESCRIPTION });
+    const scope = async () => (await reported(dir)).filter((f) => f.startsWith('AST-SCOPE-'));
+    const before = await scope();
+    expect(before).toContain('AST-SCOPE-001|medium|shell.exec seems unrelated to declared purpose');
+
+    await signer.plugin.fix(dir);
+    const written = fs.readFileSync(path.join(dir, REL), 'utf-8');
+    expect(readInstalledHash(written)).toBe('match');
+    expect(declaredPurposeText(written)).toBe(PURPOSE);
+    expect(await scope()).toEqual(before);
+    expect((await supply004(dir)).map((f) => f.passed)).toEqual([true]);
+  });
+
+  it('adding the description is what lets the command write', async () => {
+    const signer = await signingPlugin();
+    const dir = tree({ [REL]: NO_DESCRIPTION[0][1] });
+    await signer.plugin.fix(dir);
+    expect(readInstalledHash(fs.readFileSync(path.join(dir, REL), 'utf-8'))).toBe('missing');
+
+    fs.writeFileSync(path.join(dir, REL), NO_DESCRIPTION[0][1].replace('name: demo\n', `name: demo\ndescription: ${PURPOSE}\n`));
+    const before = (await reported(dir)).filter((f) => f.startsWith('AST-SCOPE-'));
+    await signer.plugin.fix(dir);
+    expect(readInstalledHash(fs.readFileSync(path.join(dir, REL), 'utf-8'))).toBe('match');
+    expect((await reported(dir)).filter((f) => f.startsWith('AST-SCOPE-'))).toEqual(before);
+  });
+
+  it('a purpose declared in a long frontmatter line above the field stays the purpose, and the field is written', () => {
+    const skill = `---\nname: demo\nsummary: ${PURPOSE}\n---\n# Demo\n\nSummarize a file.\n`;
+    expect(installedHashBlocker(skill)).toBeUndefined();
+    const written = withInstalledHash(skill) as string;
+    expect(declaredPurposeText(skill)).toBe(`summary: ${PURPOSE}`);
+    expect(declaredPurposeText(written)).toBe(`summary: ${PURPOSE}`);
+  });
+
+  it('the blocker is the purpose only when the write would change it', () => {
+    expect(installedHashBlocker(SKILL)).toBeUndefined();
+    expect(installedHashBlocker(WITH_DESCRIPTION)).toBeUndefined();
+    for (const [label, skill] of NO_DESCRIPTION) {
+      expect(installedHashBlocker(skill), label).toMatch(/^Add a description field/);
+      expect(declaredPurposeText(withInstalledHash(skill) as string), label).toMatch(/^installed_hash: sha256:[0-9a-f]{64}$/);
+    }
+    expect(installedHashBlocker(SKILL.replace(/\n/g, '\r\n'))).toMatch(/^Make the frontmatter readable/);
   });
 });
 

@@ -18,6 +18,7 @@
  * are covered as they are.
  */
 import { sha256Hex, stripExactSigncryptBlock, stripSigncryptBlock } from './signcrypt-block';
+import { declaredPurposeText } from '../nanomind-core/compiler/semantic-compiler';
 
 /** The same frontmatter match the SUPPLY-* checks use. */
 const FRONTMATTER = /^---\n([\s\S]*?)\n---/;
@@ -99,10 +100,32 @@ export const REWRITE_INSTALLED_HASH =
 export const REPAIR_FRONTMATTER =
   'Make the frontmatter readable: a --- line first in the file, the fields, a closing --- line, LF line endings and no byte order mark. Then run hackmyagent fix-all --with-aim to write the installed_hash.';
 
+export const DECLARE_PURPOSE =
+  'Add a description field to the skill\'s frontmatter, then run hackmyagent fix-all --with-aim to write the installed_hash. ' +
+  'The command writes the field only where the skill\'s declared purpose stays as the scan read it, and this skill\'s frontmatter has no description to hold it.';
+
+/**
+ * Why `fix-all --with-aim` leaves a file with no `installed_hash` as it is, as
+ * the action that lets it write; undefined when it writes.
+ *
+ * The field is a line of the file, and the scan reads it like any other. The
+ * purpose checks (AST-SCOPE-001, AST-SCOPE-003) compare a skill's capabilities
+ * with its declared purpose, and a write by this tool must not change what
+ * they report. So the field is written only where the purpose the compiler
+ * reads is the same with the field as without it.
+ */
+export function installedHashBlocker(content: string): string | undefined {
+  const written = withInstalledHash(content);
+  if (written === null) return REPAIR_FRONTMATTER;
+  if (declaredPurposeText(written) !== declaredPurposeText(content)) return DECLARE_PURPOSE;
+  return undefined;
+}
+
 /** What clears SUPPLY-004 on this file. */
 export function installedHashFix(content: string): string {
   const state = readInstalledHash(content);
   if (state !== 'missing' && state !== 'match') return REWRITE_INSTALLED_HASH;
-  if (state === 'missing' && withInstalledHash(content) === null) return REPAIR_FRONTMATTER;
+  const blocker = state === 'missing' ? installedHashBlocker(content) : undefined;
+  if (blocker) return blocker;
   return 'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.';
 }

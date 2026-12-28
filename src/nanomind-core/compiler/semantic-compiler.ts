@@ -667,6 +667,15 @@ export function declaredPurposeForTest(content: string): { text: string; urlSpan
 }
 
 /**
+ * The declared purpose `compile` gives `content`: its frontmatter description,
+ * else its first line long enough to be read as one. For a command that
+ * writes into a scanned file and must leave that purpose as it was.
+ */
+export function declaredPurposeText(content: string): string {
+  return extractDeclaredPurpose(content, parseArtifact(content).frontmatter).text;
+}
+
+/**
  * Normalise an MCP server's tool declaration to a list of tool names.
  *
  * #449 — returns `undefined` ONLY when no tool key is present at all, which is
