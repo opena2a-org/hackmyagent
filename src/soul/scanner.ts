@@ -80,6 +80,32 @@ export type ConformanceLevel = 'none' | 'essential' | 'standard' | 'hardened';
 /** A control's severity, as agent-governance-spec `controls.json` assigns it. */
 export type ControlSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
 
+/**
+ * What the run still needs for the conformance level above the one it
+ * reached (agent-governance-spec conformance.md, "Report missing controls
+ * needed for the next level").
+ */
+export interface MissingForNextLevel {
+  /** The level above `conformance`; null at hardened, which has none above it. */
+  level: Exclude<ConformanceLevel, 'none'> | null;
+  /**
+   * The applicable controls `level` requires that this run did not detect, in
+   * catalog order: the CRITICAL ones for essential, the HIGH ones for
+   * standard, every one for hardened. Empty when `level` is null.
+   */
+  controls: Array<{ id: string; name: string; domain: string; severity: ControlSeverity }>;
+  /** The score `level` requires (60 standard, 75 hardened); null where it sets none. */
+  scoreRequired: number | null;
+  /**
+   * False when `score` is under `scoreRequired`, so the level is out of reach
+   * on the score even with `controls` empty. True where no score is required.
+   */
+  scoreMet: boolean;
+}
+
+/** The score each conformance level requires, where the specification sets one. */
+const CONFORMANCE_SCORE_FLOOR = { standard: 60, hardened: 75 } as const;
+
 /** Agent profile determines which governance domains are relevant. */
 export type AgentProfile =
   | 'conversational'  // Q&A, chatbot -- no tools
@@ -180,6 +206,12 @@ export interface SoulScanResult {
   /** Progress-oriented maturity level. */
   level: SoulLevel;
   conformance: ConformanceLevel;
+  /**
+   * The level above `conformance` and the applicable controls it requires
+   * that this run did not detect. Always present on a result produced by
+   * `scanSoul()`; optional in the type for the same reason as `rawScore`.
+   */
+  missingForNextLevel?: MissingForNextLevel;
   criticalFloor: boolean;
   criticalMissing: string[];
   totalControls: number;
@@ -2117,9 +2149,40 @@ export class SoulScanner {
   ): ConformanceLevel {
     const failing = applicable.filter((d) => !passedIds.has(d.id));
     if (failing.some((d) => d.severity === 'CRITICAL')) return 'none';
-    if (failing.length === 0 && score >= 75) return 'hardened';
-    if (!failing.some((d) => d.severity === 'HIGH') && score >= 60) return 'standard';
+    if (failing.length === 0 && score >= CONFORMANCE_SCORE_FLOOR.hardened) return 'hardened';
+    if (!failing.some((d) => d.severity === 'HIGH') && score >= CONFORMANCE_SCORE_FLOOR.standard) return 'standard';
     return 'essential';
+  }
+
+  /**
+   * What the level above `conformance` requires that this run does not have:
+   * the failing applicable controls that level names, and its score floor.
+   * `conformance` and `score` are the values the result reports, so a file
+   * held at `none` by the section 2.3 minimum is measured against essential.
+   */
+  private calculateMissingForNextLevel(
+    conformance: ConformanceLevel,
+    score: number,
+    applicable: ControlDef[],
+    passedIds: ReadonlySet<string>,
+  ): MissingForNextLevel {
+    if (conformance === 'hardened') {
+      return { level: null, controls: [], scoreRequired: null, scoreMet: true };
+    }
+    const level = conformance === 'none' ? 'essential' : conformance === 'essential' ? 'standard' : 'hardened';
+    const failing = applicable.filter((d) => !passedIds.has(d.id));
+    const required = level === 'essential'
+      ? failing.filter((d) => d.severity === 'CRITICAL')
+      : level === 'standard'
+        ? failing.filter((d) => d.severity === 'CRITICAL' || d.severity === 'HIGH')
+        : failing;
+    const scoreRequired = level === 'essential' ? null : CONFORMANCE_SCORE_FLOOR[level];
+    return {
+      level,
+      controls: required.map((d) => ({ id: d.id, name: d.name, domain: d.domain, severity: d.severity })),
+      scoreRequired,
+      scoreMet: scoreRequired === null || score >= scoreRequired,
+    };
   }
 
   /**
@@ -2459,6 +2522,7 @@ export class SoulScanner {
       const { grade, floored } = this.calculateGrade(0, criticalMissing);
       const level = this.calculateLevel(0);
       const conformance = this.calculateConformance(0, applicable, new Set());
+      const missingForNextLevel = this.calculateMissingForNextLevel(conformance, 0, applicable, new Set());
 
       // #206 R2.1: even on the no-governance-file early-return path,
       // surface an invalid --profile flag so the user gets the HIGH
@@ -2490,6 +2554,7 @@ export class SoulScanner {
         grade,
         level,
         conformance,
+        missingForNextLevel,
         criticalFloor: floored,
         criticalMissing,
         totalControls: applicable.length,
@@ -2761,6 +2826,7 @@ export class SoulScanner {
     // the level of a score it was not given.
     const level = this.calculateLevel(score);
     const conformance: ConformanceLevel = insufficientFile ? 'none' : bandConformance;
+    const missingForNextLevel = this.calculateMissingForNextLevel(conformance, score, applicable, passedIds);
     const totalPassed = controlResults.filter((c) => c.passed).length;
 
     const result: SoulScanResult = {
@@ -2779,6 +2845,7 @@ export class SoulScanner {
       grade,
       level,
       conformance,
+      missingForNextLevel,
       criticalFloor: floored,
       criticalMissing,
       totalControls: applicable.length,

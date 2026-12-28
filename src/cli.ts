@@ -478,6 +478,7 @@ import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, set
 import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
 import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
+import { soulNextLevelLines } from './ui/soul-next-level';
 import { fixSummaryLine } from './ui/fix-summary';
 import { guidanceAfterDemotion } from './ui/demoted-guidance';
 import { shouldShowDeepProgress } from './ui/progress-gate';
@@ -11645,6 +11646,8 @@ Maturity levels (--json: level), printed beside the conformance level:
 
 Conformance levels (--json: conformance):
   HARDENED, STANDARD, ESSENTIAL, NONE
+  The applicable controls the next level up requires that were not
+  detected are listed under --verbose (--json: missingForNextLevel).
 
 Exit codes (#390) — the same on the text and --json channels:
   ${EXIT_PASS}  conformance essential or better
@@ -11674,7 +11677,7 @@ Examples:
   .argument('[directory]', 'Directory to scan (defaults to current directory)', '.')
   .option('-f, --format <format>', 'Output format: text, json', 'text')
   .option('--json', 'Output as JSON (shorthand for --format json)')
-  .option('-v, --verbose', 'Show individual control results')
+  .option('-v, --verbose', 'Show individual control results, and the controls the next conformance level requires')
   .option('--tier <tier>', 'Override agent tier detection (BASIC, TOOL-USING, AGENTIC, MULTI-AGENT)')
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
@@ -12392,6 +12395,14 @@ Examples:
             : []),
         ];
         console.log(`  ${colors.dim}Scope     ${evaluatedDomains}/${totalDomains} domains evaluated (${scopeParts.join('; ')})${RESET()}`);
+      }
+      // The controls the level above this one requires that were not
+      // detected: the same record `--json` carries as `missingForNextLevel`.
+      // Under --verbose, where the per-control results are printed too.
+      if (options.verbose) {
+        soulNextLevelLines(result).forEach((line, i) => {
+          console.log(i === 0 ? `  ${line}` : `  ${colors.dim}${line}${RESET()}`);
+        });
       }
       if (result.criticalMissing.length > 0) {
         // #390 — a bare ID list is a dead end: it names the control without
