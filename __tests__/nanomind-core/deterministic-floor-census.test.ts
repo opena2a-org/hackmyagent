@@ -89,7 +89,7 @@ const COMMAND_SURFACE = [
   '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id',
   '--header', '--ignore', '--intensity', '--iterations', '--json', '--level',
   '--local', '--mcp-tool', '--min-trust', '--model', '--name', '--nanomind',
-  '--no-color', '--no-contribute', '--no-machine-posture', '--no-registry',
+  '--no-color', '--no-contribute', '--no-machine-posture', '--no-outcomes', '--no-registry',
   '--no-scan', '--offline', '--oracle-dir', '--output', '--payload-file',
   '--ports', '--profile', '--publish', '--registry-key', '--registry-report',
   '--registry-url', '--rescan', '--root', '--scan-depth', '--scan-only',

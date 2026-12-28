@@ -79,9 +79,12 @@ describe('#741 -v after a subcommand name is that subcommand\'s --verbose', () =
 
   it('secure -v <dir> --ci runs the scan with verbose output, not the version line', () => {
     if (!existsSync(CLI_PATH)) return;
-    const short = run(['secure', '-v', EMPTY_DIR, '--ci']);
-    const long = run(['secure', '--verbose', EMPTY_DIR, '--ci']);
-    const plain = run(['secure', EMPTY_DIR, '--ci']);
+    // `--no-outcomes`: the three runs scan one directory, and a later scan of
+    // a directory prints one more line (what became of the earlier findings)
+    // than the first. The line counts below compare the verbose listing only.
+    const short = run(['secure', '-v', EMPTY_DIR, '--ci', '--no-outcomes']);
+    const long = run(['secure', '--verbose', EMPTY_DIR, '--ci', '--no-outcomes']);
+    const plain = run(['secure', EMPTY_DIR, '--ci', '--no-outcomes']);
 
     expect(short.stdout).not.toMatch(VERSION_LINE);
     expect(short.stderr).toMatch(/Scanning /);

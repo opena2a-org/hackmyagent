@@ -294,6 +294,12 @@ export interface NanoMindScanResult {
    */
   compileSetTruncated: boolean;
   /**
+   * How many files of the compile set left the loop on a throw (a failed
+   * read, compile or analyzer), so the pass reported nothing for them. A
+   * count only. Absent when the loop did not run.
+   */
+  artifactsFailed?: number;
+  /**
    * #520 — the off-ledger, site-confined re-read of a file this run already
    * read (`readArtifact` below). The coverage sweep reads `compiled`
    * candidates through it: a tracked re-read that failed would record an
@@ -418,6 +424,7 @@ export async function runNanoMindScan(
     singleChecksExamined: string[];
   }> = [];
   let compiledCount = 0;
+  let artifactsFailed = 0;
   let nanomindUsedAtLeastOnce = false;
   // The compile result records each verdict downgrade it granted and each one
   // it refused. They are counted here, where the result is consumed, and kept
@@ -540,6 +547,7 @@ export async function runNanoMindScan(
       familyCoverage.singleChecksExamined = analyzerSingleChecksRun(route);
     } catch {
       // Skip files that fail to read or compile -- do not block the scan
+      artifactsFailed++;
       continue;
     }
   }
@@ -602,6 +610,7 @@ export async function runNanoMindScan(
       modelVersion: classifierVersion ?? fallbackVersion,
     },
     compileSetTruncated,
+    artifactsFailed,
     rereadArtifact: readArtifact,
   };
 }

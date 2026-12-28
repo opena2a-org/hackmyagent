@@ -5962,6 +5962,8 @@ export class HardeningScanner {
     this.lastOutOfScope = [];
     this.lastSuppressed = [];
     this.lastSuppressedLocations = [];
+    this.lastSetAsideLocations = [];
+    this.lastPathRules = { parsed, extraPaths };
     // Presence rule, not rule-count rule: an empty or all-error file still
     // discloses itself (and its errors) on this run.
     this.lastHmaIgnore = buildHmaIgnoreDisclosure(parsed, new Map());
@@ -6029,6 +6031,25 @@ export class HardeningScanner {
     // #1000 — over the same array, so the text report can keep naming the
     // artifact a suppressed finding sits on. Never written to the result.
     this.lastSuppressedLocations = locateSuppressed(checkSuppressed.filter(reportable));
+    // Both halves with the channel that set each aside, for the local record
+    // of what became of a finding (`src/store/outcomes.ts`). Same arrays as
+    // the rows above, and the same gates but one: a finding this run's
+    // `--fix` fixed is kept, marked, though the rows do not count it. It is
+    // the tool's own fix whether or not its check is set aside, and without
+    // it here the record would read the fix as something the person did. A
+    // record only, nothing is filtered by it.
+    this.lastSetAsideLocations = [...checkSuppressed, ...pathExcluded]
+      .filter((f) => reportable(f) && (countsAgainstScore(f) || confirmedFix(f))
+        && typeof f.file === 'string' && f.file.length > 0 && !f.commit)
+      .map((f) => ({
+        checkId: f.checkId,
+        file: f.file as string,
+        ...(typeof f.line === 'number' ? { line: f.line } : {}),
+        suppressedBy: f.suppressedBy || 'ignore-flag',
+        ...(confirmedFix(f) ? { fixedByTool: true as const } : {}),
+        ...(f.fixed === true && f.fixVerified === false ? { fixUnconfirmed: true as const } : {}),
+        ...(coveredFilesOfFinding(f).length > 1 ? { covers: coveredFilesOfFinding(f) } : {}),
+      }));
     // Σ matched per rule ≡ the Row counts above: counted over the same arrays,
     // through the same reportable + countsAgainstScore gates the summaries use.
     const tally = tallyHmaIgnoreMatches(
@@ -6066,6 +6087,52 @@ export class HardeningScanner {
    * spread, and the disclosure there stays identity-only.
    */
   lastSuppressedLocations: ReturnType<typeof locateSuppressed> = [];
+
+  /**
+   * Where every finding the most recent `reapplyIgnoreFilters` call set aside
+   * sat, check-ID and path rules alike, with the channel. Identity only: check
+   * id, file, line, channel, and whether this run's `--fix` fixed it (a fix
+   * the re-scan did not disprove). Not a `ScanResult` field, for the reason
+   * above; its one reader is the local outcomes record of `secure`.
+   */
+  lastSetAsideLocations: Array<{ checkId: string; file: string; line?: number; suppressedBy: string; fixedByTool?: true; fixUnconfirmed?: true; covers?: string[] }> = [];
+
+  /** The path rules the most recent `reapplyIgnoreFilters` call applied. */
+  private lastPathRules: { parsed: ParsedHmaIgnore; extraPaths: string[] } | undefined;
+
+  /**
+   * The channel by which a path entry of the person running the scan sets
+   * `file` aside for `checkId`, by the rules of the most recent
+   * `reapplyIgnoreFilters` call: a whole-path rule or a `<path>:<CHECK>` rule
+   * of their ignore file, or the `ignorePaths` setting. Undefined when none
+   * covers it. Asked through `matchHmaIgnore`, the one rulebook, for a
+   * finding that names this file alone. A question only: nothing is marked,
+   * removed or counted by it.
+   *
+   * Its one reader is the local outcomes record of `secure`. A finding that
+   * names several files is re-pointed off a file a path rule covers
+   * (`retainAfterPathSuppression`), so the scan no longer reports it at that
+   * file though nothing there was repaired; the record asks here before it
+   * may call the earlier finding gone.
+   */
+  pathSetAsideBy(f: { checkId: string; file: string }): SuppressionChannel | undefined {
+    const rules = this.lastPathRules;
+    if (!rules || (rules.parsed.rules.length === 0 && rules.extraPaths.length === 0)) return undefined;
+    // A copy with these two fields only: `matchHmaIgnore` may re-point what it is given.
+    const m = matchHmaIgnore({ checkId: f.checkId, file: f.file }, rules.parsed, rules.extraPaths);
+    return m && isScopeChannel(m.channel) ? disclosedChannel(m) : undefined;
+  }
+
+  /**
+   * The passes of the most recent scan that threw and were carried on from
+   * with no finding of their own: `structural` (Layer 2), `context-lifecycle`,
+   * `decode-rescan`, and `decoded:<pass>` for one the rescan's own scan lost.
+   * A record only: no finding, score or exit code reads
+   * it. Its one reader is the local outcomes record of `secure`, which does
+   * not call a finding of an earlier scan gone when the pass that reports it
+   * did not run.
+   */
+  lastPassesFailed: string[] = [];
 
   /**
    * The per-rule `.hmaignore` disclosure from the most recent
@@ -6230,6 +6297,7 @@ export class HardeningScanner {
   }
 
   private async scanInner(options: ScanOptions): Promise<ScanResult> {
+    this.lastPassesFailed = [];
     const { targetDir, autoFix = false, dryRun = false, ignore = [], cliName = 'hackmyagent', unreadRemedyCommand = 'secure' } = options;
     // The rest of the run's state starts fresh in `scan()` (see `ScanRun`):
     // no failed write, fix path, backup context or archive memo carries over
@@ -6611,6 +6679,7 @@ export class HardeningScanner {
       layer2Count = converted.length;
     } catch {
       // Structural analysis failure is non-fatal
+      this.lastPassesFailed.push('structural');
     }
     }
 
@@ -20839,6 +20908,7 @@ dist/
       return result.findings;
     } catch {
       // Assembly scan failure is non-fatal
+      this.lastPassesFailed.push('context-lifecycle');
       return [];
     }
   }
@@ -20995,6 +21065,8 @@ dist/
         // A decoded `.hmaignore` is the subject's bytes too (#455).
         readHmaIgnore: options.readHmaIgnore,
       });
+      // A pass the inner scan carried on without is one this scan lacks too.
+      for (const failed of inner.lastPassesFailed) this.lastPassesFailed.push(`decoded:${failed}`);
 
       const already = new Set<string>();
       for (const f of baseFindings) {
@@ -21019,6 +21091,7 @@ dist/
     } catch {
       // A rescan that throws reports nothing rather than taking the outer scan
       // down with it. The decode record already says payloads were found.
+      this.lastPassesFailed.push('decode-rescan');
     } finally {
       await fs.rm(scratch, { recursive: true, force: true }).catch(() => {});
     }

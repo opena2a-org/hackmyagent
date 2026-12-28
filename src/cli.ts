@@ -475,6 +475,10 @@ import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
 import { refilterAfterLateSemanticMerge, refilterAfterSemanticMerge } from './hardening/semantic-refilter';
 import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, settledOutcome, settleSecureExit, outboundAllowed } from './hardening/settled-outcome';
+// Up here, not beside the store import further down: the `secure` help text
+// reads the two file names when the command is declared.
+import { OUTCOME_FILE_NAMES } from './store/project-store';
+import { buildSnapshot, outcomesTextLine, outcomesTurnedOff, recordOutcomes, scanModeOf, writeSnapshot, type FindingLocation, type OutcomesSummary } from './store/outcomes';
 import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
 import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
@@ -520,7 +524,7 @@ import {
 } from './ui/fail-closed-commands';
 import { describeArchiveStore, listBackupStores, backupStoreRootSource } from './store/archive-store';
 import { renderBackupsReport } from './store/backups-report';
-import { RollbackNothingRestoredError } from './hardening/scanner';
+import { RollbackNothingRestoredError, coveredFilesOfFinding } from './hardening/scanner';
 import {
   preflight,
   probeReachability,
@@ -5643,6 +5647,39 @@ Change scope (--range, --staged):
   cited line content; a file the change deletes reports nothing. The score,
   the exit code and every --format cover the introduced findings only.
 
+What became of earlier findings (local files, sent nowhere):
+  A scan of a directory keeps two files outside the project, in
+  $OPENA2A_HOME/projects/<key>/, else ~/.opena2a/projects/<key>/, where <key>
+  is derived from the directory's real path:
+    ${OUTCOME_FILE_NAMES.snapshot}  the findings of the last scan: check id, file,
+                             line, place among the same check in that file,
+                             and how it was set aside if it was
+    ${OUTCOME_FILE_NAMES.outcomes}           one line per earlier finding at each later scan:
+                             gone, fixed_by_tool, suppressed, still_there or
+                             file_gone, with both scan times and the version
+  Neither file holds a finding's name or message, or any text of a scanned
+  file. The next scan prints the counts on one line, and --json carries them
+  as outcomes. Two scans are compared only when the same checks ran in both:
+  the same --scan-depth, --deep, --static-only, --include-dist and project
+  type, and the same layers (static, structural, semantic, deep) run in
+  full. The snapshot says how far each layer ran. A --deep scan with no key,
+  or a scan whose semantic pass did not run, is not compared with a scan
+  where that layer ran. A scan that left an input unread, reached a cap or
+  got no answer for a file records nothing and leaves the earlier snapshot
+  in place. Not written for a single file, or with -b, --range or --staged.
+  A line says gone only when none of these holds. Two scans made by two
+  versions of the tool are not compared. An earlier finding whose file a
+  path entry of the ignore file now covers is suppressed, with the channel,
+  whether or not its cause is still in the file; a finding that names
+  several files is then listed under another of them and counted as new
+  there. An earlier finding whose file a finding of the same check still
+  names, listed under another file, is what that finding is. When --fix
+  wrote for a check and the scan after it still reports the check, an
+  earlier finding of that check no longer listed at its place is
+  fixed_by_tool.
+  Turn both off with --no-outcomes or HMA_OUTCOMES=off. Delete the two files
+  to start over.
+
 Backups (--fix):
   Before a fix changes a file, --fix copies the file into a per-user backup
   store outside the project: $HMA_BACKUP_HOME if set, else
@@ -5699,7 +5736,8 @@ Backups (--fix):
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string }, cmd: Command) => {
+  .option('--no-outcomes', 'Do not write or read the two local files that record what became of each earlier finding (same as HMA_OUTCOMES=off)')
+  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string; outcomes?: boolean }, cmd: Command) => {
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6238,6 +6276,9 @@ Backups (--fix):
       // `Artifacts` and `Verdict` lines. Kept off `result`, which `--json`
       // and the publish payload spread; the disclosure there is identity-only.
       let suppressedLocations: SuppressedLocation[] = [];
+      // The findings `--ignore` set aside in the block below, by identity, for
+      // the local outcomes record only.
+      let ignoredByFlag: FindingLocation[] = [];
       {
         // Re-apply all filters after NanoMind merge. Shared with `check`'s
         // local-directory arm (#740), which runs this same scan.
@@ -6268,6 +6309,19 @@ Backups (--fix):
             ]);
             // #1000 — the same findings the rows above count, with their paths.
             suppressedLocations = [...suppressedLocations, ...locateSuppressed(firstSeen)];
+            // A finding this run's `--fix` fixed is kept here, marked, so the
+            // record says the tool fixed it though its check is set aside.
+            ignoredByFlag = firstSeen
+              .filter((f: any) => (countsAgainstScore(f) || confirmedFix(f)) && typeof f.file === 'string' && f.file.length > 0 && !f.commit)
+              .map((f: any) => ({
+                checkId: f.checkId,
+                file: f.file,
+                ...(typeof f.line === 'number' ? { line: f.line } : {}),
+                suppressedBy: 'ignore-flag',
+                ...(confirmedFix(f) ? { fixedByTool: true as const } : {}),
+                ...(f.fixed === true && f.fixVerified === false ? { fixUnconfirmed: true as const } : {}),
+                ...(coveredFilesOfFinding(f).length > 1 ? { covers: coveredFilesOfFinding(f) } : {}),
+              }));
           }
           result.findings = (result.findings || []).filter((f: any) => !hit(f));
           if (result.allFindings) {
@@ -6318,6 +6372,98 @@ Backups (--fix):
             }
             console.log('');
           }
+        }
+      }
+
+      // What became of each finding of the earlier scan of this project, kept
+      // in two files of the project's user store and sent nowhere
+      // (`store/outcomes.ts` lists every field). Read off the final findings by
+      // identity and kept beside `result`, never on it: `result` is what the
+      // publish payload and every report spread, and nothing below that sends
+      // anything reads `outcomesSummary`. No finding, score or exit code is
+      // touched, and a failure here is one stderr line.
+      //
+      // Not for a single file (its scanned directory is a temporary copy), a
+      // benchmark, or a change-scoped run (a subset of the tree by design).
+      // Whether this scan may be compared with the earlier one is decided in
+      // the module, from `scanModeOf`: what ran, read off the scan, not what
+      // was asked for. A scan that left an input unread, or ran a layer in
+      // part, records nothing; one whose layers differ from the earlier
+      // scan's (`--deep` with no key after `--deep` with one) is not compared.
+      let outcomesSummary: OutcomesSummary | undefined;
+      // Set when a snapshot was written: rewrites it without the given
+      // findings (the governance auto-fix of the text arm runs after it).
+      let rewriteSnapshotWithout: ((dropped: ReadonlySet<unknown>) => void) | undefined;
+      if (
+        !outcomesTurnedOff(options.outcomes)
+        && !_isFileTarget
+        && options.benchmark === undefined
+        && !changeScope
+      ) {
+        try {
+          const outcomeStore = resolveProjectStore(targetDir);
+          const located = (result.findings ?? [])
+            .filter((f) => typeof f.file === 'string' && f.file.length > 0 && !f.commit
+              && (countsAgainstScore(f) || confirmedFix(f)))
+            .map((f) => ({
+              source: f as unknown,
+              at: {
+                checkId: f.checkId,
+                file: f.file as string,
+                ...(typeof f.line === 'number' ? { line: f.line } : {}),
+                ...(confirmedFix(f) ? { fixedByTool: true } : {}),
+                // The two below are read by the comparison and written to
+                // neither file: a `--fix` the re-scan disproved may have
+                // re-pointed the finding, and a finding that names several
+                // files is listed under one of them.
+                ...(f.fixed === true && f.fixVerified === false ? { fixUnconfirmed: true } : {}),
+                ...(coveredFilesOfFinding(f).length > 1 ? { covers: coveredFilesOfFinding(f) } : {}),
+              } as FindingLocation,
+            }));
+          const setAside: FindingLocation[] = [...scanner.lastSetAsideLocations, ...ignoredByFlag];
+          const meta = {
+            scanAt: scanEndedAt.toISOString(),
+            toolVersion: VERSION,
+            mode: scanModeOf({
+              asked: {
+                scanDepth,
+                staticOnly: isStaticOnly,
+                deep: isDeep === true,
+                includeDist: options.includeDist === true,
+              },
+              result,
+              semantic: nmResult,
+              passesFailed: scanner.lastPassesFailed,
+            }),
+          };
+          outcomesSummary = recordOutcomes({
+            store: outcomeStore,
+            scannedDir: targetDir,
+            current: [...located.map((l) => l.at), ...setAside],
+            ...meta,
+            // Asked before an earlier finding may be called gone: a path
+            // entry that now covers its file set it aside, whatever file the
+            // finding names in this scan.
+            pathSetAsideBy: (at) => scanner.pathSetAsideBy(at),
+          });
+          rewriteSnapshotWithout = (dropped) => {
+            try {
+              writeSnapshot(
+                outcomeStore.findingsSnapshotPath,
+                buildSnapshot([...located.filter((l) => !dropped.has(l.source)).map((l) => l.at), ...setAside], meta),
+              );
+            } catch { /* the snapshot written above stands */ }
+          };
+        } catch (outcomesErr: unknown) {
+          // Said, with the reason as a fixed phrase or an errno code, never a
+          // path. The store refuses to sit inside the directory it describes
+          // (`secure ~`), and then there is nowhere outside the tree to write.
+          const code = (outcomesErr as { code?: unknown } | null)?.code;
+          const inside = outcomesErr instanceof Error && outcomesErr.message.includes('would sit inside the target');
+          const why = inside
+            ? ': the store that would hold the record is inside the scanned directory'
+            : typeof code === 'string' ? ` (${escapeForDisplay(code)})` : '';
+          console.error(`Outcomes: not recorded for this scan${why}. The scan is unchanged.`);
         }
       }
 
@@ -7012,6 +7158,9 @@ Backups (--fix):
           // #983 — what the `--deep` simulation observed. Advisory: nothing
           // above moves with it. Absent without `--deep`.
           ...(simulationReport ? { simulation: simulationReport } : {}),
+          // What became of the earlier scan's findings: six counts and that
+          // scan's time. Absent on a first scan and with --no-outcomes.
+          ...(outcomesSummary ? { outcomes: outcomesSummary } : {}),
           // Which mapping the `techniqueIds` of the findings came from: the
           // matrix version, and the commit and sha256 of the vendored
           // mapping file. A constant of the build, after every key above.
@@ -7202,6 +7351,10 @@ Backups (--fix):
               sections: hardenResult.sectionsAdded.length,
               controls: typeof hardenResult.controlsAdded === 'number' ? hardenResult.controlsAdded : undefined,
             };
+            // The governance findings were handed to this write, after the
+            // snapshot was taken. They leave it, so the next scan does not
+            // record the tool's own rewrite as something the person did.
+            rewriteSnapshotWithout?.(new Set<unknown>(govFindings));
             process.stderr.write(`\nGovernance auto-fix: harden-soul applied\n`);
             process.stderr.write(`  + ${hardenResult.sectionsAdded.length} section(s) added to ${escapePathForDisplay(hardenResult.file ?? 'SOUL.md')}`);
             if (typeof hardenResult.controlsAdded === 'number') {
@@ -7394,6 +7547,8 @@ Backups (--fix):
       // #376 — and every run, fixing or not, says what the store holds for
       // this directory and how to delete it.
       await printArchiveStoreNotice(targetDir);
+      // One line, only when an earlier scan of this project was compared.
+      if (outcomesSummary) console.log(`${outcomesTextLine(outcomesSummary)}\n`);
 
       // Registry reporting: only when explicitly requested via --version-id (CI) or --registry-report
       // Community contributions are handled by the opena2a CLI wrapper, not HMA directly
