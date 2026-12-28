@@ -14,6 +14,11 @@ breaking: true
   critical or high finding, where the run exited 1 before. `check` exits 2,
   and stays at exit 1 when a critical or high finding is reported over the
   files it read.
+- `check` reports `NOT MEASURED` when every input a check or the analyzer
+  tried to read was unread, as before. A file that is on the record only
+  because the file walk could not open it is counted and named beside the
+  risk level and the findings, which are reported as they are with the file
+  readable, also over a tree where no static check read a file.
 - The record now covers every regular file the semantic analyzer's file walk
   reaches, whether or not the analyzer compiles it: documents, files of any
   other extension or none, test files, empty files and files over 1 MB.

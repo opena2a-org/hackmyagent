@@ -22,7 +22,7 @@
 // below is a read OF THE SCAN TARGET and therefore coverage evidence; HMA's own
 // state (models, integrity manifest, LLM cache) is read elsewhere and stays raw.
 import { fs as trackedFs } from '../hardening/tracked-fs';
-import { noteReadFailure, noteListFailure, currentLedger } from '../hardening/coverage-ledger';
+import { noteReadFailure, noteDiscoveredUnopenable, noteListFailure, currentLedger } from '../hardening/coverage-ledger';
 import { readStaysInsideTree } from '../hardening/contain';
 import { ROOT_MCP_CONFIG_FILES } from '../hardening/root-mcp-config-files';
 const { readFile, readdir, stat, open } = trackedFs;
@@ -1039,13 +1039,20 @@ async function walkDir(
  * unattributable, so `filesExamined` is unchanged. The ledger decides which
  * errno codes count, and it keeps one record per path, so a file a static
  * check also failed to read is still counted once.
+ *
+ * `compiled` says the file is one the compile loop reads: its failure goes on
+ * the channel that loop's `readFile` uses. Any other file is recorded under
+ * the walk's own name, so the record tells a file nothing in the run reads
+ * from an input a reader tried and could not read.
  */
-async function noteIfUnopenable(filePath: string): Promise<void> {
+async function noteIfUnopenable(filePath: string, compiled = false): Promise<void> {
   let handle;
   try {
     handle = await open(filePath, 'r');
   } catch (err) {
-    noteReadFailure(filePath, (err as NodeJS.ErrnoException | null)?.code);
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (compiled) noteReadFailure(filePath, code);
+    else noteDiscoveredUnopenable(filePath, code);
     return;
   }
   await handle.close().catch(() => {});
@@ -1103,7 +1110,7 @@ async function isWithinSizeLimit(filePath: string): Promise<boolean> {
  */
 export async function noteUnreadDiscoveredInputs(targetDir: string): Promise<void> {
   const { compileFiles } = await discoverFiles(targetDir);
-  for (const filePath of compileFiles) await noteIfUnopenable(filePath);
+  for (const filePath of compileFiles) await noteIfUnopenable(filePath, true);
 }
 
 // ============================================================================

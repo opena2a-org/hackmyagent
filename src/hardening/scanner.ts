@@ -5676,7 +5676,11 @@ function describeSkillBundlePayload(line: string): string | null {
 }
 
 /** One input a run could not read, with the path its counts leave out. */
-type UnreadInput = { path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders };
+type UnreadInput = {
+  path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders;
+  /** Set when only the discovery walk's open failed on the file: nothing in the run reads it (#588). */
+  walkOnly?: true;
+};
 
 /**
  * Everything one `scan()` builds its result from.
@@ -7110,7 +7114,8 @@ export class HardeningScanner {
       // Which checks got the bytes and which did not (#510), so the finding
       // does not tell the user a file no check read when one did.
       const readers = this.coverage.lostInputReaders(u.path, u.kind);
-      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers });
+      const walkOnly = this.coverage.lostOnlyToDiscoveryWalk(u.path, u.kind);
+      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers, ...(walkOnly ? { walkOnly } : {}) });
     }
     this.unreadableAll = unreadable;
     for (const u of unreadable) {
