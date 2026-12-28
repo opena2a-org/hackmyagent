@@ -574,6 +574,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'No dependency lock file found',
     category: 'dependencies',
     why: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
+    fix: 'Run the install command of the package manager the project uses, then commit the lock file it writes: npm install (package-lock.json), yarn install (yarn.lock) or pnpm install (pnpm-lock.yaml). The finding names the command for the package manager the package.json declares, and npm install when it declares none.',
   },
   'DEP-002': {
     name: 'Known Vulnerable Packages',

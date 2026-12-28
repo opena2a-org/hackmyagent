@@ -855,6 +855,40 @@ async function readCheckSubject(filePath: string): Promise<SubjectRead> {
 }
 
 /**
+ * The install commands that write the lock files DEP-001 looks for
+ * (package-lock.json, yarn.lock, pnpm-lock.yaml), by package manager.
+ */
+const LOCK_FILE_INSTALL_COMMANDS: Readonly<Record<string, string>> = {
+  npm: 'npm install',
+  yarn: 'yarn install',
+  pnpm: 'pnpm install',
+};
+
+/**
+ * The command that creates the lock file for the package manager a manifest
+ * names. With no lock file in the tree, the manifest's `packageManager` field
+ * (`"pnpm@9.1.0"`) is the one place a project states its package manager; a
+ * manifest without it, or one naming a manager whose lock file DEP-001 does
+ * not look for, gets the npm command, since npm reads every package.json.
+ *
+ * The manifest only selects one of the fixed commands above. No text from it
+ * reaches the returned command, and the finding is reported either way.
+ */
+export function lockFileInstallCommand(manifestContent: string): string {
+  let declared: unknown;
+  try {
+    const manifest: unknown = JSON.parse(manifestContent);
+    if (manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest)) {
+      declared = (manifest as Record<string, unknown>).packageManager;
+    }
+  } catch {
+    // Not JSON: no package manager is stated.
+  }
+  const name = typeof declared === 'string' ? /^(npm|yarn|pnpm)(?:@|$)/.exec(declared)?.[1] : undefined;
+  return LOCK_FILE_INSTALL_COMMANDS[name ?? 'npm'];
+}
+
+/**
  * The string elements of a server entry's `args`, or none when it is not a
  * list (#869).
  *
@@ -11083,6 +11117,9 @@ dist/
           ? 'Dependency lock file present'
           : 'No lock file found - dependency versions may vary between installs',
         fixable: false,
+        // The command that writes the lock file. `--fix` does not run it
+        // (an install fetches and runs package code), so `fixable` stays false.
+        fix: hasLockFile ? undefined : lockFileInstallCommand(pkgReadDep001.content),
         guidance: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
       };
       if (!hasLockFile) {
