@@ -37,6 +37,14 @@ export interface Finding {
   concept?: ConceptId;
 }
 
+/**
+ * Why a fix did not write a file it computed a change for: `filesystem`, the
+ * write was tried and refused; `refused`, the caller's `beforeWrite` said no;
+ * `uncontained`, the path does not resolve to a place inside the directory
+ * being fixed (a link that leaves it, a link that points at nothing).
+ */
+export type WriteFailureKind = 'filesystem' | 'refused' | 'uncontained';
+
 export interface FixOptions {
   /** Run in dry-run mode (show what would change without applying) */
   dryRun?: boolean;
@@ -48,9 +56,22 @@ export interface FixOptions {
    * Told of each file a fix computed a change for and could not write, with
    * the reason. `fix-all` prints each one as FIX-WRITE-FAILED, the way
    * `secure --fix` does; the finding the write would have removed stays
-   * outstanding.
+   * outstanding. `kind` says who refused: the filesystem, the caller's
+   * `beforeWrite`, or the fix itself because the write would not stay inside
+   * the directory being fixed.
    */
-  onWriteFailed?: (filePath: string, reason: string) => void;
+  onWriteFailed?: (filePath: string, reason: string, kind?: WriteFailureKind) => void;
+  /**
+   * Asked before each file a fix writes, with the path the write lands on: a
+   * link is resolved first, so this is the file itself and never a link to it.
+   * Resolves to null when the write may go ahead: the caller's backup holds a
+   * copy of the file, or records that the file did not exist. Resolves to the
+   * reason when it may not; the file is then not written, and is passed to
+   * `onWriteFailed` with that reason, so its finding stays outstanding.
+   * `fix-all` passes it to Credential Protection, so `rollback` can undo that
+   * step. Absent: every write goes ahead. Not asked in a dry run.
+   */
+  beforeWrite?: (filePath: string) => Promise<string | null>;
   /**
    * False when the caller lets a fix write only files the plugin itself names
    * and writes, one at a time. A step whose files another package writes and

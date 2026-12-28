@@ -470,7 +470,7 @@ export async function runNanoMindScan(
       if (classifierRead) classifierVersion ??= readerVersion;
       else fallbackVersion ??= readerVersion;
 
-      // Queue classification telemetry (anonymous, opt-in via contribute.enabled)
+      // Queue classification telemetry (opt-in via contribute.enabled)
       queueClassificationStat(
         result.ast.artifactType,
         content,
