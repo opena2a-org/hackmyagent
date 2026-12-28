@@ -29,6 +29,17 @@ describe('#524 rebaseOwnFileCitation', () => {
     expect(out).not.toContain('SKILL.mdSKILL.md');
   });
 
+  it('rebases the --prefix directory of a DEP-001 fix, which is the directory of its package.json (#1225)', () => {
+    const fix = (dir: string) => `Run \`npm install --package-lock-only --ignore-scripts --prefix ${dir}\` and commit it.`;
+    expect(rebaseOwnFileCitation(fix('.'), 'package.json', ROOT)).toBe(fix('/work/skill-out'));
+    expect(rebaseOwnFileCitation(fix('pkgs/a'), 'pkgs/a/package.json', ROOT)).toBe(fix('/work/skill-out/pkgs/a'));
+    expect(rebaseOwnFileCitation(fix("'my pkg'"), 'my pkg/package.json', ROOT)).toBe(fix("'/work/skill-out/my pkg'"));
+    expect(rebaseOwnFileCitation(fix('pkgs/a'), 'pkgs/a/package.json', '/work/a$&b')).toBe(fix("'/work/a$&b/pkgs/a'"));
+    // Another directory, or another file's finding, is left as authored.
+    expect(rebaseOwnFileCitation(fix('pkgs/ab'), 'pkgs/a/package.json', ROOT)).toBe(fix('pkgs/ab'));
+    expect(rebaseOwnFileCitation(fix('pkgs/a'), 'pkgs/a/SKILL.md', ROOT)).toBe(fix('pkgs/a'));
+  });
+
   it('leaves any other operand as authored', () => {
     for (const text of [
       'hackmyagent check express',

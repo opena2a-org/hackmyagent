@@ -281,8 +281,9 @@ describe("generateVerifyCommand: a hazardous root must not veto the citation (#3
 });
 
 /**
- * DEP-001 and SANDBOX-001 report that a path is absent, and record as `file`
- * the path their fix would create. There is no line to cite, so the command
+ * DEP-001 and SANDBOX-001 report that a path is absent. SANDBOX-001 records
+ * that path as `file`; DEP-001 records the package.json the path belongs
+ * beside, and a record naming the lock file itself is still tested as named. There is no line to cite, so the command
  * tests the one thing the finding says: the path does not exist. The form is
  * selected by the exact check id; every other finding with no line, GIT-001
  * included, still gets no command.
@@ -321,6 +322,22 @@ describe("generateVerifyCommand: the two checks whose finding is an absent path"
     // still gets no command, with or without a root.
     expect(generateVerifyCommand({ checkId: "GIT-001", file: ".gitignore" }, "/srv/scan/proj")).toBeUndefined();
     expect(generateVerifyCommand({ checkId: "GIT-001", file: ".gitignore" })).toBeUndefined();
+  });
+
+  it("DEP-001 naming a package.json tests the lock file path in the same directory (#1225)", () => {
+    const verify = (file: string, root?: string) => generateVerifyCommand({ checkId: "DEP-001", file }, root);
+    expect(verify("package.json", "/srv/scan/proj")).toBe(
+      'test -e /srv/scan/proj/package-lock.json || echo "package-lock.json absent"',
+    );
+    expect(verify("jcs vectors/ts/package.json", "/srv/scan/proj")).toBe(
+      `test -e '/srv/scan/proj/jcs vectors/ts/package-lock.json' || echo "package-lock.json absent"`,
+    );
+    expect(verify("a/package.json")).toBe(`test -e 'a/package-lock.json' || echo "package-lock.json absent"`);
+    expect(verify("a\nb/package.json", "/srv/scan/proj")).toBeUndefined();
+    // SANDBOX-001 keeps testing the path it names.
+    expect(generateVerifyCommand({ checkId: "SANDBOX-001", file: "package.json" })).toBe(
+      `test -e 'package.json' || echo "Dockerfile absent"`,
+    );
   });
 
   it("the check id is matched whole: no other id, and no id at all, gets the command", () => {

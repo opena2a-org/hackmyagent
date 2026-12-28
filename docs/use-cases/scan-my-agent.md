@@ -70,9 +70,10 @@ Discovering assembly components...
   │ Check: PERM-001
 
   │ MEDIUM  Dependency Lock File
-  │ package-lock.json
+  │ package.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
   │ Verify: test -e .../insecure-library/package-lock.json || echo "package-lock.json absent"
+  │ Fix: Run `npm install --package-lock-only --ignore-scripts --prefix .../insecure-library` and commit the package-lock.json it writes beside this package.json. If the package uses Yarn or pnpm, run its install there instead and commit yarn.lock or pnpm-lock.yaml.
   │ Check: DEP-001
 
   Path forward: 58 -> 97 by fixing 1 critical + 3 high

@@ -19,7 +19,7 @@
  * item 3 (Verify command must verify the flagged trigger).
  */
 
-import { isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 
 import type { Evidence } from '../types/finding-evidence';
 import { citationPath } from './shell-quote';
@@ -45,8 +45,10 @@ export interface VerifyCommandInput {
 }
 
 /**
- * The checks whose failing record names, as `file`, the path their fix would
- * create, and carries no line because that path is absent by construction.
+ * The checks whose finding is that a path is absent, so the record carries no
+ * line. SANDBOX-001 names that path as its `file`; DEP-001 names the
+ * `package.json` the lock file belongs beside (#1225), and the path tested is
+ * in the same directory (`absentPath`).
  * The value is the name the scanner itself writes for that path
  * (`checkDependencySecurity`, `checkSandboxing`); it is the only text put
  * inside the double quotes of the command, so nothing from the record reaches
@@ -188,10 +190,16 @@ function absentFileVerifyCommand(
   const name = ABSENT_FILE_CHECKS.get(f.checkId);
   if (name === undefined) return undefined;
 
-  const quoted = verifyOperand(f.file, scanRoot);
+  const quoted = verifyOperand(absentPath(f.checkId, f.file, name), scanRoot);
   if (!quoted) return undefined;
 
   return `test -e ${quoted} || echo "${name} absent"`;
+}
+
+/** The path an `ABSENT_FILE_CHECKS` record says is not there. */
+function absentPath(checkId: string, file: string, name: string): string {
+  if (checkId !== 'DEP-001' || basename(file) !== 'package.json') return file;
+  return join(dirname(file), name);
 }
 
 /**
@@ -236,7 +244,8 @@ function historyVerifyCommand(
  * with the commands the steganography checks cite (#1017): `LC_ALL=C grep -nbo
  * "<pattern>" <own file>` (UNICODE-STEGO-004), `perl -CSD -i -pe '<script>'
  * <own file>` (UNICODE-STEGO-001) and `node -e '<script>' <own file>`
- * (UNICODE-STEGO-003). Pasted from the parent of the target, `xxd tags.js`
+ * (UNICODE-STEGO-003), and the `--prefix <directory of own file>` of the
+ * `npm install` DEP-001 cites (#1225). Pasted from the parent of the target, `xxd tags.js`
  * answered `tags.js: No such file or directory` while the `Verify:` line of the
  * same finding named the file in full. The operand must be the whole token;
  * any other operand (a package name, `.`, a different path) is left exactly as
@@ -250,6 +259,7 @@ export function rebaseOwnFileCitation(
   scanRoot: string | undefined,
 ): string {
   if (!text || !file || scanRoot === undefined || isAbsolute(file)) return text;
+  if (basename(file) === 'package.json') text = rebaseManifestPrefix(text, dirname(file), scanRoot);
   const own = citationPath(file);
   if (own === null) return text;
   const rebased = citationPath(join(scanRoot, file));
@@ -259,4 +269,14 @@ export function rebaseOwnFileCitation(
   // A replacer FUNCTION: `rebased` is a path, and `$&` or `$1` inside a
   // replacement STRING would be read as a pattern (#600).
   return text.replace(re, (_m, head: string) => head + rebased);
+}
+
+/** The `--prefix` operand of a DEP-001 fix, joined onto the scan root as the own-file operand is. */
+function rebaseManifestPrefix(text: string, dir: string, scanRoot: string): string {
+  const own = citationPath(dir);
+  const rebased = citationPath(join(scanRoot, dir));
+  if (own === null || rebased === null) return text;
+  const head = '`npm install --package-lock-only --ignore-scripts --prefix ';
+  // `split` and `join`, so no character of a path is read as a pattern.
+  return text.split(`${head}${own}\``).join(`${head}${rebased}\``);
 }
