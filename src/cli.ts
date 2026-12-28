@@ -307,9 +307,18 @@ function scanResultVerdict(
    * The local arm: an existing, readable directory the scanner walked and ran
    * its checks over is measured even when it read no file, the reading
    * `secure` gives the same tree (ruled 2026-09-15). A record with no
-   * executions stays nothing-to-examine; an unread input stays unmeasured.
+   * executions stays nothing-to-examine; an unread input the run tried to
+   * read stays unmeasured.
    */
   localTarget = false,
+  /**
+   * How many of the record's inputs are files only the discovery walk could
+   * not open: nothing in the run reads them (#588). They are counted and
+   * named like every unread input and settle exit 2, but they are not inputs
+   * the run tried to read, so they do not make "every input was unread" true
+   * and do not withhold the band or the findings of what the run did read.
+   */
+  unreadByWalkOnly = 0,
 ): CheckVerdict {
   const filesExamined = result.coverage?.filesExamined ?? 0;
   const executed = result.coverage?.executions?.length ?? 0;
@@ -320,8 +329,9 @@ function scanResultVerdict(
   // carries the denominator, and every input was unread is said as such
   // rather than as "nothing to examine".
   const record = result.coverage?.unreadableInputs ?? { count: 0, codes: {}, directories: 0 };
-  const allUnread = filesExamined === 0 && record.count > 0;
-  const measuredAbsence = localTarget && filesExamined === 0 && record.count === 0 && executed > 0;
+  const triedAndUnread = record.count - unreadByWalkOnly;
+  const allUnread = filesExamined === 0 && triedAndUnread > 0;
+  const measuredAbsence = localTarget && filesExamined === 0 && triedAndUnread === 0 && executed > 0;
   const target = escapeForDisplay(displayTarget);
   return deriveCheckVerdict(
     counts,
@@ -1176,6 +1186,9 @@ Examples:
         // PLUS discovered-and-not-read. A run that read some inputs and not
         // others keeps its band (an upper bound over what it read) and exits
         // 2; a run whose every attempted input was unread says so.
+        // The paths behind `coverage.unreadableInputs`, for the verdict and
+        // for the header below.
+        const unreadPaths = scanner.lastUnreadInputs;
         const verdict = scanResultVerdict(
           result,
           { critical: critical.length, high: high.length, issues: gated.length },
@@ -1185,10 +1198,9 @@ Examples:
           // An existing, readable directory the scanner walked is measured
           // even when it read no file, as `secure` reads the same tree.
           true,
+          unreadPaths.filter((u) => u.walkOnly).length,
         );
         await settleCheckVerdict(verdict);
-        // The paths behind `coverage.unreadableInputs`, for the header below.
-        const unreadPaths = scanner.lastUnreadInputs;
 
         if (options.json) {
           // #1111 — the same `verdict` / `exitCode` / `counts` keys `secure

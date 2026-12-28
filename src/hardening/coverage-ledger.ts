@@ -64,6 +64,14 @@ const NOT_THERE_ERRNOS: ReadonlySet<string> = new Set(['ENOENT', 'EISDIR', 'ENOT
 const UNATTRIBUTED = '(unattributed)';
 
 /**
+ * Reader name for the discovery walk's open-and-close of a file no check and
+ * no analyzer of the run reads (#588). The failure counts as any other does;
+ * the separate name lets `lostOnlyToDiscoveryWalk` tell such a record from an
+ * input a reader of the run tried to read and could not.
+ */
+const DISCOVERY_WALK = '(discovery walk)';
+
+/**
  * Every reader that failed on one path, each with the FIRST errno it got
  * there, in the order the readers first failed. A reader is a check method,
  * or `UNATTRIBUTED`.
@@ -574,6 +582,17 @@ export class CoverageLedger {
   }
 
   /**
+   * Record a file the discovery walk listed and could not open, when nothing
+   * in the run reads that file's contents (#588). Recorded on the read
+   * channel under the walk's own reader name, with the filters of
+   * `noteReadFailure`, so the file is counted and named like any lost input
+   * and a failure another reader raised on the same path stands beside it.
+   */
+  noteDiscoveredUnopenable(target: string, code: string): void {
+    this.recordFailure(target, code, this.readFailures, DISCOVERY_WALK);
+  }
+
+  /**
    * Attribute a directory LISTING that failed (`readdir`/`opendir` rejected).
    * Called by the tracked `fs` namespace and by the walkers (#588).
    *
@@ -591,6 +610,8 @@ export class CoverageLedger {
     target: string,
     code: string,
     into: Map<string, FailingReaders>,
+    /** The reader to record instead of the running check: the discovery walk. */
+    reader?: string,
   ): void {
     // NOT filtered on attribution, and this is the one place the failure
     // channel must diverge from `note()`.
@@ -606,7 +627,7 @@ export class CoverageLedger {
     // a target file. While failures required a method, its `EACCES` was dropped
     // and `secure --scan-depth quick` scored an unreadable credential file
     // 98/100 at exit 0 — #438 surviving inside its own fix.
-    const method = this.stack[this.stack.length - 1] ?? UNATTRIBUTED;
+    const method = reader ?? this.stack[this.stack.length - 1] ?? UNATTRIBUTED;
     let resolved: string;
     try {
       resolved = path.resolve(target);
@@ -1091,10 +1112,28 @@ export class CoverageLedger {
     let failedChecks = 0;
     let failedOutsideChecks = false;
     for (const [method] of failures ? CoverageLedger.stillFailingReaders(target, failures, successes) : []) {
-      if (method === UNATTRIBUTED) failedOutsideChecks = true;
+      if (method === UNATTRIBUTED || method === DISCOVERY_WALK) failedOutsideChecks = true;
       else failedChecks++;
     }
     return { succeeded, failedChecks, failedOutsideChecks };
+  }
+
+  /**
+   * True when the only reader still failing on a lost file is the discovery
+   * walk's open-and-close (#588): no check and no analyzer tried to read the
+   * file's contents in this scan. False for a directory, for a path any
+   * other reader failed on, and for a path with no record.
+   *
+   * `check <dir>` reads this to keep "every input the run tried to read was
+   * unread" apart from "a file nothing reads could not be opened": the first
+   * withholds the risk band, the second is counted and named beside it.
+   */
+  lostOnlyToDiscoveryWalk(target: string, kind: 'file' | 'directory'): boolean {
+    if (kind !== 'file') return false;
+    const failures = this.readFailures.get(target);
+    if (!failures) return false;
+    const standing = CoverageLedger.stillFailingReaders(target, failures, this.readsByMethod);
+    return standing.length > 0 && standing.every(([method]) => method === DISCOVERY_WALK);
   }
 
   /**
@@ -1412,6 +1451,17 @@ export function noteReadFailure(target: unknown, code: unknown): void {
   if (!ledger) return;
   if (typeof target !== 'string') return; // fd / URL / Buffer — not attributable
   ledger.noteReadFailure(target, typeof code === 'string' ? code : 'UNKNOWN');
+}
+
+/**
+ * Report a file the discovery walk listed and could not open, which nothing
+ * in the run reads, to the active ledger, if any (#588).
+ */
+export function noteDiscoveredUnopenable(target: unknown, code: unknown): void {
+  const ledger = activeLedger();
+  if (!ledger) return;
+  if (typeof target !== 'string') return;
+  ledger.noteDiscoveredUnopenable(target, typeof code === 'string' ? code : 'UNKNOWN');
 }
 
 /** Report a directory listing that succeeded to the active ledger, if any (#588). */
