@@ -9,9 +9,12 @@
  * another directory's pre-fix copies, credentials among them.
  *
  * Now `prepareArchiveStore` returns the path it moved the store to, and every
- * text channel that names the run's backup prints one line with that path and
- * the command that lists it. The `Backups:` line and the `--json` documents
- * are what they were.
+ * command that starts a backup (`secure --fix`, `secure-openclaw --fix`,
+ * `fix-all`, `harden-soul`) prints one line with that path and the command
+ * that lists it: on stdout in a text report, and on stderr beside a report
+ * whose format is a document with no field for it (`sarif`, `html`, `asff`,
+ * `asp`) or ahead of the error a run ended with. The `Backups:` line and the
+ * `--json` runs are what they were.
  *
  * The store is moved before the new one is made and recorded, so a run that
  * moved it and then could not make the new store's directory, or write its
@@ -113,10 +116,10 @@ function setAsideFrom(store: string): string[] {
     .sort();
 }
 
-/** The one line, for a store moved to `aside`. */
-const setAsideLine = (aside: string): string =>
+/** The one line, for a store moved to `aside` by `mover`: `--fix`, or the command that took the backup. */
+const setAsideLine = (aside: string, mover = '--fix'): string =>
   'Backup store set aside: the store found under this directory\'s device, inode number and creation time was not '
-  + `recorded for this directory, so --fix moved it to ${aside}, deleted nothing in it, and started a new one. `
+  + `recorded for this directory, so ${mover} moved it to ${aside}, deleted nothing in it, and started a new one. `
   + '`hackmyagent backups` lists it.';
 
 const setAsideLines = (out: string): string[] => out.split('\n').filter((l) => l.includes('Backup store set aside'));
@@ -240,6 +243,8 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
     { channel: 'secure --fix --json', args: (t: string) => ['secure', t, ...FIX_ARGS, '--json'] },
     { channel: 'secure -b oasb-1 --fix --format json', args: (t: string) => ['secure', t, '-b', 'oasb-1', '--fix', '--format', 'json'] },
     { channel: 'secure-openclaw --fix --json', args: (t: string) => ['secure-openclaw', '--fix', '--json', t] },
+    { channel: 'fix-all --json', args: (t: string) => ['fix-all', t, '--json'] },
+    { channel: 'harden-soul --json', args: (t: string) => ['harden-soul', t, '--json'] },
   ])('$channel: the document and stderr carry nothing about the store set aside', async ({ args }) => {
     const target = fixableTree();
     const store = await spoiledStore(target);
@@ -281,6 +286,73 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
 
     expect(setAsideLines(run.stderr)).toEqual([setAsideLine(onlySetAside(store))]);
     expect(setAsideLines(run.stdout)).toEqual([]);
+  }, 300_000);
+
+  // `--fix` runs under every format. A report whose format has no field for
+  // the path is the document on stdout, so the line goes to stderr, where the
+  // `-b` reports of the same formats print it.
+  it.each(['sarif', 'html', 'asff'])('secure --fix --format %s: prints the line on stderr, outside the document', async (format) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+
+    const run = hma(['secure', target, ...FIX_ARGS, '--format', format]);
+    const aside = onlySetAside(store);
+
+    expect(setAsideLines(run.stderr)).toEqual([setAsideLine(aside)]);
+    expect(setAsideLines(run.stdout)).toEqual([]);
+    expect(run.stdout).not.toContain(path.basename(aside));
+    if (format === 'html') expect(run.stdout).toMatch(/<html[\s>]/i);
+    else expect(() => JSON.parse(run.stdout)).not.toThrow();
+  }, 300_000);
+
+  // The commands that take a backup outside a `secure` scan prepare the same
+  // store, so they move one that was not recorded for the directory too.
+  const BACKUPS_OUTSIDE_A_SCAN = [
+    {
+      command: 'fix-all',
+      args: (t: string) => ['fix-all', t],
+      reached: (run: Spawned) => expect(run.stdout, 'the run kept no backup; this cell measures nothing').toContain('Backup: the files Credential Protection rewrote or created.'),
+      refused: (run: Spawned) => expect(run.stdout, 'the write was not refused; this cell measures nothing').toContain('This run kept no backup.'),
+    },
+    {
+      command: 'harden-soul',
+      args: (t: string) => ['harden-soul', t],
+      reached: (run: Spawned) => expect(run.stdout, 'the run kept no backup; this cell measures nothing').toMatch(/Undo: +hackmyagent rollback /),
+      refused: (run: Spawned) => expect(run.stderr, 'the write was not refused; this cell measures nothing').toContain('harden-soul did NOT modify anything.'),
+    },
+  ];
+
+  it.each(BACKUPS_OUTSIDE_A_SCAN)('$command: prints the line once on stdout, naming the command that moved the store', async ({ command, args, reached }) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+
+    const run = hma(args(target));
+    const aside = onlySetAside(store);
+
+    reached(run);
+    expect(setAsideLines(run.stdout)).toEqual([setAsideLine(aside, command)]);
+    expect(setAsideLines(run.stderr)).toEqual([]);
+
+    const later = hma(args(target));
+    expect(setAsideFrom(store), 'a later run moved the store this run made').toEqual([aside]);
+    expect(setAsideLines(later.stdout + later.stderr), 'a later run repeated the line for a store it did not move').toEqual([]);
+  }, 300_000);
+
+  it.each(BACKUPS_OUTSIDE_A_SCAN)('$command, when the new store could not be made after the store was moved: prints the line on stdout', async ({ command, args, refused }) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+    const config = readFileSync(path.join(target, 'config.json'), 'utf-8');
+
+    const run = hma(args(target), newStoreFailsAt('store-directory'));
+    const aside = onlySetAside(store);
+
+    refused(run);
+    expect(existsSync(path.join(store, 'target.json')), 'the new store was recorded; this cell measures nothing').toBe(false);
+    expect(readFileSync(path.join(target, 'config.json'), 'utf-8'), 'a file was rewritten with no backup').toBe(config);
+    expect(existsSync(path.join(target, 'SOUL.md')), 'a file was written with no backup').toBe(false);
+    expect(setAsideLines(run.stdout)).toEqual([setAsideLine(aside, command)]);
+    expect(setAsideLines(run.stderr)).toEqual([]);
+    expect(readFileSync(path.join(aside, RUN, 'kept.txt'), 'utf-8')).toBe('a copy an earlier run took\n');
   }, 300_000);
 
   it('secure-openclaw --fix: prints the line on stdout', async () => {
@@ -427,6 +499,34 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
     300_000,
   );
 
+  // The same runs under a format whose document has no field for the path:
+  // the line is on stderr, backup or no backup.
+  const DOCUMENT_REPORTS = [
+    ...['sarif', 'html', 'asff'].map((format) => ({
+      channel: `secure --fix --format ${format}`,
+      args: (t: string) => ['secure', t, ...FIX_ARGS, '--format', format],
+    })),
+    ...['sarif', 'html', 'asp'].map((format) => ({
+      channel: `secure -b oasb-1 --fix --format ${format}`,
+      args: (t: string) => ['secure', t, '-b', 'oasb-1', '--fix', '--format', format],
+    })),
+  ];
+
+  it.each(DOCUMENT_REPORTS)('$channel, when the new store could not be made after the store was moved: prints the line on stderr', async ({ args }) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+    const config = readFileSync(path.join(target, 'config.json'), 'utf-8');
+
+    const run = hma(args(target), newStoreFailsAt('store-directory'));
+    const aside = onlySetAside(store);
+
+    expect(existsSync(path.join(store, 'target.json')), 'the new store was recorded; this cell measures nothing').toBe(false);
+    expect(readFileSync(path.join(target, 'config.json'), 'utf-8'), 'a fix was written with no backup').toBe(config);
+    expect(run.stderr, 'the run took a backup; this cell measures nothing').not.toContain('Backup created:');
+    expect(setAsideLines(run.stderr)).toEqual([setAsideLine(aside)]);
+    expect(setAsideLines(run.stdout)).toEqual([]);
+  }, 300_000);
+
   it.each(NEW_STORE_STEPS)('secure --fix --json, when the new store could not be made after the store was moved (%s fails): the document and stderr carry nothing about the store set aside', async (step) => {
     const target = fixableTree();
     const store = await spoiledStore(target);
@@ -438,6 +538,68 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
     expect(run.stdout).not.toMatch(/"[^"]*(aside|replaced)[^"]*":/i);
     expect(run.stdout).not.toContain(path.basename(aside));
     expect(() => JSON.parse(run.stdout)).not.toThrow();
+    expect(setAsideLines(run.stdout + run.stderr)).toEqual([]);
+  }, 300_000);
+
+  /**
+   * Node arguments that end the scan with an error once it has run: the store
+   * is moved as the scan starts its backup, so the run has moved a store and
+   * prints no report.
+   */
+  const SCAN_ERROR = 'the scan ended here';
+  function scanEndsWithAnError(): string[] {
+    const preload = path.join(tempDir('hma-1035-preload-'), 'scan-ends-with-an-error.cjs');
+    writeFileSync(preload, [
+      `const { HardeningScanner } = require(${JSON.stringify(path.join(path.dirname(CLI), 'hardening', 'scanner.js'))});`,
+      'const scan = HardeningScanner.prototype.scan;',
+      'HardeningScanner.prototype.scan = async function (...args) {',
+      '  await scan.apply(this, args);',
+      `  throw new Error(${JSON.stringify(SCAN_ERROR)});`,
+      '};',
+      '',
+    ].join('\n'));
+    return ['--require', preload];
+  }
+
+  it.each([
+    { channel: 'secure --fix', args: (t: string) => ['secure', t, ...FIX_ARGS] },
+    { channel: 'secure --fix --format sarif', args: (t: string) => ['secure', t, ...FIX_ARGS, '--format', 'sarif'] },
+    { channel: 'secure-openclaw --fix', args: (t: string) => ['secure-openclaw', '--fix', t] },
+  ])('$channel, when the run ended with an error after the store was moved: prints the line once on stderr, before the error', async ({ args }) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+
+    const run = hma(args(target), scanEndsWithAnError());
+    const aside = onlySetAside(store);
+
+    expect(run.status).toBe(1);
+    const stderr = run.stderr.split('\n');
+    expect(stderr, 'the run did not end with the error; this cell measures nothing').toContain(`Error: ${SCAN_ERROR}`);
+    expect(setAsideLines(run.stderr)).toEqual([setAsideLine(aside)]);
+    expect(stderr.indexOf(setAsideLine(aside))).toBeLessThan(stderr.indexOf(`Error: ${SCAN_ERROR}`));
+    expect(setAsideLines(run.stdout)).toEqual([]);
+  }, 300_000);
+
+  it.each([
+    { channel: 'secure --fix --json', args: (t: string) => ['secure', t, ...FIX_ARGS, '--json'] },
+    { channel: 'secure-openclaw --fix --json', args: (t: string) => ['secure-openclaw', '--fix', '--json', t] },
+  ])('$channel, when the run ended with an error after the store was moved: stdout and stderr carry nothing about the store set aside', async ({ args }) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+
+    const run = hma(args(target), scanEndsWithAnError());
+    onlySetAside(store);
+
+    expect(run.stderr, 'the run did not end with the error; this cell measures nothing').toContain(`Error: ${SCAN_ERROR}`);
+    expect(setAsideLines(run.stdout + run.stderr)).toEqual([]);
+  }, 300_000);
+
+  it('secure --fix, when the run ended with an error and moved no store: prints no line', () => {
+    const target = fixableTree();
+
+    const run = hma(['secure', target, ...FIX_ARGS], scanEndsWithAnError());
+
+    expect(run.stderr, 'the run did not end with the error; this cell measures nothing').toContain(`Error: ${SCAN_ERROR}`);
     expect(setAsideLines(run.stdout + run.stderr)).toEqual([]);
   }, 300_000);
 
