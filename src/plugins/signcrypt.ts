@@ -11,7 +11,7 @@ import type {
 } from './core';
 import { fixAllowedByPolicy } from './core';
 import type { AIMCore } from '@opena2a/aim-core';
-import { resolveProjectStore, type ProjectStore } from '../store/project-store';
+import { resolveProjectStore, storedIdentityPublicKey, type ProjectStore } from '../store/project-store';
 import {
   buildSigncryptBlock,
   sha256Hex,
@@ -20,6 +20,15 @@ import {
   trustedSignersFor,
   verifySigncryptSignature,
 } from './signcrypt-block';
+import {
+  readInstalledHash,
+  withInstalledHash,
+  describeInstalledHash,
+  REPAIR_FRONTMATTER,
+  REWRITE_INSTALLED_HASH,
+} from './installed-hash';
+import { renewPinAfterOwnWrite, SKILL_PINS_FILE } from './skillguard';
+import { SKILL_WALK_DOT_DIRS } from '../hardening/skill-walk-dirs';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -37,6 +46,11 @@ export interface SignatureRecord {
 
 export interface SignCryptConfig {
   maxHeartbeatAge?: number; // seconds, default 604800 (7 days)
+  /**
+   * The run was asked for an identity and, writing nothing, created none
+   * (`fix-all --with-aim --dry-run`): list what a run with one would write.
+   */
+  previewWithIdentity?: boolean;
 }
 
 // --- Constants ---
@@ -48,7 +62,12 @@ const MAX_SCAN_DEPTH = 5;
 
 // --- Scan helpers ---
 
-function findFiles(dir: string, pattern: RegExp, depth: number = 0): string[] {
+function findFiles(
+  dir: string,
+  pattern: RegExp,
+  depth: number = 0,
+  enterDir: (name: string) => boolean = () => true,
+): string[] {
   if (depth > MAX_SCAN_DEPTH) return [];
 
   const results: string[] = [];
@@ -59,7 +78,8 @@ function findFiles(dir: string, pattern: RegExp, depth: number = 0): string[] {
 
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        results.push(...findFiles(fullPath, pattern, depth + 1));
+        if (!enterDir(entry.name)) continue;
+        results.push(...findFiles(fullPath, pattern, depth + 1, enterDir));
       } else if (pattern.test(entry.name)) {
         results.push(fullPath);
       }
@@ -165,9 +185,67 @@ function scanHeartbeatFiles(agentDir: string, trusted: readonly string[]): Findi
   return findings;
 }
 
+/**
+ * SUPPLY-004: each skill file whose frontmatter lacks an `installed_hash` that
+ * holds. The files are the ones the static scanner reads for SUPPLY-004
+ * (`SKILL.md` and `*.skill.md` at any depth, links not followed), judged by
+ * the same reader.
+ *
+ * Only a missing field is written. A value that no longer matches is the drift
+ * the field exists to show, and a file signed under another key the user
+ * trusts would lose that signature on rewrite: both are reported and left as
+ * they are.
+ */
+function scanInstalledHashes(
+  agentDir: string,
+  trusted: readonly string[],
+  ownSigner: string | undefined,
+): Finding[] {
+  const findings: Finding[] = [];
+  const enterDir = (name: string) => !name.startsWith('.') || SKILL_WALK_DOT_DIRS.has(name);
+  for (const file of findFiles(agentDir, /^SKILL\.md$|\.skill\.md$/, 0, enterDir)) {
+    let content: string;
+    try {
+      // A link is not written through: the file it names may sit outside the tree.
+      const stat = fs.lstatSync(file);
+      if (!stat.isFile() || stat.size > MAX_FILE_SIZE) continue;
+      content = fs.readFileSync(file, 'utf-8');
+    } catch {
+      continue;
+    }
+    const state = readInstalledHash(content);
+    if (state === 'match') continue;
+
+    const signature = verifySigncryptSignature(content, trusted);
+    let blocker: string | undefined;
+    if (state !== 'missing') {
+      blocker = REWRITE_INSTALLED_HASH;
+    } else if (withInstalledHash(content) === null) {
+      blocker = REPAIR_FRONTMATTER;
+    } else if (signature.signed && signature.signer !== ownSigner) {
+      blocker = `It is signed by ${signature.signer}, and writing the field would remove that signature. ` +
+        'Ask the signer for a copy with an installed_hash, or delete the signcrypt block and run hackmyagent fix-all --with-aim to sign it yourself.';
+    }
+    const relativePath = path.relative(agentDir, file);
+    findings.push({
+      id: 'SUPPLY-004',
+      title: state === 'missing' ? 'No installed_hash' : 'installed_hash does not hold',
+      description: `${relativePath}: ${describeInstalledHash(state)}.${blocker ? ` ${blocker}` : ''}`,
+      severity: 'medium',
+      filePath: relativePath,
+      autoFixable: blocker === undefined,
+    });
+  }
+  return findings;
+}
+
 // --- Fix helpers ---
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB limit for hash computation
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 function computeFileHash(filePath: string): string | null {
   try {
@@ -210,7 +288,18 @@ export function appendSignatureBlock(
   const verdict = verifySigncryptSignature(content, trustedSignersWith(trustedSigners, aimCore));
   if (verdict.signed) return undefined;
 
-  const body = stripSigncryptBlock(content);
+  const block = signatureBlockOver(stripSigncryptBlock(content), aimCore);
+
+  // A pin over the current content is all an unsigned run can write;
+  // rewriting it would only move its timestamp.
+  if (!block.signer && verdict.reason === 'unverified') return undefined;
+
+  fs.writeFileSync(filePath, block.content, 'utf-8');
+  return { hash: block.hash, signer: block.signer };
+}
+
+/** `body` with a signcrypt block over it: signed when `aimCore` has an identity, else a hash pin. */
+function signatureBlockOver(body: string, aimCore?: AIMCore): AppliedBlock & { content: string } {
   const hash = sha256Hex(body);
   const now = new Date().toISOString();
   const expiresAt = new Date(Date.now() + MAX_HEARTBEAT_AGE_SECONDS * 1000).toISOString();
@@ -229,15 +318,10 @@ export function appendSignatureBlock(
     }
   }
 
-  // A pin over the current content is all an unsigned run can write;
-  // rewriting it would only move its timestamp.
-  if (!signer && verdict.reason === 'unverified') return undefined;
-
   const block = buildSigncryptBlock({
     hash, signatureHex, signerKey: signer ?? 'none', signedAt: now, expiresAt,
   });
-  fs.writeFileSync(filePath, body + block, 'utf-8');
-  return { hash, signer };
+  return { hash, signer, content: body + block };
 }
 
 function saveSignatureRecord(agentDir: string, record: SignatureRecord): void {
@@ -269,7 +353,7 @@ export const metadata: PluginMetadata = {
   displayName: 'File Signing',
   description: 'Sign skill and heartbeat files with Ed25519 to verify authorship and detect tampering',
   version: VERSION,
-  findings: ['SKILL-001', 'HEARTBEAT-002', 'HEARTBEAT-003'],
+  findings: ['SKILL-001', 'HEARTBEAT-002', 'HEARTBEAT-003', 'SUPPLY-004'],
   scoreImprovement: 8,
 };
 
@@ -295,6 +379,12 @@ export class SignCryptPlugin implements OpenA2APlugin {
     const trusted = this.trustedSigners(agentDir);
     findings.push(...scanSkillFiles(agentDir, trusted));
     findings.push(...scanHeartbeatFiles(agentDir, trusted));
+    // Only with an identity: the field changes the bytes a signature covers,
+    // so the file has to be signed again in the same write.
+    const ownSigner = this.ownSigner(agentDir);
+    if (ownSigner || this.config.previewWithIdentity) {
+      findings.push(...scanInstalledHashes(agentDir, trusted, ownSigner));
+    }
 
     if (this.aimCore) {
       this.aimCore.logEvent({
@@ -320,14 +410,24 @@ export class SignCryptPlugin implements OpenA2APlugin {
         .filter((f) => f.autoFixable)
         .map((f) => ({
           findingId: f.id,
-          description: `Would sign: ${f.filePath}`,
+          description: f.id === 'SUPPLY-004'
+            ? `Would write installed_hash to ${f.filePath} and sign it`
+            : `Would sign: ${f.filePath}`,
           filesModified: f.filePath ? [f.filePath] : [],
           rollbackAvailable: false,
         }));
     }
 
+    // installed_hash first, field and signature in one write. A file signed here
+    // verifies, so the loop below leaves it as it is.
     for (const finding of findings) {
-      if (!finding.filePath || !finding.autoFixable) continue;
+      if (finding.id !== 'SUPPLY-004' || !finding.filePath || !finding.autoFixable) continue;
+      const alsoUnsigned = findings.some((f) => f.id === 'SKILL-001' && f.filePath === finding.filePath);
+      remediations.push(...this.writeInstalledHash(agentDir, finding.filePath, alsoUnsigned, options));
+    }
+
+    for (const finding of findings) {
+      if (!finding.filePath || !finding.autoFixable || finding.id === 'SUPPLY-004') continue;
 
       const fullPath = path.join(agentDir, finding.filePath);
       if (!computeFileHash(fullPath)) continue; // Skip missing, too-large, or non-regular files
@@ -361,7 +461,7 @@ export class SignCryptPlugin implements OpenA2APlugin {
         action: 'fix.applied',
         target: agentDir,
         result: 'allowed',
-        metadata: { signedFiles: remediations.length },
+        metadata: { signedFiles: new Set(remediations.map((r) => r.filesModified[0])).size },
       });
 
       this.aimCore.setTrustHints({ configSigned: true });
@@ -391,6 +491,71 @@ export class SignCryptPlugin implements OpenA2APlugin {
     }
 
     return remediations;
+  }
+
+  /** Write a missing `installed_hash` into one skill file and sign the result. */
+  private writeInstalledHash(
+    agentDir: string,
+    relativePath: string,
+    alsoUnsigned: boolean,
+    options?: FixOptions,
+  ): Remediation[] {
+    const fullPath = path.join(agentDir, relativePath);
+    let hash: string;
+    let signer: string;
+    let pinsFile: string | undefined;
+    try {
+      const before = fs.readFileSync(fullPath);
+      const body = withInstalledHash(before.toString('utf-8'));
+      if (body === null) return [];
+      const signed = signatureBlockOver(body, this.aimCore);
+      if (!signed.signer) return []; // The identity did not sign: leave the file as it is.
+      ({ hash, signer } = { hash: signed.hash, signer: signed.signer });
+      fs.writeFileSync(fullPath, signed.content, 'utf-8');
+      // The Skill Safety Scanner step reads the pin next, and would report
+      // this write as tampering.
+      try {
+        pinsFile = renewPinAfterOwnWrite(agentDir, relativePath, before, signed.content);
+      } catch (err) {
+        options?.onWriteFailed?.(SKILL_PINS_FILE, errorText(err), 'filesystem');
+      }
+    } catch (err) {
+      options?.onWriteFailed?.(relativePath, errorText(err), 'filesystem');
+      return [];
+    }
+
+    const now = Date.now();
+    saveSignatureRecord(agentDir, {
+      target: relativePath,
+      hash: `sha256:${hash}`,
+      signature: 'applied',
+      signerPublicKey: signer,
+      signedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + MAX_HEARTBEAT_AGE_SECONDS * 1000).toISOString(),
+    });
+
+    const remediation = {
+      filesModified: [relativePath, path.join(SIGNATURE_DIR, SIGNATURES_FILE), ...(pinsFile ? [pinsFile] : [])],
+      rollbackAvailable: false,
+      resolved: [{ filePath: relativePath }],
+    };
+    return [
+      { findingId: 'SUPPLY-004', description: `Wrote installed_hash to ${relativePath} and signed it`, ...remediation },
+      ...(alsoUnsigned
+        ? [{ findingId: 'SKILL-001', description: `Signed ${relativePath} with SHA-256 hash pin and Ed25519 signature`, ...remediation }]
+        : []),
+    ];
+  }
+
+  /** The base64 key this run signs with, or would sign with; undefined without an identity. */
+  private ownSigner(agentDir: string): string | undefined {
+    try {
+      if (this.aimCore) return this.aimCore.getIdentity().publicKey;
+      if (!this.config.previewWithIdentity) return undefined;
+      return storedIdentityPublicKey((this.store ?? resolveProjectStore(agentDir)).identityPath);
+    } catch {
+      return undefined;
+    }
   }
 
   async status(): Promise<PluginStatus> {

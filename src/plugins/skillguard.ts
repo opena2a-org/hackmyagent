@@ -33,6 +33,8 @@ export interface SkillGuardConfig {
 
 const GUARD_DIR = '.opena2a/skillguard';
 const PINS_FILE = 'pins.json';
+/** The pins file, relative to the agent directory. */
+export const SKILL_PINS_FILE = path.join(GUARD_DIR, PINS_FILE);
 const MAX_SCAN_DEPTH = 5;
 
 // --- Dangerous patterns (aligned with hackmyagent-core SKILL-002 through SKILL-006) ---
@@ -163,6 +165,33 @@ function savePins(agentDir: string, pins: SkillPin[]): void {
     JSON.stringify(pins, null, 2),
     'utf-8'
   );
+}
+
+/**
+ * Move the recorded pin of `relativePath` from `before` to `after`: the bytes
+ * another step of the same run is replacing and the bytes it wrote. A pin that
+ * did not hold over `before` is left as it is, so a change made by anyone else
+ * is still reported as SKILL-TAMPER. Returns the pins file, relative to
+ * `agentDir`, when it was written.
+ */
+export function renewPinAfterOwnWrite(
+  agentDir: string,
+  relativePath: string,
+  before: Buffer,
+  after: string,
+): string | undefined {
+  const pins = loadPins(agentDir);
+  if (!Array.isArray(pins)) return undefined;
+  const sha256 = (bytes: Buffer | string) => crypto.createHash('sha256').update(bytes).digest('hex');
+  const held = sha256(before);
+  const renewed = pins.filter((pin) => pin?.filePath === relativePath && pin.hash === held);
+  if (renewed.length === 0) return undefined;
+  for (const pin of renewed) {
+    pin.hash = sha256(after);
+    pin.pinnedAt = new Date().toISOString();
+  }
+  savePins(agentDir, pins);
+  return SKILL_PINS_FILE;
 }
 
 function scanForDangerousPatterns(filePath: string, agentDir: string): Finding[] {

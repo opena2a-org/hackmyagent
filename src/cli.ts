@@ -10700,7 +10700,8 @@ A write that fails is printed as FIX-WRITE-FAILED with the file and the
 reason, and that file's findings stay listed.
 
 Use --with-aim to create a cryptographic identity for your agent.
-This enables automatic file signing and audit logging.
+This enables automatic file signing and audit logging, and writes the
+installed_hash that secure checks (SUPPLY-004) into each skill without one.
 The private key never enters the project tree: it lives in your user
 store, $OPENA2A_HOME/projects/<key>/aim/ (default root ~/.opena2a); each
 run prints the exact path.
@@ -10843,7 +10844,15 @@ Examples:
         const plugins: Array<{ name: string; plugin: OpenA2APlugin }> = [];
         for (const factory of pluginFactories) {
           const plugin = factory.create();
-          await plugin.init({ ...(aimCore ? { aimCore } : {}), ...(store ? { store } : {}) });
+          await plugin.init({
+            ...(aimCore ? { aimCore } : {}),
+            ...(store ? { store } : {}),
+            // No identity is created when nothing is written, so File Signing
+            // is told to list what a run with one would write.
+            ...(options.withAim && !writes && factory.name === 'File Signing'
+              ? { config: { previewWithIdentity: true } }
+              : {}),
+          });
           plugins.push({ name: factory.name, plugin });
         }
 

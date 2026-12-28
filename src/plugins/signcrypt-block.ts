@@ -142,6 +142,31 @@ export function stripSigncryptBlock(content: string): string {
   return typeof located === 'string' ? content : located.body;
 }
 
+/** Every line the writer puts between the markers, in the writer's order. */
+const EXACT_BLOCK_LINES = [
+  /^pinned_hash: sha256:[0-9a-f]{64}$/,
+  /^opena2a_signature: (?:[0-9a-f]{128}|unsigned)$/,
+  /^signer: (?:[A-Za-z0-9+/]{43}=|none)$/,
+  /^signed_at: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+  /^expires_at: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+];
+
+/**
+ * The content with a trailing signcrypt block removed, but only a block that
+ * holds the writer's five lines and nothing else. For a reader that leaves the
+ * block out of what it hashes: any other text between the markers is content,
+ * and stays in.
+ */
+export function stripExactSigncryptBlock(content: string): string {
+  const located = locateBlock(content);
+  if (typeof located === 'string') return content;
+  const lines = located.inner.split('\n');
+  const exact = lines.length === EXACT_BLOCK_LINES.length + 2
+    && lines[0] === '' && lines[lines.length - 1] === ''
+    && EXACT_BLOCK_LINES.every((shape, i) => shape.test(lines[i + 1]));
+  return exact ? located.body : content;
+}
+
 export function sha256Hex(content: string): string {
   return crypto.createHash('sha256').update(content, 'utf8').digest('hex');
 }

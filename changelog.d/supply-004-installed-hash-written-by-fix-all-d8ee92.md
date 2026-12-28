@@ -1,0 +1,26 @@
+---
+type: fixed
+breaking: true
+---
+#### `fix-all --with-aim` writes the `installed_hash` that SUPPLY-004 reads, and SUPPLY-004 verifies it (opena2a-org/opena2a#290)
+
+- SUPPLY-004 (Version Drift Detection) asks a skill for an `installed_hash`
+  frontmatter field and cites `fix-all --with-aim`, but no command wrote the
+  field. `fix-all --with-aim` now writes `installed_hash: sha256:<hex>` into
+  each `SKILL.md` and `*.skill.md` that has none, at any depth `secure` reads,
+  and signs the file in the same write. After `create-skill` and then
+  `fix-all <dir> --with-aim`, `secure` reports neither SUPPLY-004 nor SKILL-001.
+  `fix-all --with-aim --dry-run` lists each of these writes.
+- The value is the sha256 of the file without its trailing signcrypt block and
+  without its own `installed_hash` line. SUPPLY-004 now checks it: a value that
+  is not that hash, is not `sha256:` and 64 lowercase hex digits, or is given
+  twice is reported, with a message that says which. Any non-empty value used
+  to pass, so a skill that carries one can gain a finding, HIGH when it also
+  shows malicious signals, and `secure` can then exit 1.
+- `fix-all --with-aim` lists as SUPPLY-004, and leaves as it is, a skill whose
+  value does not match, one signed under another key you trust, and one whose
+  frontmatter cannot be read (CRLF line endings, for example). Each says what
+  to do.
+- A skill pinned in `.opena2a/skillguard/pins.json` keeps its pin across this
+  write when the pin held before it. A pin that did not hold is still reported
+  as SKILL-TAMPER.

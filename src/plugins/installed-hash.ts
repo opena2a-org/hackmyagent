@@ -1,0 +1,108 @@
+/**
+ * The `installed_hash` skill frontmatter field: its one writer and its one
+ * reader.
+ *
+ * SUPPLY-004 in the static scanner reads the field here, and
+ * `fix-all --with-aim` writes it here, so the two agree on the bytes the value
+ * covers. The value is `sha256:<64 lowercase hex>`, the sha256 of the file's
+ * canonical bytes:
+ *
+ *   1. the file as UTF-8 text, without a trailing signcrypt block (the block
+ *      is written after the field, and signing must not change what the field
+ *      covers). Only a block made of nothing but the signcrypt fields is left
+ *      out; anything else between the markers is content, and is covered;
+ *   2. with every `installed_hash:` line of the leading `---` frontmatter
+ *      removed (a value cannot cover itself).
+ *
+ * Nothing else is normalized: line endings, whitespace and every other field
+ * are covered as they are.
+ */
+import { sha256Hex, stripExactSigncryptBlock, stripSigncryptBlock } from './signcrypt-block';
+
+/** The same frontmatter match the SUPPLY-* checks use. */
+const FRONTMATTER = /^---\n([\s\S]*?)\n---/;
+const FIELD_LINE = /^installed_hash:/;
+const VALUE = /^sha256:([0-9a-f]{64})$/;
+
+export type InstalledHashState =
+  /** No `installed_hash:` line in the frontmatter (or no frontmatter). */
+  | 'missing'
+  /** More than one `installed_hash:` line: two readings of one file; take neither. */
+  | 'duplicate'
+  /** The value is not `sha256:` and 64 lowercase hex digits. */
+  | 'malformed'
+  /** A well-formed value that is not the hash of the file's canonical bytes. */
+  | 'mismatch'
+  | 'match';
+
+/** The sha256, in hex, of the bytes `installed_hash` covers. */
+export function computeInstalledHash(content: string): string {
+  const body = stripExactSigncryptBlock(content);
+  const fm = FRONTMATTER.exec(body);
+  if (!fm) return sha256Hex(body);
+  const kept = fm[1].split('\n').filter((line) => !FIELD_LINE.test(line));
+  return sha256Hex(`---\n${kept.join('\n')}\n---${body.slice(fm[0].length)}`);
+}
+
+export function readInstalledHash(content: string): InstalledHashState {
+  const fm = FRONTMATTER.exec(content);
+  const fields = fm ? fm[1].split('\n').filter((line) => FIELD_LINE.test(line)) : [];
+  if (fields.length === 0) return 'missing';
+  if (fields.length > 1) return 'duplicate';
+  const value = VALUE.exec(fields[0].slice('installed_hash:'.length).trim());
+  if (!value) return 'malformed';
+  return value[1] === computeInstalledHash(content) ? 'match' : 'mismatch';
+}
+
+/**
+ * The content with one `installed_hash` field over it, as the last line of its
+ * frontmatter. A file with no frontmatter gets one holding only the field. A
+ * trailing signcrypt block is dropped: the field changes the bytes the block
+ * covers, so the caller signs the result again.
+ *
+ * Null when the file opens like frontmatter the scanner does not read (CRLF
+ * line endings, a byte order mark, no closing `---`, nothing between the two
+ * `---` lines): a second frontmatter above it would hide the fields it has.
+ */
+export function withInstalledHash(content: string): string | null {
+  let body = stripSigncryptBlock(content);
+  // A block under the one dropped would become the trailing one, and the
+  // reader would then leave out bytes the value was computed over.
+  for (let next = stripExactSigncryptBlock(body); next !== body; next = stripExactSigncryptBlock(body)) body = next;
+  const fm = FRONTMATTER.exec(body);
+  if (fm ? /^---\s*(?:\n|$)/.test(fm[1]) : /^(?:\uFEFF|---)/.test(body)) return null;
+  const kept = fm ? fm[1].split('\n').filter((line) => !FIELD_LINE.test(line)) : [];
+  const before = `---\n${kept.map((line) => `${line}\n`).join('')}installed_hash: sha256:`;
+  const after = fm ? `\n---${body.slice(fm[0].length)}` : `\n---\n${body}`;
+  // The field's own line is not covered, so any value gives the same hash.
+  return `${before}${computeInstalledHash(`${before}${after}`)}${after}`;
+}
+
+/** The message SUPPLY-004 gives for each state. */
+export function describeInstalledHash(state: InstalledHashState): string {
+  switch (state) {
+    case 'match':
+      return 'Skill has installed_hash for integrity verification';
+    case 'missing':
+      return 'Skill lacks installed_hash - cannot detect version drift or tampering';
+    case 'duplicate':
+      return 'Skill frontmatter has more than one installed_hash line - neither is used';
+    case 'malformed':
+      return 'Skill installed_hash is not sha256: followed by 64 lowercase hex digits';
+    case 'mismatch':
+      return 'Skill installed_hash does not match its content - the skill changed after the hash was written';
+  }
+}
+
+export const REWRITE_INSTALLED_HASH =
+  'Review the skill for changes made since its installed_hash was written, then delete the installed_hash line and run hackmyagent fix-all --with-aim to write it again.';
+export const REPAIR_FRONTMATTER =
+  'Make the frontmatter readable: a --- line first in the file, the fields, a closing --- line, LF line endings and no byte order mark. Then run hackmyagent fix-all --with-aim to write the installed_hash.';
+
+/** What clears SUPPLY-004 on this file. */
+export function installedHashFix(content: string): string {
+  const state = readInstalledHash(content);
+  if (state !== 'missing' && state !== 'match') return REWRITE_INSTALLED_HASH;
+  if (state === 'missing' && withInstalledHash(content) === null) return REPAIR_FRONTMATTER;
+  return 'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.';
+}
