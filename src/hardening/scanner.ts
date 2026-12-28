@@ -7105,16 +7105,16 @@ export class HardeningScanner {
     // list, unscoped, so the finding, the count and the exit code cannot
     // disagree about a file (#590).
     const unreadable: UnreadInput[] = [];
-    for (const u of this.coverage.unreadablePaths()) {
+    for (const { readers, walkOnly, ...u } of this.coverage.unreadInputs()) {
       const rel = path.relative(targetDir, u.path) || path.basename(u.path);
       // A permission denial on a file inside a directory this user cannot
       // ENTER is the directory's fault, and the remedy has to say so (#515).
       const permission = u.code === 'EACCES' || u.code === 'EPERM';
       const obstructedBy = permission ? await this.unsearchableAncestor(u.path, targetDir) : undefined;
-      // Which checks got the bytes and which did not (#510), so the finding
-      // does not tell the user a file no check read when one did.
-      const readers = this.coverage.lostInputReaders(u.path, u.kind);
-      const walkOnly = this.coverage.lostOnlyToDiscoveryWalk(u.path, u.kind);
+      // `readers`: which checks got the bytes and which did not (#510), so
+      // the finding does not tell the user a file no check read when one did.
+      // `walkOnly`: nothing in the run tried to read the file (#588). Both are
+      // answered over every name the input was recorded under.
       unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers, ...(walkOnly ? { walkOnly } : {}) });
     }
     this.unreadableAll = unreadable;

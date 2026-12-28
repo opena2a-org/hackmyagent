@@ -10,7 +10,9 @@
  * and exit 0 becomes 2.
  *
  * A file the run tried to read and could not is the other case and is
- * unchanged: when every such input is unread, the run is not measured.
+ * unchanged: when every such input is unread, the run is not measured. That
+ * holds when the read went through another name of the file: with `mcp.json`
+ * a link to `sub/data.bin`, a check tries to read the file through the link.
  *
  * Every run is a separate process over a tree nothing writes to, so they are
  * started together.
@@ -86,6 +88,17 @@ function triedTree(): string {
   return dir;
 }
 
+/** `sub/data.bin`, which nothing reads by that name, and `mcp.json`, a link to it that a check reads. */
+function linkedTree(): string {
+  const dir = tempDir('hma-588-linked-');
+  const file = path.join(dir, UNREADABLE);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'ok\n');
+  fs.symlinkSync(UNREADABLE, path.join(dir, 'mcp.json'));
+  lock(file);
+  return dir;
+}
+
 function spawn(dir: string, flags: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const env = { ...process.env, NO_COLOR: '1', OPENA2A_TELEMETRY: 'off', HOME: tempDir('hma-home-') };
   return new Promise((resolve) => {
@@ -132,6 +145,7 @@ beforeAll(async () => {
     ['plain|readable', tree(PLAIN_SOURCE, false)],
     ['plain|locked', tree(PLAIN_SOURCE, true)],
     ['tried|locked', triedTree()],
+    ['linked|locked', linkedTree()],
   ];
   await Promise.all(trees.flatMap(([name, dir]) => [
     runJson(dir).then((r) => { jsonRuns.set(name, r); }),
@@ -217,6 +231,20 @@ describe('#588 check when the only input the run tried to read is unread', () =>
       count: 1, codes: { EACCES: 1 },
     });
     const text = textRuns.get('tried|locked')!;
+    expect(text.status).toBe(2);
+    expect(text.out).toContain('NOT MEASURED');
+  });
+});
+
+describe('#588 check when a check tried to read the unreadable file through a link to it', () => {
+  it('is not measured, as before: exit 2 with the file counted once and named as the disk names it', () => {
+    const r = jsonRuns.get('linked|locked')!;
+    expect(r).toMatchObject({
+      status: 2, measured: false, risk: null, coverageMeasured: false, reason: 'target-unreadable',
+      examined: 0, count: 1, codes: { EACCES: 1 },
+    });
+    expect(r.findings).toContain(UNREAD_FINDING);
+    const text = textRuns.get('linked|locked')!;
     expect(text.status).toBe(2);
     expect(text.out).toContain('NOT MEASURED');
   });
