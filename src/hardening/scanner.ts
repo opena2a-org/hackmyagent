@@ -904,21 +904,32 @@ function serverArgs(server: { args?: unknown }): string[] {
 }
 
 /**
- * Whether a server name carries `term` as whole words (#669). The name and the
- * term are lower-cased and split on every run of non-alphanumerics, and the
- * term's words must appear consecutively: `execute-shell` carries `shell`,
- * `run_command` carries `run_command`, and `filesystem` does not carry
- * `system`. A substring test read every `filesystem` server as `system`.
+ * Where a server name breaks into words when its case is read (#1116): at every
+ * run of non-alphanumerics, from a lower-case to an upper-case letter
+ * (`my|Shell`), before the last capital of a run that starts a word
+ * (`MCP|Shell`), and between a letter and a digit (`shell|2`).
+ */
+const NAME_WORD_BOUNDARY =
+  /[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])/;
+
+/**
+ * Whether a server name carries `term` as whole words (#669). The name is read
+ * twice: lower-cased and split on every run of non-alphanumerics, and split at
+ * camelCase and letter-digit boundaries as well (#1116). The term's words must
+ * appear consecutively in one of the readings: `execute-shell` and `myShell`
+ * carry `shell`, `run_command` and `runCommand` carry `run_command`, and
+ * `filesystem` does not carry `system`. A substring test read every
+ * `filesystem` server as `system`. The first reading stays because the second
+ * alone would break a word in unusual case, such as `sheLL`, apart.
  */
 function serverNameHasTerm(name: string, term: string): boolean {
   const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const nameWords = words(name);
   const termWords = words(term);
   if (termWords.length === 0) return false;
-  for (let i = 0; i + termWords.length <= nameWords.length; i++) {
-    if (termWords.every((w, j) => nameWords[i + j] === w)) return true;
-  }
-  return false;
+  const casedWords = name.split(NAME_WORD_BOUNDARY).filter(Boolean).map((w) => w.toLowerCase());
+  return [words(name), casedWords].some((nameWords) =>
+    nameWords.some((_, i) => termWords.every((w, j) => nameWords[i + j] === w)),
+  );
 }
 
 /**
@@ -11838,7 +11849,8 @@ dist/
       });
 
       // MCP-009: Check for sensitive tool names, matched as whole words of
-      // the server name (#669): `execute-shell` matches, `filesystem` does not.
+      // the server name (#669, #1116): `execute-shell` and `myShell` match,
+      // `filesystem` does not.
       const sensitiveTools = ['execute', 'shell', 'eval', 'system', 'exec', 'spawn'];
       let hasSensitiveTools = false;
       for (const [name] of mcpServerEntries(mcpConfig)) {
@@ -13744,7 +13756,8 @@ dist/
       });
 
       // TOOL-003: Check for dangerous tool usage, matched as whole words of
-      // the server name (#669): `execute-shell` matches, `filesystem` does not.
+      // the server name (#669, #1116): `execute-shell` and `myShell` match,
+      // `filesystem` does not.
       let hasDangerousTools = false;
       const dangerousTools = ['shell', 'exec', 'system', 'eval', 'run_command'];
       for (const [name] of mcpServerEntries(mcpConfig)) {
