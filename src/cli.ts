@@ -306,9 +306,13 @@ function scanResultVerdict(
    * them (`lastUnreadInputs`). Required of every arm, downloaded and local: a
    * `walkOnly` input is a file only the discovery walk could not open, which
    * nothing in the run reads (#588). Such a file is counted and named like
-   * every unread input and settles exit 2, but it is not an input the run
-   * tried to read, so it does not make "every input was unread" true and does
-   * not withhold the band or the findings of what the run did read.
+   * every unread input and settles exit 2 unless the band is critical or
+   * high, but it is not an input the run tried to read, so it does not make
+   * "every input was unread" true and does not withhold the band or the
+   * findings of what the run did read. Only the local arm has such inputs: it
+   * runs the walk inside `scan()`. The downloaded arms run it after `scan()`
+   * returned, when the record is settled, so none of their inputs is
+   * `walkOnly`.
    */
   unread: ReadonlyArray<{ walkOnly?: true }>,
   /** The nothing-to-examine sentence, when the arm words it itself (#740, the local arm). */

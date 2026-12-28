@@ -1044,6 +1044,10 @@ async function walkDir(
  * the channel that loop's `readFile` uses. Any other file is recorded under
  * the walk's own name, so the record tells a file nothing in the run reads
  * from an input a reader tried and could not read.
+ *
+ * The record is the one of the scan the walk runs inside: `secure`, and
+ * `check` on a local path. Where the walk runs after `scan()` returned, as it
+ * does for a downloaded target, no ledger is active and nothing is recorded.
  */
 async function noteIfUnopenable(filePath: string, compiled = false): Promise<void> {
   let handle;

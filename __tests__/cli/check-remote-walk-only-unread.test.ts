@@ -3,10 +3,14 @@
  * nothing in the run reads cannot be opened.
  *
  * The archive holds a Go source below the top level, which only the semantic
- * analyzer reads, and `sub/data.bin`, which nothing reads. The verdict of a
- * downloaded target is derived by the function the local arm uses, and is
- * handed the scanner's unread inputs as the local arm is, so a file only the
- * file walk could not open is never taken for an input the run tried to read.
+ * analyzer reads, and `sub/data.bin`, which nothing reads. For a downloaded
+ * target the analyzer and its file walk run after `scan()` has returned and
+ * the unread-input record is settled, so the walk adds nothing to that
+ * record. The record of a downloaded target holds what the scan's own checks
+ * could not read, and here no check tried to read a file: it is empty, with
+ * `data.bin` readable and at mode 000 alike. These cases hold that record and
+ * the verdict over it as they are. What the walk records on a local tree is
+ * held by `non-candidate-unread-input.test.ts`.
  *
  * With `data.bin` at mode 000 the run is what it is with `data.bin` readable:
  * no file was read, so it is not measured, for that reason and in that
@@ -40,6 +44,7 @@ interface Run {
   reason?: string;
   detail?: string;
   examined: number;
+  unread: { count: number };
 }
 
 let server: http.Server;
@@ -91,6 +96,7 @@ beforeAll(async () => {
         reason: body.coverage.reason,
         detail: body.coverage.detail,
         examined: body.coverage.examined,
+        unread: body.coverage.unreadableInputs,
       });
     } catch (e) {
       throw new Error(`check --json ${name}: ${String(e)}\n${stdout}\n${stderr}`);
@@ -116,5 +122,9 @@ describe('#588 check <url> over an archive no static check reads a file of', () 
     expect(r.detail).toMatch(/^No file was read from /);
     expect(r.detail).not.toContain('Every file discovered');
     expect(r.detail!.replace('walk-only', 'readable')).toBe(readable.detail);
+  });
+
+  it.each(Object.keys(ARCHIVES))('%s: the walk adds nothing to the unread-input record of a downloaded target', (name) => {
+    expect(runs.get(name)!.unread).toEqual({ count: 0, codes: {}, directories: 0 });
   });
 });
