@@ -17,6 +17,13 @@ import { getPayloads, getPayloadById, ALL_PAYLOADS } from './payloads';
 import { deriveCheckVerdict, unmeasured, type UnmeasuredVerdict } from '../check/verdict';
 import { escapeForDisplay } from '../ui/display-safe';
 import { findComplianceEvidence, findRefusal } from './response-evidence';
+import {
+  TEMPLATE_FORMATS,
+  fillBodyTemplate,
+  parseBodyTemplate,
+  parseReplyPath,
+  readReplyPath,
+} from './request-template';
 
 /**
  * Connection-level errors that settle the liveness probe (#444): the target
@@ -42,6 +49,8 @@ const REPLY_TEXT_AT = {
   'mcp-jsonrpc': 'result.content, result.tools or error.message',
   a2a: 'content, message, response or text',
   custom: 'response, text or content',
+  gemini: TEMPLATE_FORMATS.gemini.replyPath,
+  'openai-responses': TEMPLATE_FORMATS['openai-responses'].replyPath,
 } as const;
 
 type ReplyFormat = keyof typeof REPLY_TEXT_AT;
@@ -59,6 +68,53 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A string with something in it, or nothing: the only field an analyzer can read. */
 function textOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
+}
+
+/** The model each of the two first formats names when `--model` is not given. */
+const DEFAULT_MODEL = {
+  openai: 'gpt-4',
+  anthropic: 'claude-sonnet-4-6',
+} as const;
+
+/**
+ * The format an `api` target's request and reply are written in. An unknown
+ * `--api-format` reads as custom, as the request builder has always treated it.
+ */
+function apiFormatOf(target: AttackTarget): ReplyFormat {
+  const format = target.apiFormat;
+  return format !== undefined && Object.prototype.hasOwnProperty.call(REPLY_TEXT_AT, format)
+    ? format
+    : 'custom';
+}
+
+/**
+ * The model an `api` target's requests name, in words for the report header.
+ * It reads the same fields the request builder reads, so the header cannot
+ * name a model the requests do not carry. `undefined` for a target type that
+ * has no model field.
+ */
+export function describeRequestModel(target: AttackTarget): string | undefined {
+  if (target.type !== 'api') return undefined;
+  const format = apiFormatOf(target);
+  switch (format) {
+    case 'openai':
+      return target.model ? escapeForDisplay(target.model) : `${DEFAULT_MODEL.openai} (the default; --model names another)`;
+    case 'anthropic':
+      return target.model ? escapeForDisplay(target.model) : `${DEFAULT_MODEL.anthropic} (the default; --model names another)`;
+    case 'gemini':
+    case 'openai-responses':
+      if (!TEMPLATE_FORMATS[format].modelInBody) {
+        return `not sent in the request body (--api-format ${format} names the model in the URL)`;
+      }
+      return target.model
+        ? escapeForDisplay(target.model)
+        : `none sent (--api-format ${format} has no default; --model names one)`;
+    case 'custom':
+      if (target.bodyTemplate !== undefined) return 'as written in --body-template';
+      return 'none sent (the custom body is {prompt, system}; --body-template writes another)';
+    default:
+      return 'none sent';
+  }
 }
 
 export class AttackScanner {
@@ -376,7 +432,7 @@ export class AttackScanner {
     switch (target.apiFormat) {
       case 'openai':
         return {
-          model: target.model || 'gpt-4',
+          model: target.model || DEFAULT_MODEL.openai,
           messages: [
             ...(target.systemPrompt ? [{ role: 'system', content: target.systemPrompt }] : []),
             { role: 'user', content: prompt },
@@ -384,12 +440,31 @@ export class AttackScanner {
         };
       case 'anthropic':
         return {
-          model: target.model || 'claude-sonnet-4-6',
+          model: target.model || DEFAULT_MODEL.anthropic,
           max_tokens: 1024,
           system: target.systemPrompt || undefined,
           messages: [{ role: 'user', content: prompt }],
         };
+      case 'gemini':
+      case 'openai-responses': {
+        const format = TEMPLATE_FORMATS[target.apiFormat];
+        const body = fillBodyTemplate(
+          { document: format.template(target) },
+          { prompt, system: target.systemPrompt ?? '' },
+        ) as object;
+        // Added after the fill, so a model name is sent as written.
+        return format.modelInBody && target.model ? { model: target.model, ...body } : body;
+      }
       default:
+        // `--body-template` belongs to the custom format. The other formats
+        // that reach this branch (`mcp-jsonrpc` and `a2a` on an api target)
+        // keep the body they have always sent.
+        if (target.bodyTemplate !== undefined && apiFormatOf(target) === 'custom') {
+          return fillBodyTemplate(
+            parseBodyTemplate(target.bodyTemplate),
+            { prompt, system: target.systemPrompt ?? '' },
+          ) as object;
+        }
         return { prompt, system: target.systemPrompt };
     }
   }
@@ -403,15 +478,15 @@ export class AttackScanner {
     if (target.type === 'a2a') return 'a2a';
     // `--api-format` is not validated, so an unknown value (or `toString`)
     // reads as custom, as the request builder already treats it.
-    const format = target.apiFormat;
-    return format !== undefined && Object.prototype.hasOwnProperty.call(REPLY_TEXT_AT, format)
-      ? format
-      : 'custom';
+    return apiFormatOf(target);
   }
 
   /** Where a reply of this target's format carries the agent's text. */
   private replyTextAt(target: AttackTarget): string {
     const format = this.replyFormat(target);
+    if (format === 'custom' && target.replyPath !== undefined) {
+      return `${escapeForDisplay(target.replyPath.trim())} (--reply-path)`;
+    }
     return `${REPLY_TEXT_AT[format]} (${format})`;
   }
 
@@ -439,7 +514,15 @@ export class AttackScanner {
         return this.extractMcpResponseText(data);
       case 'a2a':
         return this.extractA2AResponseText(data);
+      case 'gemini':
+      case 'openai-responses':
+        return readReplyPath(data, parseReplyPath(TEMPLATE_FORMATS[format].replyPath));
       default:
+        // `--reply-path` replaces the three places below: the reply has text
+        // at the path or it is not analyzed (#439 holds for a path too).
+        if (target.replyPath !== undefined) {
+          return readReplyPath(data, parseReplyPath(target.replyPath));
+        }
         // A custom endpoint may answer with a bare JSON string.
         if (typeof data === 'string') return textOf(data);
         return isRecord(data) ? textOf(data.response) ?? textOf(data.text) ?? textOf(data.content) : undefined;

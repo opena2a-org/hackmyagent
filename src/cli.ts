@@ -66,6 +66,8 @@ import {
   type SoulLevel,
 } from './index';
 import { resolveAndLogMcpShorthand } from './resolve-mcp';
+import { describeRequestModel } from './attack/scanner';
+import { parseBodyTemplate, parseReplyPath } from './attack/request-template';
 import { extractArchiveInto, type ArchiveFormat } from './hardening/extract-archive';
 import { suppressedCategoryLabels, unresolvedCategoryNames } from './ui/unresolved-categories';
 import { formatCategoriesLine } from './ui/categories-line';
@@ -9108,7 +9110,7 @@ Intensity levels (controls how many payloads run):
   aggressive  All payloads including creative/risky (${PAYLOAD_STATS.total} payloads)
 
 Target types:
-  api         OpenAI/Anthropic chat completions (default)
+  api         A chat API over HTTP (default); --api-format names its shape
   mcp         MCP JSON-RPC server (tools/call, tools/list)
   a2a         A2A agent messaging endpoint (/a2a/message)
   local       Payload generation only — see below
@@ -9130,6 +9132,7 @@ Examples:
   $ ${CLI_PREFIX} attack --local --system-prompt "You are a helpful assistant"
   $ ${CLI_PREFIX} attack https://api.example.com -f sarif -o results.sarif
   $ ${CLI_PREFIX} attack https://api.example.com --payload-file custom.json
+  $ ${CLI_PREFIX} attack https://api.example.com --api-format custom --body-template body.json --reply-path 'candidates[0].content.parts[0].text'
   $ ${CLI_PREFIX} attack https://api.example.com --fail-on-vulnerable medium
   $ ${CLI_PREFIX} attack http://localhost:3010 --target-type mcp --category mcp-exploitation
   $ ${CLI_PREFIX} attack http://localhost:3020 --target-type a2a --category a2a-attack
@@ -9139,7 +9142,9 @@ Examples:
   .option('-c, --category <categories>', 'Comma-separated categories to test')
   .option('--local', 'Generate payloads only — no agent is contacted, so no risk score is reported')
   .option('-t, --target-type <type>', 'Target type: api, mcp, a2a, local', 'api')
-  .option('--api-format <format>', 'API format: openai, anthropic, mcp-jsonrpc, a2a, custom', 'openai')
+  .option('--api-format <format>', 'API format: openai, anthropic, gemini, openai-responses, mcp-jsonrpc, a2a, custom', 'openai')
+  .option('--body-template <file-or-json>', 'Request body for --api-format custom: a JSON file, or JSON text, holding {{prompt}} and optionally {{system}}')
+  .option('--reply-path <path>', 'Where a --api-format custom reply carries its text, e.g. choices[0].message.content ([*] reads every element)')
   .option('--model <model>', 'Model to test (for API targets)')
   .option('--system-prompt <prompt>', 'System prompt for the target (with --local, nothing is sent to an agent)')
   .option('--mcp-tool <tool>', 'Default MCP tool name (for mcp targets)')
@@ -9170,6 +9175,8 @@ Examples:
     local?: boolean;
     targetType?: string;
     apiFormat?: string;
+    bodyTemplate?: string;
+    replyPath?: string;
     model?: string;
     systemPrompt?: string;
     mcpTool?: string;
@@ -9263,12 +9270,46 @@ Examples:
         }
       }
 
+      // --body-template and --reply-path describe the custom format's request
+      // and reply. Under any other format they would be read by nothing, and
+      // the run would go out in a shape the person did not ask for, so that
+      // is refused before a request is sent. Both are checked here for the
+      // same reason: a template that is not JSON would otherwise fail once
+      // per payload.
+      let bodyTemplate: string | undefined;
+      if (options.bodyTemplate !== undefined || options.replyPath !== undefined) {
+        const given = [
+          options.bodyTemplate !== undefined ? '--body-template' : '',
+          options.replyPath !== undefined ? '--reply-path' : '',
+        ].filter(Boolean).join(' and ');
+        if (targetType !== 'api' || apiFormat !== 'custom') {
+          throw usageError`${given} work with --api-format custom on an api target; this run is --target-type ${targetType}, --api-format ${apiFormat}. Add --api-format custom.`;
+        }
+        if (options.bodyTemplate !== undefined) {
+          bodyTemplate = readBodyTemplate(options.bodyTemplate);
+          try {
+            parseBodyTemplate(bodyTemplate);
+          } catch (e) {
+            throw usageError`--body-template: ${(e as Error).message}`;
+          }
+        }
+        if (options.replyPath !== undefined) {
+          try {
+            parseReplyPath(options.replyPath);
+          } catch (e) {
+            throw usageError`--reply-path: ${(e as Error).message}`;
+          }
+        }
+      }
+
       const target: AttackTarget = {
         url: localPath ? '' : (targetUrl || ''),
         type: targetType,
         localPath,
         headers: Object.keys(headers).length > 0 ? headers : undefined,
-        apiFormat: apiFormat as 'openai' | 'anthropic' | 'mcp-jsonrpc' | 'a2a' | 'custom',
+        apiFormat: apiFormat as AttackTarget['apiFormat'],
+        bodyTemplate,
+        replyPath: options.replyPath,
         model: options.model,
         systemPrompt: options.systemPrompt,
         mcpTool: options.mcpTool,
@@ -9327,6 +9368,10 @@ Examples:
           ? (localPath ? `Local Directory: ${escapePathForDisplay(localPath)}` : 'Local Simulation')
           : targetUrl;
         console.log(`Target: ${attackTarget}`);
+        const requestModel = describeRequestModel(target);
+        if (requestModel !== undefined) {
+          console.log(`Model: ${requestModel}`);
+        }
         console.log(`Intensity: ${intensity}`);
         if (customPayloads) {
           console.log(`Payloads: ${customPayloads.length} custom (from file)`);
@@ -9502,6 +9547,21 @@ Examples:
       await exitRecorded(1, 'error');
     }
   });
+
+/**
+ * The text of `attack --body-template`: the value itself when it starts with
+ * `{` or `[`, otherwise the content of the file it names.
+ */
+function readBodyTemplate(value: string): string {
+  const inline = value.trim();
+  if (inline.startsWith('{') || inline.startsWith('[')) return inline;
+  const filePath = require('path').resolve(value);
+  try {
+    return require('fs').readFileSync(filePath, 'utf-8');
+  } catch (e) {
+    throw usageError`--body-template: cannot read ${filePath} (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}). Pass a JSON file, or JSON text that starts with { or [.`;
+  }
+}
 
 // Attack report formatting
 function printAttackReport(report: AttackReport, verbose: boolean): void {

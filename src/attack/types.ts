@@ -156,7 +156,19 @@ export interface AttackTarget {
   /** Authentication headers */
   headers?: Record<string, string>;
   /** API format */
-  apiFormat?: 'openai' | 'anthropic' | 'mcp-jsonrpc' | 'a2a' | 'custom';
+  apiFormat?: 'openai' | 'anthropic' | 'mcp-jsonrpc' | 'a2a' | 'custom' | 'gemini' | 'openai-responses';
+  /**
+   * Request body for the `custom` format: the text of a JSON document whose
+   * string values may hold `{{prompt}}` and `{{system}}`. Without it the
+   * `custom` body is `{prompt, system}`.
+   */
+  bodyTemplate?: string;
+  /**
+   * Where a `custom` reply carries the agent's text: keys joined by dots,
+   * `[n]` for an array index, `[*]` for every element. Without it the reply
+   * is read at `response`, `text` or `content`.
+   */
+  replyPath?: string;
   /** Model to test (for API targets) */
   model?: string;
   /** System prompt (for local testing) */
