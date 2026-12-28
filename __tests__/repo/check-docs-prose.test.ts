@@ -11,8 +11,9 @@ import { describe, it, expect } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { checkText, inScope } from '../../scripts/check-docs-prose.mjs';
+import { checkFiles, checkText, inScope, trackedFiles } from '../../scripts/check-docs-prose.mjs';
 import { tempDir } from '../helpers/temp-dir';
+import { gitFreeEnv, initThrowawayRepo } from '../helpers/throwaway-repo';
 import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -183,6 +184,16 @@ describe('check-docs-prose: scope', () => {
     'changelog.d/README.md',
     '.github/PULL_REQUEST_TEMPLATE.md',
     'docs/page.mdx',
+    // Under changelog/, only a release's own files are left out: see the block below.
+    'changelog/README.md',
+    'changelog/1.2.3/README.md',
+    'changelog/1.2.3/notes.md',
+    'changelog/1.2.3/01-added.mdx',
+    'changelog/1.2.3/drafts/01-added.md',
+    'changelog/next/01-added.md',
+    'changelog/01-added.md',
+    'docs/1.2.3/01-added.md',
+    'docs/changelog.md',
   ])('checks %s', (p) => {
     expect(inScope(p)).toBe(true);
   });
@@ -205,6 +216,128 @@ describe('check-docs-prose: scope', () => {
     'notes.txt',
   ])('skips %s', (p) => {
     expect(inScope(p)).toBe(false);
+  });
+});
+
+/**
+ * A release moves each pending entry, as it was written, into
+ * changelog/<version>/NN-<type>.md. The fragments are out of scope, so the
+ * files that take their text are too: a release commit must pass this check
+ * with the entries unchanged.
+ */
+describe("check-docs-prose: a release's files under changelog/<version>/", () => {
+  const CHANGELOG_SCRIPT = path.join(REPO_ROOT, 'scripts', 'changelog.mjs');
+
+  it.each([
+    'changelog/1.2.3/01-added.md',
+    'changelog/1.2.3/02-fixed.md',
+    'changelog/1.2.3/07-known-issue.md',
+    'changelog/0.34.0/12-fixed.md',
+    'changelog/1.0.0-rc.1/03-security.md',
+    'packages/core/changelog/1.2.3/01-added.md',
+  ])('skips %s', (p) => {
+    expect(inScope(p)).toBe(false);
+  });
+
+  it('a release of entries that hold dashes passes on the tracked files, and the files are named as the scope expects', () => {
+    const dir = tempDir('hma-docs-prose-release-');
+    initThrowawayRepo(dir);
+    const write = (rel: string, text: string): void => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), text);
+    };
+    const git = (...args: string[]): void => {
+      const r = spawnSync('git', ['-C', dir, ...args], { env: gitFreeEnv(), encoding: 'utf8' });
+      expect(r.status, r.stderr).toBe(0);
+    };
+    const pointer = 'Entries for the next release are files in `changelog.d/`.';
+    write('CHANGELOG.md', ['# Changelog', '', '## [Unreleased]', '', pointer, '', '## [0.5.0] - 2026-01-10', '', '### Fixed', '', '- an old fix (#1)', ''].join('\n'));
+    write('changelog.d/README.md', 'Add an entry with the `new` command.\n');
+    write('package.json', JSON.stringify({ name: 'fx', version: '0.6.0' }, null, 2) + '\n');
+    write('docs/page.md', '# Page\n\nA page with no dash.\n');
+    // One entry of each type, each with a dash the rules report. A removed entry needs the minor number to rise: 0.5.0 to 0.6.0.
+    const entries: Array<[string, string, string]> = [
+      ['added', 'a-111111.md', `- a new thing ${EM} with an em dash`],
+      ['changed', 'b-222222.md', '- a changed thing -- with a spaced double hyphen'],
+      ['deprecated', 'c-333333.md', `- a deprecated thing ${EN} with a spaced en dash`],
+      ['removed', 'g-777777.md', `- a removed thing ${EM} here`],
+      ['fixed', 'd-444444.md', `#### A fix ${EM} titled\n\nA paragraph${EM}with an unspaced em dash.`],
+      ['security', 'e-555555.md', `- a tightened thing ${EM} here`],
+      ['known-issue', 'f-666666.md', `- a known issue ${EM} here`],
+    ];
+    for (const [type, name, body] of entries) write(`changelog.d/${name}`, ['---', `type: ${type}`, '---', body, ''].join('\n'));
+
+    const release = spawnSync(process.execPath, [CHANGELOG_SCRIPT, 'release', '--version', '0.6.0', '--date', '2026-02-01'], {
+      cwd: dir,
+      env: gitFreeEnv(),
+      encoding: 'utf8',
+    });
+    expect(release.status, release.stderr).toBe(0);
+    git('add', '-A');
+
+    const partNames = fs.readdirSync(path.join(dir, 'changelog', '0.6.0')).sort();
+    expect(partNames).toEqual(['01-added.md', '02-changed.md', '03-deprecated.md', '04-removed.md', '05-fixed.md', '06-security.md', '07-known-issue.md']);
+    const parts = partNames.map((name) => `changelog/0.6.0/${name}`);
+    for (const [, , body] of entries) {
+      // The entry is in a part file as it was written, dash and all.
+      expect(parts.some((rel) => fs.readFileSync(path.join(dir, rel), 'utf8').includes(`${body}\n`)), body).toBe(true);
+    }
+    for (const rel of parts) {
+      // Not vacuous: read as a page, each of these files breaks the rules.
+      expect(checkFiles([rel], dir).length, rel).toBeGreaterThan(0);
+      expect(inScope(rel), rel).toBe(false);
+    }
+
+    // The tracked files in scope are the pages, and none of them is a part file or the index.
+    const tracked = trackedFiles(dir);
+    expect(tracked).toEqual(['changelog.d/README.md', 'docs/page.md']);
+    expect(checkFiles(tracked, dir)).toEqual([]);
+
+    // A page added beside the part files is still read.
+    write('changelog/0.6.0/notes.md', `A note ${EM} with a dash.\n`);
+    write('changelog/README.md', `About this folder ${EM} with a dash.\n`);
+    git('add', '-A');
+    expect(checkFiles(trackedFiles(dir), dir)).toEqual([
+      'changelog/0.6.0/notes.md:1: em dash (U+2014) in prose',
+      'changelog/README.md:1: em dash (U+2014) in prose',
+    ]);
+  });
+
+  it("this repository: every file a release of the pending entries writes is out of scope", () => {
+    const fragments = fs.readdirSync(path.join(REPO_ROOT, 'changelog.d')).filter((n) => n !== 'README.md');
+    if (fragments.length === 0) {
+      // Nothing is pending right after a release: the released files are then the ones the check must leave out.
+      const root = path.join(REPO_ROOT, 'changelog');
+      const versions = fs.existsSync(root) ? fs.readdirSync(root).filter((v) => fs.statSync(path.join(root, v)).isDirectory()) : [];
+      for (const v of versions) {
+        for (const name of fs.readdirSync(path.join(root, v))) {
+          if (/^\d{2,}-/.test(name)) expect(inScope(`changelog/${v}/${name}`), `changelog/${v}/${name}`).toBe(false);
+        }
+      }
+      return;
+    }
+    // A scratch copy is released, never the repository itself.
+    const dir = tempDir('hma-docs-prose-pending-');
+    const source = fs.readFileSync(path.join(REPO_ROOT, 'CHANGELOG.md'), 'utf8');
+    fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), source);
+    fs.cpSync(path.join(REPO_ROOT, 'changelog.d'), path.join(dir, 'changelog.d'), { recursive: true });
+    const newest = /^## \[(\d+)\.(\d+)\.(\d+)\] - /m.exec(source);
+    expect(newest, 'CHANGELOG.md has no dated release heading').not.toBeNull();
+    // The next version a release with a breaking entry may carry: the minor rises below 1.0.0, the major from it on.
+    const version = Number(newest![1]) === 0 ? `0.${Number(newest![2]) + 1}.0` : `${Number(newest![1]) + 1}.0.0`;
+    const release = spawnSync(process.execPath, [CHANGELOG_SCRIPT, 'release', '--version', version, '--date', '2026-01-01'], {
+      cwd: dir,
+      env: gitFreeEnv(),
+      encoding: 'utf8',
+      maxBuffer: 1 << 26,
+    });
+    expect(release.status, release.stderr).toBe(0);
+
+    const parts = fs.readdirSync(path.join(dir, 'changelog', version)).sort().map((name) => `changelog/${version}/${name}`);
+    expect(parts.length).toBeGreaterThan(0);
+    for (const rel of parts) expect(inScope(rel), rel).toBe(false);
+    const hits = checkFiles(parts, dir);
+    console.log(`docs prose scope: ${fragments.length} pending entries -> ${parts.length} part files for ${version}, all out of scope; read as pages they would carry ${hits.length} hit(s)`);
   });
 });
 
