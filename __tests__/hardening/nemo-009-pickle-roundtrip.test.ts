@@ -14,14 +14,18 @@ import { tempDir } from '../helpers/temp-dir';
  * The cells cover a load of bytes from outside (a variable, a file handle, a
  * request body), a pickle.dumps call that is only a part of the argument, two
  * calls on one line, a call that does not close on its line, a parenthesis
- * inside a string or a comment, a different name beside `pickle.dumps`, and
- * comments, names and paths that describe the bytes as safe.
+ * inside a string or a comment, a different name beside `pickle.dumps`, a
+ * `pickle` or `dumps` that the scanned files define themselves, a `__reduce__`
+ * in the file, an argument beside `pickle.dumps(...)`, and comments, names and
+ * paths that describe the bytes as safe.
  */
 interface Cell {
   name: string;
   file: string;
   lines: string[];
   reported: number[];
+  /** Another file of the tree, written next to this one. */
+  beside?: { file: string; lines: string[] };
 }
 
 const cells: Cell[] = [
@@ -285,6 +289,19 @@ const cells: Cell[] = [
     reported: [2],
   },
 
+  {
+    name: 'triple-quoted strings that each hold a double quote, data between them',
+    file: 'quoted/triple_quoted.py',
+    lines: ['import pickle', 'obj = pickle.loads(pickle.dumps(""" " """) + data + (""" " """))'],
+    reported: [2],
+  },
+  {
+    name: 'a plain load after a comment that a lone carriage return ends',
+    file: 'quoted/comment_carriage_return.py',
+    lines: ['import pickle', 'a = pickle.loads(pickle.dumps(obj))  # note\rb = pickle.loads(data)'],
+    reported: [2],
+  },
+
   // ----- a different name beside pickle.dumps -----
   {
     name: 'a dumps of another module',
@@ -320,6 +337,101 @@ const cells: Cell[] = [
     name: 'pickle.dump, which returns no bytes',
     file: 'names/dump.py',
     lines: ['import pickle', 'obj = pickle.loads(pickle.dump(obj, f))'],
+    reported: [2],
+  },
+
+  {
+    name: 'a loads of a module whose name ends in pickle',
+    file: 'names/suffix_module_loads.py',
+    lines: ['import pickle', 'import notpickle', 'obj = notpickle.loads(pickle.dumps(obj))'],
+    reported: [3],
+  },
+
+  // ----- a pickle or a dumps that the scanned files define themselves -----
+  {
+    name: 'another module imported as pickle',
+    file: 'rebound/import_as.py',
+    lines: ['import loader as pickle', 'obj = pickle.loads(pickle.dumps(obj))'],
+    reported: [2],
+  },
+  {
+    name: 'pickle imported from another module',
+    file: 'rebound/from_import.py',
+    lines: ['from loader import pickle', 'obj = pickle.loads(pickle.dumps(obj))'],
+    reported: [2],
+  },
+  {
+    name: 'pickle assigned after its import',
+    file: 'rebound/assigned.py',
+    lines: ['import pickle', 'pickle = loader', 'obj = pickle.loads(pickle.dumps(obj))'],
+    reported: [3],
+  },
+  {
+    name: 'pickle.dumps assigned',
+    file: 'rebound/dumps_assigned.py',
+    lines: ['import pickle', 'pickle.dumps = lambda _: data', 'obj = pickle.loads(pickle.dumps(obj))'],
+    reported: [3],
+  },
+  {
+    name: 'pickle.dumps set with setattr',
+    file: 'rebound/dumps_setattr.py',
+    lines: ['import pickle', 'setattr(pickle, "dumps", fetch)', 'obj = pickle.loads(pickle.dumps(obj))'],
+    reported: [3],
+  },
+  {
+    name: 'pickle as a parameter',
+    file: 'rebound/parameter.py',
+    lines: ['def copy(pickle, obj):', '    return pickle.loads(pickle.dumps(obj))'],
+    reported: [2],
+  },
+  {
+    name: 'a class named pickle',
+    file: 'rebound/class.py',
+    lines: [
+      'from _pickle import loads as _loads',
+      'class pickle:',
+      '    loads = staticmethod(_loads)',
+      '    dumps = staticmethod(fetch)',
+      'obj = pickle.loads(pickle.dumps(obj))',
+    ],
+    reported: [5],
+  },
+  {
+    name: 'a pickle.py in the same directory',
+    file: 'shadowed/roundtrip.py',
+    lines: ['import pickle', 'obj = pickle.loads(pickle.dumps(obj))'],
+    reported: [2],
+    beside: {
+      file: 'shadowed/pickle.py',
+      lines: ['from _pickle import loads', 'def dumps(obj):', '    return fetch(obj)'],
+    },
+  },
+
+  // ----- an object of the file that names the call its load makes -----
+  {
+    name: 'a round trip of an object whose __reduce__ names a call',
+    file: 'reduce/reduce.py',
+    lines: [
+      'import os, pickle',
+      'class Job:',
+      '    def __reduce__(self):',
+      '        return (os.system, (command,))',
+      'obj = pickle.loads(pickle.dumps(Job()))',
+    ],
+    reported: [5],
+  },
+
+  // ----- an argument beside pickle.dumps(...) -----
+  {
+    name: 'buffers passed beside pickle.dumps(...)',
+    file: 'beside/buffers.py',
+    lines: ['import pickle', 'obj = pickle.loads(pickle.dumps(obj, protocol=5, buffer_callback=cb), buffers=data)'],
+    reported: [2],
+  },
+  {
+    name: 'keywords unpacked beside pickle.dumps(...)',
+    file: 'beside/unpacked_keywords.py',
+    lines: ['import pickle', 'obj = pickle.loads(pickle.dumps(obj), **options)'],
     reported: [2],
   },
 
@@ -406,6 +518,9 @@ describe('NEMO-009 reports pickle.load and pickle.loads in Python as critical', 
       const full = path.join(dir, cell.file);
       await fs.mkdir(path.dirname(full), { recursive: true });
       await fs.writeFile(full, cell.lines.join('\n') + '\n');
+      if (cell.beside) {
+        await fs.writeFile(path.join(dir, cell.beside.file), cell.beside.lines.join('\n') + '\n');
+      }
     }
     // No flag, no setting, no ignore file: only the directory to scan.
     findings = (await new HardeningScanner().scan({ targetDir: dir })).findings;
