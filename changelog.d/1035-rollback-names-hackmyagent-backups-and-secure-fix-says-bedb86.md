@@ -22,8 +22,11 @@ issue: 1035
   `<key>.replaced-<time>-<random>` and printed nothing about it. The text
   report now prints one `Backup store set aside:` line with the path the
   store was moved to, saying that nothing in it was deleted and that
-  `hackmyagent backups` lists it. The line is printed also when the run's
-  backup then failed and no `Backup created:` line follows, by `secure --fix`
-  and by both text reports of `secure-openclaw --fix`. The `Backups:` line
-  and every `--json` output are unchanged.
+  `hackmyagent backups` lists it. The store is moved before the new one is
+  made, so the line is printed also when the run then took no backup and no
+  `Backup created:` line follows: when the new store's directory could not
+  be created, when its record could not be written, and when the backup
+  itself failed afterwards. `secure --fix` and both text reports of
+  `secure-openclaw --fix` print it. The `Backups:` line and every `--json`
+  output are unchanged.
 - The README lists `hackmyagent backups` beside `rollback`.

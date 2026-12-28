@@ -33,6 +33,7 @@ import { citationTarget } from '../ui/shell-quote';
 import {
   prepareArchiveStore, findArchiveStore, listArchiveRuns, backupStoreRootSource, searchedBackupStoreRoot,
   ownedByCurrentUser, findOtherBirthStores, OTHER_BIRTH_STORE_MEANING, type OtherBirthStore,
+  archiveStoreSetAsideOf, type PreparedArchiveStore,
 } from '../store/archive-store';
 
 /**
@@ -1085,9 +1086,16 @@ export class BackupStore {
    * scan would report it again. See `src/store/archive-store.ts`.
    */
   private async prepareBackupRoot(targetDir: string): Promise<string> {
-    const prepared = await prepareArchiveStore(targetDir);
-    // #1035 — recorded as soon as the store is moved, so a run whose backup
-    // then fails still names the store it moved.
+    // #1035 — recorded as soon as the store is moved, so the run names the
+    // store it moved whatever failed afterwards: the new store's directory or
+    // record, where the error carries the path, or a later step of the backup.
+    let prepared: PreparedArchiveStore;
+    try {
+      prepared = await prepareArchiveStore(targetDir);
+    } catch (err) {
+      this.lastBackupStoreSetAside = archiveStoreSetAsideOf(err);
+      throw err;
+    }
     this.lastBackupStoreSetAside = prepared.setAside;
     return prepared.dir;
   }

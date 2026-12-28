@@ -13,17 +13,58 @@
  * the command that lists it. The `Backups:` line and the `--json` documents
  * are what they were.
  *
+ * The store is moved before the new one is made and recorded, so a run that
+ * moved it and then could not make the new store's directory, or write its
+ * record, has moved it too. The error `prepareArchiveStore` throws then gives
+ * the moved path to `archiveStoreSetAsideOf`, and the run prints the line.
+ *
  * Each cell runs against a backup store root of its own, so the store it
  * spoils is the one it made and no store an earlier cell left is in the root.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { prepareArchiveStore } from '../../src/store/archive-store';
+import { archiveStoreSetAsideOf, prepareArchiveStore } from '../../src/store/archive-store';
 import { assertDistFresh } from '../helpers/dist-freshness';
 import { storeDirOf, storeRuns } from '../helpers/backup-store';
 import { tempDir } from '../helpers/temp-dir';
+
+/**
+ * The step of making a new store that ends as a full disk would end it:
+ * creating the store's directory once the store before it was moved aside, or
+ * writing its `target.json`. Both come after the move.
+ */
+type NewStoreStep = 'store-directory' | 'store-record';
+const NEW_STORE_STEPS: NewStoreStep[] = ['store-directory', 'store-record'];
+
+/** The step that fails while a cell calls `prepareArchiveStore` in this process; none when undefined. */
+const failing = vi.hoisted(() => ({ step: undefined as 'store-directory' | 'store-record' | undefined }));
+
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs/promises')>();
+  const nodeFs = await import('node:fs');
+  const nodePath = await import('node:path');
+  const noSpace = (call: string, p: string): Error =>
+    Object.assign(new Error(`ENOSPC: no space left on device, ${call} '${p}'`), { code: 'ENOSPC', path: p });
+  /** A store directory that is absent because the store under its name was moved aside. */
+  const movedAway = (p: string): boolean => !nodeFs.existsSync(p)
+    && nodeFs.existsSync(nodePath.dirname(p))
+    && nodeFs.readdirSync(nodePath.dirname(p)).some((n) => n.startsWith(`${nodePath.basename(p)}.replaced-`));
+  return {
+    ...actual,
+    mkdir: vi.fn(async (p: unknown, ...rest: unknown[]) => {
+      if (failing.step === 'store-directory' && typeof p === 'string' && movedAway(p)) throw noSpace('mkdir', p);
+      return (actual.mkdir as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+    }),
+    writeFile: vi.fn(async (p: unknown, ...rest: unknown[]) => {
+      if (failing.step === 'store-record' && typeof p === 'string' && nodePath.basename(p).startsWith('.target.json.')) {
+        throw noSpace('open', p);
+      }
+      return (actual.writeFile as (...a: unknown[]) => Promise<unknown>)(p, ...rest);
+    }),
+  };
+});
 
 const CLI = path.resolve(__dirname, '..', '..', 'dist', 'cli.js');
 
@@ -39,6 +80,7 @@ beforeEach(() => {
   process.env.HMA_BACKUP_HOME = realpathSync.native(tempDir('hma-1035-root-'));
 });
 afterEach(() => {
+  failing.step = undefined;
   if (savedRoot === undefined) delete process.env.HMA_BACKUP_HOME;
   else process.env.HMA_BACKUP_HOME = savedRoot;
 });
@@ -101,6 +143,46 @@ describe('#1035 prepareArchiveStore returns the path it moved a store to', () =>
 
     expect(await prepareArchiveStore(target), 'a store the last call recorded was set aside again').toEqual({ dir: first.dir });
     expect(setAsideFrom(first.dir)).toEqual([moved.setAside]);
+  });
+
+  it.each(NEW_STORE_STEPS)('an error raised after the move (%s fails) gives the moved path, and is the error that was raised', async (step) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+
+    failing.step = step;
+    const thrown = await prepareArchiveStore(target).then(() => undefined, (err: unknown) => err);
+    failing.step = undefined;
+
+    expect(thrown, 'the step did not fail; this cell measures nothing').toBeInstanceOf(Error);
+    expect(thrown).toMatchObject({ code: 'ENOSPC', message: expect.stringMatching(/^ENOSPC: no space left on device, /) });
+    const aside = setAsideFrom(store);
+    expect(aside, 'the store was not moved before the step failed; this cell measures nothing').toHaveLength(1);
+    expect(archiveStoreSetAsideOf(thrown), 'the error does not say where the store went').toBe(aside[0]);
+    // The path is told beside the error: the error has the fields it was raised with.
+    expect(Object.keys(thrown as object).sort()).toEqual(['code', 'path']);
+    // The store set aside is the one that was there, whole.
+    expect(readFileSync(path.join(aside[0], 'target.json'), 'utf-8')).toBe(SPOILED_RECORD);
+    expect(readFileSync(path.join(aside[0], RUN, 'kept.txt'), 'utf-8')).toBe('a copy an earlier run took\n');
+    expect(existsSync(path.join(store, 'target.json')), 'the new store was recorded; this cell measures nothing').toBe(false);
+
+    // The next call makes the new store and moves nothing more.
+    expect(await prepareArchiveStore(target)).toEqual({ dir: store });
+    expect(setAsideFrom(store)).toEqual(aside);
+  });
+
+  it('an error raised with no store moved gives no path, and neither does a value it did not throw', async () => {
+    const target = fixableTree();
+
+    failing.step = 'store-record';
+    const thrown = await prepareArchiveStore(target).then(() => undefined, (err: unknown) => err);
+    failing.step = undefined;
+
+    expect(thrown, 'the record was written; this cell measures nothing').toMatchObject({ code: 'ENOSPC' });
+    expect(setAsideFrom(await storeDirOf(target))).toEqual([]);
+    expect(archiveStoreSetAsideOf(thrown)).toBeUndefined();
+    expect(archiveStoreSetAsideOf(new Error('another error'))).toBeUndefined();
+    expect(archiveStoreSetAsideOf('not an error')).toBeUndefined();
+    expect(archiveStoreSetAsideOf(undefined)).toBeUndefined();
   });
 });
 
@@ -235,6 +317,42 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
     return ['--require', preload];
   }
 
+  /**
+   * Node arguments that make the run's new store fail after the store before
+   * it was moved aside: creating the new store's directory, or writing its
+   * `target.json`, ends as a full disk would end it. The run has moved a store
+   * and has no store to take a backup in.
+   */
+  function newStoreFailsAt(step: NewStoreStep): string[] {
+    const preload = path.join(tempDir('hma-1035-preload-'), `${step}-fails.cjs`);
+    writeFileSync(preload, [
+      'const fs = require(\'node:fs\');',
+      'const path = require(\'node:path\');',
+      'const root = process.env.HMA_BACKUP_HOME;',
+      `const step = ${JSON.stringify(step)};`,
+      'const noSpace = (call, p) => Object.assign(',
+      '  new Error(`ENOSPC: no space left on device, ${call} \'${p}\'`), { code: \'ENOSPC\', path: p });',
+      'const inStoreRoot = (p) => typeof p === \'string\' && p.startsWith(root + path.sep);',
+      '// A store directory that is absent because the store under its name was moved aside.',
+      'const movedAway = (p) => !fs.existsSync(p) && fs.existsSync(path.dirname(p))',
+      '  && fs.readdirSync(path.dirname(p)).some((n) => n.startsWith(path.basename(p) + \'.replaced-\'));',
+      'const mkdir = fs.promises.mkdir;',
+      'fs.promises.mkdir = async function (p, ...rest) {',
+      '  if (step === \'store-directory\' && inStoreRoot(p) && movedAway(p)) throw noSpace(\'mkdir\', p);',
+      '  return mkdir.call(this, p, ...rest);',
+      '};',
+      'const writeFile = fs.promises.writeFile;',
+      'fs.promises.writeFile = async function (p, ...rest) {',
+      '  if (step === \'store-record\' && inStoreRoot(p) && path.basename(p).startsWith(\'.target.json.\')) {',
+      '    throw noSpace(\'open\', p);',
+      '  }',
+      '  return writeFile.call(this, p, ...rest);',
+      '};',
+      '',
+    ].join('\n'));
+    return ['--require', preload];
+  }
+
   const SKILL_LINE = 'filesystem: * and more';
 
   /** A tree with a skill file, so `secure-openclaw` has a check to evaluate and a fix to apply. */
@@ -248,7 +366,7 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
   // The store is moved before the run's backup directory is made, so a run
   // whose backup then failed has moved it too. Each report names the store
   // it moved, with no "Backup created:" beside the line.
-  it.each([
+  const TEXT_REPORTS_OF_A_FAILED_BACKUP = [
     {
       channel: 'secure-openclaw --fix, the report with a risk level',
       tree: skillTree,
@@ -267,7 +385,9 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
       args: (t: string) => ['secure', t, ...FIX_ARGS],
       reached: (run: Spawned) => expect(run.stdout, 'the run did not report the failed backup; this cell measures nothing').toContain('FIX-BACKUP-FAILED'),
     },
-  ])('$channel, when the backup failed after the store was moved: prints the line on stdout', async ({ tree, args, reached }) => {
+  ];
+
+  it.each(TEXT_REPORTS_OF_A_FAILED_BACKUP)('$channel, when the backup failed after the store was moved: prints the line on stdout', async ({ tree, args, reached }) => {
     const target = tree();
     const store = await spoiledStore(target);
 
@@ -278,6 +398,47 @@ describe('#1035 a --fix run that set a store aside prints one line naming it', (
     expect(run.stdout, 'the run took a backup; this cell measures nothing').not.toContain('Backup created:');
     expect(setAsideLines(run.stdout)).toEqual([setAsideLine(aside)]);
     expect(setAsideLines(run.stderr)).toEqual([]);
+  }, 300_000);
+
+  // The new store is made after the store before it is moved. A run that
+  // could not make its directory, or write its record, has moved a store and
+  // has none to take a backup in: each report names the store it moved.
+  it.each(NEW_STORE_STEPS.flatMap((step) => TEXT_REPORTS_OF_A_FAILED_BACKUP.map((report) => [
+    `${report.channel}, when the new store could not be made after the store was moved (${step} fails)`,
+    { step, ...report },
+  ] as const)))(
+    '%s: prints the line on stdout',
+    async (_title, { step, tree, args, reached }) => {
+      const target = tree();
+      const store = await spoiledStore(target);
+
+      const run = hma(args(target), newStoreFailsAt(step));
+      const aside = onlySetAside(store);
+
+      reached(run);
+      expect(run.stdout, 'the run took a backup; this cell measures nothing').not.toContain('Backup created:');
+      expect(existsSync(path.join(store, 'target.json')), 'the new store was recorded; this cell measures nothing').toBe(false);
+      expect(setAsideLines(run.stdout)).toEqual([setAsideLine(aside)]);
+      expect(setAsideLines(run.stderr)).toEqual([]);
+      // The store set aside is the one that was there, whole.
+      expect(readFileSync(path.join(aside, 'target.json'), 'utf-8')).toBe(SPOILED_RECORD);
+      expect(readFileSync(path.join(aside, RUN, 'kept.txt'), 'utf-8')).toBe('a copy an earlier run took\n');
+    },
+    300_000,
+  );
+
+  it.each(NEW_STORE_STEPS)('secure --fix --json, when the new store could not be made after the store was moved (%s fails): the document and stderr carry nothing about the store set aside', async (step) => {
+    const target = fixableTree();
+    const store = await spoiledStore(target);
+
+    const run = hma(['secure', target, ...FIX_ARGS, '--json'], newStoreFailsAt(step));
+    const aside = onlySetAside(store);
+
+    expect(run.stdout, 'the run did not report the failed backup; this cell measures nothing').toContain('FIX-BACKUP-FAILED');
+    expect(run.stdout).not.toMatch(/"[^"]*(aside|replaced)[^"]*":/i);
+    expect(run.stdout).not.toContain(path.basename(aside));
+    expect(() => JSON.parse(run.stdout)).not.toThrow();
+    expect(setAsideLines(run.stdout + run.stderr)).toEqual([]);
   }, 300_000);
 
   it('secure-openclaw --fix, the report with a risk level: a run whose backup failed and that moved no store prints no line', () => {
