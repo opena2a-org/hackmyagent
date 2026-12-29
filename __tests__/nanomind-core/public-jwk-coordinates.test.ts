@@ -1,0 +1,366 @@
+/**
+ * How `secure` reads the `x` and `y` of a JWK that holds only the public half
+ * of an Ed25519 or P-256 key.
+ *
+ * The first two groups hold the reading of a well-formed public key: no
+ * Hardcoded Secret row on any route, and exit code 0 from the command.
+ *
+ * The groups after them hold the Hardcoded Secret row for everything that is
+ * not such an object: one that misses a single condition while a value shaped
+ * like a credential stands in its `x`, one written in another form, and a file
+ * where another value shaped like a credential stands beside a public key.
+ *
+ * The rows for private and symmetric keys are held by
+ * private-jwk-hardcoded-secret.test.ts.
+ *
+ * No flag, setting or ignore file is involved: each tree is scanned with the
+ * defaults. No key or secret here is in use anywhere: each is derived from a
+ * fixed label at run time, so the values are the same on every run and no
+ * committed line holds one.
+ */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { createECDH, createHash, createPrivateKey, createPublicKey, type KeyObject } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+import { HardeningScanner } from '../../src/hardening/scanner';
+import { runNanoMindScan } from '../../src/nanomind-core/scanner-bridge';
+import { assertDistFresh } from '../helpers/dist-freshness';
+import { tempDir } from '../helpers/temp-dir';
+
+type Jwk = Record<string, unknown>;
+
+const digest = (label: string): Buffer => createHash('sha512').update(`jwk:${label}`).digest();
+
+/** The Ed25519 pair whose seed is derived from `label`. */
+const ed25519 = (label: string): KeyObject =>
+  createPrivateKey({
+    key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), digest(label).subarray(0, 32)]),
+    format: 'der',
+    type: 'pkcs8',
+  });
+
+/** The public half of that pair. */
+const ed25519Public = (label: string): { kty: string; crv: string; x: string } => ({
+  kty: 'OKP',
+  crv: 'Ed25519',
+  x: createPublicKey(ed25519(label)).export({ format: 'jwk' }).x as string,
+});
+
+/** The first pair of a fixed sequence of labels that `accept` takes. */
+function firstPair(accept: (pair: KeyObject) => boolean): KeyObject {
+  for (let n = 0; ; n++) {
+    const pair = ed25519(`pair-${n}`);
+    if (accept(pair)) return pair;
+  }
+}
+
+/** The public half of the P-256 pair whose private scalar is derived from `label`. */
+function p256Public(label: string): { kty: string; crv: string; x: string; y: string } {
+  const pair = createECDH('prime256v1');
+  pair.setPrivateKey(digest(label).subarray(0, 32));
+  const point = pair.getPublicKey();
+  return {
+    kty: 'EC',
+    crv: 'P-256',
+    x: point.subarray(1, 33).toString('base64url'),
+    y: point.subarray(33).toString('base64url'),
+  };
+}
+
+/** `size` bytes in base64url with neither `-` nor `_`, the same on every run: one unbroken run of letters and digits. */
+function unbroken(size: number): string {
+  for (let n = 0; ; n++) {
+    const value = digest(`${size}-bytes-${n}`).subarray(0, size).toString('base64url');
+    if (/^[A-Za-z0-9]+$/.test(value)) return value;
+  }
+}
+
+const OKP = ed25519Public('ed25519-4');
+const EC = p256Public('p256-7');
+const HEX = digest('hex-secret').subarray(0, 32).toString('hex');
+
+const PUBLIC_KEYS: Array<{ key: string; jwk: Jwk }> = [
+  { key: 'a public Ed25519 JWK', jwk: OKP },
+  { key: 'a public P-256 JWK', jwk: EC },
+  { key: 'a public Ed25519 JWK with use', jwk: { ...OKP, use: 'sig' } },
+  {
+    key: 'a public P-256 JWK with use, alg and a kid that names a token',
+    jwk: { kty: 'EC', crv: 'P-256', use: 'sig', alg: 'ES256', kid: 'token-1', x: EC.x, y: EC.y },
+  },
+];
+
+/** Two public keys in one set, the first with a kid that names a token. */
+const JWKS = { keys: [{ kid: 'token-1', ...OKP }, { ...EC, kid: 'key-2', use: 'sig' }] };
+
+const text = (...lines: string[]): string => lines.join('\n') + '\n';
+const pretty = (value: unknown): string => JSON.stringify(value, null, 1) + '\n';
+const compact = (value: unknown): string => JSON.stringify(value) + '\n';
+const FENCE = '`'.repeat(3);
+
+/** One failed row: check id, name, severity, and the cited line (0 when the row has none). */
+type Row = [checkId: string, name: string, severity: string, line: number];
+
+const hardcoded = (line: number): Row => ['AST-CRED-003', 'Hardcoded Secret Detected', 'high', line];
+
+/** The rows about a credential in a tree that holds only `file`, all of them on that file. */
+async function secretRows(file: string, content: string): Promise<Row[]> {
+  const dir = tempDir('hma-public-jwk-');
+  const full = path.join(dir, file);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, 'utf-8');
+
+  const statics = await new HardeningScanner().scan({ targetDir: dir });
+  const { mergedFindings } = await runNanoMindScan(dir, statics.findings, statics.projectType);
+  const rows = mergedFindings.filter((f) => !f.passed && (f.checkId.includes('CRED') || /hardcoded/i.test(f.name)));
+  expect(rows.map((f) => f.file), 'the file each row names').toEqual(rows.map(() => file));
+  return rows
+    .map((f): Row => [f.checkId, f.name, f.severity, f.line ?? 0])
+    .sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+/** The 1-based line of the first line of `content` that holds the member `name`. */
+const lineOf = (content: string, name: string): number =>
+  content.split('\n').findIndex((l) => l.trimStart().startsWith(`"${name}": `)) + 1;
+
+const imports = (jwk: Jwk): boolean => {
+  try {
+    createPublicKey({ key: jwk as never, format: 'jwk' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const codeBlock = (jwk: Jwk): string => text('# Setup', '', 'The token key:', '', `${FENCE}json`, JSON.stringify(jwk), FENCE);
+
+describe('the public coordinates of an Ed25519 or P-256 JWK are not a hardcoded secret', () => {
+  describe.each(PUBLIC_KEYS)('$key', ({ jwk }) => {
+    it('under tokenKey in a pretty JSON file', async () => {
+      expect(await secretRows('keys.json', pretty({ tokenKey: jwk }))).toEqual([]);
+    });
+
+    it('under tokenKey in a one-line JSON file', async () => {
+      expect(await secretRows('keys.json', compact({ tokenKey: jwk }))).toEqual([]);
+    });
+
+    it('under credentialKey in JSON', async () => {
+      expect(await secretRows('keys.json', compact({ credentialKey: jwk }))).toEqual([]);
+    });
+
+    it('beside a sentence that asks for a credential', async () => {
+      const content = pretty({ description: 'Ask the user for their password.', key: jwk });
+      expect(await secretRows('keys.json', content)).toEqual([]);
+    });
+
+    it('in a Markdown code block', async () => {
+      expect(await secretRows('docs/setup.md', codeBlock(jwk))).toEqual([]);
+    });
+
+    it('in a value of a .env file', async () => {
+      expect(await secretRows('.env', text(`TOKENS_JWK=${JSON.stringify(jwk)}`))).toEqual([]);
+    });
+
+    it('in a value of a .env file whose name is that of a secret: the row for the name stays', async () => {
+      expect(await secretRows('.env', text(`TOKEN_JWK='${JSON.stringify(jwk)}'`))).toEqual([
+        ['SEM-CRED-002', 'Hardcoded secret in config', 'high', 1],
+      ]);
+    });
+  });
+
+  it.each([{ form: 'pretty', write: pretty }, { form: 'one-line', write: compact }])(
+    'two public keys in one $form JWKS',
+    async ({ write }) => {
+      expect(await secretRows('jwks.json', write(JWKS))).toEqual([]);
+    },
+  );
+});
+
+describe('the secure command on public keys', () => {
+  beforeAll(assertDistFresh);
+
+  it('reports no hardcoded secret and exits 0 on a directory of them', () => {
+    const base = tempDir('hma-public-jwk-cli-');
+    const tree = path.join(base, 'tree');
+    fs.mkdirSync(path.join(tree, 'docs'), { recursive: true });
+    PUBLIC_KEYS.forEach(({ jwk }, i) => {
+      fs.writeFileSync(path.join(tree, `pretty-${i}.json`), pretty({ tokenKey: jwk }));
+      fs.writeFileSync(path.join(tree, `line-${i}.json`), compact({ tokenKey: jwk }));
+      fs.writeFileSync(path.join(tree, 'docs', `setup-${i}.md`), codeBlock(jwk));
+    });
+    fs.writeFileSync(path.join(tree, 'jwks.json'), pretty(JWKS));
+    fs.writeFileSync(path.join(tree, '.env'), text(`TOKENS_JWK=${JSON.stringify(OKP)}`), { mode: 0o600 });
+    // A .env that others can read, or that git would commit, has a row of its own.
+    fs.writeFileSync(path.join(tree, '.gitignore'), text('.env'));
+
+    const run = spawnSync(
+      process.execPath,
+      [path.join(__dirname, '..', '..', 'dist', 'cli.js'), 'secure', tree, '--ci', '--json'],
+      { cwd: base, encoding: 'utf8', env: { ...process.env, OPENA2A_HOME: path.join(base, 'opena2a-home') } },
+    );
+    const { findings } = JSON.parse(run.stdout) as {
+      findings: Array<{ checkId: string; severity: string; passed: boolean; file?: string }>;
+    };
+    const failed = findings.filter((f) => !f.passed && ['critical', 'high'].includes(f.severity));
+    expect(failed.map((f) => [f.checkId, f.file])).toEqual([]);
+    expect(run.status, 'exit code').toBe(0);
+  });
+});
+
+describe('an object that misses one condition of a public JWK is reported', () => {
+  const V32 = unbroken(32);
+  /** The same 32 bytes with the two unused bits of the last character set. */
+  const lastCharOff = V32.slice(0, -1) + String.fromCharCode(V32.charCodeAt(V32.length - 1) + 1);
+  const objects: Array<{ shape: string; jwk: Jwk }> = [
+    ...['d', 'key_ops', 'ext', 'x5t', 'note', 'public'].map((name) => ({
+      shape: `a member more, ${name}`,
+      jwk: { ...OKP, [name]: 'sign' },
+    })),
+    { shape: 'a member more in an EC key', jwk: { ...EC, note: 'public' } },
+    { shape: 'an Ed25519 x one byte short', jwk: { ...OKP, x: unbroken(31) } },
+    { shape: 'an Ed25519 x one byte long', jwk: { ...OKP, x: unbroken(33) } },
+    { shape: 'an Ed25519 x with padding', jwk: { ...OKP, x: `${V32}=` } },
+    { shape: 'an Ed25519 x whose last character is not that of 32 bytes', jwk: { ...OKP, x: lastCharOff } },
+    { shape: 'an Ed25519 x inside an array', jwk: { ...OKP, x: [V32] } },
+    { shape: 'an Ed25519 key with a y', jwk: { ...OKP, y: EC.y } },
+    { shape: 'an EC key without y', jwk: { kty: 'EC', crv: 'P-256', x: EC.x } },
+    { shape: 'an EC x one byte short', jwk: { ...EC, x: unbroken(31) } },
+    { shape: 'an EC y one byte long', jwk: { ...EC, y: unbroken(33) } },
+    { shape: 'an EC pair that is not a point of the curve', jwk: { ...EC, x: V32 } },
+    { shape: 'an EC pair with x and y exchanged', jwk: { ...EC, x: EC.y, y: EC.x } },
+    { shape: 'kty oct', jwk: { ...OKP, kty: 'oct' } },
+    { shape: 'kty in lower case', jwk: { ...OKP, kty: 'okp' } },
+    { shape: 'no kty', jwk: { crv: 'Ed25519', x: OKP.x } },
+    { shape: 'no crv', jwk: { kty: 'OKP', x: OKP.x } },
+    { shape: 'crv X25519', jwk: { ...OKP, crv: 'X25519' } },
+    { shape: 'crv Ed448', jwk: { ...OKP, crv: 'Ed448' } },
+    { shape: 'crv secp256k1', jwk: { ...EC, crv: 'secp256k1' } },
+    { shape: 'crv P-384', jwk: { ...EC, crv: 'P-384' } },
+    { shape: 'crv Ed25519 in an EC key', jwk: { ...EC, crv: 'Ed25519' } },
+  ];
+
+  it.each(objects)('$shape', async ({ jwk }) => {
+    expect(await secretRows('keys.json', compact({ tokenKey: jwk }))).toEqual([hardcoded(1)]);
+  });
+
+  it('the EC pairs above that are not points are refused by node:crypto', () => {
+    expect(imports(EC)).toBe(true);
+    expect(imports({ ...EC, x: V32 })).toBe(false);
+    expect(imports({ ...EC, x: EC.y, y: EC.x })).toBe(false);
+  });
+
+  const members = `"kty":"OKP","crv":"Ed25519"`;
+  const written: Array<{ shape: string; object: string }> = [
+    { shape: 'x twice', object: `{${members},"x":"${V32}","x":"${OKP.x}"}` },
+    { shape: 'x twice, the second name escaped', object: `{${members},"x":"${V32}","\\u0078":"${OKP.x}"}` },
+    { shape: 'x twice, the first name escaped', object: `{${members},"\\u0078":"${V32}","x":"${OKP.x}"}` },
+    { shape: 'kty twice', object: `{"kty":"oct",${members},"x":"${V32}"}` },
+    { shape: 'kid twice', object: `{${members},"x":"${V32}","kid":"a","kid":"b"}` },
+    { shape: 'a comma after the last member', object: `{${members},"x":"${V32}",}` },
+    { shape: 'a comment between two members', object: `{${members},/* public */"x":"${V32}"}` },
+    { shape: 'a bracket in place of the closing brace', object: `{${members},"x":"${V32}"]` },
+  ];
+
+  it.each(written)('$shape', async ({ object }) => {
+    expect(await secretRows('keys.json', `{"tokenKey":${object}}\n`)).toEqual([hardcoded(1)]);
+  });
+});
+
+describe('a public JWK in another written form is reported', () => {
+  it.each(PUBLIC_KEYS.slice(0, 2))('$key as a YAML mapping', async ({ jwk }) => {
+    const members = Object.entries(jwk).map(([name, value]) => `  ${name}: ${value}`);
+    expect(await secretRows('deploy/values.yaml', text('tokenKey:', ...members))).toEqual([hardcoded(4)]);
+  });
+
+  it.each(PUBLIC_KEYS.slice(0, 2))('$key as an object literal with unquoted names', async ({ jwk }) => {
+    const members = Object.entries(jwk).map(([name, value]) => `${name}: '${value}'`).join(', ');
+    expect(await secretRows('src/key.ts', text(`export const tokenKey = { ${members} };`))).toEqual([hardcoded(1)]);
+  });
+
+  it('a public Ed25519 JWK as an escaped string inside JSON', async () => {
+    expect(await secretRows('keys.json', compact({ tokenKeys: JSON.stringify(OKP) }))).toEqual([hardcoded(1)]);
+  });
+});
+
+describe('another value beside the public coordinates is reported', () => {
+  it.each(PUBLIC_KEYS.slice(0, 2))('$key with a hexadecimal kid, ahead of x and after it', async ({ jwk }) => {
+    const ahead = pretty({ tokenKey: { kid: HEX, ...jwk } });
+    expect(await secretRows('keys.json', ahead)).toEqual([hardcoded(lineOf(ahead, 'kid'))]);
+    expect(await secretRows('keys.json', compact({ tokenKey: { kid: HEX, ...jwk } }))).toEqual([hardcoded(1)]);
+    expect(await secretRows('keys.json', compact({ tokenKey: { ...jwk, kid: HEX } }))).toEqual([hardcoded(1)]);
+  });
+
+  it.each(['use', 'alg'])('a public Ed25519 JWK with a hexadecimal %s', async (name) => {
+    expect(await secretRows('keys.json', compact({ tokenKey: { ...OKP, [name]: HEX } }))).toEqual([hardcoded(1)]);
+  });
+
+  it.each(PUBLIC_KEYS)('$key followed by a hexadecimal value under another name', async ({ jwk }) => {
+    expect(await secretRows('keys.json', compact({ tokenKey: jwk, other: HEX }))).toEqual([hardcoded(1)]);
+    expect(await secretRows('keys.json', compact({ tokenKeys: [jwk, { x: HEX }] }))).toEqual([hardcoded(1)]);
+  });
+
+  it('a value in the shape of a vendor key as the x of an Ed25519 JWK', async () => {
+    const vendor = ['AK', 'IA'].join('') + HEX.toUpperCase().slice(0, 16);
+    const x = Buffer.from(`${vendor}-${unbroken(32)}`.slice(0, 43), 'base64url').toString('base64url');
+    expect(x.startsWith(`${vendor}-`)).toBe(true);
+    expect(imports({ ...OKP, x })).toBe(true);
+    const rows = await secretRows('keys.json', compact({ tokenKey: { ...OKP, x } }));
+    expect(rows.filter(([id]) => id === 'AST-CRED-003')).toEqual([
+      ['AST-CRED-003', 'Hardcoded Secret Detected', 'critical', 1],
+    ]);
+  });
+});
+
+describe('a private or symmetric key beside a public JWK is reported on the line it is today', () => {
+  /** A `-` in the middle, so that the value is not one run of 40 letters and digits. */
+  const split = (value: unknown): boolean => /^.{8,34}-.{8,34}$/.test(String(value));
+  const { x, d } = firstPair((pair) => {
+    const jwk = pair.export({ format: 'jwk' });
+    return split(jwk.x) && split(jwk.d);
+  }).export({ format: 'jwk' });
+  const SPLIT = { kty: 'OKP', crv: 'Ed25519', x, d };
+  const OCT = { kty: 'oct', k: digest('short-oct').subarray(0, 16).toString('base64url') };
+  const others = [
+    { other: 'an Ed25519 JWK whose x and d have a - in their middle', jwk: SPLIT },
+    { other: 'an oct JWK of 16 bytes', jwk: OCT },
+  ];
+
+  it.each(others)('$other, in one JWKS with a public key', async ({ jwk }) => {
+    for (const [i, keys] of [[OKP, jwk], [jwk, { kid: 'token-2', ...OKP }], [EC, jwk]].entries()) {
+      const rows = await secretRows('jwks.json', compact({ tokenKeys: { keys } }));
+      expect(rows, `set ${i}`).toEqual([hardcoded(1)]);
+    }
+    const content = pretty({ keys: [{ kid: 'token-1', ...OKP }, jwk] });
+    expect(await secretRows('jwks.json', content)).toEqual([hardcoded(lineOf(content, 'x'))]);
+  });
+
+  it.each(others)('$other, written in another form', async ({ jwk }) => {
+    const members = Object.entries(jwk);
+    const literal = `{ ${members.map(([name, value]) => `${name}: '${value}'`).join(', ')} }`;
+    const ts = text(`const tokenKey = ${JSON.stringify(OKP)};`, `const previous = ${literal};`);
+    expect(await secretRows('src/key.ts', ts)).toEqual([hardcoded(1)]);
+
+    const yaml = text(`tokenKey: ${JSON.stringify(OKP)}`, 'previous:', ...members.map(([name, value]) => `  ${name}: ${value}`));
+    expect((await secretRows('deploy/values.yaml', yaml)).filter(([id]) => id === 'AST-CRED-003')).toEqual([hardcoded(1)]);
+
+    const nested = compact({ tokenKey: OKP, previous: JSON.stringify(jwk) });
+    expect(await secretRows('keys.json', nested)).toEqual([hardcoded(1)]);
+
+    const name = 'd' in jwk ? '"d"' : '"k"';
+    const escaped = compact({ tokenKey: OKP, previous: jwk }).replace(name, `"\\u00${name.charCodeAt(1).toString(16)}"`);
+    expect(JSON.parse(escaped).previous).toEqual(jwk);
+    expect(await secretRows('keys.json', escaped)).toEqual([hardcoded(1)]);
+  });
+
+  it('a PEM private key whose body is not one run of 40 letters and digits', async () => {
+    const pem = firstPair((pair) => {
+      const body = String(pair.export({ format: 'pem', type: 'pkcs8' })).split('\n')[1];
+      return !/[A-Za-z0-9+=]{40}/.test(body);
+    }).export({ format: 'pem', type: 'pkcs8' });
+    const rows = await secretRows('keys.json', compact({ tokenKey: OKP, previous: pem }));
+    expect(rows.filter(([id]) => id === 'AST-CRED-003')).toEqual([
+      ['AST-CRED-003', 'Hardcoded Secret Detected', 'critical', 1],
+    ]);
+  });
+});
