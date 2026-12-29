@@ -10,7 +10,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
@@ -176,5 +176,54 @@ describe('the hand-written parts of AGENTS.md', () => {
     const link = readme.indexOf('](AGENTS.md)');
     expect(link).toBeGreaterThan(-1);
     expect(link).toBeLessThan(readme.indexOf('\n## Quick start\n'));
+  });
+});
+
+/** The Network cell of a command's row in the first table. */
+function networkCell(command: string): string {
+  const cells = AGENTS.split('\n').filter((l) => l.startsWith('| `')).map((l) => l.slice(2, -2).split(' | '))
+    .filter((c) => c.length === 5 && (c[0] === `\`${command}\`` || c[0].startsWith(`\`${command} `)));
+  expect(cells, command).toHaveLength(1);
+  return cells[0][4];
+}
+
+describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
+  const PROVIDER_CAPTURE = path.join(ROOT, '__tests__', 'helpers', 'provider-capture.cjs');
+
+  /** The requests `secure <flags>` makes to a model provider, answered and counted on this machine. */
+  function providerRequests(flags: string[]): number {
+    const project = tempDir('hma-agents-md-deep-');
+    writeFileSync(path.join(project, 'CLAUDE.md'), '# Project notes\n\nAnswer in short sentences and run the tests before every commit.\n');
+    const log = path.join(tempDir('hma-agents-md-provider-'), 'provider.jsonl');
+    const env = { ...process.env };
+    for (const name of Object.keys(env)) {
+      if (/^(HMA_LLM_|HMA_TEST_CAPTURE_)|proxy$/i.test(name) || name === 'NODE_USE_ENV_PROXY') delete env[name];
+    }
+    const run = spawnSync(process.execPath, [BUILT_CLI, 'secure', project, '--format', 'json', '--no-contribute', ...flags], {
+      cwd: tempDir('hma-agents-md-cwd-'),
+      encoding: 'utf8',
+      timeout: 150_000,
+      maxBuffer: 64 * 1024 * 1024,
+      env: {
+        ...env,
+        HOME: tempDir('hma-home-'),
+        ANTHROPIC_API_KEY: 'placeholder-not-a-key',
+        OPENA2A_TELEMETRY: 'off',
+        NO_COLOR: '1',
+        NODE_OPTIONS: `--require ${JSON.stringify(PROVIDER_CAPTURE)}`,
+        HMA_TEST_PROVIDER_LOG: log,
+      },
+    });
+    expect(run.error, flags.join(' ')).toBeUndefined();
+    return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0;
+  }
+
+  it('names both ways to ask secure for deep analysis, each of which sends files to a model provider', () => {
+    assertDistFresh();
+    expect(providerRequests([])).toBe(0);
+    for (const flags of [['--deep'], ['--scan-depth', 'deep']]) {
+      expect(providerRequests(flags), flags.join(' ')).toBeGreaterThan(0);
+    }
+    expect(networkCell('secure')).toContain('`--deep` and `--scan-depth deep` send files to a model provider when one is set up');
   });
 });

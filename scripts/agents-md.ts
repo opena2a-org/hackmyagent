@@ -56,7 +56,7 @@ export const COMMAND_FACTS: Record<string, CommandFacts> = {
   secure: {
     reads: 'The directory; with `--scan-history` its git commits; whether AI runtime folders exist in the home directory',
     writes: 'Nothing in the project without `--fix` (changes files, after a backup outside the project) or `--output`',
-    network: `${SCAN_NETWORK}, unless \`--static-only\`. \`--deep\` sends files to a model provider when one is set up. \`--publish\`, \`--registry-report\`, \`--version-id\`, \`--ci-publish\` and \`--contribute\` send results to the Registry`,
+    network: `${SCAN_NETWORK}, unless \`--static-only\`. \`--deep\` and \`--scan-depth deep\` send files to a model provider when one is set up. \`--publish\`, \`--registry-report\`, \`--version-id\`, \`--ci-publish\` and \`--contribute\` send results to the Registry`,
   },
   scan: {
     reads: 'No local files',
