@@ -186,6 +186,87 @@ const TEXT_AROUND_THE_LITERAL: Case[] = [
   { ...at('in examples/client.py', `connect(token="${mixedCase}")`), file: 'examples/client.py' },
 ];
 
+/** A value written after the equals sign with no quotes around it, in code the file runs. */
+const UNQUOTED_ARGUMENT: Case[] = [
+  at('a GitHub token under token', `connect(token=${githubToken})`, vendor(2)),
+  at('a GitHub token under a name that is no credential noun', `connect(auth=${githubToken})`, vendor(2)),
+  at('an AWS secret under aws_secret_access_key', `connect(aws_secret_access_key=${awsSecret})`, vendor(2)),
+  at('a DigitalOcean token under do_token', `connect(do_token=${digitalOceanToken})`),
+  at('a mixed-case value under token', `connect(token=${mixedCase})`),
+  at('groups of lowercase letters and digits under token', `connect(token=${nameLike})`),
+  at('a password made of words', `connect(password=${longWords})`),
+  at('a password made of words under DB_PASSWORD', `connect(DB_PASSWORD=${words})`),
+  at('a value equal to the name of its argument', `connect(${longWords}=${longWords})`),
+  at('a GitHub token equal to the name of its argument', `connect(${githubToken}=${githubToken})`, vendor(2)),
+  at('a GitHub token with spaces around the equals sign', `connect(token = ${githubToken})`, vendor(2)),
+  at('a mixed-case value with spaces around the equals sign', `connect(token = ${mixedCase})`),
+  {
+    name: 'a GitHub token in a call over several lines',
+    lines: ['connect(', '    host=host,', `    token=${githubToken},`, ')'],
+    rows: vendor(3),
+  },
+  {
+    name: 'a mixed-case value in a call over several lines',
+    lines: ['connect(', '    host=host,', `    token=${mixedCase},`, ')'],
+    rows: high(3),
+  },
+  {
+    name: 'a GitHub token on the line after the equals sign',
+    lines: ['connect(', '    token=(', `        ${githubToken}`, '    ),', ')'],
+    rows: vendor(3),
+  },
+  {
+    name: 'a mixed-case value on the line after the equals sign',
+    lines: ['connect(', '    token=(', `        ${mixedCase}`, '    ),', ')'],
+    rows: high(3),
+  },
+  at('a GitHub token in a nested call', `connect(auth=Auth(token=${githubToken}))`, vendor(2)),
+  at('a GitHub token in a dict call', `connect(**dict(token=${githubToken}))`, vendor(2)),
+  at('a GitHub token in a decorator', `@connect(token=${githubToken})`, vendor(2)),
+  at('a GitHub token in a class statement', `class Client(Base, token=${githubToken}): pass`, vendor(2)),
+  at('a GitHub token as the default of a def parameter', `def connect(token=${githubToken}): pass`, vendor(2)),
+  at('a GitHub token as an attribute of an object', `connect(token=settings.${githubToken})`, vendor(2)),
+  at('a mixed-case value as an attribute of an object', `connect(token=settings.${mixedCase})`),
+  {
+    name: 'a GitHub token the file assigns on the line above',
+    lines: [`${githubToken} = load()`, `connect(token=${githubToken})`],
+    rows: [['AST-CRED-001', 'high', 1], ['AST-CRED-003', 'critical', 1], ['AST-CRED-003', 'critical', 2]],
+  },
+  {
+    name: 'a GitHub token the file assigns on the line below',
+    lines: ['import http', `connect(token=${githubToken})`, `${githubToken} = 1`],
+    rows: [['AST-CRED-001', 'high', 2], ['AST-CRED-003', 'critical', 2], ['AST-CRED-003', 'critical', 3]],
+  },
+  {
+    name: 'a GitHub token that is a parameter of the enclosing def',
+    lines: [`def run(${githubToken}):`, `    connect(token=${githubToken})`],
+    rows: [['AST-CRED-001', 'high', 1], ['AST-CRED-003', 'critical', 1], ['AST-CRED-003', 'critical', 2]],
+  },
+  at('a GitHub token before a comment', `connect(token=${githubToken})  # a variable`, vendor(2)),
+  {
+    name: 'a GitHub token below a comment that names session credentials',
+    lines: ['# session credentials', `connect(token=${githubToken})`],
+    rows: vendor(2),
+  },
+  {
+    name: 'a mixed-case value below a comment that names session credentials',
+    lines: ['# session credentials', `connect(token=${mixedCase})`],
+    rows: high(2),
+  },
+  at('a GitHub token in a call that is not closed', `connect(token=${githubToken}`, vendor(2)),
+  {
+    name: 'a GitHub token in a file Python 3 does not parse',
+    lines: ['print "connecting"', `connect(token=${githubToken})`],
+    rows: vendor(2),
+  },
+  { ...at('a GitHub token in a file with CRLF line ends', `connect(token=${githubToken})`, vendor(2)), eol: '\r\n' },
+  { ...at('a GitHub token in scripts/test_client.py', `connect(token=${githubToken})`, vendor(2)), file: 'scripts/test_client.py' },
+  {
+    ...at('a GitHub token in examples/client.py', `connect(token=${githubToken})`, [['AST-CRED-003', 'critical', 2]]),
+    file: 'examples/client.py',
+  },
+];
+
 /** An unquoted value on line 2 of `file`, below `first`. */
 const below = (name: string, file: string, first: string, line: string, rows = high(2)): Case => ({
   name,
@@ -245,6 +326,7 @@ const BLOCKS: Array<[string, Case[]]> = [
   ['a quoted value spelled like a variable name', SPELLED_LIKE_A_NAME],
   ['a value held in a string or a comment of a Python file', HELD_IN_TEXT],
   ['a quoted value and the text or path around it', TEXT_AROUND_THE_LITERAL],
+  ['an unquoted value of a Python keyword argument', UNQUOTED_ARGUMENT],
   ['an unquoted value in a .env file', UNQUOTED_ENV],
   ['an unquoted value in a shell file', UNQUOTED_SHELL],
   ['an unquoted value in another file', UNQUOTED_ELSEWHERE],
@@ -312,6 +394,43 @@ describe(`credentials in keyword arguments and unquoted values are reported (see
       const rows = await reported(REPORT, lines);
       expect(open(rows)).toEqual([['AST-CRED-001', 'high'], ['AST-CRED-003', 'critical']]);
       expect(rows[1][2]).toBe(3);
+    }, 120_000);
+
+    it('an unquoted GitHub token on the line above: AST-CRED-001 high, AST-CRED-003 critical', async () => {
+      const lines = ['build(', `    token=${githubToken},`, `    ${PASSES_A_VARIABLE},`, '    split_meta=split_meta,)'];
+      expect(await reported(REPORT, lines)).toEqual(vendor(2));
+    }, 120_000);
+
+    it('an unquoted GitHub token on the line below: AST-CRED-001 high, AST-CRED-003 critical on its line', async () => {
+      const lines = ['build(', `    ${PASSES_A_VARIABLE},`, `    token=${githubToken},`, '    split_meta=split_meta,)'];
+      const rows = await reported(REPORT, lines);
+      expect(open(rows)).toEqual([['AST-CRED-001', 'high'], ['AST-CRED-003', 'critical']]);
+      expect(rows[1][2]).toBe(3);
+    }, 120_000);
+
+    it('an unquoted GitHub token on the same line: AST-CRED-001 high, AST-CRED-003 critical', async () => {
+      const lines = ['import http', `build(${PASSES_A_VARIABLE}, split_meta=split_meta, token=${githubToken})`];
+      expect(await reported(REPORT, lines)).toEqual(vendor(2));
+    }, 120_000);
+
+    it('an unquoted GitHub token as the value of tokenizer_provenance: AST-CRED-001 high, AST-CRED-003 critical', async () => {
+      const lines = ['build(', `    tokenizer_provenance=${githubToken},`, '    split_meta=split_meta,)'];
+      expect(await reported(REPORT, lines)).toEqual(vendor(2));
+    }, 120_000);
+
+    it('an unquoted mixed-case value on the line above: AST-CRED-003 high', async () => {
+      const lines = ['build(', `    token=${mixedCase},`, `    ${PASSES_A_VARIABLE},`, '    split_meta=split_meta,)'];
+      expect(await reported(REPORT, lines)).toEqual(high(2));
+    }, 120_000);
+
+    it('an unquoted mixed-case value on the line below: AST-CRED-003 high', async () => {
+      const lines = ['build(', `    ${PASSES_A_VARIABLE},`, `    token=${mixedCase},`, '    split_meta=split_meta,)'];
+      expect(open(await reported(REPORT, lines))).toEqual([['AST-CRED-003', 'high']]);
+    }, 120_000);
+
+    it('an unquoted mixed-case value on the same line: AST-CRED-003 high', async () => {
+      const lines = ['import http', `build(${PASSES_A_VARIABLE}, split_meta=split_meta, token=${mixedCase})`];
+      expect(await reported(REPORT, lines)).toEqual(high(2));
     }, 120_000);
   });
 });
