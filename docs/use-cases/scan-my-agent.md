@@ -24,19 +24,19 @@ NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
   insecure-library-example  v1.0.0 · library · 3 files analyzed
   2 critical issues found
 
-  Security  ━━━━━━━━━━━━━━━━━━━━ 49/100
+  Security  ━━━━━━━━━━━━━━━━━━━━ 55/100
 
   ── Observations ────────────────────────────────────────────
   Surfaces    library · 3 semantic artifacts · all 3 artifacts reached 2 of 7 analyzer families
   Checks      255 static declared · 63 of 63 check groups ran · 3 semantic (NanoMind AST, 2 of 7 analyzer families) · 4 files read by static checks
   Coverage    17 of 25 categories examined · 8 unexamined (read no file) · 36 checks reported an absent mitigation (not shown)
   Unexamined  A2A, capabilities, governance, heartbeat, lifecycle, MCP, prompt, skill
-  Categories  credentials (1 critical, 2 high) · sandbox (1 high) · supply-chain (1 medium) · git hygiene (1 critical, 1 low) · 13 others clear
-  Verdict     Not safe to ship. .env Not Ignored in .env + 6 more. Fix before using in production.
+  Categories  credentials (1 critical, 1 high) · sandbox (1 high) · supply-chain (1 medium) · git hygiene (1 critical, 1 low) · 13 others clear
+  Verdict     Not safe to ship. .env Not Ignored in .env + 5 more. Fix before using in production.
 
 
   ── Findings ────────────────────────────────────────────────
-  2 critical  3 high  1 medium  1 low
+  2 critical  2 high  1 medium  1 low
 
   │ CRITICAL  .env Not Ignored
   │ .env
@@ -44,23 +44,12 @@ NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
   │ →  hackmyagent secure --fix
   │ Check: GIT-003
 
-  │ CRITICAL  Hardcoded Secret Detected
-  │ .env:4
-  │ Critical in this context because this env_file may influence agent behavior or data handling. Hardcoded credentials are exposed through version control, build artifacts, prompt injection that extracts artifact content, and log aggregation. This artifact has no inline governance constraints, amplifying the risk of this finding.
-  │ Verify: sed -n '4p' .../insecure-library/.env
-  │ Fix: npx opena2a-cli protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.
-  │      After encrypting: rotate the credential immediately (the old value may be in git history).
-  │
-  │      Verify: hackmyagent secure .
-  │ ...
-
-  │ HIGH  Password embedded in URL
+  │ CRITICAL  Password embedded in URL
   │ .env:4
   │ URL-embedded credentials are logged by proxies, shell history, and process listings. They bypass .env file protections and are easily leaked in stack traces.
   │ Verify: sed -n '4p' .../insecure-library/.env
   │ Fix: npx opena2a-cli protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only.
-  │ (Why Secretless: see above)
-  │ Check: SEM-CRED-001
+  │ ...
 
   │ HIGH  Hardcoded secret in config
   │ .env:5
@@ -88,7 +77,7 @@ NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
   │ Fix: npm install
   │ Check: DEP-001
 
-  Path forward: 49 -> 100 by fixing 2 critical + 3 high
+  Path forward: 55 -> 100 by fixing 2 critical + 2 high
 
   ── Next Steps ─────────────────────────────────────────────────
   Protect credentials:  npx opena2a-cli protect .
@@ -132,7 +121,7 @@ NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
   insecure-library-example  v1.0.0 · library · 3 files analyzed
   2 critical issues found
 
-  Security  ━━━━━━━━━━━━━━━━━━━━ 49/100
+  Security  ━━━━━━━━━━━━━━━━━━━━ 55/100
 
   ...
 

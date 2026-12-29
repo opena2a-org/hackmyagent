@@ -113,6 +113,11 @@ export interface ASTFinding {
    * channel carries it. See `CONNECTION_STRING_PASSWORD_FINDING`.
    */
   readonly [CONNECTION_STRING_PASSWORD_FINDING]?: true;
+  /**
+   * #538: set beside `CONNECTION_STRING_PASSWORD_FINDING` when the URL is the
+   * only one written on its line. See `ONLY_URL_OF_ITS_LINE`.
+   */
+  readonly [ONLY_URL_OF_ITS_LINE]?: true;
 }
 
 /**
@@ -124,6 +129,16 @@ export interface ASTFinding {
  * is reported beside the others and never in the place of one.
  */
 export const CONNECTION_STRING_PASSWORD_FINDING: unique symbol = Symbol('connectionStringPasswordFinding');
+
+/**
+ * Set on a connection-string password finding (#538) whose line holds exactly
+ * one `://`, so exactly one URL of any scheme. The merge in `scanner-bridge.ts`
+ * reads it: a static finding that reports a URL password at that file and line
+ * can then only be about this same URL, and the two are listed as one. A
+ * finding without the mark is never joined to another. Symbol-keyed, as the
+ * mark above is, and set by the analyzer alone.
+ */
+export const ONLY_URL_OF_ITS_LINE: unique symbol = Symbol('onlyUrlOfItsLine');
 
 /**
  * The fields a finding that interpolates `ast.declaredPurpose` spreads into

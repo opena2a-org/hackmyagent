@@ -61,6 +61,7 @@ import {
   analyzeCapabilities,
   analyzeInjectionSurface,
   CONNECTION_STRING_PASSWORD_FINDING,
+  ONLY_URL_OF_ITS_LINE,
 } from './analyzers/capability-analyzer.js';
 import { analyzeCredentials } from './analyzers/credential-analyzer.js';
 import { analyzeGovernance } from './analyzers/governance-analyzer.js';
@@ -1373,6 +1374,41 @@ function findingMatchKey(file: string | undefined, attackClass: string | undefin
 }
 
 /**
+ * The static finding that reports a password in a URL: SEM-CRED-001 under the
+ * title it gives a password it reports at the file's severity
+ * (`detectUrlPasswords`, `src/semantic/structural/credential-context.ts`). The
+ * same check's finding for a placeholder or default password carries another
+ * title and is not one of these. Both strings are written by the tool.
+ */
+const STATIC_URL_PASSWORD_CHECK_ID = 'SEM-CRED-001';
+const STATIC_URL_PASSWORD_NAME = 'Password embedded in URL';
+
+/** Where a finding stands: its file and its line. */
+function fileLineKey(file: string, line: number): string {
+  return `${file}\x00${line}`;
+}
+
+/**
+ * Index, by file and line, of the static findings that report a URL password
+ * and stand in the report: failed, located, measured, and not set aside by
+ * the person who runs the scan. A finding that is set aside is left out, so
+ * the connection-string finding of its line is still listed.
+ */
+function indexStaticUrlPasswordFindings(findings: SecurityFindingDraft[]): Map<string, number[]> {
+  const index = new Map<string, number[]>();
+  findings.forEach((f, i) => {
+    if (f.checkId !== STATIC_URL_PASSWORD_CHECK_ID || f.name !== STATIC_URL_PASSWORD_NAME) return;
+    if (f.passed !== false || f.notApplicable || f.suppressed) return;
+    if (!f.file || typeof f.line !== 'number') return;
+    const key = fileLineKey(f.file, f.line);
+    const at = index.get(key) ?? [];
+    at.push(i);
+    index.set(key, at);
+  });
+  return index;
+}
+
+/**
  * Merge AST findings into the static findings list following defense-in-depth:
  *
  *   1. Start with ALL static findings (never remove any)
@@ -1386,6 +1422,16 @@ function findingMatchKey(file: string | undefined, attackClass: string | undefin
  *      b. If AST says passed but static says failed for the same issue,
  *         the static finding wins (suppression blocked via validateEnhancement).
  *      c. If no matching static finding, add the AST finding as a new finding.
+ *
+ * #538: one URL password is one finding. The finding for a password in a
+ * connection-string URL shares no attack class with the static URL check, so
+ * rule (a) never met it and a URL both checks read was listed twice. Such a
+ * finding, when its URL is the only one on its line (`ONLY_URL_OF_ITS_LINE`),
+ * is the same issue as a static URL-password finding at that file and line:
+ * the static finding stays, at the higher of the two severities, and the AST
+ * finding is not added. On a line that holds two or more URLs the two checks
+ * may be reading different ones, so nothing is joined and both are listed.
+ * Where no static finding reports the line, the AST finding is added by (c).
  *
  * `readArtifact` is optional and only reaches the conversion in 2c — see
  * `astFindingToSecurityFinding`. Callers that do not have the scanned tree in
@@ -1408,10 +1454,32 @@ export function mergeFindings(
     staticIndex.set(key, indices);
   }
 
+  const staticUrlPasswords = indexStaticUrlPasswordFindings(merged);
+
   for (const astFinding of astFindings) {
     // Skip passed AST findings -- they don't add value in defense-in-depth
     // (they can't suppress static findings and don't represent new issues)
     if (astFinding.passed) continue;
+
+    // #538: the same URL password, already reported at this file and line.
+    if (
+      astFinding[CONNECTION_STRING_PASSWORD_FINDING] && astFinding[ONLY_URL_OF_ITS_LINE] &&
+      astFinding.file && typeof astFinding.line === 'number'
+    ) {
+      const same = staticUrlPasswords.get(fileLineKey(astFinding.file, astFinding.line));
+      if (same && same.length > 0) {
+        for (const idx of same) {
+          merged[idx] = {
+            ...merged[idx],
+            severity: enforceSeverityFloor(
+              merged[idx].severity as SeverityLevel,
+              normalizeSeverity(astFinding.severity) as SeverityLevel,
+            ) as Severity,
+          };
+        }
+        continue;
+      }
+    }
 
     const key = findingMatchKey(astFinding.file, astFinding.attackClass, astFinding.checkId);
     const matchIndices = staticIndex.get(key);

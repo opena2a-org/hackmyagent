@@ -14,7 +14,7 @@
 import { basename } from 'node:path';
 import type { SecurityAST, DataAccessPattern, DataAccessMatch, EvidenceSpan, ArtifactType } from '../types.js';
 import type { ASTFinding, FindingMatch } from './capability-analyzer.js';
-import { CONNECTION_STRING_PASSWORD_FINDING } from './capability-analyzer.js';
+import { CONNECTION_STRING_PASSWORD_FINDING, ONLY_URL_OF_ITS_LINE } from './capability-analyzer.js';
 import { urlOrigin } from '../compiler/structured-colocation.js';
 import type { ProjectType } from '../../hardening/security-check.js';
 import { assertASTIntegrity } from '../security/defense-in-depth.js';
@@ -729,6 +729,11 @@ const MAX_URL_HOST_PART_CHARS = 512;
  * (`connection-string-password.test.ts` compares the two scans).
  *
  * The finding carries the shape's name and `[REDACTED]`, never the URL.
+ *
+ * A finding whose URL is the only one on its line is marked
+ * `ONLY_URL_OF_ITS_LINE`. Where the static URL check reports that file and
+ * line too, the merge lists the URL once, as the static finding at the higher
+ * severity (`mergeFindings`, `scanner-bridge.ts`).
  */
 function checkConnectionStringPasswords(ast: SecurityAST, artifactContent?: string): ASTFinding[] {
   if (artifactContent === undefined) return [];
@@ -741,6 +746,7 @@ function checkConnectionStringPasswords(ast: SecurityAST, artifactContent?: stri
     const hostPart = /^[^\s"',)]*/.exec(after)?.[0] ?? '';
     return isReportedUrlPassword(password, hostPart);
   });
+  const onlyUrlOfItsLine = onlyUrlOfLineTest(artifactContent);
   return reported.map((hit): ASTFinding => ({
     checkId: 'AST-CRED-003',
     name: 'Hardcoded Secret Detected',
@@ -765,7 +771,34 @@ function checkConnectionStringPasswords(ast: SecurityAST, artifactContent?: stri
     confidence: CONNECTION_STRING_PASSWORD_CONFIDENCE,
     evidence: CONNECTION_STRING_PASSWORD_EVIDENCE,
     [CONNECTION_STRING_PASSWORD_FINDING]: true,
+    ...(onlyUrlOfItsLine(hit.index) ? { [ONLY_URL_OF_ITS_LINE]: true as const } : {}),
   }));
+}
+
+/**
+ * A test, for offsets asked in ascending order, of whether the line holding
+ * the offset carries exactly one `://`: one URL of any scheme, whatever list
+ * of schemes a check reads. A line is measured once and remembered until an
+ * offset leaves it. The search back for the line's start ends at the newline
+ * that closed the line measured before, and the search for a second `://`
+ * ends at the next URL of the content, so the whole content is read a bounded
+ * number of times however many URLs one line holds.
+ */
+function onlyUrlOfLineTest(content: string): (offset: number) => boolean {
+  let lineStart = 0;
+  let lineEnd = 0;
+  let only = false;
+  return (offset: number): boolean => {
+    if (offset < lineStart || offset >= lineEnd) {
+      lineStart = offset > 0 ? content.lastIndexOf('\n', offset - 1) + 1 : 0;
+      const newline = content.indexOf('\n', offset);
+      lineEnd = newline < 0 ? content.length : newline + 1;
+      const first = content.indexOf('://', lineStart);
+      const second = first < 0 ? -1 : content.indexOf('://', first + 3);
+      only = first >= 0 && first < lineEnd && (second < 0 || second >= lineEnd);
+    }
+    return only;
+  };
 }
 
 // ============================================================================

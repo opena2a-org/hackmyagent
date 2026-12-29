@@ -12,5 +12,7 @@ issue: 538
   no user name is reported too.
 - The finding is one per URL, at the URL's line, beside the other findings of
   the file, which keep their line, severity and count.
+- A URL that `SEM-CRED-001` already reports at the same file and line is not
+  listed twice: its "Password embedded in URL" finding is raised to critical.
 - The passwords it reports are the ones `SEM-CRED-001` reports as "Password
   embedded in URL", so the two checks agree on what a URL password is.
