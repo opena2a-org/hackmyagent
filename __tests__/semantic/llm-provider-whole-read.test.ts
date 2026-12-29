@@ -26,6 +26,7 @@ import { LLMAnalyzer } from '../../src/semantic/llm';
 import { Layer3CallError } from '../../src/semantic/llm/failure';
 import type { AnalysisFile } from '../../src/semantic/types';
 import { tempDir } from '../helpers/temp-dir';
+import { entryTitled, virtualChangelog } from '../helpers/changelog-record';
 
 interface Sent {
   url: string;
@@ -197,11 +198,16 @@ describe('a provider with no context size this tool sets', () => {
 });
 
 describe('what the command reference and the changelog entry say about the ollama provider', () => {
-  const read = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8').replace(/\s+/g, ' ');
+  // The 0.34.0 release copied this entry from its file under changelog.d/ into
+  // CHANGELOG.md and removed the file, so the entry is read by its title.
+  const ENTRY = 'the CHANGELOG.md entry for --llm-provider';
+  const ENTRY_TITLE = '#### `secure --deep` and `scan-soul --deep` send to a provider you choose with `--llm-provider`, Ollama on this machine included';
+  const read = (rel: string) =>
+    (rel === ENTRY ? entryTitled(virtualChangelog(), ENTRY_TITLE) : readFileSync(join(__dirname, '..', '..', rel), 'utf8')).replace(/\s+/g, ' ');
 
   it.each([
     'docs/commands.md',
-    'changelog.d/deep-analysis-sends-to-a-provider-chosen-with-llm-provider-d1f31d.md',
+    ENTRY,
   ])('%s gives the three numbers the code uses', (rel) => {
     const text = read(rel);
     expect(text).toContain(`a context window of ${OLLAMA_CONTEXT_TOKENS} tokens`);

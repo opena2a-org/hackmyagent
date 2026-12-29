@@ -54,6 +54,32 @@ export function sectionsThroughRecording(changelog: string, needle: RegExp | str
   return all.slice(0, idx + 1).join('');
 }
 
+/**
+ * One entry of CHANGELOG.md, found by its `#### ` title line: that line and every
+ * line below it, up to the next heading of level 2, 3 or 4 outside a fenced code
+ * block.
+ *
+ * An entry is a file under `changelog.d/` until a release, and the release removes
+ * that file when it copies the entry into its dated section. A test that reads the
+ * entry by its file's path loses it at the cut; the title is the same before and
+ * after. No such title, or more than one, is an explicit failure.
+ */
+export function entryTitled(changelog: string, title: string): string {
+  const lines = changelog.split('\n');
+  const starts = lines.flatMap((l, i) => (l === title ? [i] : []));
+  expect(starts, `CHANGELOG.md must hold exactly one entry titled ${title}`).toHaveLength(1);
+  const entry = [lines[starts[0]]];
+  let fence: string | null = null;
+  for (const l of lines.slice(starts[0] + 1)) {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(l)?.[1];
+    if (fence === null && mark) fence = mark;
+    else if (fence !== null && mark && mark[0] === fence[0] && mark.length >= fence.length && l.trim() === mark) fence = null;
+    else if (fence === null && /^#{2,4} /.test(l)) break;
+    entry.push(l);
+  }
+  return entry.join('\n');
+}
+
 function sections(changelog: string): string[] {
   return changelog.split(/^(?=## \[)/m).filter(s => s.startsWith('## ['));
 }
