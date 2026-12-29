@@ -106,7 +106,24 @@ export interface ASTFinding {
    */
   redactionStatus?: 'applied';
   redactedShapes?: readonly ShapeId[];
+  /**
+   * #538: set on the AST-CRED-003 finding raised for a password in a
+   * connection-string URL, and on no other. Symbol-keyed, so it is set by the
+   * analyzer alone: no text of the scanned file can produce it and no JSON
+   * channel carries it. See `CONNECTION_STRING_PASSWORD_FINDING`.
+   */
+  readonly [CONNECTION_STRING_PASSWORD_FINDING]?: true;
 }
+
+/**
+ * Marks the finding the credential analyzer raises for a password in a
+ * connection-string URL (#538). That finding shares its check id and attack
+ * class with every other hardcoded secret, and the two places that group
+ * credential findings (the per-line rollup in `scanner-bridge.ts`, the vendor
+ * tier in `document-vendor-tier.ts`) must tell it apart from them, so that it
+ * is reported beside the others and never in the place of one.
+ */
+export const CONNECTION_STRING_PASSWORD_FINDING: unique symbol = Symbol('connectionStringPasswordFinding');
 
 /**
  * The fields a finding that interpolates `ast.declaredPurpose` spreads into
