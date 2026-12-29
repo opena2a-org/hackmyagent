@@ -1,0 +1,148 @@
+# HackMyAgent for AI assistants
+
+How to use this tool, for an assistant that a developer has pointed at it. The [README](README.md) tells a person the same things.
+
+## What it is
+
+HackMyAgent is a command-line security scanner for AI agent projects: it reads a project or package and reports credentials, risky MCP configuration, prompt injection and weak governance, each with a severity and usually a file and a fix. It can also send attack payloads to a running agent endpoint that you name.
+
+## First result
+
+Run this in the project's directory:
+
+```bash
+npx hackmyagent secure
+```
+
+It needs no configuration file and no flag, and it changes no file in the project. It prints a score out of 100, a verdict, the findings by severity (most name a file and line, and give a `Fix:` or a `Verify:` command), and next steps.
+
+**Time.** On six folders of [test-fixtures/](test-fixtures/) a run took 0.8 to 2.1 seconds: 18 runs of `node dist/cli.js secure <fixture>` on a 30-core Mac with other work running, Node.js 26, version 0.33.2, with the classifier model already on disk. The first run on a machine also downloads that model, 8.7 MB. `--static-only` skips the download and the semantic checks.
+
+**Exit codes.**
+
+| Code | Meaning |
+| --- | --- |
+| 0 | The project was scanned, and no critical or high finding was found. |
+| 1 | The project was scanned, and there is a critical or high finding. An option value that is refused also exits 1, with a message on stderr. |
+| 2 | Not everything was examined: the target does not exist, or something in it could not be read. This is not a pass. |
+| 3 | The tool's own integrity check failed, and nothing ran. |
+| 64 | The command line could not be parsed, and nothing ran. |
+
+Other commands use the same codes with differences listed in [docs/commands.md](docs/commands.md#exit-codes). `red-team` and `attack --local` exit 2 on every completed run, because they test no agent.
+
+## Commands
+
+This section is generated from the command definitions in `src/cli.ts` by `npm run agents-md`. It lists 23 commands. `hackmyagent <command> --help` explains each option.
+
+These hold for every row:
+
+- **Registry** is the OpenA2A Registry, `https://api.oa2a.org` by default.
+- Each command except `mcp-serve` and `telemetry` sends the Registry one usage event: the command name, whether it succeeded, how long it took, the tool version, the platform and an install ID. It holds no path and no file content. `OPENA2A_TELEMETRY=off` turns it off, and it is off under CI.
+- `check`, `secure`, `scan-soul` and `detect` also send scan data to the Registry when the developer has turned on `contribute.enabled` in `~/.opena2a/config.json`. `--no-contribute` stops that for one run of `secure`, `scan-soul` or `detect`.
+- The tool keeps small state files of its own under `~/.config/opena2a`, `~/.opena2a` and `~/.nanomind`.
+- Every request, field by field: [docs/what-leaves-your-machine.md](docs/what-leaves-your-machine.md).
+
+| Command | What it does | Reads | Writes | Network |
+| --- | --- | --- | --- | --- |
+| `check <target>` | Check whether a package, repo, skill or local directory is safe before you use it | The local path, or the package, repository or URL it downloads | Nothing in the target; a download goes to a temporary folder that is removed | Yes for a remote target: the Registry lookup and the download. Downloads the classifier model on first use |
+| `secure [directory]` | Scan and harden your agent setup | The directory; with `--scan-history` its git commits; whether AI runtime folders exist in the home directory | Nothing in the project without `--fix` (changes files, after a backup outside the project) or `--output` | Downloads the classifier model on first use, unless `--static-only`. `--deep` sends files to a model provider when one is set up. `--publish`, `--registry-report`, `--version-id`, `--ci-publish` and `--contribute` send results to the Registry |
+| `scan <target>` | Scan external target for exposed MCP endpoints | No local files | Nothing | Yes: connects to the target host |
+| `rollback [directory]` | Rollback auto-fix changes to the most recent backup | The backup store of the directory | Restores the files the last fix changed and removes the ones it created | No |
+| `backups` | List the backup stores --fix has kept, and the state of each | The backup stores | Nothing | No |
+| `attack [target]` | Adversarial security testing for AI agents | The `--payload-file`, when given | Only the `--output` file | Yes: sends attack payloads to the target. `--local` contacts none. `--publish`, `--registry-report` and `--version-id` send results to the Registry |
+| `fix-all [directory]` | Run all OpenA2A security plugins to scan and auto-fix agent issues | The directory | Changes files in the directory: credentials, signatures, skill pins. Only the credential step takes a backup. `--dry-run` and `--scan-only` change nothing | No |
+| `mcp-serve` | Run HackMyAgent as an MCP server (stdio transport) | Only the directories given with `--root` | Nothing in those directories | No, and it sends no usage event |
+| `init-mcp [directory]` | Add HackMyAgent as an MCP server to your AI coding tool | The directory, to see which assistant it is set up for | The MCP configuration file of that assistant, in the directory | No |
+| `scan-text <file>` | Scan one text for instruction-override and authority-claim payloads | One file, or standard input for `-` | Nothing | No |
+| `scan-soul [directory]` | Scan behavioral governance coverage | The governance file of the directory | Nothing in the directory | Only with `--deep` (sends that file to a model provider when one is set up), `--publish` or `--contribute` |
+| `harden-soul [directory]` | Generate or update SOUL.md with missing governance sections | The governance file of the directory | Creates or extends the governance file, after a backup outside the project; `--dry-run` changes nothing | No |
+| `trust [package]` | Check trust level for AI packages before installing | The `--audit` file, and with `--grant` the `--atx` file, when given | Nothing | Yes: sends the package names to the Registry |
+| `check-metadata` | Export metadata for all security checks (JSON) | The built-in list of checks; with `--directory` that directory | Nothing in the directory | Only with `--directory` and a model provider set up (such as `ANTHROPIC_API_KEY`): it then sends files as `secure --deep` does |
+| `explain [findingId]` | Explain a security finding in plain English | The built-in explanations | Nothing | Only a NanoMind daemon on this machine, when one is running |
+| `red-team <target>` | Map an artifact's attack surface and generate target-specific attack payloads | One file | Nothing without `--export-training` | No: it generates payloads and sends none |
+| `wild [url]` | Test AI agent resilience in the wild | No local files | Only the `--output` file | Yes: requests pages from the URL, or from agentpwn.com when none is given |
+| `detect [directory]` | Shadow AI agent audit: discover AI tools, MCP servers, and governance gaps | The process list, AI tool configuration in the home directory, and the directory | Only the `--export-csv` file | Only with `--contribute` |
+| `create-skill <description>` | Generate a complete, secured skill package with SOUL governance | No local files | A new skill folder and, without `--no-sign`, a signing identity under `~/.opena2a` | No |
+| `nanomind setup` | Install or update the NanoMind-Guard daemon via nanomind-analyst (shells out when the installer is on PATH; otherwise prints the pip install command) | Whether the `nanomind-analyst` installer is on the PATH | Whatever that installer writes; without it, only prints a command | The installer downloads model files; without it, no |
+| `nanomind status` | Check the status of the NanoMind-Guard daemon | The state of the NanoMind daemon | Nothing | Only that daemon, on this machine |
+| `eval oracle` | Evaluate scanner + classifier accuracy against hand-labeled oracle fixtures | The `--oracle-dir` directory | Only the `--output` file | No |
+| `telemetry [action]` | Inspect or toggle usage telemetry: on \| off \| status | The usage telemetry setting | `on` and `off` store the setting | No |
+
+The options of each command:
+
+| Command | Options |
+| --- | --- |
+| `check` | `--verbose`, `--json`, `--no-scan`, `--no-registry`, `--offline`, `--nanomind`, `--analm`, `--rescan`, `--at <version>` |
+| `secure` | `--fix`, `--dry-run`, `--ignore <checks>`, `--json`, `--format <format>`, `--aws-account-id <id>`, `--aws-region <region>`, `--output <file>`, `--fail-below <percent>`, `--verbose`, `--benchmark <name>`, `--level <level>`, `--category <name>`, `--deep`, `--llm-provider <id>`, `--llm-base-url <url>`, `--llm-model <id>`, `--llm-key-variable <name>`, `--llm-context-tokens <n>`, `--nanomind`, `--analm`, `--static-only`, `--triage-notes <sha256>`, `--scan-depth <depth>`, `--include-dist`, `--scan-history`, `--since <ref>`, `--ci-publish`, `--publish`, `--registry-report`, `--no-registry`, `--version-id <id>`, `--registry-url <url>`, `--registry-key <key>`, `--contribute`, `--no-contribute`, `--ci`, `--no-machine-posture`, `--range <base..head>`, `--staged` |
+| `scan` | `--json`, `--ports <ports>`, `--timeout <ms>`, `--verbose` |
+| `attack` | `--intensity <level>`, `--category <categories>`, `--local`, `--target-type <type>`, `--api-format <format>`, `--model <model>`, `--system-prompt <prompt>`, `--mcp-tool <tool>`, `--a2a-sender <name>`, `--a2a-recipient <name>`, `--header <headers>`, `--timeout <ms>`, `--delay <ms>`, `--stop-on-success`, `--payload-file <path>`, `--fail-on-vulnerable [severity]`, `--json`, `--format <format>`, `--output <file>`, `--verbose`, `--publish`, `--registry-report`, `--no-registry`, `--version-id <id>`, `--registry-url <url>`, `--registry-key <key>` |
+| `fix-all` | `--dry-run`, `--scan-only`, `--json`, `--with-aim`, `--verbose` |
+| `mcp-serve` | `--root <dir>` |
+| `init-mcp` | `--tool <name>`, `--root <dir>` |
+| `scan-text` | `--as <surface>`, `--json` |
+| `scan-soul` | `--format <format>`, `--json`, `--verbose`, `--tier <tier>`, `--profile <profile>`, `--fail-below <score>`, `--deep`, `--llm-provider <id>`, `--llm-base-url <url>`, `--llm-model <id>`, `--llm-key-variable <name>`, `--llm-context-tokens <n>`, `--static-only`, `--publish`, `--registry-url <url>`, `--contribute`, `--no-contribute`, `--ci`, `--explain` |
+| `harden-soul` | `--dry-run`, `--tier <tier>`, `--profile <profile>`, `--json` |
+| `trust` | `--type <type>`, `--audit <file>`, `--batch <names...>`, `--min-trust <level>`, `--registry-url <url>`, `--json`, `--grant <grant-ref>`, `--atx <path>`, `--broker-socket <path>`, `--broker-token <path>`, `--grant-agent-id <id>` |
+| `check-metadata` | `--directory <dir>`, `--json` |
+| `red-team` | `--iterations <n>`, `--json`, `--export-training` |
+| `wild` | `--category <category>`, `--tier <tier>`, `--timeout <ms>`, `--delay <ms>`, `--json`, `--output <file>`, `--verbose` |
+| `detect` | `--json`, `--verbose`, `--export-csv <file>`, `--depth <levels>`, `--workspace`, `--contribute`, `--no-contribute` |
+| `create-skill` | `--name <name>`, `--output <dir>`, `--no-sign` |
+| `eval oracle` | `--oracle-dir <path>`, `--format <format>`, `--output <file>`, `--surface <surface>`, `--fail-on-gate` |
+
+Options of the program itself: `--no-color`, `--version`, `-V`. Commands with no options: `rollback`, `backups`, `explain`, `nanomind setup`, `nanomind status`, `telemetry`. Registered but not listed by `hackmyagent --help`: `secure-openclaw`, `secure-nemoclaw`, `pull-stubs`, `mark-stub`.
+
+## Machine-readable output
+
+Add `--json` to a command whose row lists it. The document goes to stdout and notices go to stderr, and the exit code is the same as without the flag.
+
+```bash
+npx hackmyagent secure --json > report.json
+```
+
+For `secure`, the document holds `findings` (the failed checks), `allFindings` (passed checks too), `score`, `maxScore`, `verdict`, `exitCode`, `measured`, `counts` and `coverage`. When the target does not exist, `measured` is `false` and there is no `findings` key. `secure --format sarif` writes SARIF instead.
+
+A finding of `secure` or `check` has these fields, from `SecurityFinding` in [src/hardening/security-check.ts](src/hardening/security-check.ts). A field that is not always present is left out when it does not apply.
+
+| Field | Present | Meaning |
+| --- | --- | --- |
+| `checkId` | always | The check, such as `CRED-001`. `hackmyagent explain <id>` describes it. |
+| `name` | always | The check's title. |
+| `description` | always | What the check found or looks for. |
+| `category` | always | The group the check belongs to. |
+| `severity` | sometimes | `critical`, `high`, `medium` or `low`. Absent when `notApplicable` is set. |
+| `passed` | sometimes | `false` for a problem, `true` for a clean check. Absent when `notApplicable` is set. |
+| `notApplicable` | sometimes | Nothing was measured: `subject` and `reason` say why. |
+| `message` | always | The sentence about this project. |
+| `file` | sometimes | The path, relative to the scanned directory. |
+| `line` | sometimes | The line in that file. |
+| `fixable` | always | Whether `secure --fix` can change it. |
+| `fixed` | sometimes | Whether this run fixed it. |
+| `fix` | sometimes | A command or a short instruction. |
+| `guidance` | sometimes | Why it matters and how to remedy it. |
+| `attackClass` | sometimes | The attack family. |
+| `techniqueIds` | sometimes | Technique IDs, or an empty list. |
+| `redactionStatus` | always | Whether a credential value was removed from the finding's text. |
+| `redactedShapes` | always | The kinds of credential that were removed, or an empty list. |
+
+## Where things are in the source
+
+- **Entry point:** `src/cli.ts` defines every command and its options. `src/index.ts` is the library entry point.
+- **Static checks:** `src/hardening/scanner.ts` holds the detection code. `src/hardening/check-definitions.ts` holds each check's name, reason and fix, by check ID.
+- **Semantic checks:** `src/nanomind-core/analyzers/`.
+- **Governance controls:** `src/soul/scanner.ts`. **Attack payloads:** `src/attack/payloads/`.
+- **Tests:** `__tests__/`, with those of the static checks in `__tests__/hardening/`.
+- **Fixtures:** `test-fixtures/` (sample projects) and `__tests__/fixtures/`. They are insecure on purpose.
+
+Build once, because some tests run the built CLI, then run the tests that name one check:
+
+```bash
+npm run build
+grep -rl --include='*.test.ts' 'MCP-006' __tests__ | xargs npx vitest run
+```
+
+After a change to a command or an option, run `npm run agents-md` to update the tables above. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the rules for a new check and the changelog.
+
+## What not to do with it
+
+Do not run it against a system the developer does not own or has not been asked to test. That covers `attack`, `scan` and `wild`, which contact the host they are given. When it is not clear whose system a URL or host is, ask the developer first.
