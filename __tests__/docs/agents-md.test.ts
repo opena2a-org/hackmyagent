@@ -190,10 +190,16 @@ function networkCell(command: string): string {
 
 describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
   const PROVIDER_CAPTURE = path.join(ROOT, '__tests__', 'helpers', 'provider-capture.cjs');
-  const USAGE_ROUTE = 'POST /usage-event';
   const CONTRIBUTE_ROUTE = 'POST /api/v1/contribute';
   let registry: CaptureRegistry;
   let oracleRun: CliRun;
+  /** What the `secure` runs that `eval oracle` started wrote to stderr. */
+  let secureStderr = '';
+
+  /** The usage events a run printed before it sent them (`OPENA2A_TELEMETRY_DEBUG=print`). */
+  const usageEvents = (stderr: string): Record<string, unknown>[] => stderr.split('\n')
+    .filter((l) => l.includes('[opena2a:telemetry]'))
+    .map((l) => JSON.parse(l.slice(l.indexOf('{'))) as Record<string, unknown>);
 
   /** The requests `secure <flags>` makes to a model provider, answered and counted on this machine. */
   function providerRequests(flags: string[]): number {
@@ -229,7 +235,8 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
     // `eval oracle` starts the `hackmyagent` on the PATH for each fixture: this one is the build under test.
     const bin = path.join(scratch, 'bin');
     mkdirSync(bin);
-    writeFileSync(path.join(bin, 'hackmyagent'), `#!/bin/sh\nexec "${process.execPath}" "${BUILT_CLI}" "$@"\n`, { mode: 0o755 });
+    const stderrOfSecure = path.join(scratch, 'secure-stderr.txt');
+    writeFileSync(path.join(bin, 'hackmyagent'), `#!/bin/sh\nexec "${process.execPath}" "${BUILT_CLI}" "$@" 2>>"${stderrOfSecure}"\n`, { mode: 0o755 });
     const fixture = path.join(scratch, 'oracle', 'one');
     mkdirSync(fixture, { recursive: true });
     writeFileSync(path.join(fixture, 'server.js'), 'eval(process.argv[2]);\n');
@@ -249,8 +256,9 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
     // The developer's machine as the table describes it: usage events on, and the contribution setting on.
     oracleRun = runCli(['eval', 'oracle', '--oracle-dir', path.join(scratch, 'oracle'), '--format', 'json'], {
       runDir: path.join(scratch, 'run'), registry, pathPrefix: [bin], before: seedContributionQueue,
-      env: { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: `${registry.base}/usage-event` },
+      env: { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_DEBUG: 'print', OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9' },
     });
+    secureStderr = existsSync(stderrOfSecure) ? readFileSync(stderrOfSecure, 'utf8') : '';
   });
 
   afterAll(() => registry?.stop());
@@ -267,8 +275,7 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
     const report = JSON.parse(oracleRun.stdout) as { totalFixtures: number };
     expect(report.totalFixtures, oracleRun.stderr).toBe(2);
     // One `secure` run, for the fixture that is a directory to scan, and none for the text.
-    const usage = bodies(oracleRun, USAGE_ROUTE).map((e) => e.name);
-    expect(usage.filter((name) => name === 'secure')).toHaveLength(1);
+    expect(usageEvents(secureStderr).map((e) => e.name)).toEqual(['secure']);
     expect(bodies(oracleRun, CONTRIBUTE_ROUTE)).toHaveLength(1);
     const cell = networkCell('eval oracle');
     expect(cell).not.toMatch(/^No\b/);
@@ -278,8 +285,8 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
   });
 
   it('lists every field of the usage event, and no other', () => {
-    const events = bodies(oracleRun, USAGE_ROUTE);
-    expect(events.length).toBeGreaterThan(0);
+    const events = [...usageEvents(oracleRun.stderr), ...usageEvents(secureStderr)];
+    expect(events.length).toBeGreaterThan(1);
     const sent = [...new Set(events.flatMap((e) => Object.keys(e)))].sort();
     expect(sent).toContain('node_major');
     const sentence = /sends the Registry one usage event\. Its fields are (.*?)\. It holds/.exec(AGENTS);
