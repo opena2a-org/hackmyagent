@@ -414,3 +414,104 @@ describe('32 bytes that are not the public half of an Ed25519 pair, as the x of 
     expect(await secretRows('keys.json', compact({ tokenKey: jwk }))).toEqual([hardcoded(1)]);
   });
 });
+
+/** What the scan of a tree that holds only `file` says it read as public coordinates. */
+async function coordinatesRead(file: string, content: string): Promise<unknown> {
+  const dir = tempDir('hma-public-jwk-read-');
+  fs.writeFileSync(path.join(dir, file), content, 'utf-8');
+  const statics = await new HardeningScanner().scan({ targetDir: dir });
+  return (await runNanoMindScan(dir, statics.findings, statics.projectType)).publicKeyCoordinates;
+}
+
+describe('each value read as a public coordinate is named in the result, with the count', () => {
+  /** The first value drawn from a digest that is the public half of some pair, and one unbroken run. */
+  const DRAWN_KEY = { kty: 'OKP', crv: 'Ed25519', x: drawn(3) };
+
+  it('an Ed25519 x, the x and y of a P-256 key, and the three values of a JWKS', async () => {
+    const okp = pretty({ tokenKey: OKP });
+    expect(await coordinatesRead('keys.json', okp)).toEqual([{ file: 'keys.json', member: 'x', line: lineOf(okp, 'x') }]);
+    const ec = pretty({ tokenKey: EC });
+    expect(await coordinatesRead('keys.json', ec)).toEqual([
+      { file: 'keys.json', member: 'x', line: lineOf(ec, 'x') },
+      { file: 'keys.json', member: 'y', line: lineOf(ec, 'y') },
+    ]);
+    expect(await coordinatesRead('jwks.json', compact(JWKS))).toEqual([
+      { file: 'jwks.json', member: 'x', line: 1 },
+      { file: 'jwks.json', member: 'x', line: 1 },
+      { file: 'jwks.json', member: 'y', line: 1 },
+    ]);
+  });
+
+  it('32 bytes drawn from a digest that are the public half of a pair', async () => {
+    expect(DRAWN_KEY.x).toMatch(/^[A-Za-z0-9]{43}$/);
+    const content = pretty({ tokenKey: DRAWN_KEY });
+    expect(await secretRows('keys.json', content)).toEqual([]);
+    expect(await coordinatesRead('keys.json', content)).toEqual([
+      { file: 'keys.json', member: 'x', line: lineOf(content, 'x') },
+    ]);
+  });
+
+  it('nothing is named where the Hardcoded Secret row stays', async () => {
+    const { d } = ed25519('ed25519-4').export({ format: 'jwk' });
+    const others = [{ ...OKP, note: 'public' }, { ...OKP, kty: 'oct' }, { ...EC, x: EC.y, y: EC.x }, { ...OKP, d }];
+    for (const tokenKey of [...others, { ...OKP, x: drawn(6) }, { ...OKP, x: opposite(OKP.x) }]) {
+      expect(await coordinatesRead('keys.json', compact({ tokenKey }))).toEqual([]);
+    }
+    expect(await coordinatesRead('jwks.json', compact({ tokenKeys: { keys: [OKP, { ...OKP, d }] } }))).toEqual([]);
+  });
+
+  describe('the secure command', () => {
+    beforeAll(assertDistFresh);
+
+    const secure = (base: string, ...args: string[]) =>
+      spawnSync(process.execPath, [path.join(__dirname, '..', '..', 'dist', 'cli.js'), 'secure', 'tree', '--ci', ...args], {
+        cwd: base,
+        encoding: 'utf8',
+        env: { ...process.env, OPENA2A_HOME: path.join(base, 'opena2a-home'), NO_COLOR: '1' },
+      });
+
+    it('names them in --json and, in every other format, on stderr', () => {
+      const base = tempDir('hma-public-jwk-named-');
+      fs.mkdirSync(path.join(base, 'tree'));
+      fs.writeFileSync(path.join(base, 'tree', 'drawn.json'), pretty({ tokenKey: DRAWN_KEY }));
+      fs.writeFileSync(path.join(base, 'tree', 'pair.json'), pretty({ tokenKey: EC }));
+      fs.writeFileSync(path.join(base, 'tree', 'short.json'), pretty({ tokenKey: { ...OKP, x: drawn(6) } }));
+      const values = [
+        { file: 'drawn.json', member: 'x', line: 5 },
+        { file: 'pair.json', member: 'x', line: 5 },
+        { file: 'pair.json', member: 'y', line: 6 },
+      ];
+
+      const json = secure(base, '--json');
+      const document = JSON.parse(json.stdout) as {
+        publicKeyCoordinates?: { count: number; values: Array<{ file: string }> };
+        findings: Array<{ checkId: string; passed: boolean; file?: string; line?: number }>;
+      };
+      expect(document.publicKeyCoordinates?.count).toBe(3);
+      expect([...(document.publicKeyCoordinates?.values ?? [])].sort((a, b) => a.file.localeCompare(b.file))).toEqual(values);
+      expect(
+        document.findings.filter((f) => !f.passed && f.checkId === 'AST-CRED-003').map((f) => [f.file, f.line]),
+      ).toEqual([['short.json', 5]]);
+      expect(json.status, 'exit code').toBe(1);
+
+      for (const format of [[], ['--format', 'sarif']]) {
+        const run = secure(base, ...format);
+        const lines = run.stderr.split('\n');
+        const at = lines.findIndex((l) => l.startsWith('Read as public key coordinates:'));
+        expect(lines[at], `stderr of ${format.join(' ') || 'text'}`).toBe(
+          'Read as public key coordinates: 3 values of an Ed25519 or P-256 JWK were read as the public half of a key and not as credential values:',
+        );
+        expect(lines.slice(at + 1, at + 4).sort()).toEqual(['  drawn.json:5 x', '  pair.json:5 x', '  pair.json:6 y']);
+        expect(run.status, 'exit code').toBe(1);
+      }
+    });
+
+    it('says nothing about them over a tree that holds none', () => {
+      const base = tempDir('hma-public-jwk-none-');
+      fs.mkdirSync(path.join(base, 'tree'));
+      fs.writeFileSync(path.join(base, 'tree', 'short.json'), pretty({ tokenKey: { ...OKP, x: drawn(6) } }));
+      expect(JSON.parse(secure(base, '--json').stdout)).not.toHaveProperty('publicKeyCoordinates');
+      expect(secure(base).stderr).not.toContain('public key coordinates');
+    });
+  });
+});

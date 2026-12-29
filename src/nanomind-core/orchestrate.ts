@@ -15,7 +15,7 @@
  */
 
 import type { SecurityFinding, SecurityFindingDraft, ProjectType } from '../hardening/security-check.js';
-import type { NanoMindScanResult, ArtifactSummary, CoverageCandidate, SemanticFamilyCoverage } from './scanner-bridge.js';
+import type { NanoMindScanResult, ArtifactSummary, CoverageCandidate, SemanticFamilyCoverage, PublicKeyCoordinateRead } from './scanner-bridge.js';
 import { ANALYZER_FAMILY_COUNT } from './analyzers/family-coverage.js';
 import type { AnalystResponse, ArtifactCoverageVerdict } from './inference/security-analyst.js';
 import { routeAnalystVerdict, combineVerdict } from './analyst-coverage.js';
@@ -74,6 +74,12 @@ export interface OrchestrationResult {
    * identically.
    */
   compileSetTruncated: boolean;
+  /**
+   * #1138 — each value the credential checks read as the public coordinate of
+   * a JWK and not as a credential value. Absent when the semantic pass did
+   * not run.
+   */
+  publicKeyCoordinates?: PublicKeyCoordinateRead[];
   /**
    * #456 — which of the seven analyzer families examined the compiled set.
    * `compiledArtifacts` is a compile count; this is the examination count that
@@ -272,6 +278,7 @@ export async function orchestrateNanoMind(
       nanomindUsed: nmResult.nanomindAvailable,
       compiledArtifacts: nmResult.compiledArtifacts,
       compileSetTruncated: nmResult.compileSetTruncated,
+      publicKeyCoordinates: nmResult.publicKeyCoordinates ?? [],
       semanticFamilyCoverage: nmResult.semanticFamilyCoverage,
       artifactSummaries: nmResult.artifactSummaries,
       // The rule findings are read here, before any caller narrows or
