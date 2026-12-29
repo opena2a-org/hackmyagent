@@ -74,7 +74,7 @@ describe('a dependency that runs an install script is declared at an exact versi
   });
 
   it('onnxruntime-node is declared at exactly 1.30.0, and the lockfile resolves it', () => {
-    expect(pkg.dependencies['onnxruntime-node']).toBe('1.30.0');
+    expect(pkg.optionalDependencies['onnxruntime-node']).toBe('1.30.0');
     expect(lock.packages['node_modules/onnxruntime-node'].version).toBe('1.30.0');
   });
 });
