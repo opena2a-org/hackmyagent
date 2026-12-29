@@ -555,6 +555,72 @@ describe('#456 semantic analyzer-family coverage', () => {
       expect(rolled.fullyExamined + partialArtifacts).toBe(3);
       expect(rolled.artifactsCompiled).toBe(3);
     });
+
+    // #589 — `familiesExamined: ['credentials', ...]` stood on `--json` with
+    // nothing beside it. Each class short of the full suite carries its
+    // shortfall in the analyzer-family line's words.
+    const CREDENTIAL_NOTE =
+      ' The credential family listed here is the semantic credential analysis only, ' +
+      "not the scan's credential coverage, which the static credential checks report separately.";
+
+    it('a class that lists credentials carries a shortfall naming the credential family as the semantic one only', () => {
+      const rolled = rollUpFamilyCoverage([
+        row({ path: 'a.ts', artifactType: 'source_code', route: 'source_code', familiesExamined: ['credentials', 'code'] as never }),
+        row({ path: 'b.ts', artifactType: 'source_code', route: 'source_code', familiesExamined: ['credentials', 'code'] as never }),
+        row({ path: 'package.json' }),
+      ]);
+      const code = rolled.partial.find((g) => g.route === 'source_code')!;
+      expect(code.shortfall).toBe(
+        '2 of 7 analyzer families examined each of these artifacts — capability, governance, scope, ' +
+          'prompt and steganography analysis did not run.' + CREDENTIAL_NOTE,
+      );
+      const doc = rolled.partial.find((g) => g.route === 'non_agent')!;
+      expect(doc.shortfall).toBe(
+        '2 of 7 analyzer families examined this artifact — capability, governance, scope, ' +
+          'prompt and code analysis did not run.' + CREDENTIAL_NOTE,
+      );
+    });
+
+    it('the shortfall names the checks a route ran on their own', () => {
+      const rolled = rollUpFamilyCoverage([
+        row({ path: 'package.json', singleChecksExamined: ['AST-INJECT-001'] }),
+      ]);
+      expect(rolled.partial[0].shortfall).toBe(
+        '2 of 7 analyzer families examined this artifact — capability, governance, scope, ' +
+          'prompt and code analysis did not run, apart from the check AST-INJECT-001.' + CREDENTIAL_NOTE,
+      );
+    });
+
+    it('a class without credentials carries the family shortfall alone', () => {
+      const rolled = rollUpFamilyCoverage([
+        row({ familiesExamined: ['stego'] as never }),
+        row({ path: 'package-lock.json', route: 'not_routed', familiesExamined: [] as never }),
+      ]);
+      const stego = rolled.partial.find((g) => g.route === 'non_agent')!;
+      expect(stego.shortfall).toBe(
+        '1 of 7 analyzer families examined this artifact — capability, credential, governance, scope, ' +
+          'prompt and code analysis did not run.',
+      );
+      const skipped = rolled.partial.find((g) => g.route === 'not_routed')!;
+      expect(skipped.shortfall).toBe('no analyzer family examined this artifact.');
+    });
+
+    it('a repeated family is counted once in the shortfall', () => {
+      const rolled = rollUpFamilyCoverage([
+        row({ familiesExamined: ['stego', 'stego', 'stego'] as never }),
+      ]);
+      expect(rolled.partial[0].shortfall).toMatch(/^1 of 7 analyzer families examined this artifact — /);
+    });
+
+    it('a class every family examined is not listed, so nothing carries a shortfall', () => {
+      // The control: the sentence is a measurement only if full coverage
+      // produces none.
+      const rolled = rollUpFamilyCoverage([
+        row({ familiesExamined: ['capabilities', 'credentials', 'governance', 'scope', 'prompt', 'code', 'stego'] as never }),
+      ]);
+      expect(rolled.fullyExamined).toBe(1);
+      expect(rolled.partial).toEqual([]);
+    });
   });
 
   it('exposes exactly seven families as the denominator', () => {
