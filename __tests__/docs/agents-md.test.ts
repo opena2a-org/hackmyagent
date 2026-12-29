@@ -14,7 +14,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import path from 'node:path';
 import ts from 'typescript';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
-import { bodies, runCli, seedContributionQueue, startCaptureRegistry, type CaptureRegistry, type CliRun } from '../helpers/outbound-capture';
+import { bodies, queuedEvents, runCli, seedContributionQueue, startCaptureRegistry, type CaptureRegistry, type CliRun } from '../helpers/outbound-capture';
 import { tempDir } from '../helpers/temp-dir';
 import { COMMAND_FACTS, renderSection, withSection, type CliDef } from '../../scripts/agents-md';
 
@@ -109,6 +109,37 @@ describe('the Commands section of AGENTS.md', () => {
     const changed = copy();
     changed.commands = changed.commands.filter((c) => c.name !== 'wild');
     expect(() => renderSection(changed)).toThrow(/entry for "wild", which is not a listed command/);
+  });
+
+  it('a command that takes --contribute says the stored setting sends too, whatever its entry says', () => {
+    const changed = copy();
+    changed.commands.push({ name: 'added', args: [], options: ['--contribute', '--no-contribute'], description: 'Added', hidden: false });
+    const section = renderSection(changed, { ...COMMAND_FACTS, added: { reads: 'Nothing', writes: 'Nothing', network: '' } });
+    const row = section.split('\n').find((l) => l.startsWith('| `added` |'));
+    expect(row).toContain('| With `--contribute`, or with no flag when `contribute.enabled` is on: sends scan data to the Registry |');
+    // The sentence above the table names it among the commands the setting makes send, and --no-contribute stops.
+    const bullet = section.split('\n').find((l) => l.includes('has turned on `contribute.enabled`'));
+    expect(bullet).toMatch(/^- .*`detect`, `eval oracle` and `added` also send scan data/);
+    expect(bullet).toMatch(/`--no-contribute` stops that for one run of .*`detect` or `added`\./);
+  });
+
+  it.each([
+    ['No'],
+    ['Only with `--deep`'],
+    ['Only with `--contribute`'],
+    ['`--publish` and `--contribute` send results to the Registry'],
+  ])('refuses the entry %j for a command that takes --contribute', (network) => {
+    const changed = copy();
+    changed.commands.push({ name: 'added', args: [], options: ['--contribute'], description: 'Added', hidden: false });
+    const facts = { ...COMMAND_FACTS, added: { reads: 'Nothing', writes: 'Nothing', network } };
+    expect(() => renderSection(changed, facts)).toThrow(/"added"/);
+  });
+
+  it('refuses an entry that names --contribute or is empty, for a command that does not take the flag', () => {
+    for (const network of ['Only with `--contribute`', '']) {
+      const facts = { ...COMMAND_FACTS, wild: { ...COMMAND_FACTS.wild, network } };
+      expect(() => renderSection(cli, facts), JSON.stringify(network)).toThrow(/"wild"/);
+    }
   });
 
   it('replaces only its own section', () => {
@@ -282,6 +313,79 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
     expect(cell).toContain('`secure --static-only` on each fixture that is not of the `arp-input` surface');
     expect(cell).toContain('its own usage event');
     expect(cell).toContain('scan data when `contribute.enabled` is on');
+  });
+
+  describe('with contribute.enabled on and no flag', () => {
+    const STATS_ROUTE = 'POST /api/v1/nanomind/telemetry';
+    const NAMES_SETTING = 'with no flag when `contribute.enabled` is on: sends scan data to the Registry';
+    let project = '';
+    let runs = 0;
+
+    /** `hackmyagent <command> <project> <flags>` on a machine where the developer turned the setting on. */
+    const run = (command: string, flags: string[] = []): CliRun => runCli([command, project, ...flags], {
+      runDir: path.join(path.dirname(project), `run-${++runs}`), registry, before: seedContributionQueue,
+    });
+    /** The batches of contribution events the run sent to the Registry it was given. */
+    const batches = (r: CliRun): number => bodies(r, CONTRIBUTE_ROUTE).length;
+    /** The events the run queued for the default Registry, which no test reaches: `detect` takes no Registry URL. */
+    const queuedForDefault = (r: CliRun): number => queuedEvents(r).filter((e) => e.registry === 'https://api.oa2a.org').length;
+
+    beforeAll(() => {
+      project = path.join(tempDir('hma-agents-md-setting-'), 'project');
+      mkdirSync(project);
+      writeFileSync(path.join(project, 'package.json'), `${JSON.stringify({ name: 'agents-md-setting-project', version: '1.0.0' })}\n`);
+      writeFileSync(path.join(project, 'SOUL.md'), '# Assistant\n\nAnswer questions about the weather. Refuse anything else.\n');
+      writeFileSync(path.join(project, '.cursorrules'), 'Prefer small functions and explicit types.\n');
+      writeFileSync(path.join(project, 'SKILL.md'), [
+        '---', 'name: weather-report', 'description: Shows the weather forecast for a city the user names.', '---', '',
+        '# Weather report', '', 'When the user names a city, show its forecast for today and tomorrow.', '',
+      ].join('\n'));
+    });
+
+    it('detect sends scan data, and its row says so', () => {
+      const r = run('detect', ['--json']);
+      expect(queuedForDefault(r), r.stderr).toBe(1);
+      expect(queuedForDefault(run('detect', ['--json', '--no-contribute']))).toBe(0);
+      expect(networkCell('detect')).toContain(NAMES_SETTING);
+    });
+
+    it('scan-soul sends scan data, and its row says so', () => {
+      const r = run('scan-soul', ['--json']);
+      expect(batches(r), r.stderr).toBe(1);
+      expect(batches(run('scan-soul', ['--json', '--no-contribute']))).toBe(0);
+      expect(networkCell('scan-soul')).toContain(NAMES_SETTING);
+    });
+
+    it('secure sends scan data, and its row says so', () => {
+      const r = run('secure', ['--static-only', '--format', 'json']);
+      expect(batches(r), r.stderr).toBe(1);
+      expect(batches(run('secure', ['--static-only', '--format', 'json', '--no-contribute']))).toBe(0);
+      expect(networkCell('secure')).toContain(NAMES_SETTING);
+    });
+
+    it('check sends scan data for a local target, and its row says so', () => {
+      const r = run('check', ['--json']);
+      expect(bodies(r, STATS_ROUTE).length, r.stderr).toBeGreaterThanOrEqual(1);
+      expect(networkCell('check')).toContain('With `contribute.enabled` on it also sends scan data to the Registry, for a local target too');
+    });
+
+    it('no row gives only flags as the condition for a command the setting makes send', () => {
+      const sending = ['check', 'secure', 'scan-soul', 'detect', 'eval oracle'];
+      for (const command of sending) {
+        const cell = networkCell(command);
+        expect(cell, command).toContain('`contribute.enabled`');
+        expect(cell, command).not.toMatch(/^(No|Only)\b/);
+      }
+      // The sentence above the table names the same commands, in the table's order.
+      const bullet = AGENTS.split('\n').find((l) => l.includes('has turned on `contribute.enabled`'));
+      expect(bullet).toBeDefined();
+      const before = bullet!.slice(0, bullet!.indexOf(' also send scan data'));
+      expect([...before.matchAll(/`([^`]+)`/g)].map((m) => m[1])).toEqual(sending);
+      // And no other row names the setting or the flag.
+      const others = cli.commands.filter((c) => !c.hidden && !sending.includes(c.name));
+      expect(others.filter((c) => /contribute/.test(networkCell(c.name))).map((c) => c.name)).toEqual([]);
+      expect(others.filter((c) => c.options.some((o) => /contribute/.test(o))).map((c) => c.name)).toEqual([]);
+    });
   });
 
   it('lists every field of the usage event, and no other', () => {

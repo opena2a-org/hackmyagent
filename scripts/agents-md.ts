@@ -11,6 +11,11 @@
  * written by hand in COMMAND_FACTS below. A command with no entry there, and an
  * entry for a command that is gone, are errors.
  *
+ * One statement about the network is not written by hand. A command that takes
+ * `--contribute` also sends when the developer's stored setting is on and no
+ * flag is given, so its Network cell gets that sentence from here, and an
+ * entry that words the condition itself is an error.
+ *
  * __tests__/docs/agents-md.test.ts runs the same comparison in the suite.
  */
 import * as fs from 'node:fs';
@@ -41,8 +46,17 @@ export interface CliDef {
 export interface CommandFacts {
   reads: string;
   writes: string;
+  /**
+   * What it sends and fetches. For a command that takes `--contribute` this is
+   * what it sends besides its contribution, and may be empty: `networkCell`
+   * adds the contribution.
+   */
   network: string;
 }
+
+const SETTING = '`contribute.enabled`';
+/** Ends the Network cell of every command that takes `--contribute`. */
+const CONTRIBUTES = `With \`--contribute\`, or with no flag when ${SETTING} is on: sends scan data to the Registry`;
 
 const SCAN_NETWORK = 'Downloads the classifier model on first use';
 
@@ -51,12 +65,12 @@ export const COMMAND_FACTS: Record<string, CommandFacts> = {
   check: {
     reads: 'The local path, or the package, repository or URL it downloads',
     writes: 'Nothing in the target; a download goes to a temporary folder that is removed',
-    network: `Yes for a remote target: the Registry lookup and the download. ${SCAN_NETWORK}`,
+    network: `Yes for a remote target: the Registry lookup and the download. ${SCAN_NETWORK}. With ${SETTING} on it also sends scan data to the Registry, for a local target too`,
   },
   secure: {
     reads: 'The directory; with `--scan-history` its git commits; whether AI runtime folders exist in the home directory',
     writes: 'Nothing in the project without `--fix` (changes files, after a backup outside the project) or `--output`',
-    network: `${SCAN_NETWORK}, unless \`--static-only\`. \`--deep\` and \`--scan-depth deep\` send files to a model provider when one is set up. \`--publish\`, \`--registry-report\`, \`--version-id\`, \`--ci-publish\` and \`--contribute\` send results to the Registry`,
+    network: `${SCAN_NETWORK}, unless \`--static-only\`. \`--deep\` and \`--scan-depth deep\` send files to a model provider when one is set up. \`--publish\`, \`--registry-report\`, \`--version-id\` and \`--ci-publish\` send results to the Registry`,
   },
   scan: {
     reads: 'No local files',
@@ -101,7 +115,7 @@ export const COMMAND_FACTS: Record<string, CommandFacts> = {
   'scan-soul': {
     reads: 'The governance file of the directory',
     writes: 'Nothing in the directory',
-    network: 'Only with `--deep` (sends that file to a model provider when one is set up), `--publish` or `--contribute`',
+    network: '`--deep` sends that file to a model provider when one is set up. `--publish` sends results to the Registry',
   },
   'harden-soul': {
     reads: 'The governance file of the directory',
@@ -136,7 +150,7 @@ export const COMMAND_FACTS: Record<string, CommandFacts> = {
   detect: {
     reads: 'The process list, AI tool configuration in the home directory, and the directory',
     writes: 'Only the `--export-csv` file',
-    network: 'Only with `--contribute`',
+    network: '',
   },
   'create-skill': {
     reads: 'No local files',
@@ -240,6 +254,33 @@ function code(text: string): string {
   return `\`${text}\``;
 }
 
+/**
+ * The Network cell of a command. Whether a command takes `--contribute` is
+ * read from its definition, and the sentence about it is added here, so no
+ * entry can give the flag as the only condition: the stored setting sends too.
+ */
+function networkCell(command: CommandDef, written: string): string {
+  const refuse = (why: string): never => {
+    throw new Error(`scripts/agents-md.ts: the network entry of "${command.name}" ${why}`);
+  };
+  if (/--(no-)?contribute\b/.test(written)) {
+    refuse('names `--contribute`: the generator writes that sentence for a command that takes the flag');
+  }
+  if (!command.options.includes('--contribute')) {
+    return written === '' ? refuse('is empty') : written;
+  }
+  if (/^(No|Only)\b/.test(written)) {
+    refuse(`begins with "${written.split(/\s/)[0]}", and the command takes \`--contribute\`: say what else it sends, or leave it empty`);
+  }
+  return [written, CONTRIBUTES].filter(Boolean).join('. ');
+}
+
+/** `a`, `b` and `c`, with the last word given. */
+function listOf(names: string[], last: 'and' | 'or'): string {
+  const shown = names.map(code);
+  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} ${last} ${shown[shown.length - 1]}`;
+}
+
 /** The whole section, heading included, ending in one newline. */
 export function renderSection(cli: CliDef, facts: Record<string, CommandFacts> = COMMAND_FACTS): string {
   const listed = cli.commands.filter((c) => !c.hidden);
@@ -254,10 +295,14 @@ export function renderSection(cli: CliDef, facts: Record<string, CommandFacts> =
   }
 
   const row = (...cells: string[]): string => `| ${cells.map(cell).join(' | ')} |`;
+  const network = new Map(listed.map((c) => [c.name, networkCell(c, facts[c.name].network)]));
   const behaviour = listed.map((c) => {
-    const { reads, writes, network } = facts[c.name];
-    return row(code([c.name, ...c.args].join(' ')), summary(c.description), reads, writes, network);
+    const { reads, writes } = facts[c.name];
+    return row(code([c.name, ...c.args].join(' ')), summary(c.description), reads, writes, network.get(c.name)!);
   });
+  // The sentence above the table names the commands whose cells name the setting, and no other.
+  const underSetting = listed.filter((c) => network.get(c.name)!.includes(SETTING)).map((c) => c.name);
+  const stoppable = listed.filter((c) => c.options.includes('--no-contribute')).map((c) => c.name);
   const options = listed.filter((c) => c.options.length > 0).map((c) => row(code(c.name), c.options.map(code).join(', ')));
   const names = (commands: CommandDef[]): string => commands.map((c) => code(c.name)).join(', ') || 'none';
 
@@ -269,7 +314,7 @@ These hold for every row:
 
 - **Registry** is the OpenA2A Registry, \`https://api.oa2a.org\` by default.
 - Each command except \`mcp-serve\` and \`telemetry\` sends the Registry one usage event. Its fields are \`tool\` and \`version\` (the tool's name and version), \`event\` (command or error), \`name\` (the command name, and after a colon the type name of an error it stopped on), \`success\`, \`duration_ms\` (how long it took), \`platform\`, \`node_major\` (the Node.js major version) and \`install_id\`. It holds no path and no file content. \`OPENA2A_TELEMETRY=off\` turns it off, and it is off under CI.
-- \`check\`, \`secure\`, \`scan-soul\` and \`detect\` also send scan data to the Registry when the developer has turned on \`contribute.enabled\` in \`~/.opena2a/config.json\`. \`--no-contribute\` stops that for one run of \`secure\`, \`scan-soul\` or \`detect\`.
+- ${listOf(underSetting, 'and')} also send scan data to the Registry, with no flag, when the developer has turned on ${SETTING} in \`~/.opena2a/config.json\`. \`--no-contribute\` stops that for one run of ${listOf(stoppable, 'or')}.
 - The tool keeps small state files of its own under \`~/.config/opena2a\`, \`~/.opena2a\` and \`~/.nanomind\`.
 - Every request, field by field: [docs/what-leaves-your-machine.md](docs/what-leaves-your-machine.md).
 
