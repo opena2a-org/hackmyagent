@@ -37,6 +37,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { usageError } from './checker/errors';
+import { REPORTED_VALUE_IDENTITY } from './hardening/reported-value-identity';
 
 export type ChangeScopeRequest = { kind: 'range'; spec: string } | { kind: 'staged' };
 
@@ -244,6 +245,12 @@ export interface ScopedFinding {
   message?: string;
   passed?: boolean;
   notApplicable?: unknown;
+  /**
+   * Set by the report boundary on a finding whose message held a value the
+   * scan reported as a credential: a digest of those values. The message
+   * itself carries one fixed marker for each, whatever the value was.
+   */
+  readonly [REPORTED_VALUE_IDENTITY]?: string;
 }
 
 function relFile(file: string, root: string): string {
@@ -296,7 +303,17 @@ export function classifyAgainstBase<T extends ScopedFinding>(
     const rel = f.file ? relFile(f.file, root) : '';
     const file = side === 'base' ? (renameInScope.get(rel) ?? rel) : rel;
     const content = f.file && typeof f.line === 'number' ? lineAt(root, rel, f.line) : undefined;
-    const subject = content !== undefined ? `L\0${content.trim()}` : `M\0${normalizeMessage(f.message)}`;
+    // A finding with no line is known by its message. The report boundary
+    // replaces every reported credential value in a message by one marker, so
+    // the message alone no longer tells a finding on one value from the same
+    // finding on another; the boundary's digest of the values does. Without
+    // it, a head finding whose value changed would be counted as present at
+    // the base. A finding whose message held no such value has no digest and
+    // is identified as before.
+    const held = f[REPORTED_VALUE_IDENTITY];
+    const values = typeof held === 'string' && held.length > 0 ? `\0V\0${held}` : '';
+    const subject =
+      content !== undefined ? `L\0${content.trim()}` : `M\0${normalizeMessage(f.message)}${values}`;
     return `${f.checkId}\0${file}\0${subject}`;
   };
   const classified = (f: ScopedFinding) => f.passed === false && !f.notApplicable;

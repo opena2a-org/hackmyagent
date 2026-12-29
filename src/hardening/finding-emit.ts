@@ -29,6 +29,7 @@ import {
   redactSecretsForReportReporting,
 } from '../nanomind-core/security/defense-in-depth';
 import { FIX_LINES } from './fix-lines';
+import { REPORTED_VALUE_IDENTITY, reportedValueIdentity } from './reported-value-identity';
 import { maskUrlPasswords, sourceLineMaskingOf } from '../types/source-line-mask';
 
 /**
@@ -456,6 +457,11 @@ export function emitFinding(draft: SecurityFindingDraft): RedactedFinding {
  * `redactionStatus: 'applied'`. It also takes a finding that already crossed
  * the boundary: text already redacted is unchanged by a second pass, and an
  * earlier `'applied'` is kept.
+ *
+ * The marker is the same for every value, so a finding whose message held one
+ * also leaves with a digest of the values it held under
+ * `REPORTED_VALUE_IDENTITY`, which keeps it apart from the same finding over
+ * another value (see `./reported-value-identity`).
  */
 export function emitFindingKnowing(
   draft: SecurityFindingDraft,
@@ -537,6 +543,21 @@ function emitThroughBoundary(
   if (draft.details !== undefined) {
     emitted.details = redactDetails(draft.details, pass) as Record<string, unknown>;
   }
+
+  // The marker that replaces a reported value is the same for every value, so
+  // two findings that differed only in the value now carry one message. What
+  // the message held is recorded beside it, as a digest no value can be read
+  // back from, for the consumer that identifies a finding by its message
+  // (`classifyAgainstBase`). The spread above copied a digest from an earlier
+  // crossing; this settles it.
+  const identityCarrier = emitted as { [REPORTED_VALUE_IDENTITY]?: string };
+  const identity = reportedValueIdentity(
+    typeof draft.message === 'string' ? draft.message : undefined,
+    reportedCredentialValues,
+    (draft as { readonly [REPORTED_VALUE_IDENTITY]?: unknown })[REPORTED_VALUE_IDENTITY] as string | undefined,
+  );
+  if (identity !== undefined) identityCarrier[REPORTED_VALUE_IDENTITY] = identity;
+  else delete identityCarrier[REPORTED_VALUE_IDENTITY];
 
   emitted.redactionStatus = priorApplied ? 'applied' : pass.status;
   emitted.redactedShapes = [

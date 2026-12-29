@@ -19,6 +19,12 @@ issue: 1132
   `redactionStatus: "applied"` with `entropy-blob` in `redactedShapes`. A value
   the report already replaced by its shape, such as a vendor key, keeps the
   marker it had.
+- `secure --range` and `secure --staged` report a finding with no line whose
+  reported value differs between the base and the head as introduced by the
+  change: it is printed, counted in the score and sets the exit code, although
+  its message reads the same on both sides once the value is replaced. A
+  finding over the same value on both sides is counted as already present at
+  the base, as before.
 - The findings, their lines and their severities are unchanged. The PEM
   private key finding is raised on the key's `BEGIN` line and records no
   value; how a key block is removed from finding text is unchanged.
