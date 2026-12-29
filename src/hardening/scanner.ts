@@ -4270,6 +4270,55 @@ function chmodFix(files: readonly string[]): string {
     : `chmod 600 ${cited}`;
 }
 
+/**
+ * What GIT-002 names when `.gitignore` already holds every expected pattern
+ * and a sensitive file would be committed all the same: git tracks the file,
+ * or a later rule re-includes it. `secure --fix` has no pattern to add there
+ * and writes nothing, so the remedy is one the reader carries out: stop
+ * tracking the file, or, for a file that is meant to be tracked, scope it out
+ * of this check in `.hmaignore`.
+ *
+ * `untrack` holds one `git rm --cached <file>` per file. A name that cannot be
+ * shown truthfully gets no command (`commandNaming`); one sentence stands in
+ * for all such names, and `allNamed` is false.
+ *
+ * `scopeLines` holds one `<file>:GIT-002 # <reason>` per file: the parser
+ * refuses a `<path>:<CHECK-ID>` rule that gives no reason, so the line is
+ * named with the place the reader writes theirs. A line is named only when
+ * the `.hmaignore` parser reads it back as a scope rule covering that file.
+ * A name the format cannot carry verbatim (a ` #`, a leading `!`, a `*`)
+ * gets the form of the line instead of a line that would cover something
+ * else, or nothing.
+ */
+function git002TrackedRemedy(files: readonly string[]): { untrack: string[]; allNamed: boolean; scopeLines: string[] } {
+  const untrack: string[] = [];
+  const scopeLines: string[] = [];
+  let allNamed = true;
+  let allScoped = true;
+  for (const file of files) {
+    const command = commandNaming(file, (q) => `git rm --cached ${q}`);
+    if (command === undefined) allNamed = false;
+    else untrack.push(command);
+    const line = `${file}:GIT-002 # <reason>`;
+    const parsed = { present: true, file: '.hmaignore', ...parseHmaIgnore(line, '0000-01-01') };
+    const readBack = citationPath(file) !== null
+      && parsed.errors.length === 0
+      && parsed.rules.length === 1
+      && parsed.rules[0].channel === PATH_CHECK_CHANNEL
+      && parsed.rules[0].path === file
+      && matchHmaIgnore({ checkId: 'GIT-002', file }, parsed)?.channel === PATH_CHECK_CHANNEL;
+    if (readBack) scopeLines.push(line);
+    else allScoped = false;
+  }
+  if (!allNamed) {
+    untrack.push('git rm --cached on each file whose name cannot be shown truthfully in a command (the full list is on this finding)');
+  }
+  if (!allScoped) {
+    scopeLines.push('a line of the form <path>:GIT-002 # <reason> for each file whose name cannot be written as it stands (the full list is on this finding)');
+  }
+  return { untrack, allNamed, scopeLines };
+}
+
 function removeFileFix(relativePath: string, why: string): string {
   return commandNaming(relativePath, (p) => `rm ${p}`)
     ?? `${why} Remove the file named in this finding. Its name contains characters that cannot be shown truthfully in a shell command, so no runnable citation is offered — delete it from a file manager, or quote the name yourself.`;
@@ -9407,6 +9456,21 @@ dist/
         const git002Unverifiable = !git002Exposed && walkBounded && nonEnvMissing;
         const git002High = git002Exposed || git002Unverifiable;
         const missingLabel = missingPatterns.length > 0 ? missingPatterns.join(', ') : '(patterns present)';
+        // With no pattern missing, `secure --fix` has nothing to add to
+        // `.gitignore`: the file is committable because git tracks it or a
+        // later rule re-includes it. The record then is not fixable and names
+        // what the reader does for each file. `secure --fix` is cited only
+        // when a pattern is missing, which is when it writes.
+        const patternMissing = missingPatterns.length > 0;
+        const tracked = patternMissing ? null : git002TrackedRemedy(exposedFiles);
+        const trackedGuidance = tracked === null
+          ? null
+          : 'These sensitive files are not kept out of a commit although .gitignore holds every expected pattern: git already tracks them, or a .gitignore rule re-includes them ('
+            + `${exposedFiles.slice(0, 3).join(', ')}${exposedFiles.length > 3 ? ` (+${exposedFiles.length - 3} more)` : ''}`
+            + '). Rotate the contents of any that was committed. To stop tracking a file, run in the scanned directory: '
+            + tracked.untrack.join('; ')
+            + '. Where a .gitignore rule re-includes a file, remove that rule. For a file that is meant to be tracked, add its line to .hmaignore, with your reason after the #: '
+            + tracked.scopeLines.join('; ');
 
         findings.push({
           checkId: 'GIT-002',
@@ -9423,17 +9487,21 @@ dist/
           passed: git002Fixed,
           message: missingPatterns.length > 0 ? `Add patterns: ${missingPatterns.join(', ')}` : 'Ignore or remove the committable sensitive files',
           file: '.gitignore',
-          fixable: true,
+          fixable: patternMissing,
           fixed: git002Fixed,
-          fix: `${this.cliName} secure --fix`,
+          fix: tracked === null
+            ? `${this.cliName} secure --fix`
+            : tracked.allNamed
+              ? tracked.untrack.join(' && ')
+              : 'Stop tracking each file listed on this finding with git rm --cached. At least one name cannot be shown truthfully in a shell command, so no runnable citation is offered.',
           details: git002Exposed ? { files: exposedFiles } : undefined,
-          guidance: git002Exposed
+          guidance: trackedGuidance ?? (git002Exposed
             ? `These sensitive files are not git-ignored and would be committed by a single git add . (${exposedFiles.slice(0, 3).join(', ')}). Ignore them; if any was already committed, rotate its contents and run git rm --cached on it.`
             : git002Unverifiable
               ? `The .gitignore is missing ${missingLabel} and the project tree is too large or deep to confirm no matching key or secrets files exist. Add the patterns and verify no such files are tracked.`
               : unlistedDirs
                 ? `No committable files match the missing patterns among what could be listed, but a directory in this tree could not be — the SCAN-UNREAD-001 finding names it. Adding the patterns now (${missingLabel}) means a future key or secrets file is never committed by accident.`
-                : `No committable files match the missing patterns yet, but adding them now (${missingLabel}) means a future key or secrets file is never committed by accident.`,
+                : `No committable files match the missing patterns yet, but adding them now (${missingLabel}) means a future key or secrets file is never committed by accident.`),
         });
       }
     }
