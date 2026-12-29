@@ -267,4 +267,16 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
     expect(cell).toContain('its own usage event');
     expect(cell).toContain('scan data when `contribute.enabled` is on');
   });
+
+  it('lists every field of the usage event, and no other', () => {
+    const events = bodies(oracleRun, USAGE_ROUTE);
+    expect(events.length).toBeGreaterThan(0);
+    const sent = [...new Set(events.flatMap((e) => Object.keys(e)))].sort();
+    expect(sent).toContain('node_major');
+    const sentence = /sends the Registry one usage event\. Its fields are (.*?)\. It holds/.exec(AGENTS);
+    expect(sentence, 'the sentence that lists the fields of the usage event').not.toBeNull();
+    const listed = [...sentence![1].matchAll(/`([^`]+)`/g)].map((m) => m[1]).sort();
+    expect(listed).toEqual(sent);
+    expect(sentence![1]).toContain('`node_major` (the Node.js major version)');
+  });
 });

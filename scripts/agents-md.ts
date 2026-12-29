@@ -268,7 +268,7 @@ This section is generated from the command definitions in \`src/cli.ts\` by \`np
 These hold for every row:
 
 - **Registry** is the OpenA2A Registry, \`https://api.oa2a.org\` by default.
-- Each command except \`mcp-serve\` and \`telemetry\` sends the Registry one usage event: the command name, whether it succeeded, how long it took, the tool version, the platform and an install ID. It holds no path and no file content. \`OPENA2A_TELEMETRY=off\` turns it off, and it is off under CI.
+- Each command except \`mcp-serve\` and \`telemetry\` sends the Registry one usage event. Its fields are \`tool\` and \`version\` (the tool's name and version), \`event\` (command or error), \`name\` (the command name, and after a colon the type name of an error it stopped on), \`success\`, \`duration_ms\` (how long it took), \`platform\`, \`node_major\` (the Node.js major version) and \`install_id\`. It holds no path and no file content. \`OPENA2A_TELEMETRY=off\` turns it off, and it is off under CI.
 - \`check\`, \`secure\`, \`scan-soul\` and \`detect\` also send scan data to the Registry when the developer has turned on \`contribute.enabled\` in \`~/.opena2a/config.json\`. \`--no-contribute\` stops that for one run of \`secure\`, \`scan-soul\` or \`detect\`.
 - The tool keeps small state files of its own under \`~/.config/opena2a\`, \`~/.opena2a\` and \`~/.nanomind\`.
 - Every request, field by field: [docs/what-leaves-your-machine.md](docs/what-leaves-your-machine.md).
