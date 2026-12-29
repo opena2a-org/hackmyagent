@@ -2157,12 +2157,22 @@ const SEVERITY_WEIGHTS: Record<Severity, number> = {
  *
  * Accepts findings with at minimum: { passed?, fixed?, severity, category, checkId }.
  *
- * Per-check capping: only the first MAX_FINDINGS_PER_CHECK instances of each
- * unique checkId contribute to the weighted sum at full weight. Additional
+ * Per-check capping: only MAX_FINDINGS_PER_CHECK instances of each unique
+ * checkId contribute to the weighted sum at full weight. Additional
  * instances contribute at a steeply diminished rate (10%). This prevents a
  * single pattern-match check (e.g. AST-CRED-001) from dominating the score
  * when it fires across dozens of files in a large repository. All findings
  * are still reported — only the score contribution is capped.
+ *
+ * The instances that count in full are the HEAVIEST of the check, not the
+ * first met. The order of the findings is the order the files were read in,
+ * which the scanned tree decides. Counting the first three in full let a
+ * lower-severity finding in a file read early take the place of a critical
+ * one in a file read later: three high findings added in front of three
+ * critical ones of the same check RAISED the score of the tree. With the
+ * heaviest counted in full the sum is the same for every order, and one more
+ * open finding never lowers it. Among equal weights the earlier keeps its
+ * place.
  */
 export function calculateSecurityScore(findings: Array<{ passed?: boolean; fixed?: boolean; severity?: string; category?: string; checkId?: string }>): {
   score: number;
@@ -2175,10 +2185,10 @@ export function calculateSecurityScore(findings: Array<{ passed?: boolean; fixed
   const MAX_FINDINGS_PER_CHECK = 3;
   const OVERFLOW_WEIGHT = 0.1; // 10% weight for findings beyond the cap
 
-  // Count occurrences per checkId to apply diminishing returns
-  const checkIdCounts = new Map<string, number>();
-
-  let weightedSum = 0;
+  // The weight of every finding that counts, before the per-check cap, kept
+  // in the order met and grouped by checkId.
+  const weights: number[] = [];
+  const byCheckId = new Map<string, number[]>();
   for (const finding of findings) {
     // Shared with the #259 verdict-band clamp so the number and the cap can
     // never disagree. A fix whose verification pass proved the issue
@@ -2187,16 +2197,32 @@ export function calculateSecurityScore(findings: Array<{ passed?: boolean; fixed
     // buy a clean score on a file that is still world-readable.
     if (countsAgainstScore(finding)) {
       const checkId = finding.checkId || '_unknown_';
-      const count = (checkIdCounts.get(checkId) || 0) + 1;
-      checkIdCounts.set(checkId, count);
-
       const isGovernance = GOVERNANCE_CATEGORIES.has(finding.category || '') ||
         GOVERNANCE_PREFIXES.some(p => (finding.checkId || '').startsWith(p));
       const governanceMultiplier = isGovernance ? GOVERNANCE_WEIGHT : 1;
-      const capMultiplier = count <= MAX_FINDINGS_PER_CHECK ? 1 : OVERFLOW_WEIGHT;
       const sevWeight = SEVERITY_WEIGHTS[finding.severity as Severity] ?? 0;
-      weightedSum += sevWeight * governanceMultiplier * capMultiplier;
+      const members = byCheckId.get(checkId) ?? [];
+      members.push(weights.length);
+      byCheckId.set(checkId, members);
+      weights.push(sevWeight * governanceMultiplier);
     }
+  }
+
+  // Diminishing returns: past the cap, the lighter findings of a check are
+  // the ones discounted. The sort is stable, so equal weights keep the order
+  // they were met in.
+  const capMultipliers = weights.map(() => 1);
+  for (const members of byCheckId.values()) {
+    if (members.length <= MAX_FINDINGS_PER_CHECK) continue;
+    const heaviestFirst = [...members].sort((a, b) => weights[b] - weights[a]);
+    for (const index of heaviestFirst.slice(MAX_FINDINGS_PER_CHECK)) {
+      capMultipliers[index] = OVERFLOW_WEIGHT;
+    }
+  }
+
+  let weightedSum = 0;
+  for (let i = 0; i < weights.length; i++) {
+    weightedSum += weights[i] * capMultipliers[i];
   }
 
   const score = weightedSum === 0

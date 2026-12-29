@@ -11,6 +11,17 @@ breaking: true
   0; it now scores 69/100 and exits 1. The finding reads
   `JSON Web Token: [REDACTED]` and does not print the value. Every finding
   reported before is still reported, at the same severity and line.
+- The score counts in full the three findings of highest weight from one
+  check, whatever order the files are read in, and each further finding of
+  that check at a tenth of its weight. It counted in full the first three
+  read, so three high findings read before three critical ones of the same
+  check gave a higher score than the three critical ones alone. A project
+  of three source files that each hold a Google API key scores 44/100; with
+  three JSON Web Tokens in a file read before them it scores 43/100. A tree
+  whose check has
+  findings of different severities in more than three places can score lower
+  than before; no tree scores higher. `docs/SECURITY_CHECKS.md` states the
+  rule.
 - The `--static-only` line of `secure --help` now says that the credential
   checks on source files are part of semantic analysis and are not run with
   that flag.
