@@ -20179,13 +20179,15 @@ dist/
           const lineIdx = content.slice(0, m.index!).split('\n').length - 1;
           return windowHasUse(lineIdx, execUseRe(varName));
         });
-        const readAfterCheck = accessGateHit || statExecHit;
+        const pathCheckThenExec = accessGateHit || statExecHit;
         // Pattern 2: integrity verify (hash/signature) followed by exec/spawn on the same path.
         const hasIntegrityVerify = /\b(verify|validate)(Hash|Signature|Digest|Checksum|Integrity)\s*\(/i.test(content);
         const hasShellExec = /\b(execFile|spawnSync|execSync|child_process)\s*\(/i.test(content);
         const hasFilePath = /\b(filePath|targetPath|scriptPath|modulePath)\b/.test(content);
 
-        if (readAfterCheck || (hasIntegrityVerify && hasShellExec && hasFilePath)) {
+        const integrityThenExec = hasIntegrityVerify && hasShellExec && hasFilePath;
+
+        if (pathCheckThenExec || integrityThenExec) {
           {
             // Find the line with the check for reporting
             let verifyLine = 0;
@@ -20196,19 +20198,40 @@ dist/
                 break;
               }
             }
+            // The texts state the shape that matched: an existence or stat
+            // check is not a checksum or signature verification. A file with
+            // both shapes gets both texts, the path check first.
+            const pathChecks = [
+              ...(accessGateHit ? ['existsSync, accessSync or fs.access'] : []),
+              ...(statExecHit ? ['stat or lstat'] : []),
+            ].join('; ');
+            const texts = [
+              ...(pathCheckThenExec ? [{
+                summary: 'path checked, then executed or imported in a separate operation',
+                description: `A path held in a variable is checked (${pathChecks}), and the same variable is then executed or imported in a separate operation. The file at that path can be replaced between the two.`,
+                fix: 'Keep the file and every directory above it writable only by trusted users, so that it cannot be replaced. Run or import it directly and handle the error if that fails, instead of relying on the earlier check.',
+                guidance: 'The check describes the path only at the moment it runs, and does not verify what the file contains. Anyone who can write to the file or to a directory above it can replace it after the check, and the replacement is what runs.',
+              }] : []),
+              ...(integrityThenExec ? [{
+                summary: 'verify-then-use without atomic operation',
+                description: 'File is verified (checksum/signature) and then used (executed/loaded) in separate operations without file locking. An attacker can replace the file between verify and use.',
+                fix: 'Use atomic file operations: verify and load in a single locked operation, or copy to a temp location before verification.',
+                guidance: 'TOCTOU races allow file replacement between verification and use. An attacker can swap a verified file with a malicious one in the time window between the two operations.',
+              }] : []),
+            ];
             findings.push({
               checkId: 'TOCTOU-001',
               name: 'Time-of-check-time-of-use race condition',
-              description: 'File is verified (checksum/signature) and then used (executed/loaded) in separate operations without file locking. An attacker can replace the file between verify and use.',
+              description: texts.map(t => t.description).join(' '),
               category: 'toctou-race',
               severity: 'high',
               passed: false,
-              message: `TOCTOU risk: verify-then-use without atomic operation in ${relativePath}`,
+              message: `TOCTOU risk: ${texts[0].summary} in ${relativePath}`,
               file: relativePath,
               line: verifyLine,
               fixable: false,
-              fix: 'Use atomic file operations: verify and load in a single locked operation, or copy to a temp location before verification.',
-              guidance: 'TOCTOU races allow file replacement between verification and use. An attacker can swap a verified file with a malicious one in the time window between the two operations.',
+              fix: texts.map(t => t.fix).join(' '),
+              guidance: texts.map(t => t.guidance).join(' '),
             });
           }
         }
