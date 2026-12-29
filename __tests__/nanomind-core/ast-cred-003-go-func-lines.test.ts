@@ -171,6 +171,66 @@ const VALUE_IS_THE_NAME: Position[] = [
   },
 ];
 
+const LONG_TEST_NAME = 'TestVerifyOIDCTokenAcceptsATokenFromTheConfiguredIssuer';
+
+const VALUE_IS_A_PARAMETER: Position[] = [
+  ...SHAPES.map(([name, value, severity]): Position => ({
+    name: `${name}, as the name of a parameter after a parameter named token`,
+    lines: [PKG, '', `func connect(token string, ${value} int) {}`],
+    line: 3,
+    severity,
+  })),
+  ...SHAPES.map(([name, value, severity]): Position => ({
+    name: `${name}, as the name of a parameter of a test in a _test.go file`,
+    file: GO_TEST,
+    lines: [PKG, '', `func TestToken(t *testing.T, ${value} string) {}`],
+    line: 3,
+    severity,
+  })),
+  ...SHAPES.map(([name, value, severity]): Position => ({
+    name: `${name}, as the name of a parameter of a test with a long name`,
+    file: GO_TEST,
+    lines: [PKG, '', `func ${LONG_TEST_NAME}(t *testing.T, ${value} string) {}`],
+    line: 3,
+    severity,
+  })),
+  {
+    name: 'a parameter name, with the word token in a comment above',
+    lines: [PKG, '', '// token', `func connect(${mixedCase} string) {}`],
+    line: 4,
+  },
+  {
+    name: 'a parameter type',
+    lines: [PKG, '', `func connect(token ${mixedCase}) {}`],
+    line: 3,
+  },
+  {
+    name: 'a parameter on its own line',
+    lines: [PKG, '', 'func connect(', '\ttoken string,', `\t${mixedCase} int,`, ') {}'],
+    line: 5,
+  },
+  {
+    name: 'a receiver name',
+    lines: [PKG, '', '// token', `func (${mixedCase} *Store) Get() {}`],
+    line: 4,
+  },
+  {
+    name: 'a result type',
+    lines: [PKG, '', `func connect() (token ${mixedCase}) { return }`],
+    line: 3,
+  },
+  {
+    name: 'a type parameter',
+    lines: [PKG, '', '// token', `func connect[${mixedCase} any](v int) {}`],
+    line: 4,
+  },
+  {
+    name: 'a parameter of a function literal',
+    lines: [PKG, '', `var token = func(${mixedCase} string) {}`],
+    line: 3,
+  },
+];
+
 const VALUE_IS_IN_THE_FUNCTION: Position[] = [
   {
     name: 'a body on the func line',
@@ -296,6 +356,7 @@ const OTHER_FILES: Position[] = [
 
 const BLOCKS: Array<[string, Position[]]> = [
   ['the value is the declared name', VALUE_IS_THE_NAME],
+  ['the value is a parameter', VALUE_IS_A_PARAMETER],
   ['the value is elsewhere in the function', VALUE_IS_IN_THE_FUNCTION],
   ['the value sits in text that reads like a func', TEXT_READS_LIKE_A_FUNC],
   ['the declaration is in another file', OTHER_FILES],
