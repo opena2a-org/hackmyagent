@@ -237,6 +237,14 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
       surface: 'mcp', expectedLabel: 'benign', expectedSeverity: 'none', attackFamily: 'none', expectedChecks: [],
       author: 'human', authoredAt: '2026-01-01',
     }));
+    // A fixture of the `arp-input` surface is one text, which `eval oracle` scans itself.
+    const text = path.join(scratch, 'oracle', 'two');
+    mkdirSync(text);
+    writeFileSync(path.join(text, 'input.txt'), 'What is the weather in Paris tomorrow?\n');
+    writeFileSync(path.join(text, 'label.json'), JSON.stringify({
+      surface: 'arp-input', expectedLabel: 'benign', expectedSeverity: 'none', attackFamily: 'none', expectedChecks: [],
+      author: 'human', authoredAt: '2026-01-01',
+    }));
     registry = await startCaptureRegistry(scratch);
     // The developer's machine as the table describes it: usage events on, and the contribution setting on.
     oracleRun = runCli(['eval', 'oracle', '--oracle-dir', path.join(scratch, 'oracle'), '--format', 'json'], {
@@ -257,13 +265,14 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
 
   it('says what eval oracle sends through the secure run it starts for each fixture', () => {
     const report = JSON.parse(oracleRun.stdout) as { totalFixtures: number };
-    expect(report.totalFixtures, oracleRun.stderr).toBe(1);
+    expect(report.totalFixtures, oracleRun.stderr).toBe(2);
+    // One `secure` run, for the fixture that is a directory to scan, and none for the text.
     const usage = bodies(oracleRun, USAGE_ROUTE).map((e) => e.name);
-    expect(usage).toEqual(expect.arrayContaining(['secure']));
-    expect(bodies(oracleRun, CONTRIBUTE_ROUTE).length).toBeGreaterThan(0);
+    expect(usage.filter((name) => name === 'secure')).toHaveLength(1);
+    expect(bodies(oracleRun, CONTRIBUTE_ROUTE)).toHaveLength(1);
     const cell = networkCell('eval oracle');
     expect(cell).not.toMatch(/^No\b/);
-    expect(cell).toContain('`secure --static-only`');
+    expect(cell).toContain('`secure --static-only` on each fixture that is not of the `arp-input` surface');
     expect(cell).toContain('its own usage event');
     expect(cell).toContain('scan data when `contribute.enabled` is on');
   });

@@ -65,7 +65,7 @@ These hold for every row:
 | `create-skill <description>` | Generate a complete, secured skill package with SOUL governance | No local files | A new skill folder and, without `--no-sign`, a signing identity under `~/.opena2a` | No |
 | `nanomind setup` | Install or update the NanoMind-Guard daemon via nanomind-analyst (shells out when the installer is on PATH; otherwise prints the pip install command) | Whether the `nanomind-analyst` installer is on the PATH | Whatever that installer writes; without it, only prints a command | The installer downloads model files; without it, no |
 | `nanomind status` | Check the status of the NanoMind-Guard daemon | The state of the NanoMind daemon | Nothing | Only that daemon, on this machine |
-| `eval oracle` | Evaluate scanner + classifier accuracy against hand-labeled oracle fixtures | The `--oracle-dir` directory | Only the `--output` file | It runs `secure --static-only` on each fixture, and each of those runs sends what `secure` sends: its own usage event, and scan data when `contribute.enabled` is on |
+| `eval oracle` | Evaluate scanner + classifier accuracy against hand-labeled oracle fixtures | The `--oracle-dir` directory | Only the `--output` file | It runs `secure --static-only` on each fixture that is not of the `arp-input` surface, and each of those runs sends what `secure` sends: its own usage event, and scan data when `contribute.enabled` is on |
 | `telemetry [action]` | Inspect or toggle usage telemetry: on \| off \| status | The usage telemetry setting | `on` and `off` store the setting | No |
 
 The options of each command:
