@@ -1618,6 +1618,22 @@ SEM-CRED-004 no longer reports a short lowercase configuration enum in an MCP se
   files), the check does not report absence either, and no LIFECYCLE-008
   record is written for that run.
 
+#### secure at a repository root names the dot-directories it did not fully analyze (#358)
+
+- `secure` at a repository root printed `No security issues found` over a tree
+  with a `.github/`, while `secure <root>/.github` analyzed the files there
+  and could report a finding. The root report now prints a
+  `Not fully analyzed` line for each such dot-directory, with its file count,
+  and the command that scans it on its own.
+- With no findings, the headline reads
+  `No security issues found, .github/ not fully analyzed`, or gives the number
+  of directories when there are several, and the `Verdict` line says the result
+  is not a clean bill of health for the whole target. `--format html` names
+  the directories too, and `check <dir>` prints the same lines as `secure`.
+- `--json` lists them under `coverage.skippedDotDirectories`, each with its
+  path and file count. The key is absent when there is none. The score, the
+  exit code and the files scanned are unchanged.
+
 #### A collapsed group in the default report names the files its findings are in (#360)
 
 - **`+ N more <severity> in <file>` named the printed finding's file, not the folded ones.**
@@ -4432,6 +4448,20 @@ The MCP `hackmyagent_benchmark` tool treats an explicit `"level": null` as unset
 - Unchanged: `hackmyagent --help` and `hackmyagent -h` alone, `hackmyagent
   help`, `hackmyagent <command> --help`, and `hackmyagent` with no argument
   print the help they printed before and exit 0.
+
+#### MCP-009 and TOOL-003 read the words of a camelCase server name (#1116)
+
+- `secure` matched the words MCP-009 and TOOL-003 look for (such as `shell`,
+  `exec` and `run_command`) after splitting an MCP server's name at
+  punctuation only. The name is now also split at camelCase and letter-digit
+  boundaries, so servers named `myShell`, `pyExec`, `runCommand` or `shell2`
+  are reported. Every name reported before is still reported, and
+  `filesystem` is still not read as `system`; `fileSystem` is read as two
+  words, as `file-system` already was.
+- Measured on an MCP project with servers `myShell` and `pyExec`: 69/100
+  before, 58/100 now. With one server `myShell` that lists its
+  `allowedTools`: exit 0 at 78/100 before, exit 1 at 64/100 now. The exit code
+  can change for a config with such a name, so the entry is marked breaking.
 
 #### secure names each byte-identical file in its own findings (#1119)
 
