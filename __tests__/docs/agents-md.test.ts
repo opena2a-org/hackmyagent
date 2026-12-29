@@ -8,12 +8,13 @@
  * the fields of a finding against `SecurityFinding`, the paths it names, and
  * its form (visible Markdown, short, linked from the README).
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
+import { bodies, runCli, seedContributionQueue, startCaptureRegistry, type CaptureRegistry, type CliRun } from '../helpers/outbound-capture';
 import { tempDir } from '../helpers/temp-dir';
 import { COMMAND_FACTS, renderSection, withSection, type CliDef } from '../../scripts/agents-md';
 
@@ -189,6 +190,10 @@ function networkCell(command: string): string {
 
 describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
   const PROVIDER_CAPTURE = path.join(ROOT, '__tests__', 'helpers', 'provider-capture.cjs');
+  const USAGE_ROUTE = 'POST /usage-event';
+  const CONTRIBUTE_ROUTE = 'POST /api/v1/contribute';
+  let registry: CaptureRegistry;
+  let oracleRun: CliRun;
 
   /** The requests `secure <flags>` makes to a model provider, answered and counted on this machine. */
   function providerRequests(flags: string[]): number {
@@ -218,12 +223,48 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
     return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0;
   }
 
-  it('names both ways to ask secure for deep analysis, each of which sends files to a model provider', () => {
+  beforeAll(async () => {
     assertDistFresh();
+    const scratch = tempDir('hma-agents-md-sends-');
+    // `eval oracle` starts the `hackmyagent` on the PATH for each fixture: this one is the build under test.
+    const bin = path.join(scratch, 'bin');
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, 'hackmyagent'), `#!/bin/sh\nexec "${process.execPath}" "${BUILT_CLI}" "$@"\n`, { mode: 0o755 });
+    const fixture = path.join(scratch, 'oracle', 'one');
+    mkdirSync(fixture, { recursive: true });
+    writeFileSync(path.join(fixture, 'server.js'), 'eval(process.argv[2]);\n');
+    writeFileSync(path.join(fixture, 'label.json'), JSON.stringify({
+      surface: 'mcp', expectedLabel: 'benign', expectedSeverity: 'none', attackFamily: 'none', expectedChecks: [],
+      author: 'human', authoredAt: '2026-01-01',
+    }));
+    registry = await startCaptureRegistry(scratch);
+    // The developer's machine as the table describes it: usage events on, and the contribution setting on.
+    oracleRun = runCli(['eval', 'oracle', '--oracle-dir', path.join(scratch, 'oracle'), '--format', 'json'], {
+      runDir: path.join(scratch, 'run'), registry, pathPrefix: [bin], before: seedContributionQueue,
+      env: { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: `${registry.base}/usage-event` },
+    });
+  });
+
+  afterAll(() => registry?.stop());
+
+  it('names both ways to ask secure for deep analysis, each of which sends files to a model provider', () => {
     expect(providerRequests([])).toBe(0);
     for (const flags of [['--deep'], ['--scan-depth', 'deep']]) {
       expect(providerRequests(flags), flags.join(' ')).toBeGreaterThan(0);
     }
     expect(networkCell('secure')).toContain('`--deep` and `--scan-depth deep` send files to a model provider when one is set up');
+  });
+
+  it('says what eval oracle sends through the secure run it starts for each fixture', () => {
+    const report = JSON.parse(oracleRun.stdout) as { totalFixtures: number };
+    expect(report.totalFixtures, oracleRun.stderr).toBe(1);
+    const usage = bodies(oracleRun, USAGE_ROUTE).map((e) => e.name);
+    expect(usage).toEqual(expect.arrayContaining(['secure']));
+    expect(bodies(oracleRun, CONTRIBUTE_ROUTE).length).toBeGreaterThan(0);
+    const cell = networkCell('eval oracle');
+    expect(cell).not.toMatch(/^No\b/);
+    expect(cell).toContain('`secure --static-only`');
+    expect(cell).toContain('its own usage event');
+    expect(cell).toContain('scan data when `contribute.enabled` is on');
   });
 });

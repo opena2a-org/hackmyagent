@@ -156,7 +156,7 @@ export const COMMAND_FACTS: Record<string, CommandFacts> = {
   'eval oracle': {
     reads: 'The `--oracle-dir` directory',
     writes: 'Only the `--output` file',
-    network: 'No',
+    network: 'It runs `secure --static-only` on each fixture, and each of those runs sends what `secure` sends: its own usage event, and scan data when `contribute.enabled` is on',
   },
   telemetry: {
     reads: 'The usage telemetry setting',
