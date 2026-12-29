@@ -11,6 +11,8 @@
 
 Security scanner for AI agents. It finds the shadow AI on a machine, scans agent projects and packages for credentials, risky MCP configs, prompt injection and weak governance, and tests agents with attack payloads.
 
+AI assistants: see [AGENTS.md](AGENTS.md).
+
 ## Quick start
 
 Scan the project you are in:
@@ -150,12 +152,12 @@ Sharing scan findings with the Registry is a separate opt-in (`--contribute`, or
 
 ## Documentation
 
-- [Commands](docs/commands.md): the main commands and their flags, the MCP server, use through opena2a-cli, and exit codes.
-- [CI/CD](docs/ci.md): non-interactive runs, pull-request gates, credentials in git history, and scanning a pipeline's text.
+- [Commands](docs/commands.md): the main commands and flags, the MCP server, use through opena2a-cli, exit codes.
+- [CI/CD](docs/ci.md): non-interactive runs, pull-request gates, credentials in git history, scanning a pipeline's text.
 - [How it works](docs/how-it-works.md): discovery, static checks, the semantic layer, scoring, the simulation and the self-integrity check.
 - [Install](docs/install.md): Node.js versions, Homebrew, building from source, the install-time download, verifying provenance.
 - [Security checks](docs/SECURITY_CHECKS.md): check categories with representative checks, what each count includes, and what `--fix` changes.
-- [Use cases](docs/USE-CASES.md): scanning an agent, red-teaming an MCP server, securing OpenClaw and wiring a CI pipeline.
+- [Use cases](docs/USE-CASES.md): scanning an agent, red-teaming an MCP server, securing OpenClaw, wiring a CI pipeline.
 - [Programmatic API](docs/PROGRAMMATIC_API.md): TypeScript entry points for the scanner, runtime protection and the NanoMind semantic compiler; [plugin authoring](docs/PLUGIN_API.md).
 - [Contributing](CONTRIBUTING.md): outside pull requests are welcome. Report security issues through [SECURITY.md](SECURITY.md), not a public issue.
 

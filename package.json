@@ -35,6 +35,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "rm -rf dist",
+    "agents-md": "tsx scripts/agents-md.ts",
     "guard:token-shapes": "tsx scripts/token-shape-guard.ts",
     "release-smoke:corpus": "tsx scripts/release-smoke-corpus.ts",
     "audit:consumer": "node scripts/audit-consumer-resolution.mjs",
