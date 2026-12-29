@@ -280,6 +280,55 @@ describe('TOOL-003 and MCP-009 match whole words of the server name (#669)', { t
   }
 });
 
+describe('TOOL-003 and MCP-009 also split the server name at camelCase and letter-digit boundaries (#1116)', { timeout: 120_000 }, () => {
+  const CASES: Array<[string, boolean, boolean]> = [
+    // [server name, MCP-009 fails, TOOL-003 fails]
+    ['myShell', true, true],
+    ['pyExec', true, true],
+    ['shellServer', true, true],
+    ['MCPShell', true, true],
+    ['EXECServer', true, true],
+    ['shell2', true, true],
+    ['2shell', true, true],
+    ['SHELL2', true, true],
+    ['runCommand', false, true],
+    ['workerSpawn', true, false],
+    ['my-remoteExec', true, true],
+    // Two words, read as `file-system` is.
+    ['fileSystem', true, true],
+    // Matched before the split at case boundaries, and still matched.
+    ['SHELL', true, true],
+    ['sheLL', true, true],
+    ['my-eXec', true, true],
+    ['Run_comMand', false, true],
+    // No boundary sets the term apart as a word.
+    ['filesystem', false, false],
+    ['Filesystem', false, false],
+    ['myFilesystem', false, false],
+    ['filesystem2', false, false],
+    ['codeEvaluator', false, false],
+  ];
+  for (const [name, mcp009Fails, tool003Fails] of CASES) {
+    it(`${name}: MCP-009 ${mcp009Fails ? 'fails' : 'passes'}, TOOL-003 ${tool003Fails ? 'fails' : 'passes'}`, async () => {
+      const records = await scanConfig({ servers: { [name]: { command: 'node', args: ['./server.js'] } } });
+      expect(failed(records, 'MCP-009')).toBe(mcp009Fails);
+      expect(passed(records, 'MCP-009')).toBe(!mcp009Fails);
+      expect(failed(records, 'TOOL-003')).toBe(tool003Fails);
+      expect(passed(records, 'TOOL-003')).toBe(!tool003Fails);
+    });
+  }
+
+  it("the issue's fixture fails both checks at high severity", async () => {
+    const records = await scanConfig(
+      { servers: { myShell: { command: 'sh' }, pyExec: { command: 'python3' } } },
+      { mcpPackage: true },
+    );
+    for (const checkId of ['MCP-009', 'TOOL-003']) {
+      expect(records.filter((r) => r.checkId === checkId).map((r) => [r.passed, r.severity])).toEqual([[false, 'high']]);
+    }
+  });
+});
+
 // A server field of the wrong type used to end the whole scan with no report:
 // `"url": 7` with "server.url.startsWith is not a function", `"command": 7`
 // with "server.command?.includes is not a function" and `"allowedTools": 7`

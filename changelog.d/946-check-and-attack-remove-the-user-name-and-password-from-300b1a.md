@@ -7,7 +7,7 @@ breaking: true
 
 - Breaking: `check` did not clone a forge URL without `.git` that has a user
   name, a password or both before its `@`, such as
-  `check https://<user>:<token>@gitlab.com/<org>/<repo>` or
+  `check https://gitlab.com/<org>/<repo>` with a user name and a token before `gitlab.com`, or
   `check https://:<token>@gitlab.com/<org>/<repo>`. The forge was matched on
   the URL as typed, where they come before the host, so the URL went to
   `fetch`, which refuses a URL with a user name or password, and the run
@@ -30,7 +30,7 @@ breaking: true
   URL goes to `fetch`, as before, and when `fetch` reads a user name or
   password in it the run ends unmeasured and exits 2. With that `@` written
   as `%40`, as in
-  `https://<name>%40<domain>:<token>@bitbucket.org/<org>/<repo>`, the URL
+  the user name `<name>%40<domain>` of an `https://bitbucket.org/<org>/<repo>` URL with a token, the URL
   has one `@` before the host and is handed to `git clone`. A forge URL
   without `.git` whose password holds a raw `?` or `#` is still not cloned,
   because the host part ends at that character. When the clone of a forge
@@ -54,10 +54,10 @@ breaking: true
   URL is now shown as `***`, for example
   `https://***@gitlab.com/<org>/<repo>.git`. A URL whose part before that
   character does parse as a host and port, as in
-  `https://<user>:123?<rest>@gitlab.com/<org>/<repo>.git`, or that has a `/`
+  an `https://gitlab.com/<org>/<repo>.git` URL with the user name `<user>` and the password `123?<rest>`, or that has a `/`
   before the `@` is still shown as typed. In a URL it fetches, a `\` right
   after `//` counts the same way, so
-  `http://\<user>:<password>@<host>/<file>` is shown as
+  an `http://` URL that has a `\`, a user name and a password before `@<host>/<file>` is shown as
   `http://***@<host>/<file>`, although `fetch` reads its user name, password
   and host.
 - A scan an earlier version queued for a URL with an empty user name, under

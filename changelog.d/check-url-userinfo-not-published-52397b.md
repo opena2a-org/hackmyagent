@@ -3,7 +3,7 @@ type: security
 ---
 #### `check` no longer sends the user name and password in a git URL to the registry
 
-- `hackmyagent check https://<user>:<password>@<host>/<org>/<repo>.git`, run
+- `hackmyagent check https://<host>/<org>/<repo>.git` with a user name and a password before `<host>`, run
   from a terminal without `--ci` and with contribution on, published its scan
   to the OpenA2A registry under the name `<user>:<password>@<host>/<org>/<repo>`.
   When that publish failed, it queued the scan under the same name in

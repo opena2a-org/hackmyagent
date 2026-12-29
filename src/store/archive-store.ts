@@ -377,18 +377,49 @@ function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** What `prepareArchiveStore` made ready, and what it moved out of the way to do so. */
+export interface PreparedArchiveStore {
+  /** The real path of this target's store. */
+  dir: string;
+  /**
+   * Where a store found under this target's key was moved, when it was not
+   * this target's (#1035). Absent when nothing was moved. It sits beside `dir`
+   * and is spelled from the same real parent.
+   */
+  setAside?: string;
+}
+
+/**
+ * The errors `prepareArchiveStore` threw after it had moved a store aside, and
+ * where each store went. Kept beside the error and not on it: the error's
+ * code, message and path are what they are for a run that moved nothing.
+ */
+const movedBeforeError = new WeakMap<object, string>();
+
+/**
+ * Where `prepareArchiveStore` had moved a store when it threw `err` (#1035);
+ * undefined for an error it threw with no store moved, and for any other
+ * value. The store is at that path whatever failed after the move.
+ */
+export function archiveStoreSetAsideOf(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null ? movedBeforeError.get(err) : undefined;
+}
+
 /**
  * The directory this target's `--fix` runs store their archives under, created
- * and recorded. Returns its real path. Throws when no store can be used, which
- * the scanner turns into a detect-only run (FIX-BACKUP-FAILED).
+ * and recorded. Throws when no store can be used, which the scanner turns into
+ * a detect-only run (FIX-BACKUP-FAILED).
  *
  * A store under this key whose record HackMyAgent did not write, or names a
  * directory created at another time, is moved aside to
  * `<key>.replaced-<time>-<random>`, never deleted and never adopted: its runs
  * may be another directory's files, and restoring them here would put that
- * directory's content over this one.
+ * directory's content over this one. The path it was moved to is returned as
+ * `setAside`, so the caller can say so (#1035). When the new store then cannot
+ * be made or recorded (a full disk, say), the store stays where it was moved
+ * and the error thrown gives that path to `archiveStoreSetAsideOf`.
  */
-export async function prepareArchiveStore(targetDir: string): Promise<string> {
+export async function prepareArchiveStore(targetDir: string): Promise<PreparedArchiveStore> {
   const targetReal = fsSync.realpathSync.native(targetDir);
   const id = await targetIdentity(targetReal);
   const dir = storeDirFor(id);
@@ -419,6 +450,7 @@ export async function prepareArchiveStore(targetDir: string): Promise<string> {
   await ensurePrivateDir(dir);
 
   let found = await readRecord(dir);
+  let setAside: string | undefined;
   if (found.kind === 'foreign') {
     // Not moved aside like a record HackMyAgent did not write: the store
     // directory is this account's, so another account wrote into it, and what
@@ -426,27 +458,45 @@ export async function prepareArchiveStore(targetDir: string): Promise<string> {
     throw storeError('HMA-BACKUP-NOT-OWNED', dir, `${path.join(dir, TARGET_RECORD)} belongs to another user account, `
       + `so the backup store ${dir} is neither written to nor restored from.`);
   }
-  if (found.kind === 'invalid' || (found.kind === 'record' && !sameBirth(found.record.birthtimeNs, id.birthtimeNs))) {
-    const aside = `${dir}.replaced-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-    await fs.rename(dir, aside);
-    await ensurePrivateDir(dir);
-    found = { kind: 'absent' };
-  }
+  try {
+    if (found.kind === 'invalid' || (found.kind === 'record' && !sameBirth(found.record.birthtimeNs, id.birthtimeNs))) {
+      const aside = `${dir}.replaced-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+      await fs.rename(dir, aside);
+      setAside = aside;
+      await ensurePrivateDir(dir);
+      found = { kind: 'absent' };
+    }
 
-  if (found.kind === 'absent') {
-    await writeRecord(dir, {
-      schemaVersion: 1,
-      dev: id.dev,
-      ino: id.ino,
-      birthtimeNs: id.birthtimeNs,
-      lastKnownPath: targetReal,
-      createdAt: new Date().toISOString(),
-    });
-  } else if (found.record.lastKnownPath !== targetReal) {
-    await writeRecord(dir, { ...found.record, lastKnownPath: targetReal });
-  }
+    if (found.kind === 'absent') {
+      await writeRecord(dir, {
+        schemaVersion: 1,
+        dev: id.dev,
+        ino: id.ino,
+        birthtimeNs: id.birthtimeNs,
+        lastKnownPath: targetReal,
+        createdAt: new Date().toISOString(),
+      });
+    } else if (found.record.lastKnownPath !== targetReal) {
+      await writeRecord(dir, { ...found.record, lastKnownPath: targetReal });
+    }
 
-  return fsSync.realpathSync.native(dir);
+    const realDir = fsSync.realpathSync.native(dir);
+    return setAside
+      ? { dir: realDir, setAside: path.join(path.dirname(realDir), path.basename(setAside)) }
+      : { dir: realDir };
+  } catch (err) {
+    if (setAside === undefined) throw err;
+    // #1035 — the store is moved and stays moved, whatever failed after the
+    // rename: making the new store's directory, writing its record, resolving
+    // it. The error is the one that was raised, and it says where the store
+    // went. `dir` may not exist here, so the path is spelled from the real
+    // path of the root, which is the parent `setAside` is spelled from above.
+    let rootReal = root;
+    try { rootReal = fsSync.realpathSync.native(root); } catch { /* the root as it was named */ }
+    const thrown: object = typeof err === 'object' && err !== null ? err : new Error(String(err));
+    movedBeforeError.set(thrown, path.join(rootReal, path.basename(setAside)));
+    throw thrown;
+  }
 }
 
 type StoreKeyLookup =
