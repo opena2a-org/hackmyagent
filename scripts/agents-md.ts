@@ -58,19 +58,27 @@ const SETTING = '`contribute.enabled`';
 /** Ends the Network cell of every command that takes `--contribute`. */
 const CONTRIBUTES = `With \`--contribute\`, or with no flag when ${SETTING} is on: sends scan data to the Registry`;
 
-const SCAN_NETWORK = 'Downloads the classifier model on first use';
+/**
+ * The classifier model: where it is fetched from, and the state in which it
+ * is not fetched. Every command whose scan runs the classifier says this.
+ */
+const MODEL_DOWNLOAD = 'the classifier model from huggingface.co on first use, unless its files are already on disk (in `~/.nanomind/models`, or in the folder `NANOMIND_MODEL_DIR` names)';
+/** A request that stays on the machine. */
+const LOCAL_DAEMON = 'a NanoMind daemon on this machine when one is running';
+/** `check` and `secure` look for the daemon before they scan, and start one that is installed. */
+const DAEMON_STARTED = `asks ${LOCAL_DAEMON} (it first starts one that is installed and stopped)`;
 
 /** Written from the code each command runs; docs/what-leaves-your-machine.md has every request. */
 export const COMMAND_FACTS: Record<string, CommandFacts> = {
   check: {
     reads: 'The local path, or the package, repository or URL it downloads',
     writes: 'Nothing in the target; a download goes to a temporary folder that is removed',
-    network: `Yes for a remote target: the Registry lookup and the download. ${SCAN_NETWORK}. With ${SETTING} on it also sends scan data to the Registry, for a local target too`,
+    network: `Yes for a remote target: the Registry lookup and the download (from npm, PyPI, GitHub or the URL), and for a \`@publisher/skill\` target DNS TXT lookups unless \`--offline\`. Its scan, of a local target too, downloads ${MODEL_DOWNLOAD}, and ${DAEMON_STARTED}. With ${SETTING} on it also sends scan data to the Registry, for a local target too`,
   },
   secure: {
     reads: 'The directory; with `--scan-history` its git commits; whether AI runtime folders exist in the home directory',
     writes: 'Nothing in the project without `--fix` (changes files, after a backup outside the project) or `--output`',
-    network: `${SCAN_NETWORK}, unless \`--static-only\`. \`--deep\` and \`--scan-depth deep\` send files to a model provider when one is set up. \`--publish\`, \`--registry-report\`, \`--version-id\` and \`--ci-publish\` send results to the Registry`,
+    network: `Without \`--static-only\`: downloads ${MODEL_DOWNLOAD}; ${DAEMON_STARTED}; sends one health request to \`NANOMIND_URL\` when that is set. \`--deep\` and \`--scan-depth deep\` send files to a model provider when one is set up. With no provider chosen, their simulation asks a NanoMind daemon or Ollama on this machine first, when one is running. \`--publish\`, \`--registry-report\`, \`--version-id\` and \`--ci-publish\` send results to the Registry`,
   },
   scan: {
     reads: 'No local files',
@@ -115,7 +123,7 @@ export const COMMAND_FACTS: Record<string, CommandFacts> = {
   'scan-soul': {
     reads: 'The governance file of the directory',
     writes: 'Nothing in the directory',
-    network: '`--deep` sends that file to a model provider when one is set up. `--publish` sends results to the Registry',
+    network: `\`--deep\` downloads ${MODEL_DOWNLOAD}. It does so whether or not a model provider is set up, and no option of this command skips that download. \`--deep\` also asks ${LOCAL_DAEMON}, and sends that file to a model provider when one is set up. \`--publish\` sends results to the Registry`,
   },
   'harden-soul': {
     reads: 'The governance file of the directory',
@@ -125,17 +133,17 @@ export const COMMAND_FACTS: Record<string, CommandFacts> = {
   trust: {
     reads: 'The `--audit` file, and with `--grant` the `--atx` file, when given',
     writes: 'Nothing',
-    network: 'Yes: sends the package names to the Registry',
+    network: 'Yes: sends the package names to the Registry. With `--grant` it first asks the Secretless broker on this machine, over a local socket',
   },
   'check-metadata': {
     reads: 'The built-in list of checks; with `--directory` that directory',
     writes: 'Nothing in the directory',
-    network: 'Only with `--directory` and a model provider set up (such as `ANTHROPIC_API_KEY`): it then sends files as `secure --deep` does',
+    network: 'Only with `--directory` and a model provider set up (such as `ANTHROPIC_API_KEY`): it then sends files to that provider as `secure --deep` does',
   },
   explain: {
     reads: 'The built-in explanations',
     writes: 'Nothing',
-    network: 'Only a NanoMind daemon on this machine, when one is running',
+    network: 'Asks a NanoMind daemon for the explanation, and sends it the finding id, when one answers: at `http://127.0.0.1:47200` on this machine, or at the address in `NANOMIND_URL` when that is set',
   },
   'red-team': {
     reads: 'One file',

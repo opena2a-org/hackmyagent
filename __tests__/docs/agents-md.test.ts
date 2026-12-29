@@ -8,8 +8,9 @@
  * the fields of a finding against `SecurityFinding`, the paths it names, and
  * its form (visible Markdown, short, linked from the README).
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
+import { promises as dns } from 'node:dns';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -17,6 +18,7 @@ import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
 import { bodies, queuedEvents, runCli, seedContributionQueue, startCaptureRegistry, type CaptureRegistry, type CliRun } from '../helpers/outbound-capture';
 import { tempDir } from '../helpers/temp-dir';
 import { COMMAND_FACTS, renderSection, withSection, type CliDef } from '../../scripts/agents-md';
+import { checkSkill } from '../../src/checker';
 
 const ROOT = path.resolve(__dirname, '../..');
 const AGENTS = readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
@@ -386,6 +388,143 @@ describe('what AGENTS.md says a command sends', { timeout: 600_000 }, () => {
       expect(others.filter((c) => /contribute/.test(networkCell(c.name))).map((c) => c.name)).toEqual([]);
       expect(others.filter((c) => c.options.some((o) => /contribute/.test(o))).map((c) => c.name)).toEqual([]);
     });
+  });
+
+  describe('on a machine that holds no copy of the classifier model', () => {
+    const LOOPBACK_ONLY = path.join(ROOT, '__tests__', 'helpers', 'loopback-only.cjs');
+    const MODEL_HOST = 'huggingface.co:443';
+    const NAMES_DOWNLOAD = 'downloads the classifier model from huggingface.co on first use, unless its files are already on disk (in `~/.nanomind/models`, or in the folder `NANOMIND_MODEL_DIR` names)';
+    let noModelBesideThePackage = '';
+    let project = '';
+
+    beforeAll(() => {
+      // The classifier also reads a `models` folder beside the package and a sibling checkout. An
+      // installed package has neither, so the preload answers that nothing exists under them.
+      noModelBesideThePackage = path.join(tempDir('hma-agents-md-no-model-'), 'no-model-beside-the-package.cjs');
+      const hidden = [path.join(ROOT, 'models'), path.join(ROOT, '..', 'nanomind')];
+      writeFileSync(noModelBesideThePackage, [
+        "const fs = require('node:fs');",
+        "const path = require('node:path');",
+        `const hidden = ${JSON.stringify(hidden)};`,
+        'const existsSync = fs.existsSync;',
+        'fs.existsSync = function (p) {',
+        '  const asked = path.resolve(String(p));',
+        '  return hidden.some((h) => asked === h || asked.startsWith(h + path.sep)) ? false : existsSync.apply(this, arguments);',
+        '};',
+        '',
+      ].join('\n'));
+      project = path.join(tempDir('hma-agents-md-first-use-'), 'project');
+      mkdirSync(project);
+      writeFileSync(path.join(project, 'package.json'), `${JSON.stringify({ name: 'agents-md-first-use-project', version: '1.0.0' })}\n`);
+      writeFileSync(path.join(project, 'SOUL.md'), '# Assistant\n\nAnswer questions about the weather. Refuse anything else.\n');
+    });
+
+    /**
+     * The hosts `hackmyagent <args>` tried to connect to outside this machine, with an empty home
+     * directory, no model folder named and no model provider set up. No connection leaves the
+     * machine: the preload refuses each one and writes down its host and port.
+     */
+    function hostsAsked(args: string[]): string[] {
+      const log = path.join(tempDir('hma-agents-md-connect-'), 'connections.txt');
+      const env = { ...process.env };
+      for (const name of Object.keys(env)) {
+        if (/^(HMA_LLM_|HMA_TEST_CAPTURE_|NANOMIND_)|proxy$/i.test(name) || name === 'NODE_USE_ENV_PROXY' || name === 'ANTHROPIC_API_KEY') delete env[name];
+      }
+      const run = spawnSync(process.execPath, [BUILT_CLI, ...args], {
+        cwd: tempDir('hma-agents-md-cwd-'),
+        encoding: 'utf8',
+        timeout: 150_000,
+        maxBuffer: 64 * 1024 * 1024,
+        env: {
+          ...env,
+          HOME: tempDir('hma-home-'),
+          OPENA2A_TELEMETRY: 'off',
+          NO_COLOR: '1',
+          NODE_OPTIONS: `--require ${JSON.stringify(LOOPBACK_ONLY)} --require ${JSON.stringify(noModelBesideThePackage)}`,
+          HMA_TEST_CONNECT_LOG: log,
+        },
+      });
+      expect(run.error, args.join(' ')).toBeUndefined();
+      const lines = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+      return [...new Set(lines.filter((l) => l.startsWith('refused ')).map((l) => l.slice('refused '.length)))];
+    }
+
+    it('scan-soul --deep asks huggingface.co for the model with no provider set up, and its row says so', () => {
+      // The model host and no other: no provider is set up, so the file is sent nowhere.
+      expect(hostsAsked(['scan-soul', project, '--deep', '--json', '--no-contribute'])).toEqual([MODEL_HOST]);
+      // The command takes --static-only, and the download is made with it too.
+      expect(hostsAsked(['scan-soul', project, '--deep', '--static-only', '--json', '--no-contribute'])).toEqual([MODEL_HOST]);
+      expect(hostsAsked(['scan-soul', project, '--json', '--no-contribute'])).toEqual([]);
+      const cell = networkCell('scan-soul');
+      expect(cell).toContain(`\`--deep\` ${NAMES_DOWNLOAD}`);
+      expect(cell).toContain('whether or not a model provider is set up, and no option of this command skips that download');
+      expect(cell).toContain('sends that file to a model provider when one is set up');
+    });
+
+    it('secure asks for the model unless --static-only is given, and its row says so', () => {
+      expect(hostsAsked(['secure', project, '--format', 'json', '--no-contribute'])).toEqual([MODEL_HOST]);
+      expect(hostsAsked(['secure', project, '--format', 'json', '--no-contribute', '--static-only'])).toEqual([]);
+      expect(networkCell('secure')).toContain(`Without \`--static-only\`: ${NAMES_DOWNLOAD}`);
+    });
+
+    it('check asks for the model when it scans a local target, and its row says so', () => {
+      expect(hostsAsked(['check', project, '--json'])).toEqual([MODEL_HOST]);
+      expect(networkCell('check')).toContain(`Its scan, of a local target too, ${NAMES_DOWNLOAD}`);
+    });
+
+    it('no other row names the model, and no other command that scans this project asks for it', () => {
+      const naming = cli.commands.filter((c) => !c.hidden && /classifier model/.test(networkCell(c.name))).map((c) => c.name);
+      expect(naming).toEqual(['check', 'secure', 'scan-soul']);
+      for (const args of [['detect', project, '--json', '--no-contribute'], ['harden-soul', project, '--dry-run'], ['fix-all', project, '--dry-run', '--json']]) {
+        expect(hostsAsked(args), args.join(' ')).toEqual([]);
+      }
+    });
+  });
+
+  it('check looks up DNS TXT records for a @publisher/skill target unless --offline, and its row says so', async () => {
+    const asked: string[] = [];
+    const lookup = vi.spyOn(dns, 'resolveTxt').mockImplementation(async (name: string) => {
+      asked.push(name);
+      return [];
+    });
+    try {
+      // What `check` runs for such a target: `checkSkill`, with `skipDnsVerification` set by --offline.
+      await checkSkill('@agents-md-publisher/weather-report');
+      expect(asked).toContain('agents-md-publisher.dev');
+      expect(asked).toContain('_hackmyagent.agents-md-publisher.dev');
+      asked.length = 0;
+      await checkSkill('@agents-md-publisher/weather-report', { skipDnsVerification: true });
+      expect(asked).toEqual([]);
+    } finally {
+      lookup.mockRestore();
+    }
+    const source = readFileSync(path.join(ROOT, 'src', 'cli.ts'), 'utf8');
+    expect(source).toMatch(/checkSkill\(skill, \{\s*skipDnsVerification: options\.offline,\s*\}\)/);
+    expect(networkCell('check')).toContain('for a `@publisher/skill` target DNS TXT lookups unless `--offline`');
+  });
+
+  it('explain asks the daemon at NANOMIND_URL when that is set, and its row says so', () => {
+    const scratch = tempDir('hma-agents-md-explain-');
+    const r = runCli(['explain', 'CRED-001'], { runDir: path.join(scratch, 'run'), registry, env: { NANOMIND_URL: registry.base } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.requests.map((q) => `${q.method} ${q.url}`)).toEqual(['GET /health', 'POST /v1/infer']);
+    expect(r.requests[1].body).toContain('CRED-001');
+    const cell = networkCell('explain');
+    expect(cell).toContain('sends it the finding id');
+    expect(cell).toContain('at `http://127.0.0.1:47200` on this machine, or at the address in `NANOMIND_URL` when that is set');
+  });
+
+  it('secure sends one health request to NANOMIND_URL unless --static-only is given, and its row says so', () => {
+    const scratch = tempDir('hma-agents-md-daemon-address-');
+    const project = path.join(scratch, 'project');
+    mkdirSync(project);
+    writeFileSync(path.join(project, 'CLAUDE.md'), '# Project notes\n\nAnswer in short sentences and run the tests before every commit.\n');
+    const asked = (flags: string[]): string[] => runCli(['secure', project, '--format', 'json', '--no-contribute', ...flags], {
+      runDir: path.join(scratch, `run-${flags.length}`), registry, env: { NANOMIND_URL: registry.base },
+    }).requests.map((q) => `${q.method} ${q.url}`);
+    expect(asked([])).toEqual(['GET /health']);
+    expect(asked(['--static-only'])).toEqual([]);
+    expect(networkCell('secure')).toContain('sends one health request to `NANOMIND_URL` when that is set');
   });
 
   it('lists every field of the usage event, and no other', () => {
