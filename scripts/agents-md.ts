@@ -1,8 +1,10 @@
 /**
- * Writes the "Commands" section of AGENTS.md from the CLI's own definitions.
+ * Writes two sections of AGENTS.md from the code: "Commands", from the CLI's
+ * own definitions, and "Machine-readable output", from the declaration of a
+ * finding.
  *
- *   npm run agents-md              rewrite the section in AGENTS.md
- *   npm run agents-md -- --check   exit 1 when the section is out of date
+ *   npm run agents-md              rewrite the two sections in AGENTS.md
+ *   npm run agents-md -- --check   exit 1 when a section is out of date
  *   npm run agents-md -- --json    print the command definitions it read
  *
  * The commands, their arguments, their options and the first sentence of their
@@ -16,15 +18,25 @@
  * flag is given, so its Network cell gets that sentence from here, and an
  * entry that words the condition itself is an error.
  *
+ * The fields of a finding are read from the `SecurityFinding` interface in
+ * src/hardening/security-check.ts: each property is a row, in the order of
+ * the interface, with whether it is optional. What a field means is written
+ * by hand in FIELD_FACTS. A field with no entry there, and an entry for a
+ * field that is gone, are errors, so the table cannot leave a field out.
+ *
  * __tests__/docs/agents-md.test.ts runs the same comparison in the suite.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import ts from 'typescript';
 
 const ROOT = path.resolve(__dirname, '..');
 const AGENTS_MD = path.join(ROOT, 'AGENTS.md');
 const HEADING = '## Commands';
+const OUTPUT_HEADING = '## Machine-readable output';
+const FINDING_SOURCE = 'src/hardening/security-check.ts';
+const FINDING_INTERFACE = 'SecurityFinding';
 
 export interface CommandDef {
   /** The name as typed after `hackmyagent`, such as `secure` or `nanomind status`. */
@@ -340,13 +352,128 @@ Options of the program itself: ${cli.globalOptions.map(code).join(', ')}. Comman
 `;
 }
 
-/** `document` with its Commands section replaced: from the heading to the next `## ` heading. */
+export interface FieldDef {
+  name: string;
+  /** Declared with `?`: left out of a finding it does not apply to. */
+  optional: boolean;
+}
+
+/** What `--fix` prints at the end of `fixMessage` when its second scan still finds the issue. */
+const FIX_NOT_VERIFIED = '[FIX NOT VERIFIED - issue may persist]';
+
+/**
+ * What each field of a finding means, written from the code that sets it.
+ * `renderOutputSection` refuses a field of the interface with no entry here.
+ */
+export const FIELD_FACTS: Record<string, string> = {
+  checkId: 'The check, such as `CRED-001`. `hackmyagent explain <id>` describes it.',
+  name: 'The check\'s title.',
+  description: 'What the check found or looks for.',
+  category: 'The group the check belongs to.',
+  severity: '`critical`, `high`, `medium` or `low`. Absent when `notApplicable` is set.',
+  passed: '`true` when the check measured its subject and found it clean, `false` when it found a problem. After `--fix`, read it with `fixed` and `fixVerified`: it can stay `false` on an issue the fix resolved. Absent when `notApplicable` is set.',
+  notApplicable: 'Nothing was measured: `subject` and `reason` say why.',
+  message: 'The sentence about this project.',
+  fixable: 'Whether `secure --fix` can change it.',
+  fixed: '`true` when `--fix` made its change for this finding in this run. Whether the issue is gone is in `fixVerified`.',
+  fixMessage: `What the fix changed. It ends with \`${FIX_NOT_VERIFIED}\` when \`fixVerified\` is \`false\`.`,
+  fixVerified: 'Set after `--fix`, from a second scan: `true` when that scan no longer finds the issue, `false` when it still does, and the issue is still open.',
+  wouldFix: '`true` with `--fix --dry-run`, on a finding `--fix` would change.',
+  inArchive: 'The finding is inside `.hackmyagent-backup/`, a backup folder an earlier version of the tool wrote into the project. It counts toward the score like any other.',
+  suppressed: 'The developer asked to leave this finding out of the report, with a flag or a file of their own.',
+  suppressedBy: 'Which flag or file asked.',
+  file: 'The path, relative to the scanned directory.',
+  kind: 'On `SCAN-UNREAD-001` only: `file` names a `file` the scan could not read, or a `directory` it could not list.',
+  line: 'The line in that file.',
+  commit: 'On a finding from the git history (`--scan-history`): the commit that `file` and `line` are read at. The path need not exist in the working tree.',
+  fix: 'A command or a short instruction.',
+  manualFix: 'A command to run by hand, for when the automatic fix ran and `fixVerified` is `false`.',
+  guidance: 'Why it matters and how to remedy it.',
+  attackClass: 'The attack family.',
+  techniqueIds: 'Technique IDs, or an empty list.',
+  details: 'More from the check, such as the files it concerns. Its keys differ from check to check.',
+  evidence: 'The lines the finding rests on, each with its number `n` and its `content`. `kind` is `positive`, `absence` or `mixed`.',
+  rationale: 'The reason in plain words, under `plainEnglish`.',
+  concept: 'A term the fix uses, such as `soul-governance`, which the text report explains once.',
+  nanomindIntent: 'The classifier\'s reading of the file the finding is in: `classification` (`benign`, `suspicious` or `malicious`), `confidence` and `modelVersion`. It changes no severity and no score.',
+  redactionStatus: 'Whether a credential value was removed from the finding\'s text.',
+  redactedShapes: 'The kinds of credential that were removed, or an empty list.',
+};
+
+/** The parts of a finding that say whether it is an open issue. */
+export interface FindingState {
+  passed?: boolean;
+  fixed?: boolean;
+  fixVerified?: boolean;
+  notApplicable?: unknown;
+}
+
+/**
+ * The rule OPEN_ISSUE_RULE gives in words. It is the rule the score uses
+ * (`countsAgainstScore` in src/ui/verdict-band.ts), and the suite compares
+ * the two on every combination of the four fields.
+ */
+export function isOpenIssue(f: FindingState): boolean {
+  if (f.notApplicable !== undefined) return false;
+  if (f.fixed === true && f.fixVerified === false) return true;
+  return f.passed !== true && f.fixed !== true;
+}
+
+export const OPEN_ISSUE_RULE = 'A finding is an open issue, which counts against the score, when `notApplicable` is absent and either `fixed` is `true` with `fixVerified` `false`, or neither `passed` nor `fixed` is `true`. Neither `passed` nor `fixed` says it alone: after `--fix`, `passed` can stay `false` on an issue that is resolved, and `fixed` is `true` on one that is still there.';
+
+/** The properties of `SecurityFinding`, in the order the interface declares them. */
+export function readFindingFields(): FieldDef[] {
+  const file = path.join(ROOT, FINDING_SOURCE);
+  const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const declaration = source.statements.find(
+    (s): s is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(s) && s.name.text === FINDING_INTERFACE,
+  );
+  if (!declaration) throw new Error(`scripts/agents-md.ts: ${FINDING_SOURCE} declares no interface ${FINDING_INTERFACE}`);
+  // A property keyed by a symbol is in no JSON document, and is not a row.
+  return declaration.members
+    .filter((m): m is ts.PropertySignature => ts.isPropertySignature(m) && ts.isIdentifier(m.name))
+    .map((m) => ({ name: (m.name as ts.Identifier).text, optional: m.questionToken !== undefined }));
+}
+
+/** The whole "Machine-readable output" section, heading included, ending in one newline. */
+export function renderOutputSection(fields: FieldDef[], facts: Record<string, string> = FIELD_FACTS): string {
+  const missing = fields.filter((f) => !Object.hasOwn(facts, f.name)).map((f) => f.name);
+  const gone = Object.keys(facts).filter((name) => !fields.some((f) => f.name === name));
+  if (missing.length > 0 || gone.length > 0) {
+    throw new Error([
+      ...missing.map((name) => `scripts/agents-md.ts: FIELD_FACTS has no entry for the field "${name}" of ${FINDING_INTERFACE}`),
+      ...gone.map((name) => `scripts/agents-md.ts: FIELD_FACTS has an entry for "${name}", which is not a field of ${FINDING_INTERFACE}`),
+    ].join('\n'));
+  }
+  const rows = fields.map((f) => `| ${[code(f.name), f.optional ? 'sometimes' : 'always', facts[f.name]].map(cell).join(' | ')} |`);
+
+  return `${OUTPUT_HEADING}
+
+Add \`--json\` to a command whose row lists it, as in \`npx hackmyagent secure --json > report.json\`. The document goes to stdout and notices go to stderr, and the exit code is the same as without the flag.
+
+For \`secure\`, the document holds \`findings\` (failed checks, and after \`--fix\` the ones it changed too), \`allFindings\` (passed checks too), \`score\`, \`maxScore\`, \`verdict\`, \`exitCode\`, \`measured\`, \`counts\` and \`coverage\`, among other keys. Findings the developer asked to leave out by check ID on the command line are listed by check under \`suppressed\`, each with a count and with \`suppressedBy\`, and still count toward \`score\` and \`exitCode\`. When the target does not exist, \`measured\` is \`false\` and there is no \`findings\` key. \`secure --format sarif\` writes SARIF instead.
+
+A finding of \`secure\` or \`check\` has these ${fields.length} fields, read by \`npm run agents-md\` from \`${FINDING_INTERFACE}\` in [${FINDING_SOURCE}](${FINDING_SOURCE}). A field that is not always present is left out when it does not apply. ${OPEN_ISSUE_RULE}
+
+| Field | Present | Meaning |
+| --- | --- | --- |
+${rows.join('\n')}
+`;
+}
+
+/** `document` with one section replaced: from the heading `section` begins with to the next `## ` heading. */
 export function withSection(document: string, section: string): string {
-  const start = document.indexOf(`\n${HEADING}\n`);
-  if (start === -1) throw new Error(`AGENTS.md has no "${HEADING}" heading`);
-  const next = document.indexOf('\n## ', start + HEADING.length + 1);
+  const heading = section.split('\n')[0];
+  const start = document.indexOf(`\n${heading}\n`);
+  if (start === -1) throw new Error(`AGENTS.md has no "${heading}" heading`);
+  const next = document.indexOf('\n## ', start + heading.length + 1);
   const rest = next === -1 ? '' : document.slice(next);
   return `${document.slice(0, start + 1)}${section}${rest}`;
+}
+
+/** `document` with both generated sections as the code gives them now. */
+export function withSections(document: string, cli: CliDef, fields: FieldDef[] = readFindingFields()): string {
+  return withSection(withSection(document, renderSection(cli)), renderOutputSection(fields));
 }
 
 async function main(args: string[]): Promise<number> {
@@ -361,17 +488,17 @@ async function main(args: string[]): Promise<number> {
     return 0;
   }
   const current = fs.readFileSync(AGENTS_MD, 'utf8');
-  const expected = withSection(current, renderSection(cli));
+  const expected = withSections(current, cli);
   if (current === expected) {
-    console.log('AGENTS.md: the Commands section matches the CLI');
+    console.log('AGENTS.md: its generated sections match the CLI and the fields of a finding');
     return 0;
   }
   if (args.includes('--check')) {
-    console.error('AGENTS.md: the Commands section does not match the CLI. Run: npm run agents-md');
+    console.error('AGENTS.md: a generated section does not match the code. Run: npm run agents-md');
     return 1;
   }
   fs.writeFileSync(AGENTS_MD, expected);
-  console.log('AGENTS.md: the Commands section was rewritten');
+  console.log('AGENTS.md: its generated sections were rewritten');
   return 0;
 }
 

@@ -8,27 +8,19 @@ HackMyAgent is a command-line security scanner for AI agent projects: it reads a
 
 ## First result
 
-Run this in the project's directory:
-
-```bash
-npx hackmyagent secure
-```
-
-It needs no configuration file and no flag, and it changes no file in the project. It prints a score out of 100, a verdict, the findings by severity (most name a file and line, and give a `Fix:` or a `Verify:` command), and next steps.
+Run `npx hackmyagent secure` in the project's directory. It needs no configuration file and no flag, and it changes no file in the project. It prints a score out of 100, a verdict, the findings by severity (most name a file and line, and give a `Fix:` or a `Verify:` command), and next steps.
 
 **Time.** On six folders of [test-fixtures/](test-fixtures/) a run took 0.8 to 2.1 seconds: 18 runs of `node dist/cli.js secure <fixture>` on a 30-core Mac with other work running, Node.js 26, version 0.33.2, with the classifier model already on disk. The first run on a machine also downloads that model, 8.7 MB. `--static-only` skips the download and the semantic checks.
 
-**Exit codes.**
+**Exit codes** of `secure`. Other commands use the same codes with differences listed in [docs/commands.md](docs/commands.md#exit-codes). `red-team` and `attack --local` exit 2 on every completed run, because they test no agent.
 
 | Code | Meaning |
 | --- | --- |
 | 0 | The project was scanned, and no critical or high finding was found. |
-| 1 | The project was scanned, and there is a critical or high finding. An option value that is refused also exits 1, with a message on stderr. |
+| 1 | The project was scanned, and there is a critical or high finding. A score below `--fail-below`, a benchmark that is not met and an option value that is refused also exit 1; the last has a message on stderr. |
 | 2 | Not everything was examined: the target does not exist, or something in it could not be read. This is not a pass. |
 | 3 | The tool's own integrity check failed, and nothing ran. |
 | 64 | The command line could not be parsed, and nothing ran. |
-
-Other commands use the same codes with differences listed in [docs/commands.md](docs/commands.md#exit-codes). `red-team` and `attack --local` exit 2 on every completed run, because they test no agent.
 
 ## Commands
 
@@ -94,15 +86,11 @@ Options of the program itself: `--no-color`, `--version`, `-V`. Commands with no
 
 ## Machine-readable output
 
-Add `--json` to a command whose row lists it. The document goes to stdout and notices go to stderr, and the exit code is the same as without the flag.
+Add `--json` to a command whose row lists it, as in `npx hackmyagent secure --json > report.json`. The document goes to stdout and notices go to stderr, and the exit code is the same as without the flag.
 
-```bash
-npx hackmyagent secure --json > report.json
-```
+For `secure`, the document holds `findings` (failed checks, and after `--fix` the ones it changed too), `allFindings` (passed checks too), `score`, `maxScore`, `verdict`, `exitCode`, `measured`, `counts` and `coverage`, among other keys. Findings the developer asked to leave out by check ID on the command line are listed by check under `suppressed`, each with a count and with `suppressedBy`, and still count toward `score` and `exitCode`. When the target does not exist, `measured` is `false` and there is no `findings` key. `secure --format sarif` writes SARIF instead.
 
-For `secure`, the document holds `findings` (the failed checks), `allFindings` (passed checks too), `score`, `maxScore`, `verdict`, `exitCode`, `measured`, `counts` and `coverage`. When the target does not exist, `measured` is `false` and there is no `findings` key. `secure --format sarif` writes SARIF instead.
-
-A finding of `secure` or `check` has these fields, from `SecurityFinding` in [src/hardening/security-check.ts](src/hardening/security-check.ts). A field that is not always present is left out when it does not apply.
+A finding of `secure` or `check` has these 32 fields, read by `npm run agents-md` from `SecurityFinding` in [src/hardening/security-check.ts](src/hardening/security-check.ts). A field that is not always present is left out when it does not apply. A finding is an open issue, which counts against the score, when `notApplicable` is absent and either `fixed` is `true` with `fixVerified` `false`, or neither `passed` nor `fixed` is `true`. Neither `passed` nor `fixed` says it alone: after `--fix`, `passed` can stay `false` on an issue that is resolved, and `fixed` is `true` on one that is still there.
 
 | Field | Present | Meaning |
 | --- | --- | --- |
@@ -111,28 +99,41 @@ A finding of `secure` or `check` has these fields, from `SecurityFinding` in [sr
 | `description` | always | What the check found or looks for. |
 | `category` | always | The group the check belongs to. |
 | `severity` | sometimes | `critical`, `high`, `medium` or `low`. Absent when `notApplicable` is set. |
-| `passed` | sometimes | `false` for a problem, `true` for a clean check. Absent when `notApplicable` is set. |
+| `passed` | sometimes | `true` when the check measured its subject and found it clean, `false` when it found a problem. After `--fix`, read it with `fixed` and `fixVerified`: it can stay `false` on an issue the fix resolved. Absent when `notApplicable` is set. |
 | `notApplicable` | sometimes | Nothing was measured: `subject` and `reason` say why. |
 | `message` | always | The sentence about this project. |
-| `file` | sometimes | The path, relative to the scanned directory. |
-| `line` | sometimes | The line in that file. |
 | `fixable` | always | Whether `secure --fix` can change it. |
-| `fixed` | sometimes | Whether this run fixed it. |
+| `fixed` | sometimes | `true` when `--fix` made its change for this finding in this run. Whether the issue is gone is in `fixVerified`. |
+| `fixMessage` | sometimes | What the fix changed. It ends with `[FIX NOT VERIFIED - issue may persist]` when `fixVerified` is `false`. |
+| `fixVerified` | sometimes | Set after `--fix`, from a second scan: `true` when that scan no longer finds the issue, `false` when it still does, and the issue is still open. |
+| `wouldFix` | sometimes | `true` with `--fix --dry-run`, on a finding `--fix` would change. |
+| `inArchive` | sometimes | The finding is inside `.hackmyagent-backup/`, a backup folder an earlier version of the tool wrote into the project. It counts toward the score like any other. |
+| `suppressed` | sometimes | The developer asked to leave this finding out of the report, with a flag or a file of their own. |
+| `suppressedBy` | sometimes | Which flag or file asked. |
+| `file` | sometimes | The path, relative to the scanned directory. |
+| `kind` | sometimes | On `SCAN-UNREAD-001` only: `file` names a `file` the scan could not read, or a `directory` it could not list. |
+| `line` | sometimes | The line in that file. |
+| `commit` | sometimes | On a finding from the git history (`--scan-history`): the commit that `file` and `line` are read at. The path need not exist in the working tree. |
 | `fix` | sometimes | A command or a short instruction. |
+| `manualFix` | sometimes | A command to run by hand, for when the automatic fix ran and `fixVerified` is `false`. |
 | `guidance` | sometimes | Why it matters and how to remedy it. |
 | `attackClass` | sometimes | The attack family. |
 | `techniqueIds` | sometimes | Technique IDs, or an empty list. |
+| `details` | sometimes | More from the check, such as the files it concerns. Its keys differ from check to check. |
+| `evidence` | sometimes | The lines the finding rests on, each with its number `n` and its `content`. `kind` is `positive`, `absence` or `mixed`. |
+| `rationale` | sometimes | The reason in plain words, under `plainEnglish`. |
+| `concept` | sometimes | A term the fix uses, such as `soul-governance`, which the text report explains once. |
+| `nanomindIntent` | sometimes | The classifier's reading of the file the finding is in: `classification` (`benign`, `suspicious` or `malicious`), `confidence` and `modelVersion`. It changes no severity and no score. |
 | `redactionStatus` | always | Whether a credential value was removed from the finding's text. |
 | `redactedShapes` | always | The kinds of credential that were removed, or an empty list. |
 
 ## Where things are in the source
 
 - **Entry point:** `src/cli.ts` defines every command and its options. `src/index.ts` is the library entry point.
-- **Static checks:** `src/hardening/scanner.ts` holds the detection code. `src/hardening/check-definitions.ts` holds each check's name, reason and fix, by check ID.
-- **Semantic checks:** `src/nanomind-core/analyzers/`.
+- **Static checks:** `src/hardening/scanner.ts` holds the detection code. `src/hardening/check-definitions.ts` holds each check's name, reason and fix, by check ID. **Semantic checks:** `src/nanomind-core/analyzers/`.
 - **Governance controls:** `src/soul/scanner.ts`. **Attack payloads:** `src/attack/payloads/`.
-- **Tests:** `__tests__/`, with those of the static checks in `__tests__/hardening/`.
-- **Fixtures:** `test-fixtures/` (sample projects) and `__tests__/fixtures/`. They are insecure on purpose.
+- **Tests:** `__tests__/`, with those of the static checks in `__tests__/hardening/`. **Fixtures:** `test-fixtures/` (sample projects) and `__tests__/fixtures/`. They are insecure on purpose.
+- **This file:** after a change to a command, an option or a field of a finding, run `npm run agents-md` to update its tables. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the rules for a new check and the changelog.
 
 Build once, because some tests run the built CLI, then run the tests that name one check:
 
@@ -140,8 +141,6 @@ Build once, because some tests run the built CLI, then run the tests that name o
 npm run build
 grep -rl --include='*.test.ts' 'MCP-006' __tests__ | xargs npx vitest run
 ```
-
-After a change to a command or an option, run `npm run agents-md` to update the tables above. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the rules for a new check and the changelog.
 
 ## What not to do with it
 
