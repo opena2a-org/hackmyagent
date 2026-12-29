@@ -18,7 +18,11 @@
  */
 
 import type { Evidence, PositiveEvidence, AbsenceEvidence } from '../types/finding-evidence';
-import { redactDetectedCredentialShapesReporting, type ShapeId } from '../types/credential-format';
+import {
+  CREDENTIAL_REDACTION_MARKERS,
+  redactDetectedCredentialShapesReporting,
+  type ShapeId,
+} from '../types/credential-format';
 import type { SecurityFinding, SecurityFindingDraft } from './security-check';
 import {
   MAX_REDACTION_INPUT_BYTES,
@@ -87,7 +91,9 @@ const BYTE_CARRYING_FIELDS = [
  * a token already being removed; and it matches the JWT only where no ASCII
  * letter or digit comes right before the token. A value of one of
  * those kinds that the detector reports, and that the report table does not
- * remove by its own rules, stays in the text.
+ * remove by its own rules, stays in the text this function returns. It is
+ * removed by `redactForReportKnowing` below when the caller holds it as a
+ * value a finding of the same scan reported as a credential.
  *
  * The registry pass runs FIRST. The report table removes several vendor
  * tokens at a fixed width, and once it has consumed a head, the rest of a
@@ -115,15 +121,98 @@ export function redactForReport(value: string): { text: string; shapes: ShapeId[
   return { text: url.text, shapes: [...shapes].sort() };
 }
 
+/**
+ * What stands in for a value removed because a finding of the same scan
+ * reported it as a credential, and the shape the removal is recorded under.
+ * The value is known by its bytes, not by a shape of its own: whatever rule
+ * found it, what is removed here is an anonymous run.
+ */
+const REPORTED_VALUE_SHAPE: ShapeId = 'entropy-blob';
+const REPORTED_VALUE_MARKER = CREDENTIAL_REDACTION_MARKERS[REPORTED_VALUE_SHAPE];
+
+/** How many characters of either end of a value identify a piece of it. */
+const REPORTED_VALUE_PIECE_CHARS = 8;
+
+/**
+ * The distinct non-empty values, longest first: when one reported value is
+ * part of another, the longer is replaced before the shorter can cut it.
+ */
+function orderedReportedValues(values: readonly string[]): string[] {
+  return [...new Set(values.filter(v => typeof v === 'string' && v.length > 0))].sort(
+    (a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0),
+  );
+}
+
+/** Replace every occurrence of each value, whatever stands on either side. */
+function replaceReportedValues(text: string, ordered: readonly string[]): { text: string; replaced: boolean } {
+  let out = text;
+  for (const value of ordered) {
+    if (out.includes(value)) out = out.split(value).join(REPORTED_VALUE_MARKER);
+  }
+  return { text: out, replaced: out !== text };
+}
+
+/**
+ * `redactForReport`, and in addition every occurrence of each of `reported`:
+ * the values a finding of the same scan reported as a credential. The shape
+ * rules decide by what a value looks like and so leave an anonymous
+ * high-entropy run in place; a value the scan itself reported needs no shape,
+ * it is matched by its own bytes wherever it stands.
+ *
+ * The shape rules run first, on the text as written, so a value they already
+ * remove keeps the marker and the shape it had. The reported values are then
+ * replaced in what those rules left. One case needs the other order: a rule
+ * that matched only part of a reported value leaves the rest of it beside its
+ * marker, no longer equal to the whole. A piece is recognised by either end
+ * of the value (`REPORTED_VALUE_PIECE_CHARS` characters of it) still being in
+ * the text, and then the reported values are replaced first, in the original,
+ * and the shape rules run on what is left. In both orders every occurrence of
+ * a reported value is gone from the result.
+ *
+ * With no reported value in `value`, the result is `redactForReport`'s own.
+ */
+export function redactForReportKnowing(
+  value: string,
+  reported: readonly string[],
+): { text: string; shapes: ShapeId[] } {
+  const base = redactForReport(value);
+  if (reported.length === 0) return base;
+  const ordered = orderedReportedValues(reported);
+  const present = ordered.filter(v => value.includes(v));
+  if (present.length === 0) return base;
+
+  const after = replaceReportedValues(base.text, present);
+  const pieceLeft = present.some(v => {
+    const n = Math.min(REPORTED_VALUE_PIECE_CHARS, v.length);
+    return after.text.includes(v.slice(0, n)) || after.text.includes(v.slice(-n));
+  });
+  if (!pieceLeft) {
+    const shapes = new Set<ShapeId>(base.shapes);
+    if (after.replaced) shapes.add(REPORTED_VALUE_SHAPE);
+    return { text: after.text, shapes: [...shapes].sort() };
+  }
+
+  const first = replaceReportedValues(value, present);
+  const rest = redactForReport(first.text);
+  const shapes = new Set<ShapeId>([...rest.shapes, REPORTED_VALUE_SHAPE]);
+  return { text: rest.text, shapes: [...shapes].sort() };
+}
+
 /** Accumulates redaction outcomes across every field of one finding. */
 class RedactionPass {
   private changed = false;
   private readonly shapes = new Set<ShapeId>();
 
+  /**
+   * `reported` holds the values a finding of the same scan reported as a
+   * credential; each is removed from every string this pass reads.
+   */
+  constructor(private readonly reported: readonly string[] = []) {}
+
   /** Redact one string; undefined passes through so optional fields stay optional. */
   run<T extends string | undefined>(value: T): T {
     if (value === undefined) return value;
-    const { text, shapes } = redactForReport(value);
+    const { text, shapes } = redactForReportKnowing(value, this.reported);
     if (text !== value) this.changed = true;
     for (const s of shapes) this.shapes.add(s);
     return text as T;
@@ -357,7 +446,29 @@ function redactDetails(
  * draft for its own bookkeeping does not observe redaction applied under it.
  */
 export function emitFinding(draft: SecurityFindingDraft): RedactedFinding {
-  const pass = new RedactionPass();
+  return emitThroughBoundary(draft, []);
+}
+
+/**
+ * `emitFinding` for a caller that holds the values findings of the same scan
+ * reported as credentials. Each occurrence of one, in any field the boundary
+ * walks, is replaced by a marker, and a finding that held one leaves with
+ * `redactionStatus: 'applied'`. It also takes a finding that already crossed
+ * the boundary: text already redacted is unchanged by a second pass, and an
+ * earlier `'applied'` is kept.
+ */
+export function emitFindingKnowing(
+  draft: SecurityFindingDraft,
+  reportedCredentialValues: readonly string[],
+): RedactedFinding {
+  return emitThroughBoundary(draft, reportedCredentialValues);
+}
+
+function emitThroughBoundary(
+  draft: SecurityFindingDraft,
+  reportedCredentialValues: readonly string[],
+): RedactedFinding {
+  const pass = new RedactionPass(reportedCredentialValues);
 
   // A value that has ALREADY crossed the boundary can arrive here: several
   // producers are public exports (`scanAssembly` at `src/index.ts:47`) and must

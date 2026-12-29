@@ -269,6 +269,7 @@ export class SemanticCompiler {
         // analysis view `mapRiskSurfaces` works from. Every consumer that turns
         // this back into a line is handed the same `content`.
         offset: hit.index,
+        length: hit.length,
       })),
     ];
     const deterministicFindings = deterministicSurfaces.map(toDeterministicFinding);
@@ -1651,6 +1652,13 @@ interface CanonicalCredentialHit {
    * (#368). It carries no part of the value, only where the value is.
    */
   index: number;
+  /**
+   * Length of the matched secret bytes at `index`: the whole match for a
+   * canonical shape, the captured value for the name-gated arm. With `index`
+   * it bounds the value, so the analyzer can keep it out of every finding.
+   * Absent for the one shape whose match is an armor line (`headerOnly`).
+   */
+  length?: number;
 }
 
 /**
@@ -1802,6 +1810,13 @@ const CANONICAL_CREDENTIAL_PATTERNS: Array<{
    * judges what follows the match; such a check must bound its own reading.
    */
   accept?: (matched: string, content: string, end: number) => boolean;
+  /**
+   * Set where the match is the armor line in front of the secret and no part
+   * of it. Such a hit records no `length`: the line is the same text for
+   * every key, and the key block under it is removed from finding text by the
+   * report table's own rule.
+   */
+  headerOnly?: true;
 }> = [
   { label: 'Anthropic API key', regex: vendor(String.raw`sk-ant-api\d{2}-[a-zA-Z0-9_-]{20,}`) },
   { label: 'OpenAI project key', regex: vendor(String.raw`sk-proj-[a-zA-Z0-9_-]{20,}`) },
@@ -1899,6 +1914,7 @@ const CANONICAL_CREDENTIAL_PATTERNS: Array<{
     label: 'PEM private key',
     regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/g,
     accept: (_matched, content, end) => !pemPlaceholderHeaderEnds(content).has(end),
+    headerOnly: true,
   },
 ];
 
@@ -2169,7 +2185,7 @@ function scanCanonicalCredentialFormats(content: string): CanonicalCredentialSca
   // definition rather than a concrete key literal.
   const regexContextMarker = /\\d|\\w|\\s|\[a-z|\[A-Z|\[0-9|\{\d+,|\*\?|\+\?/;
 
-  for (const { label, regex, accept } of CANONICAL_CREDENTIAL_PATTERNS) {
+  for (const { label, regex, accept, headerOnly } of CANONICAL_CREDENTIAL_PATTERNS) {
     regex.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(content)) !== null) {
@@ -2209,6 +2225,7 @@ function scanCanonicalCredentialFormats(content: string): CanonicalCredentialSca
         // acts on (which vendor), and `file`/`line` carry where.
         evidence: `${label}: [REDACTED]`,
         index: match.index,
+        ...(headerOnly ? {} : { length: matched.length }),
       });
     }
   }
@@ -2256,6 +2273,7 @@ function scanCanonicalCredentialFormats(content: string): CanonicalCredentialSca
         // captures the value as its final segment, so the value ends where the
         // match does.
         index: match.index + match[0].length - value.length,
+        length: value.length,
       });
     }
   }

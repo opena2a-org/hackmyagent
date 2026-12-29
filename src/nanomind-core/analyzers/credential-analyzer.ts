@@ -13,6 +13,7 @@
 
 import { basename } from 'node:path';
 import type { SecurityAST, DataAccessPattern, DataAccessMatch, EvidenceSpan, ArtifactType } from '../types.js';
+import { REPORTED_CREDENTIAL_VALUES } from './capability-analyzer.js';
 import type { ASTFinding, FindingMatch } from './capability-analyzer.js';
 import { urlOrigin } from '../compiler/structured-colocation.js';
 import type { ProjectType } from '../../hardening/security-check.js';
@@ -166,6 +167,9 @@ function checkCredentialsInNonEnvContext(
       attackClass: 'CRED-EXPOSURE',
       confidence: isSDK ? 0.3 : isDocOrTest ? 0.3 : 0.8,
       evidence: credLocation.match,
+      // The value the format gate found is what this finding reports; its
+      // bytes ride beside the masked `evidence`, never in a text field.
+      [REPORTED_CREDENTIAL_VALUES]: [credLocation.value],
     });
   }
 
@@ -597,8 +601,13 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
         ? credentialEvidence[0].text.slice(0, 120)
         : credentialRisks[0]?.evidence ?? 'Credential pattern detected';
 
-  /** Everything but the two per-instance fields, which every emit below shares. */
-  const emit = (summary: string, line: number | undefined): ASTFinding => ({
+  /**
+   * Everything but the per-instance fields, which every emit below shares.
+   * `values` are the bytes the instance reports as a credential, as written in
+   * the artifact: `summary` is a mask or a classification of them, and the
+   * scan removes the bytes themselves from every finding it returns.
+   */
+  const emit = (summary: string, line: number | undefined, values: readonly string[]): ASTFinding => ({
     checkId: 'AST-CRED-003',
     name: 'Hardcoded Secret Detected',
     description:
@@ -621,6 +630,7 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
     attackClass: 'CRED-HARDCODED',
     confidence: allTestFixtures ? 0.3 : maxConfidence,
     evidence: summary,
+    ...(values.length > 0 ? { [REPORTED_CREDENTIAL_VALUES]: values } : {}),
   });
 
   // ── One finding per credential the producer LOCATED (#478, #368) ──────────
@@ -643,15 +653,24 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
   // exactly the finding it produced before, at the same severity, plus the
   // line it always had the data for.
   if (artifactContent !== undefined) {
-    const located = new Map<number, string>();
+    // The value at each offset is read back from the artifact by the length
+    // the producer recorded with it, so the bytes a located finding reports
+    // are known here although its `evidence` is a classification. A surface
+    // with an offset and no length is the PEM armor line: that line is no
+    // part of a key, and nothing is recorded for it.
+    const located = new Map<number, { summary: string; values: string[] }>();
     for (const r of credentialRisks) {
       if (typeof r.offset === 'number' && r.offset >= 0 && !located.has(r.offset)) {
-        located.set(r.offset, r.evidence);
+        const value =
+          typeof r.length === 'number' && r.length > 0
+            ? artifactContent.slice(r.offset, r.offset + r.length)
+            : '';
+        located.set(r.offset, { summary: r.evidence, values: value.length > 0 ? [value] : [] });
       }
     }
     if (located.size > 0) {
-      for (const [offset, summary] of [...located.entries()].sort((a, b) => a[0] - b[0])) {
-        findings.push(emit(summary, lineFromOffset(artifactContent, offset)));
+      for (const [offset, { summary, values }] of [...located.entries()].sort((a, b) => a[0] - b[0])) {
+        findings.push(emit(summary, lineFromOffset(artifactContent, offset), values));
       }
       return findings;
     }
@@ -666,7 +685,7 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
   if (artifactContent !== undefined) {
     const first = findFirstCredentialFormat(artifactContent);
     if (first !== undefined) {
-      findings.push(emit(first.match, first.line));
+      findings.push(emit(first.match, first.line, [first.value]));
       return findings;
     }
   }
@@ -681,7 +700,23 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
     : undefined;
   const fallbackLine = lineFromSpan ?? findLineFromString(artifactContent, evidenceSummary);
 
-  findings.push(emit(evidenceSummary, fallbackLine));
+  // No artifact bytes reached this branch, so what it reports is its own
+  // evidence text: the value route's hit, already masked above, or the span
+  // (else the surface's evidence) as the compiler cut it. Each
+  // credential-format value in that text is masked before the text is cut to
+  // length, since a value cut short is no longer equal to itself and nothing
+  // downstream could find it, and each is recorded as reported. A text with no
+  // such value is printed as before.
+  if (valueHit !== undefined) {
+    findings.push(emit(evidenceSummary, fallbackLine, [valueHit.value]));
+    return findings;
+  }
+  const masked = maskCredentialFormatValues(
+    credentialEvidence.length > 0 ? credentialEvidence[0].text : evidenceSummary,
+  );
+  findings.push(
+    emit(masked.values.length > 0 ? masked.text.slice(0, 120) : evidenceSummary, fallbackLine, masked.values),
+  );
 
   return findings;
 }
@@ -1233,8 +1268,9 @@ function shouldSuppressCredentialChecks(
  * Scan `content` for the first credential-format substring (per
  * `../../types/credential-format.js`, shared with the AST-CRED-003
  * evidence-text gate so both code paths agree on what counts as a
- * credential). Returns the 1-based line number of the match and the masked
- * matched substring, or undefined when no match exists. The match is masked
+ * credential). Returns the 1-based line number of the match, the masked
+ * matched substring and the matched value itself, or undefined when no match
+ * exists. The match is masked
  * at this layer so callers cannot accidentally leak the raw credential value
  * into a finding's `evidence` field — HMA must never echo a real credential
  * back to the user, JSON output, telemetry, or Registry sync.
@@ -1242,7 +1278,9 @@ function shouldSuppressCredentialChecks(
  * The shared helper skips candidates that fail the entropy floor, so a form
  * blank early in a document no longer masks a real credential later in it.
  */
-function findFirstCredentialFormat(content: string): { line: number; match: string } | undefined {
+function findFirstCredentialFormat(
+  content: string,
+): { line: number; match: string; value: string } | undefined {
   const hit = findCredentialFormatMatch(content);
   if (!hit) return undefined;
   // Count newlines before the match index — 1-based line number.
@@ -1250,7 +1288,29 @@ function findFirstCredentialFormat(content: string): { line: number; match: stri
   for (let i = 0; i < hit.index; i++) {
     if (content.charCodeAt(i) === 10 /* \n */) line++;
   }
-  return { line, match: maskCredentialValue(hit.value) };
+  // `value` is the matched bytes, for the finding's reported-value record
+  // only; `match` is what a text field may carry.
+  return { line, match: maskCredentialValue(hit.value), value: hit.value };
+}
+
+/**
+ * `text` with every credential-format value in it replaced by its mask, and
+ * the values replaced, in order. The shared matcher reports the leftmost
+ * value; the search resumes after each mask, so every value is found once and
+ * the walk ends.
+ */
+function maskCredentialFormatValues(text: string): { text: string; values: string[] } {
+  const values: string[] = [];
+  let out = '';
+  let rest = text;
+  for (;;) {
+    const hit = findCredentialFormatMatch(rest);
+    if (hit === undefined || hit.value.length === 0) break;
+    values.push(hit.value);
+    out += rest.slice(0, hit.index) + maskCredentialValue(hit.value);
+    rest = rest.slice(hit.index + hit.value.length);
+  }
+  return { text: out + rest, values };
 }
 
 /**
