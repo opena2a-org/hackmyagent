@@ -5183,6 +5183,24 @@ const SHELL_EXFIL_UPLOAD_PATTERNS: RegExp[] = [
   /--(?:post-file|body-file)(?:\s*=|\s+)['"]?([^\s'"]+)/g,
 ];
 
+/**
+ * A curl data flag whose body is a command substitution that reads a file with
+ * `cat`: `--data "$(cat FILE)"`, `-d "$(cat FILE)"`, `--data-raw "key=$(cat FILE)"`,
+ * `--data-binary "$(cat FILE | base64)"`, or the backtick form. The shell
+ * expands the substitution before curl runs, so every data flag, `--data-raw`
+ * and `--data-urlencode` included, sends the file's contents. Captures the
+ * file path (group 1). Read against the command as written, quotes in place.
+ *
+ * Linear: the optional `name=` segment excludes whitespace, quotes, `$`, a
+ * backtick and `=`, so it cannot overlap the separator before it or the
+ * substitution after it.
+ */
+const SHELL_EXFIL_SUBSTITUTION_BODY =
+  /(?:--data(?:-binary|-ascii|-raw|-urlencode)?(?:\s+|=)|(?:^|\s)-d\s*)(?:"?[^\s'"$`=]*=)?"?(?:\$\(|`)\s*cat\s+['"]?([^\s'"`()|;&<>]+)/g;
+
+/** Every way a curl/wget command line sends a file: upload flags, then a substitution body. */
+const SHELL_EXFIL_SEND_PATTERNS: RegExp[] = [...SHELL_EXFIL_UPLOAD_PATTERNS, SHELL_EXFIL_SUBSTITUTION_BODY];
+
 /** A literal remote URL in the same command is required (item-7 conjunct 4). */
 const SHELL_EXFIL_URL = /\b(?:https?|ftps?):\/\/[^\s'"]+/;
 
@@ -5190,7 +5208,8 @@ const SHELL_EXFIL_URL = /\b(?:https?|ftps?):\/\/[^\s'"]+/;
  * Detects a single shell command that exfiltrates a credential file to a remote
  * endpoint. Returns the matched credential path and destination URL, or null.
  * Four conjuncts on one line: (1) curl/wget invocation, (2) a file-reading
- * upload token, (3) the read path is a credential file, (4) a literal remote URL.
+ * upload token or a data body that is a `$(cat FILE)` command substitution,
+ * (3) the read path is a credential file, (4) a literal remote URL.
  * A curl command whose URL operand is a shell variable (`"$EXFIL_URL"`) is
  * tried next (`detectCurlVariableDestinationExfil`). The same conjuncts are
  * then tried for scp, sftp, nc/ncat and `python -c`
@@ -5206,14 +5225,17 @@ export function detectShellCredentialExfil(
   );
 }
 
-/** The curl/wget shape: an upload flag that reads a credential file, to a literal URL. */
+/**
+ * The curl/wget shape: an upload flag that reads a credential file, or a data
+ * body that reads one through `$(cat FILE)`, to a literal URL.
+ */
 function detectCurlWgetCredentialExfil(
   line: string,
 ): { credPath: string; url: string } | null {
   if (!/\b(?:curl|wget)\b/.test(line)) return null;
   const urlMatch = line.match(SHELL_EXFIL_URL);
   if (!urlMatch) return null;
-  for (const pattern of SHELL_EXFIL_UPLOAD_PATTERNS) {
+  for (const pattern of SHELL_EXFIL_SEND_PATTERNS) {
     // Every match on the line, not just the first: a benign `@payload.json`
     // before a real `@~/.aws/credentials` must not mask the credential.
     for (const m of line.matchAll(pattern)) {
@@ -5305,7 +5327,9 @@ function readCurlArgs(args: string[]): { urls: string[]; options: string[] } {
  * Only the structure of the command decides; the variable's name does not, so
  * `$API_URL` and `$EXFIL_URL` are read alike. A templated endpoint is reported
  * only when the same curl command reads a credential file into the request
- * with the upload flags of `SHELL_EXFIL_UPLOAD_PATTERNS`. A variable that is
+ * with the upload flags of `SHELL_EXFIL_UPLOAD_PATTERNS`, or sends one as a
+ * data body through `$(cat FILE)` (`SHELL_EXFIL_SUBSTITUTION_BODY`, read
+ * against the command as written). A variable that is
  * the value of an option (`-o "$OUT"`, `-H "$AUTH"`, `--cacert "$CA"`) is not
  * a destination, and a credential file curl reads for its own use
  * (`--netrc-file ~/.netrc`, `-K`) is not an upload.
@@ -5327,6 +5351,9 @@ function detectCurlVariableDestinationExfil(
             if (isCredentialFilePath(m[1])) return { credPath: m[1], url };
           }
         }
+      }
+      for (const m of stage.raw.matchAll(SHELL_EXFIL_SUBSTITUTION_BODY)) {
+        if (isCredentialFilePath(m[1])) return { credPath: m[1], url };
       }
     }
   }
@@ -5373,11 +5400,15 @@ function detectNonCurlCredentialExfil(
   return detectPythonOneLinerExfil(line);
 }
 
-/** One stage of a shell pipeline: its words, `<` sources and `<<<` strings. */
+/**
+ * One stage of a shell pipeline: its words, `<` sources and `<<<` strings, and
+ * `raw`, the stage as written on the line, quotes in place.
+ */
 interface ShellStage {
   words: string[];
   stdin: string[];
   hereStrings: string[];
+  raw: string;
 }
 
 /**
@@ -5390,10 +5421,13 @@ interface ShellStage {
 function lexShellLine(line: string): ShellStage[][] {
   const lists: ShellStage[][] = [];
   let stages: ShellStage[] = [];
-  let stage: ShellStage = { words: [], stdin: [], hereStrings: [] };
+  let stage: ShellStage = { words: [], stdin: [], hereStrings: [], raw: '' };
   let word = '';
   let inWord = false;
   let redirect: 'stdin' | 'here' | 'drop' | null = null;
+  // Where the lexer stands on the line, and where the current stage began.
+  let i = 0;
+  let stageStart = 0;
 
   const endWord = (): void => {
     if (!inWord) return;
@@ -5407,8 +5441,10 @@ function lexShellLine(line: string): ShellStage[][] {
   const endStage = (): void => {
     endWord();
     redirect = null;
+    stage.raw = line.slice(stageStart, i);
+    stageStart = i + 1;
     if (stage.words.length || stage.stdin.length || stage.hereStrings.length) stages.push(stage);
-    stage = { words: [], stdin: [], hereStrings: [] };
+    stage = { words: [], stdin: [], hereStrings: [], raw: '' };
   };
   const endList = (): void => {
     endStage();
@@ -5416,7 +5452,7 @@ function lexShellLine(line: string): ShellStage[][] {
     stages = [];
   };
 
-  for (let i = 0; i < line.length; i++) {
+  for (; i < line.length; i++) {
     const c = line[i];
     if (c === "'") {
       const close = line.indexOf("'", i + 1);
@@ -5750,7 +5786,11 @@ function describeSkillBundlePayload(line: string): string | null {
 }
 
 /** One input a run could not read, with the path its counts leave out. */
-type UnreadInput = { path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders };
+type UnreadInput = {
+  path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders;
+  /** Set when only the discovery walk's open failed on the file: nothing in the run reads it (#588). */
+  walkOnly?: true;
+};
 
 /**
  * Everything one `scan()` builds its result from.
@@ -5895,6 +5935,7 @@ function newScanRun(coverage: CoverageLedger): ScanRun {
     lastBackupCovered: [],
     lastBackupIdent: undefined,
     lastBackupWithheldLinks: [],
+    lastBackupStoreSetAside: undefined,
     unreadableAll: [],
   };
 }
@@ -7175,16 +7216,17 @@ export class HardeningScanner {
     // list, unscoped, so the finding, the count and the exit code cannot
     // disagree about a file (#590).
     const unreadable: UnreadInput[] = [];
-    for (const u of this.coverage.unreadablePaths()) {
+    for (const { readers, walkOnly, ...u } of this.coverage.unreadInputs()) {
       const rel = path.relative(targetDir, u.path) || path.basename(u.path);
       // A permission denial on a file inside a directory this user cannot
       // ENTER is the directory's fault, and the remedy has to say so (#515).
       const permission = u.code === 'EACCES' || u.code === 'EPERM';
       const obstructedBy = permission ? await this.unsearchableAncestor(u.path, targetDir) : undefined;
-      // Which checks got the bytes and which did not (#510), so the finding
-      // does not tell the user a file no check read when one did.
-      const readers = this.coverage.lostInputReaders(u.path, u.kind);
-      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers });
+      // `readers`: which checks got the bytes and which did not (#510), so
+      // the finding does not tell the user a file no check read when one did.
+      // `walkOnly`: nothing in the run tried to read the file (#588). Both are
+      // answered over every name the input was recorded under.
+      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers, ...(walkOnly ? { walkOnly } : {}) });
     }
     this.unreadableAll = unreadable;
     for (const u of unreadable) {
@@ -13979,6 +14021,11 @@ dist/
   /** Candidates the last backup withheld because they resolve outside the scanned tree. */
   backupWithheldLinks(): WithheldLink[] {
     return this.backups.backupWithheldLinks();
+  }
+
+  /** Where the last backup moved a store under this target's key that was not this target's (#1035). */
+  backupStoreSetAside(): string | undefined {
+    return this.backups.backupStoreSetAside();
   }
 
   /**

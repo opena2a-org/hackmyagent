@@ -1,9 +1,9 @@
 /**
- * No file under changelog.d/ writes out a web address with a user name and a
+ * No file under changelog.d/ or changelog/ writes out a web address with a user name and a
  * password before its host.
  *
- * A changelog entry is copied into CHANGELOG.md as written, so an example
- * address in it ends up in the root changelog of every clone. An entry says
+ * A release keeps the text of a changelog entry as written, so an example
+ * address in it ends up in every clone. An entry says
  * such an address in words ("with a user name and a password before the
  * host") and writes the address itself without that part.
  *
@@ -13,20 +13,21 @@
  * than white space, `/` and `@`. A placeholder in angle brackets counts as a
  * part like any other text.
  *
- * A release moves every entry into CHANGELOG.md and leaves README.md alone
- * in the folder. The read holds then too: it asks for README.md and for no
- * count of entries.
+ * A release moves every entry to changelog/X.Y.Z/ and leaves README.md alone
+ * in changelog.d/. The read holds then too: it asks for README.md and for no
+ * count of entries, and it reads the released files where they are.
  *
  * A plain read of every file, no network. The sample addresses below are
  * joined from their parts, so this file holds none on a line of its own.
  */
 import { describe, it, expect } from 'vitest';
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../helpers/temp-dir';
 
 const ROOT = path.join(__dirname, '..', '..');
 const FRAGMENT_DIR = path.join(ROOT, 'changelog.d');
+const RELEASES_DIR = path.join(ROOT, 'changelog');
 
 const USER_AND_PASSWORD_BEFORE_HOST = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/;
 
@@ -61,6 +62,10 @@ describe('changelog entries write no address with a user name and a password bef
     const files = walk(FRAGMENT_DIR);
     expect(files.map((f) => path.basename(f))).toContain('README.md');
     expect(hitsUnder(FRAGMENT_DIR, ROOT)).toEqual([]);
+  });
+
+  it('no line of any released entry under changelog/ holds one', () => {
+    expect(existsSync(RELEASES_DIR) ? hitsUnder(RELEASES_DIR, ROOT) : []).toEqual([]);
   });
 
   it('the folder a release leaves, README.md alone, holds none', () => {

@@ -54,7 +54,9 @@
     "@opena2a/registry-client": "0.2.0",
     "@opena2a/telemetry": "0.3.0",
     "commander": "^12.0.0",
-    "js-yaml": "^4.3.1",
+    "js-yaml": "^4.3.1"
+  },
+  "optionalDependencies": {
     "onnxruntime-node": "1.30.0"
   },
   "devDependencies": {
