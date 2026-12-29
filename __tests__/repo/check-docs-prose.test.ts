@@ -183,6 +183,10 @@ describe('check-docs-prose: scope', () => {
     'changelog.d/README.md',
     '.github/PULL_REQUEST_TEMPLATE.md',
     'docs/page.mdx',
+    'changelog/README.md',
+    'changelog/0.6.0/README.md',
+    'changelog/notes/946-check-and-attack-abc123.md',
+    'docs/changelog/0.6.0/946-check-and-attack-abc123.md',
   ])('checks %s', (p) => {
     expect(inScope(p)).toBe(true);
   });
@@ -190,6 +194,7 @@ describe('check-docs-prose: scope', () => {
   it.each([
     'CHANGELOG.md',
     'changelog.d/946-check-and-attack.md',
+    'changelog/0.6.0/946-check-and-attack-abc123.md',
     'LICENSE.md',
     '__tests__/fixtures/skill-permissions/hyperstack/SKILL.md',
     'test/SOUL.md',
