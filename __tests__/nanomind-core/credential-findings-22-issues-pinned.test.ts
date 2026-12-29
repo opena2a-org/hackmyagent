@@ -462,14 +462,7 @@ const CASES: Case[] = [
     ),
     reported: [],
   },
-  {
-    issue: 1325,
-    name: 'no finding on the x member of a public Ed25519 JWK in a schema example',
-    file: 'schemas/discovery-v1.schema.json',
-    content: jwkSchema('x'),
-    reported: [],
-  },
-  ...(['y', 'n', 'e', 'pub'] as const).map((member): Case => ({
+  ...(['x', 'y', 'n', 'e', 'pub'] as const).map((member): Case => ({
     issue: 1325,
     name: `still reported: the ${member} member of a public JWK in a schema example`,
     file: 'schemas/discovery-v1.schema.json',
@@ -478,10 +471,10 @@ const CASES: Case[] = [
   })),
   {
     issue: 1325,
-    name: 'no finding on the x member of a public Ed25519 JWK under a key that contains the word token',
+    name: 'still reported as a hardcoded secret: the x member of a public JWK under a key that contains the word token',
     file: 'keys.json',
     content: text('{', `  "tokenKey": {"kty": "OKP", "crv": "Ed25519", "x": "${alnum(43, 'jwk-x')}"}`, '}'),
-    reported: [],
+    reported: [['AST-CRED-003', 'high', 2, '"kty": "OKP"']],
   },
   {
     issue: 1310,

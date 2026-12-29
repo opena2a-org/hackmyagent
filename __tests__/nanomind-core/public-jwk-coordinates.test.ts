@@ -13,6 +13,10 @@
  * The rows for private and symmetric keys are held by
  * private-jwk-hardcoded-secret.test.ts.
  *
+ * The last two groups hold 32 bytes that are not a key, written as the `x` of
+ * an Ed25519 object, and what the result of a scan says about each value it
+ * read as a public coordinate: the file, the line, the member and the count.
+ *
  * No flag, setting or ignore file is involved: each tree is scanned with the
  * defaults. No key or secret here is in use anywhere: each is derived from a
  * fixed label at run time, so the values are the same on every run and no
@@ -362,5 +366,51 @@ describe('a private or symmetric key beside a public JWK is reported on the line
     expect(rows.filter(([id]) => id === 'AST-CRED-003')).toEqual([
       ['AST-CRED-003', 'Hardcoded Secret Detected', 'critical', 1],
     ]);
+  });
+});
+
+/** The 32 bytes derived from `secret-n`, in base64url. */
+const drawn = (n: number): string => digest(`secret-${n}`).subarray(0, 32).toString('base64url');
+
+/**
+ * The encoding of the point opposite in both coordinates to the one `x`
+ * encodes: 2^255 - 19 less its y, and the other sign. It is a point of the
+ * curve, and no pair has it as its public half.
+ */
+function opposite(x: string): string {
+  const bytes = Buffer.from(x, 'base64url');
+  let y = 0n;
+  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(bytes[i]);
+  const sign = y >> 255n;
+  let value = (2n ** 255n - 19n - (y & ((1n << 255n) - 1n))) | ((1n - sign) << 255n);
+  const out = Buffer.alloc(32);
+  for (let i = 0; i < 32; i++, value >>= 8n) out[i] = Number(value & 255n);
+  return out.toString('base64url');
+}
+
+describe('32 bytes that are not the public half of an Ed25519 pair, as the x of an Ed25519 object', () => {
+  // Of the values drawn from a digest about one in sixteen is the public half
+  // of some pair. These six are not, and each is one unbroken run of letters
+  // and digits, as a secret of 32 bytes is.
+  it.each([6, 10, 12, 16, 19, 20])('the bytes drawn from secret-%i are reported', async (n) => {
+    const jwk = { kty: 'OKP', crv: 'Ed25519', x: drawn(n) };
+    expect(drawn(n)).toMatch(/^[A-Za-z0-9]{43}$/);
+    expect(imports(jwk)).toBe(true);
+    for (const object of [jwk, { ...jwk, use: 'sig' }, { kid: 'token-1', ...jwk, alg: 'EdDSA' }]) {
+      const content = pretty({ tokenKey: object });
+      expect(await secretRows('keys.json', content)).toEqual([hardcoded(lineOf(content, 'x'))]);
+      expect(await secretRows('keys.json', compact({ tokenKey: object }))).toEqual([hardcoded(1)]);
+    }
+    expect(await secretRows('jwks.json', compact({ tokenKeys: { keys: [OKP, jwk] } }))).toEqual([hardcoded(1)]);
+    expect(await secretRows('docs/setup.md', codeBlock(jwk))).toEqual([hardcoded(6)]);
+  });
+
+  it('a point of the curve that no pair has as its public half is reported', async () => {
+    const pair = firstPair((candidate) => /^[A-Za-z0-9]{43}$/.test(opposite(candidate.export({ format: 'jwk' }).x as string)));
+    const x = opposite(pair.export({ format: 'jwk' }).x as string);
+    const jwk = { kty: 'OKP', crv: 'Ed25519', x };
+    expect(opposite(x)).toBe(pair.export({ format: 'jwk' }).x);
+    expect(imports(jwk)).toBe(true);
+    expect(await secretRows('keys.json', compact({ tokenKey: jwk }))).toEqual([hardcoded(1)]);
   });
 });
