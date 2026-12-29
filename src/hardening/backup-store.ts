@@ -492,6 +492,12 @@ export interface BackupRunState {
    * these with the scan-side records (`backupWithheldLinks`).
    */
   lastBackupWithheldLinks: WithheldLink[];
+  /**
+   * Where the last `createBackup` moved a store it found under this target's
+   * key and that was not this target's (#1035); undefined when it moved none.
+   * The caller that renders the `--fix` disclosure names it.
+   */
+  lastBackupStoreSetAside: string | undefined;
 }
 
 /** What the store needs from the scanner that runs it. */
@@ -522,6 +528,8 @@ export class BackupStore {
   private set lastBackupIdent(v: FsIdentity | undefined) { this.host.run().lastBackupIdent = v; }
   private get lastBackupWithheldLinks(): WithheldLink[] { return this.host.run().lastBackupWithheldLinks; }
   private set lastBackupWithheldLinks(v: WithheldLink[]) { this.host.run().lastBackupWithheldLinks = v; }
+  private get lastBackupStoreSetAside(): string | undefined { return this.host.run().lastBackupStoreSetAside; }
+  private set lastBackupStoreSetAside(v: string | undefined) { this.host.run().lastBackupStoreSetAside = v; }
 
   private isPathWithinDirectory(filePath: string, directory: string): boolean {
     return containIsPathWithinDirectory(filePath, directory);
@@ -1037,6 +1045,15 @@ export class BackupStore {
   }
 
   /**
+   * Where the last backup moved a store that was under this target's key and
+   * was not this target's (#1035); undefined when it moved none. The store is
+   * kept whole at that path, and `backups` lists it.
+   */
+  backupStoreSetAside(): string | undefined {
+    return this.lastBackupStoreSetAside;
+  }
+
+  /**
    * The guard `secure --fix` hands to `hardenSoul` (#271).
    *
    * `harden-soul` runs AFTER `scan()` returns, from the CLI, on this same
@@ -1068,7 +1085,11 @@ export class BackupStore {
    * scan would report it again. See `src/store/archive-store.ts`.
    */
   private async prepareBackupRoot(targetDir: string): Promise<string> {
-    return prepareArchiveStore(targetDir);
+    const prepared = await prepareArchiveStore(targetDir);
+    // #1035 — recorded as soon as the store is moved, so a run whose backup
+    // then fails still names the store it moved.
+    this.lastBackupStoreSetAside = prepared.setAside;
+    return prepared.dir;
   }
 
   /**
@@ -1197,6 +1218,7 @@ export class BackupStore {
    */
   async createBackup(targetDir: string): Promise<string> {
     this.lastBackupWithheldLinks = [];
+    this.lastBackupStoreSetAside = undefined;
     const backupDir = await this.createRunBackupDir(await this.prepareBackupRoot(targetDir));
 
     // The identity of the directory just created, captured once. Every later
@@ -1743,6 +1765,19 @@ export class BackupStore {
   async rollback(targetDir: string, opts: RollbackOptions = {}): Promise<RollbackReport> {
     const cliName = escapeForDisplay(opts.cliName ?? 'hackmyagent');
 
+    // #1035 — the last line of every error below that leaves nothing restored,
+    // whichever branch raised it: the command that lists every backup store
+    // with the directory each was last used for. A store this directory's key
+    // does not name (the directory was moved to another filesystem, deleted,
+    // or reports another creation time) is found there and nowhere else. One
+    // constant, so no branch words it differently or leaves it out.
+    const backupsLine = `  To list every backup store and the directory each was last used for, run: ${cliName} backups`;
+    // A refusal that is one sentence. The sentence can hold a path as the
+    // filesystem spells it, so it is escaped here, as the caller that prints a
+    // plain error escapes its message, and the block keeps its two lines.
+    const refused = (sentence: string): RollbackNothingRestoredError =>
+      new RollbackNothingRestoredError([escapeForDisplay(sentence), backupsLine]);
+
     // Resolved once, and every containment decision below is made against this
     // rather than against the caller's spelling. On macOS `os.tmpdir()` alone
     // makes the two differ (`/var` -> `/private/var`), so a resolved-vs-lexical
@@ -1758,6 +1793,7 @@ export class BackupStore {
         `${escapePathForDisplay(targetDir)} does not exist or cannot be accessed, so rollback has nothing to restore into.`,
         'Nothing was restored. The backups of a directory that was deleted stay in its backup store.',
         `  If the path is wrong, run: ${cliName} rollback "\${DIR:?set DIR to the directory to restore}"`,
+        backupsLine,
       ]);
     }
 
@@ -1781,6 +1817,7 @@ export class BackupStore {
       + `${cliName} rollback ${citationTarget(opts.typedDir ?? targetDir)}`,
       '  If every --fix backup of this directory has already been rolled back, or --fix never ran on it, there is '
       + 'nothing to roll back.',
+      backupsLine,
     ]);
 
     // #376 — the backups `--fix` writes now are in the per-user store, keyed by
@@ -1800,7 +1837,7 @@ export class BackupStore {
     // It never makes rollback report success with nothing restored.
     const store = await findArchiveStore(targetReal);
     if (store.kind === 'other-directory') {
-      throw new Error(
+      throw refused(
         `The backup store ${store.dir} has this directory's filesystem identity but was recorded for a `
         + 'directory created at another time'
         + `${store.lastKnownPath ? ` (last seen at ${store.lastKnownPath})` : ''}, so rollback will not restore `
@@ -1812,7 +1849,7 @@ export class BackupStore {
       // HMA_BACKUP_HOME, say). That is refused too, and never read as "the
       // store holds no run": falling back to an archive inside the tree here
       // would give a forged one the first try whenever the store is unknown.
-      throw new Error(
+      throw refused(
         store.dir
           ? `The backup store ${store.dir} for this directory could not be used: ${store.reason}. `
             + 'Nothing was restored. Check that directory, then run rollback again.'
@@ -1824,7 +1861,7 @@ export class BackupStore {
       try {
         storeRuns = await listArchiveRuns(store.dir);
       } catch {
-        throw new Error(
+        throw refused(
           `The backup store ${store.dir} for this directory could not be listed. Nothing was restored.`,
         );
       }
@@ -1862,7 +1899,7 @@ export class BackupStore {
       // a directory with no such store.
       const others = await findOtherBirthStores(targetReal);
       if (others.kind === 'unknown') {
-        throw new Error(
+        throw refused(
           others.dir
             ? `The backup store ${others.dir} could not be used: ${others.reason}, so whether it holds this `
               + 'directory\'s backups is not known. Nothing was restored. Check that directory, then run rollback again.'
@@ -1875,7 +1912,7 @@ export class BackupStore {
         .join(', ');
       const own = otherBirthStores.filter((s) => s.targetBornEarlier);
       if (own.length > 0) {
-        throw new Error(
+        throw refused(
           'This directory\'s backups are in the backup store under a later creation time than the filesystem '
           + `reports for it now, so rollback did not match them to it and restored nothing: ${named(own)}. `
           + 'A reported creation time moves back when the directory\'s modification time is set earlier, as '
@@ -1884,7 +1921,7 @@ export class BackupStore {
         );
       }
       if (otherBirthStores.length > 0 && !(await this.inTreeArchiveHoldsRun(targetReal))) {
-        throw new Error(
+        throw refused(
           'No backup found. A backup store with this directory\'s device and inode number, kept under another '
           + `creation time, was not used: ${named(otherBirthStores)}. ${OTHER_BIRTH_STORE_MEANING}`,
         );
@@ -2175,7 +2212,7 @@ export class BackupStore {
 
     if (!backupReal || !backupDir || !latestBackup || !manifest) {
       const tried = skippedBackups.length;
-      throw new Error(
+      throw refused(
         `None of the ${tried} backup director${tried === 1 ? 'y' : 'ies'} under ${backupBaseDir} `
         + `can be used. ${skippedBackups.map((s) => `${s.name}: ${s.reason}`).join('; ')}. `
         + 'Restore files by hand from whichever of them holds them, then delete it.',
