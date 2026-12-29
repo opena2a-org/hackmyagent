@@ -5786,7 +5786,11 @@ function describeSkillBundlePayload(line: string): string | null {
 }
 
 /** One input a run could not read, with the path its counts leave out. */
-type UnreadInput = { path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders };
+type UnreadInput = {
+  path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders;
+  /** Set when only the discovery walk's open failed on the file: nothing in the run reads it (#588). */
+  walkOnly?: true;
+};
 
 /**
  * Everything one `scan()` builds its result from.
@@ -7212,16 +7216,17 @@ export class HardeningScanner {
     // list, unscoped, so the finding, the count and the exit code cannot
     // disagree about a file (#590).
     const unreadable: UnreadInput[] = [];
-    for (const u of this.coverage.unreadablePaths()) {
+    for (const { readers, walkOnly, ...u } of this.coverage.unreadInputs()) {
       const rel = path.relative(targetDir, u.path) || path.basename(u.path);
       // A permission denial on a file inside a directory this user cannot
       // ENTER is the directory's fault, and the remedy has to say so (#515).
       const permission = u.code === 'EACCES' || u.code === 'EPERM';
       const obstructedBy = permission ? await this.unsearchableAncestor(u.path, targetDir) : undefined;
-      // Which checks got the bytes and which did not (#510), so the finding
-      // does not tell the user a file no check read when one did.
-      const readers = this.coverage.lostInputReaders(u.path, u.kind);
-      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers });
+      // `readers`: which checks got the bytes and which did not (#510), so
+      // the finding does not tell the user a file no check read when one did.
+      // `walkOnly`: nothing in the run tried to read the file (#588). Both are
+      // answered over every name the input was recorded under.
+      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers, ...(walkOnly ? { walkOnly } : {}) });
     }
     this.unreadableAll = unreadable;
     for (const u of unreadable) {
