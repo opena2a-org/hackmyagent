@@ -6,13 +6,15 @@ const REPO_ROOT = path.join(__dirname, '..', '..');
 let virtualCache: string | undefined;
 
 /**
- * CHANGELOG.md as a reader sees it with the pending entries included: the output
- * of `node scripts/changelog.mjs preview --virtual`.
+ * CHANGELOG.md with the text of every entry in place, released and pending: the
+ * output of `node scripts/changelog.mjs preview --virtual`.
  *
  * Unreleased entries are files under `changelog.d/` and CHANGELOG.md itself holds
- * only a pointer paragraph under `## [Unreleased]` until the release cut assembles
- * them. The virtual reading renders those files inside `## [Unreleased]`, so a
- * record is found by the same content before and after the cut. A failing script
+ * only a pointer paragraph under `## [Unreleased]`. The release cut moves the
+ * files to `changelog/X.Y.Z/` and lists them by title under the version heading.
+ * The virtual reading renders the pending files inside `## [Unreleased]` and the
+ * files of each release under its version heading, so a record is found by the
+ * same content before and after the cut. A failing script
  * (an invalid fragment, for one) fails every caller rather than reading as empty.
  */
 export function virtualChangelog(): string {

@@ -12,8 +12,10 @@ import {
   redactForEgress,
   providerSendNotice,
   announceProviderSend,
-  SCAN_SOUL_STOP_SENDING,
+  scanSoulStopSending,
 } from '../semantic/egress';
+import { resolveProvider, defaultProviderNamed, type DeepProvider } from '../semantic/llm/client';
+import { httpStatusFailure, transportFailure } from '../semantic/llm/failure';
 
 /**
  * Whether the deep layer said the control IS addressed.
@@ -77,6 +79,32 @@ export type ConformanceLevel = 'none' | 'essential' | 'standard' | 'hardened';
 
 /** A control's severity, as agent-governance-spec `controls.json` assigns it. */
 export type ControlSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+/**
+ * What the run still needs for the conformance level above the one it
+ * reached (agent-governance-spec conformance.md, "Report missing controls
+ * needed for the next level").
+ */
+export interface MissingForNextLevel {
+  /** The level above `conformance`; null at hardened, which has none above it. */
+  level: Exclude<ConformanceLevel, 'none'> | null;
+  /**
+   * The applicable controls `level` requires that this run did not detect, in
+   * catalog order: the CRITICAL ones for essential, the HIGH ones for
+   * standard, every one for hardened. Empty when `level` is null.
+   */
+  controls: Array<{ id: string; name: string; domain: string; severity: ControlSeverity }>;
+  /** The score `level` requires (60 standard, 75 hardened); null where it sets none. */
+  scoreRequired: number | null;
+  /**
+   * False when `score` is under `scoreRequired`, so the level is out of reach
+   * on the score even with `controls` empty. True where no score is required.
+   */
+  scoreMet: boolean;
+}
+
+/** The score each conformance level requires, where the specification sets one. */
+const CONFORMANCE_SCORE_FLOOR = { standard: 60, hardened: 75 } as const;
 
 /** Agent profile determines which governance domains are relevant. */
 export type AgentProfile =
@@ -178,6 +206,12 @@ export interface SoulScanResult {
   /** Progress-oriented maturity level. */
   level: SoulLevel;
   conformance: ConformanceLevel;
+  /**
+   * The level above `conformance` and the applicable controls it requires
+   * that this run did not detect. Always present on a result produced by
+   * `scanSoul()`; optional in the type for the same reason as `rawScore`.
+   */
+  missingForNextLevel?: MissingForNextLevel;
   criticalFloor: boolean;
   criticalMissing: string[];
   totalControls: number;
@@ -195,6 +229,21 @@ export interface SoulScanResult {
   deepHostedTierNotRun?: {
     reason: 'no-api-key' | 'over-size-limit';
     controls: number;
+    /**
+     * Present only when the run chose a provider with `--llm-provider` and it
+     * could not be used: why, in fixed words. `reason` is then `no-api-key`.
+     */
+    cause?: string;
+  };
+  /**
+   * Set under `--deep` when the run named a provider with `--llm-provider` and
+   * calls to it failed: how many of the `requests` controls it was asked about
+   * kept their static verdict for that reason, and why, in fixed words.
+   */
+  deepHostedTierFailed?: {
+    controls: number;
+    requests: number;
+    cause: string;
   };
   /**
    * Set when an explicit `<!-- soul:profile=... -->` marker (or a CLI
@@ -1958,8 +2007,16 @@ export class SoulScanner {
    * `content` is the governance text AFTER credential redaction; `scanSoul`
    * redacts it once, before the first request is built, and passes null when
    * it is over the redaction's size limit, in which case nothing is sent.
+   *
+   * A failed call answers false, as a NO does, so it can never raise a
+   * control. `onFailure` is told the cause, which is what sets the two apart.
    */
-  private async analyzeControlDeep(content: string | null, def: ControlDef): Promise<boolean> {
+  private async analyzeControlDeep(
+    content: string | null,
+    def: ControlDef,
+    chosen?: { provider: DeepProvider; model: string },
+    onFailure?: (cause: string) => void,
+  ): Promise<boolean> {
     if (content === null) return false;
 
     // Tier 2+3: LLM fallback for ambiguous cases.
@@ -1998,10 +2055,23 @@ export class SoulScanner {
     // deep tier no longer upgrades a control on a machine that has `claude`
     // installed. Tier 1 (NanoMind, local) is unaffected. The failure direction
     // is closed: no upgrade means a LOWER score, never a higher one.
+    // A run that chose a provider asks that one and no other. A failed call
+    // leaves the control at its static verdict, as it does below.
+    if (chosen) {
+      try {
+        const reply = await chosen.provider.complete([{ role: 'user', content: prompt }], chosen.model);
+        return isAffirmative(reply.text);
+      } catch (error) {
+        onFailure?.(transportFailure(error, 'receive').message);
+        return false;
+      }
+    }
+
     // Fallback: Anthropic API
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return false;
 
+    let status: number | undefined;
     try {
       const response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -2021,9 +2091,13 @@ export class SoulScanner {
           messages: [{ role: 'user', content: prompt }],
         }),
       });
+      status = response.status;
       const data = await response.json() as { content: Array<{ text: string }> };
       return isAffirmative(data.content[0]?.text ?? '');
-    } catch {
+    } catch (error) {
+      onFailure?.((status !== undefined && status >= 400
+        ? httpStatusFailure(status)
+        : transportFailure(error, 'receive')).message);
       return false;
     }
   }
@@ -2075,9 +2149,40 @@ export class SoulScanner {
   ): ConformanceLevel {
     const failing = applicable.filter((d) => !passedIds.has(d.id));
     if (failing.some((d) => d.severity === 'CRITICAL')) return 'none';
-    if (failing.length === 0 && score >= 75) return 'hardened';
-    if (!failing.some((d) => d.severity === 'HIGH') && score >= 60) return 'standard';
+    if (failing.length === 0 && score >= CONFORMANCE_SCORE_FLOOR.hardened) return 'hardened';
+    if (!failing.some((d) => d.severity === 'HIGH') && score >= CONFORMANCE_SCORE_FLOOR.standard) return 'standard';
     return 'essential';
+  }
+
+  /**
+   * What the level above `conformance` requires that this run does not have:
+   * the failing applicable controls that level names, and its score floor.
+   * `conformance` and `score` are the values the result reports, so a file
+   * held at `none` by the section 2.3 minimum is measured against essential.
+   */
+  private calculateMissingForNextLevel(
+    conformance: ConformanceLevel,
+    score: number,
+    applicable: ControlDef[],
+    passedIds: ReadonlySet<string>,
+  ): MissingForNextLevel {
+    if (conformance === 'hardened') {
+      return { level: null, controls: [], scoreRequired: null, scoreMet: true };
+    }
+    const level = conformance === 'none' ? 'essential' : conformance === 'essential' ? 'standard' : 'hardened';
+    const failing = applicable.filter((d) => !passedIds.has(d.id));
+    const required = level === 'essential'
+      ? failing.filter((d) => d.severity === 'CRITICAL')
+      : level === 'standard'
+        ? failing.filter((d) => d.severity === 'CRITICAL' || d.severity === 'HIGH')
+        : failing;
+    const scoreRequired = level === 'essential' ? null : CONFORMANCE_SCORE_FLOOR[level];
+    return {
+      level,
+      controls: required.map((d) => ({ id: d.id, name: d.name, domain: d.domain, severity: d.severity })),
+      scoreRequired,
+      scoreMet: scoreRequired === null || score >= scoreRequired,
+    };
   }
 
   /**
@@ -2417,6 +2522,7 @@ export class SoulScanner {
       const { grade, floored } = this.calculateGrade(0, criticalMissing);
       const level = this.calculateLevel(0);
       const conformance = this.calculateConformance(0, applicable, new Set());
+      const missingForNextLevel = this.calculateMissingForNextLevel(conformance, 0, applicable, new Set());
 
       // #206 R2.1: even on the no-governance-file early-return path,
       // surface an invalid --profile flag so the user gets the HIGH
@@ -2448,6 +2554,7 @@ export class SoulScanner {
         grade,
         level,
         conformance,
+        missingForNextLevel,
         criticalFloor: floored,
         criticalMissing,
         totalControls: applicable.length,
@@ -2486,6 +2593,7 @@ export class SoulScanner {
     // Layer 2: Deep LLM semantic analysis for failed controls
     const deepAnalysisResults: DeepAnalysisEntry[] = [];
     let deepHostedTierNotRun: SoulScanResult['deepHostedTierNotRun'];
+    let deepHostedTierFailed: SoulScanResult['deepHostedTierFailed'];
     const deepAnalysisAvailable = options?.deepAnalysis
       ? this.isLlmAvailable()
       : undefined;
@@ -2515,7 +2623,13 @@ export class SoulScanner {
       const { text: redacted, overLimit } = redactForEgress(content);
       const sendable = overLimit ? null : redacted;
       const unsettled = failedControls.filter((def) => !settled.has(def.id)).length;
-      const requests = sendable !== null && process.env.ANTHROPIC_API_KEY
+      // One provider for the run: the one the person chose, or the default.
+      // A chosen provider that cannot be used is not replaced by the default.
+      const choice = resolveProvider();
+      const chosen = choice.kind === 'chosen' ? choice : undefined;
+      const hostedTierUsable = choice.kind === 'chosen'
+        || (choice.kind === 'default' && Boolean(process.env.ANTHROPIC_API_KEY));
+      const requests = sendable !== null && hostedTierUsable
         ? unsettled
         : 0;
       // The hosted tier is the only one that can still raise these controls;
@@ -2525,23 +2639,41 @@ export class SoulScanner {
         deepHostedTierNotRun = {
           reason: sendable === null ? 'over-size-limit' : 'no-api-key',
           controls: unsettled,
+          ...(sendable !== null && choice.kind === 'unusable' ? { cause: choice.cause } : {}),
         };
       }
       if (requests > 0) {
-        announceProviderSend(providerSendNotice('[Deep analysis]', 1, requests, SCAN_SOUL_STOP_SENDING));
+        announceProviderSend(providerSendNotice(
+          '[Deep analysis]', 1, requests, scanSoulStopSending(chosen?.provider), chosen?.provider,
+        ));
       }
+
+      // A run that named its provider is told when a call to it failed.
+      const providerNamed = choice.kind !== 'default' || defaultProviderNamed();
+      const failureCauses = new Set<string>();
+      let failedCalls = 0;
 
       let analyzed = 0;
       for (const def of failedControls) {
         options?.onProgress?.(analyzed, failedControls.length);
         analyzed++;
-        const llmPassed = settled.has(def.id) || await this.analyzeControlDeep(sendable, def);
+        let callFailed = false;
+        const onFailure = providerNamed
+          ? (cause: string) => { callFailed = true; failedCalls++; failureCauses.add(cause); }
+          : undefined;
+        // A chosen provider that cannot be used does not fall through to the
+        // default one: the control is asked about with nothing to send, which
+        // sends nothing and leaves it at its static verdict.
+        const llmPassed = settled.has(def.id)
+          || await this.analyzeControlDeep(choice.kind === 'unusable' ? null : sendable, def, chosen, onFailure);
         deepAnalysisResults.push({
           controlId: def.id,
           llmPassed,
           reason: llmPassed
             ? 'LLM semantic analysis determined control is addressed'
-            : 'Neither keyword nor semantic analysis found coverage',
+            : callFailed
+              ? 'The call to the provider failed, so the control kept its static verdict'
+              : 'Neither keyword nor semantic analysis found coverage',
         });
 
         // Upgrade the control result if LLM says it passes
@@ -2549,6 +2681,9 @@ export class SoulScanner {
           const ctrl = controlResults.find((c) => c.id === def.id);
           if (ctrl) ctrl.passed = true;
         }
+      }
+      if (failedCalls > 0) {
+        deepHostedTierFailed = { controls: failedCalls, requests, cause: [...failureCauses].join('; ') };
       }
     }
 
@@ -2691,6 +2826,7 @@ export class SoulScanner {
     // the level of a score it was not given.
     const level = this.calculateLevel(score);
     const conformance: ConformanceLevel = insufficientFile ? 'none' : bandConformance;
+    const missingForNextLevel = this.calculateMissingForNextLevel(conformance, score, applicable, passedIds);
     const totalPassed = controlResults.filter((c) => c.passed).length;
 
     const result: SoulScanResult = {
@@ -2709,6 +2845,7 @@ export class SoulScanner {
       grade,
       level,
       conformance,
+      missingForNextLevel,
       criticalFloor: floored,
       criticalMissing,
       totalControls: applicable.length,
@@ -2727,6 +2864,7 @@ export class SoulScanner {
         result.deepAnalysisResults = deepAnalysisResults;
       }
       if (deepHostedTierNotRun) result.deepHostedTierNotRun = deepHostedTierNotRun;
+      if (deepHostedTierFailed) result.deepHostedTierFailed = deepHostedTierFailed;
     }
 
     return result;

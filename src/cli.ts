@@ -478,6 +478,7 @@ import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, set
 import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
 import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
+import { soulNextLevelLines } from './ui/soul-next-level';
 import { fixSummaryLine } from './ui/fix-summary';
 import { guidanceAfterDemotion } from './ui/demoted-guidance';
 import { shouldShowDeepProgress } from './ui/progress-gate';
@@ -494,6 +495,35 @@ import {
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
+import {
+  PROVIDER_VARIABLE,
+  BASE_URL_VARIABLE,
+  MODEL_VARIABLE,
+  KEY_VARIABLE_VARIABLE,
+  CONTEXT_TOKENS_VARIABLE,
+} from './semantic/llm/client';
+
+/**
+ * Copy the `--llm-*` options of `secure` and `scan-soul` into the variables
+ * `resolveProvider` reads, so every stage of the run (Layer 3, the simulation,
+ * the governance deep tier) resolves the same provider. An option that was
+ * given replaces the variable; one that was not leaves the variable as it is.
+ */
+function applyProviderOptions(options: {
+  llmProvider?: unknown; llmBaseUrl?: unknown; llmModel?: unknown; llmKeyVariable?: unknown;
+  llmContextTokens?: unknown;
+}): void {
+  const pairs: Array<[unknown, string]> = [
+    [options.llmProvider, PROVIDER_VARIABLE],
+    [options.llmBaseUrl, BASE_URL_VARIABLE],
+    [options.llmModel, MODEL_VARIABLE],
+    [options.llmKeyVariable, KEY_VARIABLE_VARIABLE],
+    [options.llmContextTokens, CONTEXT_TOKENS_VARIABLE],
+  ];
+  for (const [value, variable] of pairs) {
+    if (typeof value === 'string') process.env[variable] = value;
+  }
+}
 import { collapsedLocation } from './ui/collapse-label';
 import { SARIF_SCHEMA_URL } from './output/sarif-schema';
 import {
@@ -502,7 +532,7 @@ import {
   sarifRunProperties,
   type SuppressionDisclosure,
 } from './output/suppression-disclosure';
-import { reportTruncations, truncationSentence } from './output/coverage-disclosure';
+import { dotDirectoryClause, reportTruncations, truncationSentence } from './output/coverage-disclosure';
 import type { CoverageTruncationRecord } from './hardening/security-check';
 import { generateBenchmarkReport, failingRecordsForControl, type BenchmarkWithheld } from './benchmarks/benchmark-report';
 import { levelPopulation, FAILING_RATINGS } from './benchmarks/oasb-1';
@@ -2345,6 +2375,27 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     console.log(`  ${colors.dim}The risk level below does not cover ${skippedDirs.length === 1 ? 'that directory' : 'those directories'}. Where dist/ is the code that runs (an extracted package): ${CLI_PREFIX} secure --include-dist ${cited}${RESET()}`);
   }
 
+  // #358 — each dot-directory a scan of this root does not analyze, with its
+  // file count, then the command that does. A disclosure, not a finding: a
+  // scan of `.github/` alone reads files a scan of the root does not, so the
+  // root result names the directory instead of reading as a verdict on it.
+  const dotDirs = localScan?.coverage?.skippedDotDirectories ?? [];
+  if (dotDirs.length > 0) {
+    const SHOWN = 5;
+    for (const d of dotDirs.slice(0, SHOWN)) {
+      const count = `${d.files}${d.countCapped ? '+' : ''} file${d.files === 1 ? '' : 's'}`;
+      console.log(`  ${colors.yellow}Not fully analyzed${RESET()}  ${escapePathForDisplay(`${d.path}/`)}  ${colors.dim}(${count}, dot-directory)${RESET()}`);
+    }
+    if (dotDirs.length > SHOWN) {
+      console.log(`  ${colors.dim}and ${dotDirs.length - SHOWN} more dot-director${dotDirs.length - SHOWN === 1 ? 'y' : 'ies'}, listed under coverage.skippedDotDirectories in --json${RESET()}`);
+    }
+    const { join: joinPath } = require('node:path') as typeof import('node:path');
+    const rerunAt = opts.nextStepsTarget ?? scanRoot;
+    const cited = rerunAt ? citationTarget(joinPath(rerunAt, dotDirs[0].path)) : '<dir>';
+    console.log(`  ${colors.dim}The result below is not a verdict on ${dotDirs.length === 1 ? 'that directory. Scan it' : 'those directories. Scan each'} on its own: ${CLI_PREFIX} secure ${cited}${RESET()}`);
+  }
+  const dotDirClause = dotDirectoryClause(dotDirs);
+
   // Each top-level FIFO, socket or device the root-reading checks did not
   // open. A disclosure, not a finding: reading a FIFO with no writer blocked
   // the scan forever, and the score is over what was read.
@@ -2372,6 +2423,11 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       // headline names the matrix it actually cleared and stays amber.
       verdictColor = colors.yellow;
       verdictText = 'No issues in the quick-scan matrix';
+    } else if (dotDirClause) {
+      // #358 — the clean headline does not stand alone over a tree with a
+      // directory this scan did not analyze, and is not green.
+      verdictColor = colors.yellow;
+      verdictText = `No security issues found, ${escapePathForDisplay(dotDirClause)}`;
     } else {
       verdictColor = colors.green;
       verdictText = 'No security issues found';
@@ -2765,7 +2821,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       coverageCategories &&
       totalFindings === 0 &&
       (explicitlySkipped.length > 0 || partiallyExamined.length > 0 ||
-        unresolvedCategories.length > 0)
+        unresolvedCategories.length > 0 || dotDirClause !== undefined)
     ) {
       const gaps: string[] = [];
       if (partiallyExamined.length > 0) {
@@ -2782,6 +2838,10 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         gaps.push(
           `${unresolvedCategories.length} had a check match that does not apply to a ${kind} project`,
         );
+      }
+      // #358 — a directory left out is a gap of the same kind.
+      if (dotDirClause) {
+        gaps.push(`${dotDirs.length} dot-director${dotDirs.length === 1 ? 'y was' : 'ies were'} not fully analyzed`);
       }
       coverageGapVerdict =
         `No issues in what was examined — but ${gaps.join(' and ')}. ` +
@@ -3744,7 +3804,14 @@ function printFixBackupDisclosure(
   // stderr for a `-b` report whose format has no field to carry the path
   // (`sarif`, `html`, `asp`): stdout is the document there.
   write: (line: string) => void = console.log,
+  // The scanner of this run, which knows where it moved a store that was
+  // under the directory's key and was not the directory's (#1035). Given by
+  // the text reports; a document report has said the line on stderr already.
+  scanner?: { backupStoreSetAside(): string | undefined },
 ): void {
+  // Ahead of the backup check: the store is moved before the run's backup
+  // directory is made, so a run whose backup then failed has moved it too.
+  if (scanner) printStoreSetAside(scanner, write);
   if (!result.backupPath) return;
   // #339 — the backup path is rendered escaped, and the rollback hint is a
   // command the report tells the user to paste.
@@ -3752,6 +3819,55 @@ function printFixBackupDisclosure(
   write(`  ${backupContentsNotice()}`);
   write(`${colors.yellow}Something wrong?${RESET()} Run \`${CLI_PREFIX} rollback ${citationTarget(directory)}\` to undo all changes.\n`);
 }
+
+/**
+ * #1035 — the one line `--fix` prints when it moved a backup store aside. The
+ * store was under this directory's key with a record HackMyAgent did not
+ * write, or one naming a directory created at another time, so it is kept
+ * whole under a new name and a new store is started. It can hold another
+ * directory's pre-fix copies, credentials among them, so the move is said,
+ * with the path the store went to and the command that lists it.
+ *
+ * The path is rendered escaped and stands in no command: the store root comes
+ * from HOME or `HMA_BACKUP_HOME`, and its spelling is not ours.
+ *
+ * `mover` is what the person ran that took the backup: `--fix`, or the name
+ * of a command that takes one without that flag (`fix-all`, `harden-soul`).
+ */
+function setAsideStoreLine(setAside: string, mover = '--fix'): string {
+  return `${colors.yellow}Backup store set aside:${RESET()} the store found under this directory's device, inode `
+    + `number and creation time was not recorded for this directory, so ${mover} moved it to `
+    + `${escapePathForDisplay(setAside)}, deleted nothing in it, and started a new one. `
+    + `\`${CLI_PREFIX} backups\` lists it.`;
+}
+
+/**
+ * #1035 — prints `setAsideStoreLine` when the backup `scanner` last started
+ * moved a store, and nothing when it moved none.
+ *
+ * A store is moved in one place, as a backup is started, and a backup is
+ * started by `secure --fix`, `secure-openclaw --fix`, `fix-all` and
+ * `harden-soul`. Each says it on stdout in its text report. A report whose
+ * format is a document with no field for the path (`sarif`, `html`, `asff`,
+ * `asp`) says it on stderr, from the one place every such report of `secure`
+ * passes, with or without `-b`. A `--json` document and its stderr are what
+ * they were.
+ *
+ * Once for a scanner: a run that ends with an error says it on stderr before
+ * the error when no report had said it, and does not repeat one that had.
+ */
+function printStoreSetAside(
+  scanner: { backupStoreSetAside(): string | undefined },
+  write: (line: string) => void,
+  mover?: string,
+): void {
+  if (storeSetAsideSaid.has(scanner)) return;
+  const setAside = scanner.backupStoreSetAside();
+  if (!setAside) return;
+  storeSetAsideSaid.add(scanner);
+  write(setAsideStoreLine(setAside, mover));
+}
+const storeSetAsideSaid = new WeakSet<object>();
 
 /**
  * #376 — what a `--fix` backup holds, said wherever one is created. The
@@ -4751,11 +4867,14 @@ function generateScanSarif(
 
 // HTML report for non-benchmark secure scans
 function generateScanHtmlReport(
-  scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string } & SuppressionDisclosure,
+  scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string; coverage?: ScanResult['coverage'] } & SuppressionDisclosure,
   targetDir: string,
   truncations: readonly CoverageTruncationRecord[] = [],
 ): string {
   assertRedactionProvenance(scanResult.findings, 'html-scan');
+  // #358 — the dot-directories this scan did not analyze.
+  const dotDirs = scanResult.coverage?.skippedDotDirectories ?? [];
+  const dotDirClause = dotDirectoryClause(dotDirs);
   const issues = scanResult.findings.filter(isMeasured).filter(f => countsAgainstScore(f));
   // Verified fixes only, so "Auto-Fixed" and "issues" stay disjoint and the
   // header arithmetic adds up. A fix the verification pass could not confirm
@@ -4861,6 +4980,20 @@ function generateScanHtmlReport(
       </table>
     </div>` : ''}
 
+    ${dotDirs.length > 0 ? `
+    <div class="section">
+      <h2>Not fully analyzed</h2>
+      <p>This report is not a verdict on the dot-directories below. Scan each on its own.</p>
+      <table>
+        <thead><tr><th>Directory</th><th>Files</th></tr></thead>
+        <tbody>${dotDirs.map((d) => `
+          <tr>
+            <td><code>${escapeHtml(escapePathForDisplay(`${d.path}/`))}</code></td>
+            <td>${d.files}${d.countCapped ? '+' : ''}</td>
+          </tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
+
     ${issues.length > 0 ? `
     <div class="section">
       <h2>Issues (${issues.length})</h2>
@@ -4868,7 +5001,7 @@ function generateScanHtmlReport(
         <thead><tr><th>Severity</th><th>Check</th><th>Description</th><th>Location</th><th>Remediation</th></tr></thead>
         <tbody>${issueRows}</tbody>
       </table>
-    </div>` : '<div class="section"><h2>No issues found</h2></div>'}
+    </div>` : `<div class="section"><h2>No issues found${dotDirClause ? `, ${escapeHtml(escapePathForDisplay(dotDirClause))}` : ''}</h2></div>`}
 
     ${fixedFindings.length > 0 ? `
     <div class="section">
@@ -5677,17 +5810,22 @@ Backups (--fix):
   .option('-b, --benchmark <name>', 'Run benchmark compliance check (e.g., oasb-1)')
   .option('-l, --level <level>', 'Benchmark level: L1 (Essential), L2 (Standard), L3 (Hardened)', 'L1')
   .option('-c, --category <name>', 'Filter to specific benchmark category')
-  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to api.anthropic.com, and says so on stderr first; .env and config files are never sent')
+  .option('--deep', 'Maximum analysis: static + semantic + behavioral simulation (~30s per file). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the agent instruction and MCP config files it analyzes and the .md and .yaml files it simulates, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first; .env and config files are never sent')
+  .option('--llm-provider <id>', 'With --deep or --scan-depth deep: the one provider deep analysis and the simulation send to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 for each stage of a run and each at most four bytes for each token of the stated window less 4096, the first before any file. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown, so a request of more bytes than the stated window less 8704 is never sent. A request that is not sent has its file reported as not analyzed, with both numbers. The deep analysis shows the size once more after its last answer and keeps an answer only when its request, by the same sum, is not over that showing. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--nanomind', 'Per-finding AI threat analysis on HIGH/CRITICAL findings only (~15-30s per finding; specialist model, no effect on clean or LOW/MEDIUM-only scans; requires nanomind setup)')
   .option('--analm', '[deprecated alias for --nanomind] AI-powered threat analysis')
   .option('--static-only', 'Disable semantic analysis and simulation (static checks only, fast, deterministic)')
   .option('--triage-notes <sha256>', 'Off by default. Attach an advisory note to each finding in the text and json reports: the probability that it is real, from the triage model whose file (nanomind-triage.onnx in a model folder on this machine) has this sha256. Nothing is fetched, a model that is absent attaches no note, and no score, severity or exit code uses the note (not with -b)')
-  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set, sends files to api.anthropic.com as --deep does)', 'standard')
+  .option('--scan-depth <depth>', 'CAAT scan depth: quick (config+creds only), standard (default), deep (+ simulation; with ANTHROPIC_API_KEY set or a provider chosen with --llm-provider, sends files to that provider as --deep does)', 'standard')
   .option('--include-dist', 'Also walk dist/ with the static checks. Skipped by default as build output; use it on an extracted package, where dist/ is the code that runs. Without it, coverage.skippedDirectories names each dist/ left out')
   .option('--scan-history', 'Also read every commit reachable from any ref and report credentials committed there as <commit>:<file>:<line>, including ones since deleted from the tree (needs a git work tree; not with -b)')
   .option('--since <ref>', 'With --scan-history: read only commits not reachable from <ref>')
-  .option('--ci-publish', 'Submit scan results to registry CI endpoint (requires CI_SCAN_HMAC_SECRET env; not with -b)')
-  .option('--publish', 'Push scan results to the OpenA2A Registry (not with -b)')
+  .option('--ci-publish', 'Submit scan results to the registry CI endpoint, with the package name, its version and the URL of the git remote origin (requires CI_SCAN_HMAC_SECRET env; not with -b)')
+  .option('--publish', 'Push scan results to the OpenA2A Registry. For a skill or MCP project this also sends a narrative: for each found secret its type, file, line and length, with a marker in place of the value, and text read from SKILL.md or package.json; when that file gives no name, the name of the scanned folder and, for a skill, of its parent folder (not with -b)')
   .option('--registry-report', 'Post results to OpenA2A Registry (not with -b)')
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against (not with -b)')
@@ -5699,7 +5837,10 @@ Backups (--fix):
   .option('--no-machine-posture', 'Skip the advisory scan of AI runtimes installed outside the target (~/.openclaw, ~/.nemoclaw)')
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
-  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string }, cmd: Command) => {
+  .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
+    // #1035 — set once the scanner exists: a run that ends with an error
+    // names the store it moved, on stderr before the error.
+    let nameStoreSetAside: (() => void) | undefined;
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6065,6 +6206,8 @@ Backups (--fix):
         }
       }
 
+      applyProviderOptions(options);
+
       // Validate scan depth
       const validDepths = ['quick', 'standard', 'deep'];
       // Presence, not truthiness: `--scan-depth ''` ran a standard scan silently.
@@ -6116,6 +6259,7 @@ Backups (--fix):
       }
 
       const scanner = new HardeningScanner();
+      nameStoreSetAside = () => { if (format !== 'json') printStoreSetAside(scanner, console.error); };
       const scanStartMs = Date.now();
 
       // NanoMind Semantic Compiler: AST-based analysis runs alongside static checks
@@ -6169,6 +6313,13 @@ Backups (--fix):
       const scanDurationMs = Date.now() - scanStartMs;
       // The end of the scan: what a report of this run is dated with.
       const scanEndedAt = new Date(scanStartMs + scanDurationMs);
+      // #1035 — `--fix` runs under every format, so a store it moved aside is
+      // named under every format. A document with no field for the path
+      // (`sarif`, `html`, `asff`, `asp`) has the line on stderr, printed here
+      // once for all of them, with `-b` and without: a line printed by each
+      // report left it out of the three plain ones. The text reports print it
+      // on stdout beside `Backup created:` (`printFixBackupDisclosure`).
+      if (format !== 'text' && format !== 'json') printStoreSetAside(scanner, console.error);
       // A single-file target withheld before the scan joins the scan's own
       // withheld links, so every channel below discloses it the same way.
       if (singleFileWithheld) {
@@ -6677,7 +6828,7 @@ Backups (--fix):
             }
             process.stdout.write('\n');
           }
-          printFixBackupDisclosure(result, directory);
+          printFixBackupDisclosure(result, directory, console.log, scanner);
           // #376 — the benchmark text reports say what the store holds for
           // this directory too: the line is owed on every `secure` text run,
           // and `-b` is the same scan read against a control list.
@@ -6829,7 +6980,7 @@ Backups (--fix):
           default: // text
             printBenchmarkReport(benchmarkResult, options.verbose ?? false, targetDir, benchmarkRunFlags);
             printBenchmarkUnreadDisclosure(result);
-            printFixBackupDisclosure(result, directory);
+            printFixBackupDisclosure(result, directory, console.log, scanner);
             await printArchiveStoreNotice(targetDir);
             output = '';
         }
@@ -7390,7 +7541,7 @@ Backups (--fix):
 
       // #610 — not nested under `fixedFindings.length > 0`, where a run that
       // attempted nothing added a backup run directory without a word.
-      printFixBackupDisclosure(result, directory);
+      printFixBackupDisclosure(result, directory, console.log, scanner);
       // #376 — and every run, fixing or not, says what the store holds for
       // this directory and how to delete it.
       await printArchiveStoreNotice(targetDir);
@@ -7593,6 +7744,7 @@ Backups (--fix):
         return finishWithFindings(2);
       }
     } catch (error) {
+      nameStoreSetAside?.();
       if (error instanceof UsageError) {
         error.message.split('\n').forEach((line, i) =>
           console.error(i === 0 ? `Error: ${escapeForDisplay(line)}` : escapeForDisplay(line)));
@@ -7906,6 +8058,9 @@ Examples:
   .option('--json', 'Output as JSON (for scripting/CI)')
   .option('-v, --verbose', 'Show all checks including passed ones')
   .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; json?: boolean; verbose?: boolean }) => {
+    // #1035 — set once the scanner exists: a run that ends with an error
+    // names the store it moved, on stderr before the error.
+    let nameStoreSetAside: (() => void) | undefined;
     try {
       const targetDir = detectOpenClawDirectory(directory);
 
@@ -7928,6 +8083,7 @@ Examples:
       }
 
       const scanner = new HardeningScanner();
+      nameStoreSetAside = () => { if (!options.json) printStoreSetAside(scanner, console.error); };
       const result = await scanner.scan({
         targetDir,
         autoFix: options.fix ?? false,
@@ -8039,6 +8195,8 @@ Examples:
       // (a GIT-001 `.gitignore`) before this command's filter runs, so an arm
       // with no OpenClaw check to evaluate can still have rewritten the tree.
       const printBackupDisclosure = (): void => {
+        // #1035 — a store this run moved aside is named, backup or no backup.
+        printStoreSetAside(scanner, console.log);
         if (!result.backupPath) return;
         console.log(`${colors.yellow}Backup created:${RESET()} ${escapePathForDisplay(result.backupPath)}`);
         console.log(`  ${backupContentsNotice()}`);
@@ -8123,6 +8281,12 @@ Examples:
         console.log();
         console.log(`${colors.cyan}Note:${RESET()} If you replaced tokens with env vars, set OPENCLAW_AUTH_TOKEN`);
         console.log(`      in your environment before starting OpenClaw.\n`);
+      } else if (scanner.backupStoreSetAside()) {
+        // #1035 — the store is moved before the run's backup directory is
+        // made, so a run whose backup then failed has moved it too and took no
+        // backup: the line is owed here as it is on the unmeasured arm.
+        printBackupDisclosure();
+        console.log();
       }
 
       // Show passed checks in verbose mode
@@ -8139,6 +8303,7 @@ Examples:
 
       // Exit code settled above, before the `--json` branch.
     } catch (error) {
+      nameStoreSetAside?.();
       if (error instanceof UsageError) {
         error.message.split('\n').forEach((line, i) =>
           console.error(i === 0 ? `Error: ${escapeForDisplay(line)}` : escapeForDisplay(line)));
@@ -8697,7 +8862,8 @@ A moved or renamed project still finds its backups. A .hackmyagent-backup/
 that an earlier version wrote inside the project is used only when rollback
 finds no backup for the project in the store. A store kept under the
 project's device and inode number and another creation time is named and
-never restored from.
+never restored from. ${CLI_PREFIX} backups lists every backup store, the
+directory each was last used for, and whether rollback restores from it.
 
 A file it cannot restore is named, with the reason. The backup is then kept
 rather than deleted, since it holds the only remaining copy, and the command
@@ -9158,8 +9324,8 @@ Examples:
   .option('-f, --format <format>', 'Output format: text, json, sarif, html', 'text')
   .option('-o, --output <file>', 'Write output to file')
   .option('-v, --verbose', 'Show detailed output for each payload')
-  .option('--publish', 'Push scan results to the OpenA2A Registry')
-  .option('--registry-report', 'Post results to OpenA2A Registry')
+  .option('--publish', "Push the attack results to the OpenA2A Registry under the target's URL, sent without user name, password, query string and fragment")
+  .option('--registry-report', "Post the attack report to the OpenA2A Registry under the target's URL, sent without user name, password, query string and fragment")
   .option('--no-registry', 'Cancel --publish for this run (other Registry flags are unaffected)')
   .option('--version-id <id>', 'Registry version ID to report against')
   .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
@@ -10709,6 +10875,9 @@ Examples:
           if (fixBackup === undefined) {
             const backupScanner = new HardeningScanner();
             const dir = await backupScanner.beginExternalBackup(targetDir);
+            // #1035 — said where the backup is started, the one place this
+            // command can move a store, whether or not a backup came of it.
+            if (!options.json) printStoreSetAside(backupScanner, console.log, 'fix-all');
             fixBackup = dir === null ? null : { scanner: backupScanner, dir };
           }
           if (fixBackup === null) {
@@ -11609,6 +11778,8 @@ Maturity levels (--json: level), printed beside the conformance level:
 
 Conformance levels (--json: conformance):
   HARDENED, STANDARD, ESSENTIAL, NONE
+  The applicable controls the next level up requires that were not
+  detected are listed under --verbose (--json: missingForNextLevel).
 
 Exit codes (#390) — the same on the text and --json channels:
   ${EXIT_PASS}  conformance essential or better
@@ -11638,11 +11809,16 @@ Examples:
   .argument('[directory]', 'Directory to scan (defaults to current directory)', '.')
   .option('-f, --format <format>', 'Output format: text, json', 'text')
   .option('--json', 'Output as JSON (shorthand for --format json)')
-  .option('-v, --verbose', 'Show individual control results')
+  .option('-v, --verbose', 'Show individual control results, and the controls the next conformance level requires')
   .option('--tier <tier>', 'Override agent tier detection (BASIC, TOOL-USING, AGENTIC, MULTI-AGENT)')
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
-  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, sends the governance file, with credential values removed, to api.anthropic.com, and says so on stderr first')
+  .option('--deep', 'Maximum analysis: semantic + SOUL governance simulation (~15s). With ANTHROPIC_API_KEY set, or a provider chosen with --llm-provider, sends the governance file, with credential values removed, to that one provider (api.anthropic.com when none is chosen), and names the host on stderr first')
+  .option('--llm-provider <id>', 'With --deep: the one provider the governance file is sent to: anthropic (default), chat-completions (an endpoint you name with --llm-base-url, --llm-model and --llm-context-tokens) or ollama (on this machine). Also HMA_LLM_PROVIDER. A provider is contacted only when its key variable is set or its host is the loopback address')
+  .option('--llm-base-url <url>', 'With --llm-provider chat-completions or ollama: the base URL, such as https://host/v1 (ollama default http://127.0.0.1:11434, loopback only). Also HMA_LLM_BASE_URL')
+  .option('--llm-model <id>', 'With --llm-provider chat-completions or ollama: the model every request names. Also HMA_LLM_MODEL')
+  .option('--llm-key-variable <name>', 'With --llm-provider chat-completions: the environment variable the key is read from (default HMA_LLM_API_KEY). Also HMA_LLM_KEY_VARIABLE')
+  .option('--llm-context-tokens <n>', 'With --llm-provider chat-completions: the context window of the model, in tokens. Required: a request that may not fit it is not sent, and its file is reported as not analyzed. An answer is kept only when it gives the count of tokens the model read and that count is at least one for every 128 bytes sent; otherwise the file is reported as not analyzed. Sizing requests of filler text go to the same endpoint, at most 8 in a run and each at most four bytes for each token of the stated window less 4096, the first before the file. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown, so a request of more bytes than the stated window less 8704 is never sent. When a sizing request fails or gives no count, nothing is sent after it. Also HMA_LLM_CONTEXT_TOKENS')
   .option('--static-only', 'Disable semantic analysis (static governance checks only)')
   .option('--publish', 'Push scan results to the OpenA2A Registry')
   .option('--registry-url <url>', 'Registry URL (default: the REGISTRY_URL environment variable, else https://api.oa2a.org)', validateRegistryUrl(process.env.REGISTRY_URL || 'https://api.oa2a.org'))
@@ -11650,7 +11826,7 @@ Examples:
   .option('--no-contribute', 'Do not share findings for this scan (overrides config)')
   .option('--ci', 'CI mode: suppress interactive prompts and disable contribution. Also exits non-zero on a HIGH-severity SOUL finding (governance violation, tier mismatch, or unrecognized --profile value); a profile mismatch exits non-zero with or without --ci')
   .option('--explain', 'Print the 9-domain governance model and exit (no scan)')
-  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean }, cmd: Command) => {
+  .action(async (directory: string, options: { format?: string; json?: boolean; verbose?: boolean; tier?: string; profile?: string; failBelow?: string; deep?: boolean; publish?: boolean; registryUrl?: string; contribute?: boolean; ci?: boolean; explain?: boolean; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
     try {
       if (options.explain) {
         const { printGovernanceModel } = await import('./soul/governance-model');
@@ -11696,6 +11872,8 @@ Examples:
         process.exit(formatRefused ? 1 : EXIT_UNMEASURED); // exit-unsettled(#350/S026): pre-work refusal; events await the schema reason field (#525)
       }
       if (format === 'json') options.json = true;
+
+      applyProviderOptions(options);
 
       const prefix = getCommandPrefix();
       const scanner = new SoulScanner();
@@ -12262,10 +12440,17 @@ Examples:
       // and the line that carries it says so.
       const hostedNotRun = options.deep ? result.deepHostedTierNotRun : undefined;
       const hostedNote = hostedNotRun
-        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? 'ANTHROPIC_API_KEY not set' : 'file over the redaction size limit'}; `
+        ? `  ${colors.yellow}(hosted tier did not run -- ${hostedNotRun.reason === 'no-api-key' ? (hostedNotRun.cause ?? 'ANTHROPIC_API_KEY not set') : 'file over the redaction size limit'}; `
           + `${hostedNotRun.controls} control${hostedNotRun.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
         : '';
-      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}`);
+      // The same for controls the named provider was asked about and gave no
+      // answer on.
+      const hostedFailed = options.deep ? result.deepHostedTierFailed : undefined;
+      const hostedFailedNote = hostedFailed
+        ? `  ${colors.yellow}(${hostedFailed.controls} of ${hostedFailed.requests} call${hostedFailed.requests === 1 ? '' : 's'} to the provider failed -- ${hostedFailed.cause}; `
+          + `${hostedFailed.controls} control${hostedFailed.controls === 1 ? '' : 's'} kept the static verdict)${RESET()}`
+        : '';
+      console.log(`  Governance  ${uiScoreMeter(result.score)}${scopeNote}${clampNote}${hostedNote}${hostedFailedNote}`);
 
       // ── Domain Scores ──────────────────────────────────────────────
       const DOMAIN_DESCRIPTIONS: Record<string, string> = {
@@ -12342,6 +12527,14 @@ Examples:
             : []),
         ];
         console.log(`  ${colors.dim}Scope     ${evaluatedDomains}/${totalDomains} domains evaluated (${scopeParts.join('; ')})${RESET()}`);
+      }
+      // The controls the level above this one requires that were not
+      // detected: the same record `--json` carries as `missingForNextLevel`.
+      // Under --verbose, where the per-control results are printed too.
+      if (options.verbose) {
+        soulNextLevelLines(result).forEach((line, i) => {
+          console.log(i === 0 ? `  ${line}` : `  ${colors.dim}${line}${RESET()}`);
+        });
       }
       if (result.criticalMissing.length > 0) {
         // #390 — a bare ID list is a dead end: it names the control without
@@ -12701,6 +12894,9 @@ Examples:
         const { HardeningScanner } = await import('./hardening/scanner.js');
         hardening = new HardeningScanner();
         hardenBackup = await hardening.beginExternalBackup(targetDir);
+        // #1035 — said where the backup is started, the one place this
+        // command can move a store, whether or not a backup came of it.
+        if (!options.json) printStoreSetAside(hardening, console.log, 'harden-soul');
         hardenBackupWithheld = withheldLinkRecords(hardening.backupWithheldLinks(), prefix);
         if (hardenBackup === null) {
           // Fail closed, like `scan()` does when its backup cannot be taken.
@@ -13422,6 +13618,7 @@ program
   .option('--json', 'Output as JSON (default)')
   .action(async (options: { directory?: string }) => {
     const { getAttackClass, getCanonicalClass, getTaxonomyMap, getCheckSeverity, getDeclaredCheckIdExclusions, getCountedCheckIds, getNotCountedCheckIds } = require('./hardening/taxonomy');
+    const { getRetiredCheckIds } = require('./hardening/retired-check-ids');
 
     // Build static registry from taxonomy map (covers all known checks)
     const taxMap = getTaxonomyMap();
@@ -13504,6 +13701,11 @@ program
       // reason. They map an attack family but are not checks, so neither
       // `checks` nor any count above includes them.
       notCounted: getNotCountedCheckIds(),
+      // Ids a published release carried that the inventory no longer holds,
+      // each with the release that removed it and the ids that stand in for
+      // it. A retired id is not in `checks` and is never given to another
+      // check.
+      retired: getRetiredCheckIds(),
       // The severity column is the inventory
       // default. Semantic (AST-*) and structural (SEM-*) checks assign severity per finding
       // at analysis time; the fixed-severity sites are pinned via

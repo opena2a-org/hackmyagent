@@ -1,6 +1,7 @@
 /**
  * `scripts/changelog.mjs`: CHANGELOG entries live as one file per change under
- * `changelog.d/`, and CHANGELOG.md is written only by the release command.
+ * `changelog.d/`. The release command moves them unchanged to
+ * `changelog/X.Y.Z/` and is the only writer of CHANGELOG.md, which lists them.
  *
  * Every case runs the real script as a child process against a throwaway git
  * repository, so what is asserted is what CI and a release run see: exit
@@ -14,18 +15,20 @@
  *   check R4        a version bump always assembles
  *   check R5        a change to the script lands alone
  *   check R6        the conversion change preserves every entry line
+ *   check R7        every folder under changelog/ is what its section lists
  *   preview         the section alone, and the whole file with --virtual
- *   release         layout, order, bump rules, date rules
+ *   release         files moved, list lines, order, bump rules, date rules
  *   verify-release  the tag-time proof
  *   convert         a branch's additions become fragments; edits are refused
  *   convert --legacy
  */
 import { describe, it, expect } from 'vitest';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync, existsSync, unlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync, rmSync, existsSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as yaml from 'js-yaml';
+import { sectionRecording } from '../helpers/changelog-record';
 import { gitFreeEnv, initThrowawayRepo } from '../helpers/throwaway-repo';
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
@@ -109,6 +112,18 @@ function bumpPackage(dir: string, version: string): void {
 }
 
 const cleanup = (dir: string) => rmSync(dir, { recursive: true, force: true });
+
+/** The section `release` writes: `groups` maps a type heading to its list lines. */
+function listed(version: string, date: string, groups: Array<[string, string[]]>): string {
+  return [
+    `## [${version}] - ${date}`,
+    '',
+    `The entries of this release are the files under [\`changelog/${version}/\`](changelog/${version}/).`,
+    '',
+    ...groups.flatMap(([label, lines]) => [`### ${label}`, '', ...lines, '']),
+    '',
+  ].join('\n');
+}
 
 describe('changelog.mjs is present and uses the standard library only', () => {
   it('exists at scripts/changelog.mjs', () => {
@@ -379,13 +394,84 @@ describe('check R3: CHANGELOG.md changes only by assembly or by amendment', () =
     } finally { cleanup(dir); }
   });
 
-  it('(a) fails when the assembled text is edited after release', () => {
+  it('(a) fails when the section is edited after release, and names CHANGELOG.md', () => {
     const { dir, base } = repoWithFragments(two);
     try {
       bumpPackage(dir, '0.5.1');
       run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']);
-      write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace('fix a', 'fix A'));
-      expect(run(dir, ['check', '--base', base]).status).not.toBe(0);
+      const before = read(dir, 'CHANGELOG.md');
+      const edited = before.replace('fix a', 'fix A');
+      expect(edited).not.toBe(before);
+      write(dir, 'CHANGELOG.md', edited);
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/CHANGELOG\.md is not byte-identical/);
+    } finally { cleanup(dir); }
+  });
+
+  /** The release of `two`, with one hand edit made after it. */
+  function releasedThen(edit: (dir: string) => void, files: Record<string, string> = two): Run {
+    const { dir, base } = repoWithFragments(files);
+    try {
+      bumpPackage(dir, '0.5.1');
+      expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+      edit(dir);
+      return run(dir, ['check', '--base', base]);
+    } finally { cleanup(dir); }
+  }
+
+  it('(a) fails when one byte of a moved file is changed, and names the file', () => {
+    const r = releasedThen(dir => write(dir, 'changelog/0.5.1/b-222222.md', two['b-222222.md'].replace('a thing', 'a thinG')));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/changelog\/0\.5\.1\/b-222222\.md is not byte-identical/);
+  });
+
+  it('(a) fails when a fragment of the base is in neither folder, even with its list line removed', () => {
+    const r = releasedThen(dir => {
+      unlinkSync(path.join(dir, 'changelog/0.5.1/a-111111.md'));
+      write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace(/### Fixed\n\n- \[fix a[^\n]*\n\n/, ''));
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/changelog\/0\.5\.1\/a-111111\.md is missing/);
+  });
+
+  it('(a) fails when a moved file is renamed', () => {
+    const r = releasedThen(dir => {
+      renameSync(path.join(dir, 'changelog/0.5.1/a-111111.md'), path.join(dir, 'changelog/0.5.1/a-999999.md'));
+      write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace('a-111111.md', 'a-999999.md'));
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/a-111111\.md is missing/);
+    expect(r.stderr).toMatch(/a-999999\.md is not a fragment of the base/);
+  });
+
+  it.each([
+    ['an entry the base does not hold', '0.5.1/c-333333.md', fragment('fixed', '- late')],
+    ['a file that is not an entry', '0.5.1/README.md', 'notes\n'],
+    ['a file in a folder below it', '0.5.1/more/c-333333.md', fragment('fixed', '- late')],
+    ['a folder of another version', '0.4.0/c-333333.md', fragment('fixed', '- late')],
+    ['a file beside the version folders', 'notes.md', 'notes\n'],
+  ])('(a) fails when changelog/ also holds %s', (_what, rel, content) => {
+    const r = releasedThen(dir => write(dir, `changelog/${rel}`, content));
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`changelog/${rel.split('/').slice(0, 2).join('/')}`);
+  });
+
+  it('(a) fails when the release also changes a file of an earlier release', () => {
+    const { dir } = repoWithFragments(two);
+    try {
+      bumpPackage(dir, '0.5.1');
+      expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+      write(dir, 'changelog.d/c-333333.md', fragment('fixed', '- next'));
+      const base = commitAll(dir, 'released 0.5.1, one entry pending');
+      bumpPackage(dir, '0.5.2');
+      expect(run(dir, ['release', '--version', '0.5.2', '--date', '2026-03-01']).status).toBe(0);
+      const whole = run(dir, ['check', '--base', base]);
+      expect(whole.status, whole.stderr).toBe(0);
+      write(dir, 'changelog/0.5.1/b-222222.md', two['b-222222.md'].replace('a thing', 'a thinG'));
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/changelog\/0\.5\.1\/b-222222\.md changed/);
     } finally { cleanup(dir); }
   });
 
@@ -425,10 +511,27 @@ describe('check R3: CHANGELOG.md changes only by assembly or by amendment', () =
     try {
       bumpPackage(dir, '0.5.1');
       // Hand-assembled: `release` itself refuses this bump.
-      const text = read(dir, 'CHANGELOG.md').replace('## [0.5.0]', '## [0.5.1] - 2026-02-01\n\n### Removed\n\n- gone\n\n## [0.5.0]');
-      write(dir, 'CHANGELOG.md', text);
+      const section = listed('0.5.1', '2026-02-01', [['Removed', ['- [gone](changelog/0.5.1/a-111111.md)']]]);
+      write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace(RELEASED, section + RELEASED));
+      mkdirSync(path.join(dir, 'changelog/0.5.1'), { recursive: true });
+      renameSync(path.join(dir, 'changelog.d/a-111111.md'), path.join(dir, 'changelog/0.5.1/a-111111.md'));
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/breaking or removed/);
+      // The bump is the one fault: the section and the folder are what a release writes.
+      expect(r.stderr).not.toMatch(/byte-identical|missing|R7/);
+    } finally { cleanup(dir); }
+  });
+
+  it('(a) fails when the entry text is copied into CHANGELOG.md and the fragments are deleted', () => {
+    const { dir, base } = repoWithFragments({ 'a-111111.md': two['a-111111.md'] });
+    try {
+      bumpPackage(dir, '0.5.1');
+      write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace(RELEASED, '## [0.5.1] - 2026-02-01\n\n### Fixed\n\n- fix a (#5)\n\n' + RELEASED));
       unlinkSync(path.join(dir, 'changelog.d', 'a-111111.md'));
-      expect(run(dir, ['check', '--base', base]).status).not.toBe(0);
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/changelog\/0\.5\.1\/a-111111\.md is missing/);
     } finally { cleanup(dir); }
   });
 
@@ -463,6 +566,43 @@ describe('check R3: CHANGELOG.md changes only by assembly or by amendment', () =
     try {
       write(dir, 'CHANGELOG.md', read(dir, 'CHANGELOG.md').replace('## [0.5.0] - 2026-01-10', '## [0.4.9] - 2026-01-10'));
       expect(run(dir, ['check', '--base', base]).status).not.toBe(0);
+    } finally { cleanup(dir); }
+  });
+
+  /** A repository whose newest release has its entries under changelog/0.5.1/, with one entry pending. */
+  function releasedRepo(): { dir: string; base: string } {
+    const { dir } = repoWithFragments(two);
+    bumpPackage(dir, '0.5.1');
+    expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+    write(dir, 'changelog.d/c-333333.md', fragment('fixed', '- next'));
+    return { dir, base: commitAll(dir, 'released') };
+  }
+
+  it('(b) passes an amendment to the file of a released entry', () => {
+    const { dir, base } = releasedRepo();
+    try {
+      write(dir, 'changelog/0.5.1/b-222222.md', two['b-222222.md'].replace('a thing', 'a thing, corrected'));
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status, r.stderr).toBe(0);
+    } finally { cleanup(dir); }
+  });
+
+  it('(b) fails when that amendment also changes a fragment', () => {
+    const { dir, base } = releasedRepo();
+    try {
+      write(dir, 'changelog/0.5.1/b-222222.md', two['b-222222.md'].replace('a thing', 'a thing, corrected'));
+      write(dir, 'changelog.d/c-333333.md', fragment('fixed', '- next, reworded'));
+      expect(run(dir, ['check', '--base', base]).status).toBe(1);
+    } finally { cleanup(dir); }
+  });
+
+  it('(b) fails when the amendment changes a title in the file and not in the list', () => {
+    const { dir, base } = releasedRepo();
+    try {
+      write(dir, 'changelog/0.5.1/b-222222.md', two['b-222222.md'].replace('New thing', 'Newer thing'));
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/R7: /);
     } finally { cleanup(dir); }
   });
 
@@ -673,6 +813,47 @@ describe('check R3(d): the import of a release cut on another branch', () => {
   });
 });
 
+describe('check R3(d): the import of a release whose entries are files', () => {
+  /** main at `base` with one entry pending; 0.5.1 cut from it on another branch and tagged; `work` holds the import. */
+  function imported(): { dir: string; base: string } {
+    const { dir, base } = repoWithFragments({ 'a-111111.md': fragment('fixed', '- fix a (#5)', ['issue: 5']) });
+    git(dir, 'checkout', '-q', '-b', 'release/cut', base);
+    bumpPackage(dir, '0.5.1');
+    expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+    commitAll(dir, 'release cut');
+    git(dir, 'tag', 'v0.5.1');
+    git(dir, 'checkout', '-q', '-B', 'work', base);
+    git(dir, 'checkout', '-q', 'v0.5.1', '--', 'CHANGELOG.md', 'changelog');
+    return { dir, base };
+  }
+
+  it('passes the section and the files of the release tag', () => {
+    const { dir, base } = imported();
+    try {
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status, r.stderr).toBe(0);
+    } finally { cleanup(dir); }
+  });
+
+  it('fails when an imported file differs from the tag, and names it', () => {
+    const { dir, base } = imported();
+    try {
+      write(dir, 'changelog/0.5.1/a-111111.md', read(dir, 'changelog/0.5.1/a-111111.md') + '\nadded\n');
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/changelog\/0\.5\.1\/a-111111\.md differs from tag v0\.5\.1/);
+    } finally { cleanup(dir); }
+  });
+
+  it('fails when the section is imported without its files', () => {
+    const { dir, base } = imported();
+    try {
+      rmSync(path.join(dir, 'changelog'), { recursive: true });
+      expect(run(dir, ['check', '--base', base]).status).toBe(1);
+    } finally { cleanup(dir); }
+  });
+});
+
 describe('check R4: a version bump always assembles', () => {
   it('fails a package.json version change with no assembly', () => {
     const { dir, base } = repoWithFragments({ 'a-111111.md': fragment('fixed', '- x') });
@@ -711,6 +892,21 @@ describe('check R5: a change to the script lands alone', () => {
       write(dir, 'scripts/changelog.mjs', read(dir, 'scripts/changelog.mjs') + '\n// tweak\n');
       unlinkSync(path.join(dir, 'changelog.d', 'a-111111.md'));
       expect(run(dir, ['check', '--base', base]).status).not.toBe(0);
+    } finally { cleanup(dir); }
+  });
+
+  it('fails a script change that also changes the file of a released entry', () => {
+    const { dir } = repoWithFragments({ 'a-111111.md': fragment('fixed', '- x') });
+    try {
+      bumpPackage(dir, '0.5.1');
+      expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+      const base = commitAll(dir, 'released');
+      write(dir, 'scripts/changelog.mjs', read(dir, 'scripts/changelog.mjs') + '\n// tweak\n');
+      expect(run(dir, ['check', '--base', base]).status).toBe(0);
+      write(dir, 'changelog/0.5.1/a-111111.md', fragment('fixed', '- x\n- y'));
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/R5: .*changelog\.mjs/);
     } finally { cleanup(dir); }
   });
 
@@ -921,6 +1117,53 @@ describe('preview', () => {
     } finally { cleanup(dir); }
   });
 
+  it('--virtual and --version print a release in full: the text of each entry under its version and type heading', () => {
+    const { dir } = repoWithFragments(set);
+    try {
+      expect(run(dir, ['release', '--version', '0.6.0', '--date', '2026-03-01']).status).toBe(0);
+      const file = read(dir, 'CHANGELOG.md');
+      expect(file).not.toContain('Body.');
+      const r = run(dir, ['preview', '--virtual']);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe(CONVERTED.replace(RELEASED, SECTION + '\n' + RELEASED));
+      expect(sectionRecording(r.stdout, 'Body.').startsWith('## [0.6.0] - 2026-03-01\n')).toBe(true);
+      const one = run(dir, ['preview', '--version', '0.6.0']);
+      expect(one.status, one.stderr).toBe(0);
+      expect(one.stdout).toBe(SECTION);
+      expect(read(dir, 'CHANGELOG.md')).toBe(file);
+    } finally { cleanup(dir); }
+  });
+
+  it('--virtual prints two releases and the pending entries, each in its own section', () => {
+    const { dir } = repoWithFragments({ 'a-111111.md': fragment('fixed', '- first text') });
+    try {
+      expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+      write(dir, 'changelog.d/b-222222.md', fragment('added', '- second text'));
+      expect(run(dir, ['release', '--version', '0.5.2', '--date', '2026-03-01']).status).toBe(0);
+      write(dir, 'changelog.d/c-333333.md', fragment('security', '- third text'));
+      expect(run(dir, ['preview', '--virtual']).stdout).toBe(CONVERTED.replace(RELEASED, [
+        '### Security', '', '- third text', '',
+        '## [0.5.2] - 2026-03-01', '', '### Added', '', '- second text', '',
+        '## [0.5.1] - 2026-02-01', '', '### Fixed', '', '- first text', '',
+        RELEASED,
+      ].join('\n')));
+    } finally { cleanup(dir); }
+  });
+
+  it('--virtual and --version refuse a release whose file is gone instead of printing it short', () => {
+    const { dir } = repoWithFragments(set);
+    try {
+      expect(run(dir, ['release', '--version', '0.6.0', '--date', '2026-03-01']).status).toBe(0);
+      unlinkSync(path.join(dir, 'changelog/0.6.0/n-ffffff.md'));
+      for (const args of [['--virtual'], ['--version', '0.6.0']]) {
+        const r = run(dir, ['preview', ...args]);
+        expect(r.status).toBe(1);
+        expect(r.stdout).toBe('');
+        expect(r.stderr).toContain('changelog/0.6.0/n-ffffff.md');
+      }
+    } finally { cleanup(dir); }
+  });
+
   it('--virtual with no fragments prints the file unchanged', () => {
     const { dir } = convertedRepo();
     try {
@@ -950,14 +1193,94 @@ describe('preview', () => {
 });
 
 describe('release', () => {
-  it('writes the section below the Unreleased block and deletes the fragments it consumed', () => {
-    const { dir } = repoWithFragments({ 'a-111111.md': fragment('fixed', '- fix (#5)', ['issue: 5']) });
+  it('moves each fragment unchanged to changelog/X.Y.Z/ and lists it below the Unreleased block', () => {
+    const files = {
+      'a-111111.md': fragment('fixed', '- fix nine (#9)', ['issue: 9']),
+      'b-222222.md': fragment('fixed', '#### Fix five (#5)\n\nThe text of five.', ['issue: 5']),
+      'c-333333.md': fragment('added', '#### New thing\n\nThe text of the new thing.', ['breaking: false']),
+    };
+    const { dir, base } = repoWithFragments(files);
     try {
+      const readme = read(dir, 'changelog.d/README.md');
       const r = run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']);
       expect(r.status, r.stderr).toBe(0);
-      expect(read(dir, 'CHANGELOG.md')).toBe(CONVERTED.replace(RELEASED, '## [0.5.1] - 2026-02-01\n\n### Fixed\n\n- fix (#5)\n\n' + RELEASED));
+      expect(read(dir, 'CHANGELOG.md')).toBe(CONVERTED.replace(RELEASED, listed('0.5.1', '2026-02-01', [
+        ['Added', ['- [New thing](changelog/0.5.1/c-333333.md)']],
+        ['Fixed', ['- [Fix five (#5)](changelog/0.5.1/b-222222.md)', '- [fix nine (#9)](changelog/0.5.1/a-111111.md)']],
+      ]) + RELEASED));
       expect(fragments(dir)).toEqual([]);
-      expect(existsSync(path.join(dir, 'changelog.d', 'README.md'))).toBe(true);
+      expect(read(dir, 'changelog.d/README.md')).toBe(readme);
+      expect(readdirSync(path.join(dir, 'changelog', '0.5.1')).sort()).toEqual(Object.keys(files));
+      for (const [name, text] of Object.entries(files)) expect(read(dir, `changelog/0.5.1/${name}`)).toBe(text);
+      const head = commitAll(dir, 'release');
+      expect(git(dir, 'diff', '-M', '--name-status', base, head).split('\n')).toEqual([
+        'M\tCHANGELOG.md',
+        ...Object.keys(files).map(n => `R100\tchangelog.d/${n}\tchangelog/0.5.1/${n}`),
+      ]);
+    } finally { cleanup(dir); }
+  });
+
+  /** The list line `release` writes for one entry. */
+  function lineOf(body: string, extra: string[] = []): string {
+    const { dir } = repoWithFragments({ 'a-111111.md': fragment('changed', body, extra) });
+    try {
+      const r = run(dir, ['release', '--version', '0.6.0', '--date', '2026-02-01']);
+      expect(r.status, r.stderr).toBe(0);
+      const lines = read(dir, 'CHANGELOG.md').split('\n').filter(l => l.endsWith('(changelog/0.6.0/a-111111.md)'));
+      expect(lines).toHaveLength(1);
+      expect(run(dir, ['verify-release', '--version', '0.6.0']).status).toBe(0);
+      return lines[0].replace('](changelog/0.6.0/a-111111.md)', '](FILE)');
+    } finally { cleanup(dir); }
+  }
+
+  const WORDS = 'word '.repeat(23) + 'abcde'; // 120 characters
+  it.each([
+    ['a title', '#### The title (#4)\n\n- text', [], '- [The title (#4)](FILE)'],
+    ['a title below other text', 'Some text.\n\n#### The title\n\nmore', [], '- [The title](FILE)'],
+    ['a #### line inside a fence, which is no title', 'Some text.\n\n```\n#### not a title\n```', [], '- [Some text.](FILE)'],
+    ['a bullet of two lines', '- the first line\n  the second line', [], '- [the first line](FILE)'],
+    ['a first line of 120 characters', WORDS, [], `- [${WORDS}](FILE)`],
+    ['a first line of 121 characters', `${WORDS}f`, [], `- [${'word '.repeat(23).trim()}](FILE)`],
+    ['a first line that is one long word', 'x'.repeat(130), [], `- [${'x'.repeat(120)}](FILE)`],
+    ['a breaking entry', '#### `run` exits 1', ['breaking: true'], '- Breaking: [`run` exits 1](FILE)'],
+    ['a breaking entry that says so', '#### Breaking: `run` exits 1', ['breaking: true'], '- [Breaking: `run` exits 1](FILE)'],
+    ['a breaking entry that says so in bold', '- **Breaking:** exits 1', ['breaking: true'], '- [**Breaking:** exits 1](FILE)'],
+    ['a breaking entry whose title only looks like the word', '#### Breakfast is served', ['breaking: true'], '- Breaking: [Breakfast is served](FILE)'],
+    ['brackets and a tag, which would end the link or vanish', '#### See [a](b) in <dir>, not `x[0]`', [], '- [See \\[a\\](b) in \\<dir>, not `x[0]`](FILE)'],
+  ] as Array<[string, string, string[], string]>)('lists %s', (_what, body, extra, line) => {
+    expect(lineOf(body, extra)).toBe(line);
+  });
+
+  it('refuses when the folder of the version already holds a file, and changes nothing', () => {
+    const { dir } = repoWithFragments({ 'a-111111.md': fragment('fixed', '- x') });
+    try {
+      write(dir, 'changelog/0.5.1/b-222222.md', fragment('fixed', '- y'));
+      const r = run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('changelog/0.5.1');
+      expect(read(dir, 'CHANGELOG.md')).toBe(CONVERTED);
+      expect(fragments(dir)).toEqual(['a-111111.md']);
+      expect(fragments(dir, 'changelog/0.5.1')).toEqual(['b-222222.md']);
+    } finally { cleanup(dir); }
+  });
+
+  it('a release of 400 entries of about 1,000 bytes changes CHANGELOG.md by fewer than 80,000 bytes of diff', () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 400; i++) {
+      const title = `#### The command reports what it read when a file of the tree is missing (#${1000 + i})`;
+      const name = `${1000 + i}-the-command-reports-what-it-read-${i.toString(16).padStart(6, '0')}.md`;
+      files[name] = fragment(i % 2 ? 'fixed' : 'added', `${title}\n\n${'- A line of the text of this entry, as long as most.\n'.repeat(17)}`.trimEnd(), [`issue: ${1000 + i}`]);
+    }
+    expect(Math.round(Object.values(files).join('').length / 400 / 100)).toBe(10);
+    const { dir, base } = repoWithFragments(files);
+    try {
+      bumpPackage(dir, '0.5.1');
+      expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+      const head = commitAll(dir, 'release');
+      expect(Buffer.byteLength(git(dir, 'diff', base, head, '--', 'CHANGELOG.md'))).toBeLessThan(80_000);
+      expect(git(dir, 'diff', '-M', '--name-status', base, head).split('\n').filter(l => l.startsWith('R100\t'))).toHaveLength(400);
+      const r = run(dir, ['check', '--base', base]);
+      expect(r.status, r.stderr).toBe(0);
     } finally { cleanup(dir); }
   });
 
@@ -994,6 +1317,7 @@ describe('release', () => {
         expect(r.status, `release accepted ${what}`).not.toBe(0);
         expect(read(dir, 'CHANGELOG.md')).toBe(before);
         expect(fragments(dir)).toHaveLength(count);
+        expect(existsSync(path.join(dir, 'changelog'))).toBe(false);
       } finally { cleanup(dir); }
     });
   }
@@ -1054,10 +1378,40 @@ describe('verify-release', () => {
     } finally { cleanup(dir); }
   });
 
-  it('passes for the newest heading with no fragments', () => {
+  it('fails for the newest heading with no fragments when no folder holds its entries', () => {
     const { dir } = convertedRepo();
     try {
-      expect(run(dir, ['verify-release', '--version', '0.5.0']).status).toBe(0);
+      const r = run(dir, ['verify-release', '--version', '0.5.0']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('changelog/0.5.0/');
+    } finally { cleanup(dir); }
+  });
+
+  const A = 'changelog/0.5.1/a-111111.md';
+  const LINE = `- [x](${A})\n`;
+  const inChangelog = (from: string, to: string) => (dir: string) => {
+    const text = read(dir, 'CHANGELOG.md');
+    expect(text).toContain(from);
+    write(dir, 'CHANGELOG.md', text.replace(from, to));
+  };
+  it.each([
+    ['a fragment is left in changelog.d/', (dir: string) => write(dir, 'changelog.d/c-333333.md', fragment('fixed', '- z')), 'c-333333.md'],
+    ['a listed link has no file', (dir: string) => unlinkSync(path.join(dir, A)), A],
+    ['a file in the folder is not listed', (dir: string) => write(dir, 'changelog/0.5.1/c-333333.md', fragment('fixed', '- z')), 'changelog/0.5.1/c-333333.md'],
+    ['a list line is removed', inChangelog(LINE, ''), A],
+    ['a file is listed twice', inChangelog(LINE, LINE + LINE), A],
+    ['a link leaves the folder', inChangelog(LINE, `${LINE}- [other](README.md)\n`), 'README.md'],
+    ['a list line is reworded', inChangelog('[x]', '[X]'), 'CHANGELOG.md'],
+    ['a moved file is no valid entry', (dir: string) => write(dir, A, 'text\n'), A],
+  ] as Array<[string, (dir: string) => void, string]>)('fails when %s, and names it', (_what, edit, named) => {
+    const { dir } = repoWithFragments({ 'a-111111.md': fragment('fixed', '- x'), 'b-222222.md': fragment('added', '- y') });
+    try {
+      expect(run(dir, ['release', '--version', '0.5.1', '--date', '2026-02-01']).status).toBe(0);
+      expect(run(dir, ['verify-release', '--version', '0.5.1']).status).toBe(0);
+      edit(dir);
+      const r = run(dir, ['verify-release', '--version', '0.5.1']);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(named);
     } finally { cleanup(dir); }
   });
 });

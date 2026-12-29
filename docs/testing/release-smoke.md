@@ -2,6 +2,9 @@
 
 **Run before every tag push to `v*`. ~25 minutes by hand.**
 
+Two steps run after the tag, once npm serves the version: the walkthrough
+renders of §6.7 and the formula bump of §8.
+
 Every item came from a real bug, a regression, or a detection gap that shipped.
 Don't skip without writing down why in the release notes.
 
@@ -19,6 +22,21 @@ npm ci                              # lockfile valid
 npm run build                       # zero output, zero errors
 npm test                            # all green
 ```
+
+In the change that cuts the release, after the version in `package.json` is
+raised, record the release's check IDs. `npm test` fails on the release's dated
+`CHANGELOG.md` heading until the entry is there
+(`__tests__/hardening/published-check-ids.test.ts`):
+
+```bash
+npm run build && node scripts/record-check-ids.mjs
+# Expected: <version>: <n> ids recorded in __tests__/fixtures/published-check-ids.json
+git add __tests__/fixtures/published-check-ids.json
+```
+
+The script reads the built tree and writes one entry; it fetches nothing. An ID
+the previous release carried that this one does not must be in
+`src/hardening/retired-check-ids.ts`, with this release as `removedIn`.
 
 Then run the benign FPR regression suite separately. This is the most critical
 gate and must pass with zero high/critical findings across all 10 oracle fixtures:
@@ -700,6 +718,61 @@ unset OPENA2A_TELEMETRY
 # Restore your real telemetry config if the telemetry tests overwrote it:
 # rm ~/.config/opena2a/telemetry.json  (or restore from backup)
 ```
+
+---
+
+## 8. After the publish: bump the Homebrew formula (5 min)
+
+`brew install opena2a-org/tap/hackmyagent` installs the version named in
+`Formula/hackmyagent.rb` of
+[opena2a-org/homebrew-tap](https://github.com/opena2a-org/homebrew-tap). The
+release workflow does not write to that repository, so each release bumps the
+formula here (#984).
+
+Run this from the checkout of the tag, once the release workflow's `verify` job
+is green. It needs `npm`, `git`, `curl`, `openssl` and access to
+registry.npmjs.org and github.com. It writes the published version's tarball URL
+and SHA-256 into the formula in a fresh clone of the tap, then runs the tap's own
+test:
+
+```bash
+VERSION=$(node -p 'require("./package.json").version')
+TAP=$(mktemp -d)/homebrew-tap
+(
+  set -eu
+  LATEST=$(npm view hackmyagent version)
+  [ "$LATEST" = "$VERSION" ] || { echo "STOP: npm serves $LATEST, this checkout is $VERSION"; exit 1; }
+  git clone --quiet https://github.com/opena2a-org/homebrew-tap.git "$TAP"
+  URL="https://registry.npmjs.org/hackmyagent/-/hackmyagent-$VERSION.tgz"
+  curl -fsSL -o "$TAP.tgz" "$URL"
+  SHA256=$(openssl dgst -sha256 -r "$TAP.tgz" | cut -d' ' -f1)
+  sed -i.bak -E \
+    -e "s|^( *url )\"[^\"]*\"|\1\"$URL\"|" \
+    -e "s|^( *sha256 )\"[^\"]*\"|\1\"$SHA256\"|" \
+    "$TAP/Formula/hackmyagent.rb"
+  rm "$TAP/Formula/hackmyagent.rb.bak"
+  git -C "$TAP" --no-pager diff
+  bash "$TAP/test/formula_test.sh"
+)
+# Expected: a diff of two lines, `url` and `sha256`, in Formula/hackmyagent.rb, then
+# PASS: each formula installs the version npm view prints for its package, and its sha256 is that tarball's
+# An empty diff followed by PASS means the tap already installs this version: nothing to commit.
+```
+
+The test compares every formula in the tap with npm, so a `FAIL:` line can name
+another package. That formula is behind its own release: bump it in the tap too,
+and run the test again until it prints `PASS:`.
+
+Then send the change to the tap as a pull request:
+
+```bash
+git -C "$TAP" switch -c "hackmyagent-$VERSION"
+git -C "$TAP" commit -m "hackmyagent formula installs $VERSION" Formula/hackmyagent.rb
+git -C "$TAP" push -u origin "hackmyagent-$VERSION"
+```
+
+The release is finished when that pull request is merged and the test passes on
+the tap's `main`. Do not merge it while the test prints a `FAIL:` line.
 
 ---
 

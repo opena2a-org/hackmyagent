@@ -164,6 +164,11 @@ describe.skipIf(process.platform === 'win32' || !existsSync(CLI))('#384 secure -
     // store, so it is no finding at all, and none of the live-tree steps that
     // could not have moved it is offered.
     const dir = await makeFixture('hma-384-cli-');
+    // The fixture's package.json has no lock file, and DEP-001 names its fix
+    // (#1213), so that record alone would print the remaining-issues line.
+    // With a lock file beside the manifest the credential copy is the only
+    // candidate for that line, as it was when the assertion was written.
+    await writeFile(path.join(dir, 'package-lock.json'), '{"name":"f","version":"1.0.0","lockfileVersion":3,"packages":{}}\n');
     const home = tempDir('hma-384-home-');
     try {
       const out = secureFix(dir, home);

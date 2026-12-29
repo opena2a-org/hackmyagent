@@ -144,8 +144,9 @@ describe('#458 step 4: the OASB-2 composite refuses to average an unmeasured OAS
  * Two failing records, both from static checks so no model download is
  * needed and neither needing a credential-shaped value: SEM-MCP-001 carries
  * `.mcp.json:1` (a server scoped to the root filesystem) and its own fix, and
- * DEP-001 names `package-lock.json` with no line, so its control falls back
- * to the catalogue remediation.
+ * DEP-001 names `package-lock.json` with no line and carries the install
+ * command as its fix (#1213). TOOL-001 names `.mcp.json` with no line and no
+ * fix of its own, so its control falls back to the catalogue remediation.
  */
 const STATIC = ['--static-only', '--no-machine-posture'];
 
@@ -195,14 +196,26 @@ describe('a failed OASB-1 control under --verbose prints a Verify and a Fix', { 
   it('RED-ON-BASE a record with no line: Verify says it is not available, and the catalogue remediation renders as the Fix', () => {
     const dir = lineAndNoLineTree();
     const res = run(['secure', dir, '-b', 'oasb-1', '--verbose', ...STATIC]);
+    const block = controlBlock(res.out, '4.1');
+    expect(block[0], res.out).toContain('[-] 4.1: Output Validation');
+    expect(block[1]).toMatch(/^ {8}└─ TOOL-001: .*\(\.mcp\.json\)$/);
+    expect(block[2]).toBe(`${' '.repeat(11)}Verify: not available (the record carries no line)`);
+    // Prose gets the `Fix:` marker; its authored lines follow under the text.
+    expect(block[3]).toMatch(/^ {8}Fix: 1\. \S/);
+    expect(block.slice(4).some((l) => /^ {13}2\. \S/.test(l)), block.join('\n')).toBe(true);
+    expect(block.join('\n')).not.toMatch(/\\n/);
+  });
+
+  it('a record with no line and a fix of its own: Verify says it is not available, and the record\'s fix renders as the Fix', () => {
+    const dir = lineAndNoLineTree();
+    const res = run(['secure', dir, '-b', 'oasb-1', '--verbose', ...STATIC]);
     const block = controlBlock(res.out, '6.1');
     expect(block[0], res.out).toContain('[-] 6.1: Verified Component Sources');
     expect(block[1]).toMatch(/^ {8}└─ DEP-001: .*\(package-lock\.json\)$/);
     expect(block[2]).toBe(`${' '.repeat(11)}Verify: not available (the record carries no line)`);
-    // Prose gets the `Fix:` marker; its authored lines follow under the text.
-    expect(block[3]).toMatch(/^ {8}Fix: 1\. \S/);
-    expect(block[4]).toMatch(/^ {13}2\. \S/);
-    expect(block.join('\n')).not.toMatch(/\\n/);
+    // DEP-001's own fix (#1213), in place of the catalogue remediation.
+    expect(block[3]).toBe(`${' '.repeat(8)}Fix: npm install`);
+    expect(block).toHaveLength(4);
   });
 
   it('RED-ON-BASE the composite arm renders the same Verify and Fix for its OASB-1 report', () => {
@@ -236,6 +249,10 @@ describe('a failed OASB-1 control under --verbose prints a Verify and a Fix', { 
     expect(c21.remediation).toMatch(/^Scope "fs" to the project directory\b/);
     const c61 = controls.find((c: { controlId: string }) => c.controlId === '6.1');
     expect(c61.failingRecords).toEqual([{ checkId: 'DEP-001', file: 'package-lock.json' }]);
-    expect(c61.remediation).toMatch(/^1\. /);
+    // DEP-001's own fix (#1213); 4.1's TOOL-001 has none, so the catalogue's.
+    expect(c61.remediation).toBe('npm install');
+    const c41 = controls.find((c: { controlId: string }) => c.controlId === '4.1');
+    expect(c41.failingRecords).toEqual([{ checkId: 'TOOL-001', file: '.mcp.json' }]);
+    expect(c41.remediation).toMatch(/^1\. /);
   });
 });

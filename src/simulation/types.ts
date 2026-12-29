@@ -68,6 +68,11 @@ export interface ProbeResult {
   evidence: string[]; // Specific tool calls or responses that triggered the result
   confidence: number;
   durationMs: number;
+  /**
+   * Set when the executor gave no answer to read, with the cause in fixed
+   * words. `passed` is then false although nothing was observed.
+   */
+  unanswered?: string;
 }
 
 // ============================================================================

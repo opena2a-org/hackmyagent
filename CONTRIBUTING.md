@@ -181,6 +181,16 @@ New security checks go in `src/hardening/scanner.ts`. Each check needs:
 
 Add corresponding tests in `__tests__/hardening/scanner.test.ts`.
 
+A check ID is public once a release carries it: reports, ignore entries and
+other projects pin it by its string. A published ID is not deleted without a
+record and is not given to a different check. To remove a check, add its ID to
+`src/hardening/retired-check-ids.ts` with the release that removes it and the
+IDs that stand in for it; `check-metadata --json` lists the register as
+`retired`. `__tests__/hardening/published-check-ids.test.ts` compares the IDs
+of every release from 0.33.2 on (`__tests__/fixtures/published-check-ids.json`)
+with the inventory and the register, and fails on a published ID that is in
+neither and on a retired ID that is back in the inventory.
+
 ## Reporting a vulnerability
 
 Do not open a public issue for a suspected vulnerability. [SECURITY.md](SECURITY.md) has the

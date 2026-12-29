@@ -284,7 +284,11 @@ function fixCredentialIssue(finding: ASTFinding, ast: SecurityAST, bytes?: Priva
     // finding cites: a reader matching the fix against the file found a build
     // digest from line 2 described as the credential on line 5. The finding's
     // own `file:line` and evidence already say which line holds the secret.
-    parts.push(`Credentials in this ${ast.artifactType} are exposed in version control.`);
+    // #1316 — `unknown` is the classifier's "no type", not a noun: on a file
+    // it did not classify the sentence read "Credentials in this unknown are
+    // exposed…". Same wording as the guidance sentence (#287): call it a file.
+    const noun = ast.artifactType === 'unknown' ? 'file' : ast.artifactType;
+    parts.push(`Credentials in this ${noun} are exposed in version control.`);
     parts.push('After encrypting: rotate any credentials that were previously exposed.');
   } else {
     // CRED-HARVEST

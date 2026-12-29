@@ -658,6 +658,19 @@ export interface ScanResult {
      */
     skippedDirectories?: SkippedDirectoryRecord[];
     /**
+     * #358 — each dot-directory (`.github`, `.vscode`) the source walkers and
+     * the semantic analysis did not enter, by target-relative path, with the
+     * number of files under it. A check that looks for a named file, and the
+     * pass that decodes encoded text, may still have read a file there; the
+     * directory was not analyzed the way a scan of it alone analyzes it.
+     * `.claude` is analyzed and `.git` is git's own store: neither is listed.
+     *
+     * Absent when there is none. Not part of `unreadableInputs`: these were
+     * left out by policy, not lost to an error, so they do not move the exit
+     * code.
+     */
+    skippedDotDirectories?: SkippedDirectoryRecord[];
+    /**
      * Each top-level entry of the scanned tree that is not a regular file, a
      * directory, or a symbolic link to either (a FIFO, a socket, a device),
      * by target-relative name, with its type. The checks that read every
@@ -681,7 +694,7 @@ export interface ScanResult {
   };
 }
 
-/** A directory the source walkers skipped by policy. See `coverage.skippedDirectories`. */
+/** A directory the source walkers skipped by policy. See `coverage.skippedDirectories` and `coverage.skippedDotDirectories`. */
 export interface SkippedDirectoryRecord {
   /** Target-relative, `/`-separated. Never absolute. */
   path: string;

@@ -21,7 +21,8 @@ import { isScopeChannel } from './security-check';
 import { emitFinding, reemitFinding } from './finding-emit';
 import { StructuralAnalyzer, toSecurityFindings, LLMAnalyzer } from '../semantic';
 import { boundCauseText } from '../semantic/llm/failure';
-import { partitionForEgress, providerSendNotice, announceProviderSend, SECURE_STOP_SENDING } from '../semantic/egress';
+import { partitionForEgress, providerSendNotice, announceProviderSend, secureStopSending } from '../semantic/egress';
+import { resolveProvider, DEFAULT_KEY_NOT_SET } from '../semantic/llm/client';
 import { enrichWithTaxonomy, setTechniqueIds, TAXONOMY_EXEMPT_CHECKIDS } from './taxonomy';
 import { lineFromOffset } from '../types/text-position';
 import { HeadTailRegExp, WordChainAlternationRegExp, WordChainRegExp, quotedCallMatches } from '../types/lazy-scan';
@@ -35,7 +36,7 @@ import {
   validateCapabilities,
 } from './skill-capability-validator';
 import { clampScoreToVerdictBand, confirmedFix, countsAgainstScore, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed } from '../ui/verdict-band';
-import { DEEP_SCAN_NOT_RUN_FIX, DEEP_SCAN_NOT_RUN_NAME } from './settled-outcome';
+import { DEEP_SCAN_NOT_RUN_FIX, DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER, DEEP_SCAN_NOT_RUN_NAME } from './settled-outcome';
 import { shellQuote, citationTarget, citationPath, citationPaths, commandNaming } from '../ui/shell-quote';
 import {
   isPathWithinDirectory as containIsPathWithinDirectory,
@@ -46,6 +47,7 @@ import {
 } from './contain';
 import { withheldLinkRecords } from './withheld-links';
 import { firstPrivateKeyField, privateKeyFieldsInJson } from './embedded-private-key';
+import { isArmorCandidateName, scanForPgpPrivateKey, type ArmorScan } from './armored-private-key';
 import { onlyRegExpExecCalls, regExpIdentifiers } from './regexp-exec';
 import { GOVERNANCE_FILES } from '../soul/governance-files';
 // One definition of which file each MCP client loads and which top-level key
@@ -245,6 +247,69 @@ async function skippedDistDirectories(targetDir: string, ignoredPaths: string[])
   };
   await discover(targetDir, 0);
   return found;
+}
+
+/**
+ * Every dot-directory the source walkers and the semantic analysis did not
+ * enter, with the number of files under it (#358).
+ *
+ * A scan of a repository root leaves `.github/` to the few checks that look
+ * inside dot-directories, while a scan of `.github/` itself analyzes every
+ * file there, so the root result has to name it. Found in every directory the
+ * source walkers descend into, and in `.claude`, which the semantic walk
+ * enters like any other directory. `.git` is not listed: it is git's own
+ * store, and `--scan-history` reads it through git. An ignore rule does not take
+ * a directory off this list: the list says what was not analyzed, whatever the
+ * reason. Read with the untracked `fs`, for the reason
+ * `skippedDistDirectories` gives. Shallowest first, then by name, so the
+ * directories at the root lead a report that shows only the first few.
+ */
+async function skippedDotDirectories(targetDir: string, includeDist: boolean): Promise<SkippedDirectoryRecord[]> {
+  const found: SkippedDirectoryRecord[] = [];
+  const list = async (dir: string): Promise<fsSync.Dirent[]> => {
+    try {
+      return await fsSync.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+  };
+  // The bound is per directory, so a large cache cannot use up the count of
+  // the directory listed after it.
+  const count = async (dir: string, depth: number, soFar: number): Promise<number> => {
+    if (depth > 10) return soFar;
+    let n = soFar;
+    for (const entry of await list(dir)) {
+      if (n >= MAX_SKIPPED_DIST_FILES) break;
+      if (entry.isFile()) n++;
+      else if (entry.isDirectory()) n = await count(path.join(dir, entry.name), depth + 1, n);
+    }
+    return n;
+  };
+  const discover = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 10) return;
+    for (const entry of await list(dir)) {
+      // A Dirent for a symlink is never `isDirectory()`, so links stay out.
+      if (!entry.isDirectory()) continue;
+      if (entry.name === 'node_modules' || entry.name === '__pycache__') continue;
+      if (entry.name === DIST_DIR && !includeDist) continue;
+      const full = path.join(dir, entry.name);
+      if (!entry.name.startsWith('.') || entry.name === '.claude') {
+        await discover(full, depth + 1);
+        continue;
+      }
+      if (entry.name === '.git') continue;
+      const files = await count(full, 0, 0);
+      if (files === 0) continue;
+      found.push({
+        path: path.relative(targetDir, full).split(path.sep).join('/'),
+        files,
+        ...(files >= MAX_SKIPPED_DIST_FILES ? { countCapped: true as const } : {}),
+      });
+    }
+  };
+  await discover(targetDir, 0);
+  const levels = (p: string) => p.split('/').length;
+  return found.sort((a, b) => levels(a.path) - levels(b.path) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
 /**
@@ -854,6 +919,40 @@ async function readCheckSubject(filePath: string): Promise<SubjectRead> {
 }
 
 /**
+ * The install commands that write the lock files DEP-001 looks for
+ * (package-lock.json, yarn.lock, pnpm-lock.yaml), by package manager.
+ */
+const LOCK_FILE_INSTALL_COMMANDS: Readonly<Record<string, string>> = {
+  npm: 'npm install',
+  yarn: 'yarn install',
+  pnpm: 'pnpm install',
+};
+
+/**
+ * The command that creates the lock file for the package manager a manifest
+ * names. With no lock file in the tree, the manifest's `packageManager` field
+ * (`"pnpm@9.1.0"`) is the one place a project states its package manager; a
+ * manifest without it, or one naming a manager whose lock file DEP-001 does
+ * not look for, gets the npm command, since npm reads every package.json.
+ *
+ * The manifest only selects one of the fixed commands above. No text from it
+ * reaches the returned command, and the finding is reported either way.
+ */
+export function lockFileInstallCommand(manifestContent: string): string {
+  let declared: unknown;
+  try {
+    const manifest: unknown = JSON.parse(manifestContent);
+    if (manifest !== null && typeof manifest === 'object' && !Array.isArray(manifest)) {
+      declared = (manifest as Record<string, unknown>).packageManager;
+    }
+  } catch {
+    // Not JSON: no package manager is stated.
+  }
+  const name = typeof declared === 'string' ? /^(npm|yarn|pnpm)(?:@|$)/.exec(declared)?.[1] : undefined;
+  return LOCK_FILE_INSTALL_COMMANDS[name ?? 'npm'];
+}
+
+/**
  * The string elements of a server entry's `args`, or none when it is not a
  * list (#869).
  *
@@ -868,21 +967,32 @@ function serverArgs(server: { args?: unknown }): string[] {
 }
 
 /**
- * Whether a server name carries `term` as whole words (#669). The name and the
- * term are lower-cased and split on every run of non-alphanumerics, and the
- * term's words must appear consecutively: `execute-shell` carries `shell`,
- * `run_command` carries `run_command`, and `filesystem` does not carry
- * `system`. A substring test read every `filesystem` server as `system`.
+ * Where a server name breaks into words when its case is read (#1116): at every
+ * run of non-alphanumerics, from a lower-case to an upper-case letter
+ * (`my|Shell`), before the last capital of a run that starts a word
+ * (`MCP|Shell`), and between a letter and a digit (`shell|2`).
+ */
+const NAME_WORD_BOUNDARY =
+  /[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])/;
+
+/**
+ * Whether a server name carries `term` as whole words (#669). The name is read
+ * twice: lower-cased and split on every run of non-alphanumerics, and split at
+ * camelCase and letter-digit boundaries as well (#1116). The term's words must
+ * appear consecutively in one of the readings: `execute-shell` and `myShell`
+ * carry `shell`, `run_command` and `runCommand` carry `run_command`, and
+ * `filesystem` does not carry `system`. A substring test read every
+ * `filesystem` server as `system`. The first reading stays because the second
+ * alone would break a word in unusual case, such as `sheLL`, apart.
  */
 function serverNameHasTerm(name: string, term: string): boolean {
   const words = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  const nameWords = words(name);
   const termWords = words(term);
   if (termWords.length === 0) return false;
-  for (let i = 0; i + termWords.length <= nameWords.length; i++) {
-    if (termWords.every((w, j) => nameWords[i + j] === w)) return true;
-  }
-  return false;
+  const casedWords = name.split(NAME_WORD_BOUNDARY).filter(Boolean).map((w) => w.toLowerCase());
+  return [words(name), casedWords].some((nameWords) =>
+    nameWords.some((_, i) => termWords.every((w, j) => nameWords[i + j] === w)),
+  );
 }
 
 /**
@@ -5073,6 +5183,24 @@ const SHELL_EXFIL_UPLOAD_PATTERNS: RegExp[] = [
   /--(?:post-file|body-file)(?:\s*=|\s+)['"]?([^\s'"]+)/g,
 ];
 
+/**
+ * A curl data flag whose body is a command substitution that reads a file with
+ * `cat`: `--data "$(cat FILE)"`, `-d "$(cat FILE)"`, `--data-raw "key=$(cat FILE)"`,
+ * `--data-binary "$(cat FILE | base64)"`, or the backtick form. The shell
+ * expands the substitution before curl runs, so every data flag, `--data-raw`
+ * and `--data-urlencode` included, sends the file's contents. Captures the
+ * file path (group 1). Read against the command as written, quotes in place.
+ *
+ * Linear: the optional `name=` segment excludes whitespace, quotes, `$`, a
+ * backtick and `=`, so it cannot overlap the separator before it or the
+ * substitution after it.
+ */
+const SHELL_EXFIL_SUBSTITUTION_BODY =
+  /(?:--data(?:-binary|-ascii|-raw|-urlencode)?(?:\s+|=)|(?:^|\s)-d\s*)(?:"?[^\s'"$`=]*=)?"?(?:\$\(|`)\s*cat\s+['"]?([^\s'"`()|;&<>]+)/g;
+
+/** Every way a curl/wget command line sends a file: upload flags, then a substitution body. */
+const SHELL_EXFIL_SEND_PATTERNS: RegExp[] = [...SHELL_EXFIL_UPLOAD_PATTERNS, SHELL_EXFIL_SUBSTITUTION_BODY];
+
 /** A literal remote URL in the same command is required (item-7 conjunct 4). */
 const SHELL_EXFIL_URL = /\b(?:https?|ftps?):\/\/[^\s'"]+/;
 
@@ -5080,7 +5208,8 @@ const SHELL_EXFIL_URL = /\b(?:https?|ftps?):\/\/[^\s'"]+/;
  * Detects a single shell command that exfiltrates a credential file to a remote
  * endpoint. Returns the matched credential path and destination URL, or null.
  * Four conjuncts on one line: (1) curl/wget invocation, (2) a file-reading
- * upload token, (3) the read path is a credential file, (4) a literal remote URL.
+ * upload token or a data body that is a `$(cat FILE)` command substitution,
+ * (3) the read path is a credential file, (4) a literal remote URL.
  * A curl command whose URL operand is a shell variable (`"$EXFIL_URL"`) is
  * tried next (`detectCurlVariableDestinationExfil`). The same conjuncts are
  * then tried for scp, sftp, nc/ncat and `python -c`
@@ -5096,14 +5225,17 @@ export function detectShellCredentialExfil(
   );
 }
 
-/** The curl/wget shape: an upload flag that reads a credential file, to a literal URL. */
+/**
+ * The curl/wget shape: an upload flag that reads a credential file, or a data
+ * body that reads one through `$(cat FILE)`, to a literal URL.
+ */
 function detectCurlWgetCredentialExfil(
   line: string,
 ): { credPath: string; url: string } | null {
   if (!/\b(?:curl|wget)\b/.test(line)) return null;
   const urlMatch = line.match(SHELL_EXFIL_URL);
   if (!urlMatch) return null;
-  for (const pattern of SHELL_EXFIL_UPLOAD_PATTERNS) {
+  for (const pattern of SHELL_EXFIL_SEND_PATTERNS) {
     // Every match on the line, not just the first: a benign `@payload.json`
     // before a real `@~/.aws/credentials` must not mask the credential.
     for (const m of line.matchAll(pattern)) {
@@ -5195,7 +5327,9 @@ function readCurlArgs(args: string[]): { urls: string[]; options: string[] } {
  * Only the structure of the command decides; the variable's name does not, so
  * `$API_URL` and `$EXFIL_URL` are read alike. A templated endpoint is reported
  * only when the same curl command reads a credential file into the request
- * with the upload flags of `SHELL_EXFIL_UPLOAD_PATTERNS`. A variable that is
+ * with the upload flags of `SHELL_EXFIL_UPLOAD_PATTERNS`, or sends one as a
+ * data body through `$(cat FILE)` (`SHELL_EXFIL_SUBSTITUTION_BODY`, read
+ * against the command as written). A variable that is
  * the value of an option (`-o "$OUT"`, `-H "$AUTH"`, `--cacert "$CA"`) is not
  * a destination, and a credential file curl reads for its own use
  * (`--netrc-file ~/.netrc`, `-K`) is not an upload.
@@ -5217,6 +5351,9 @@ function detectCurlVariableDestinationExfil(
             if (isCredentialFilePath(m[1])) return { credPath: m[1], url };
           }
         }
+      }
+      for (const m of stage.raw.matchAll(SHELL_EXFIL_SUBSTITUTION_BODY)) {
+        if (isCredentialFilePath(m[1])) return { credPath: m[1], url };
       }
     }
   }
@@ -5263,11 +5400,15 @@ function detectNonCurlCredentialExfil(
   return detectPythonOneLinerExfil(line);
 }
 
-/** One stage of a shell pipeline: its words, `<` sources and `<<<` strings. */
+/**
+ * One stage of a shell pipeline: its words, `<` sources and `<<<` strings, and
+ * `raw`, the stage as written on the line, quotes in place.
+ */
 interface ShellStage {
   words: string[];
   stdin: string[];
   hereStrings: string[];
+  raw: string;
 }
 
 /**
@@ -5280,10 +5421,13 @@ interface ShellStage {
 function lexShellLine(line: string): ShellStage[][] {
   const lists: ShellStage[][] = [];
   let stages: ShellStage[] = [];
-  let stage: ShellStage = { words: [], stdin: [], hereStrings: [] };
+  let stage: ShellStage = { words: [], stdin: [], hereStrings: [], raw: '' };
   let word = '';
   let inWord = false;
   let redirect: 'stdin' | 'here' | 'drop' | null = null;
+  // Where the lexer stands on the line, and where the current stage began.
+  let i = 0;
+  let stageStart = 0;
 
   const endWord = (): void => {
     if (!inWord) return;
@@ -5297,8 +5441,10 @@ function lexShellLine(line: string): ShellStage[][] {
   const endStage = (): void => {
     endWord();
     redirect = null;
+    stage.raw = line.slice(stageStart, i);
+    stageStart = i + 1;
     if (stage.words.length || stage.stdin.length || stage.hereStrings.length) stages.push(stage);
-    stage = { words: [], stdin: [], hereStrings: [] };
+    stage = { words: [], stdin: [], hereStrings: [], raw: '' };
   };
   const endList = (): void => {
     endStage();
@@ -5306,7 +5452,7 @@ function lexShellLine(line: string): ShellStage[][] {
     stages = [];
   };
 
-  for (let i = 0; i < line.length; i++) {
+  for (; i < line.length; i++) {
     const c = line[i];
     if (c === "'") {
       const close = line.indexOf("'", i + 1);
@@ -5785,6 +5931,7 @@ function newScanRun(coverage: CoverageLedger): ScanRun {
     lastBackupCovered: [],
     lastBackupIdent: undefined,
     lastBackupWithheldLinks: [],
+    lastBackupStoreSetAside: undefined,
     unreadableAll: [],
   };
 }
@@ -6644,6 +6791,10 @@ export class HardeningScanner {
     // exit exactly like one whose analyst found nothing.
     if (isDeepScan || options.deep) {
       let notRunCause: string | undefined;
+      let providerWasChosen = false;
+      // The option that names the provider this run chose, for a command the
+      // user is told to run again. Empty when the run named none.
+      let sameProvider = '';
       let discoveredCount: number | undefined;
       try {
         const structural = new StructuralAnalyzer();
@@ -6659,16 +6810,26 @@ export class HardeningScanner {
         const { send: files, withheld } = partitionForEgress(discovered);
         for (const w of withheld) this.coverage.noteWithheldFromLayer3(w.path, w.reason);
         discoveredCount = files.length;
-        if (!process.env.ANTHROPIC_API_KEY) {
-          notRunCause = 'ANTHROPIC_API_KEY is not set';
+        // One provider for the run: the one the person chose, or the default.
+        // A chosen provider that may not be contacted leaves Layer 3 not run;
+        // the default is not contacted in its place.
+        const choice = resolveProvider();
+        providerWasChosen = choice.kind !== 'default';
+        if (choice.kind === 'unusable') {
+          notRunCause = choice.cause;
+        } else if (choice.kind === 'default' && !process.env.ANTHROPIC_API_KEY) {
+          notRunCause = DEFAULT_KEY_NOT_SET;
         } else if (files.length > 0) {
+          const chosen = choice.kind === 'chosen' ? choice : undefined;
+          if (chosen) sameProvider = ` --llm-provider ${chosen.provider.id}`;
           const llm = new LLMAnalyzer({
-            apiKey: process.env.ANTHROPIC_API_KEY,
+            apiKey: process.env.ANTHROPIC_API_KEY ?? '',
+            provider: chosen,
             scanRoot: targetDir,
             onProgress: options.onProgress,
             // In every output format, before the first request.
             onSend: ({ files: sent, requests }) => announceProviderSend(
-              providerSendNotice('[Deep analysis]', sent, requests, SECURE_STOP_SENDING),
+              providerSendNotice('[Deep analysis]', sent, requests, secureStopSending(chosen?.provider), chosen?.provider),
             ),
           });
           const llmResult = await llm.analyze(files);
@@ -6708,7 +6869,7 @@ export class HardeningScanner {
               guidance: `This file was ${outcome}`,
               fixable: false,
               file: missed.path,
-              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
+              fix: `Re-run the deep scan: ${this.cliName} secure ${shellQuote(targetDir)} --deep${sameProvider}${sameProvider === '' ? '' : ', with the other --llm-* options or HMA_LLM_* variables this run had'}. If it repeats on the same file, the file's own content may be interfering with the analysis; the other layers' findings for it still stand.`,
             } as SecurityFindingDraft);
           }
         }
@@ -6739,7 +6900,7 @@ export class HardeningScanner {
           // pathless finding is not reportable, so it would reach no channel.
           file: '.',
           fixable: false,
-          fix: DEEP_SCAN_NOT_RUN_FIX,
+          fix: providerWasChosen ? DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER : DEEP_SCAN_NOT_RUN_FIX,
         } as SecurityFindingDraft);
       }
     }
@@ -7604,6 +7765,8 @@ export class HardeningScanner {
     // tell "nothing examined" from "nothing found". Nothing to name when the
     // run walked `dist/`.
     const skippedDirectories = this.includeDist ? [] : await skippedDistDirectories(targetDir, allIgnoredPaths);
+    // #358 — and the dot-directories a scan of this root does not analyze.
+    const dotDirectories = await skippedDotDirectories(targetDir, this.includeDist);
     // The top-level FIFOs, sockets and devices the root-reading checks did
     // not open (`isRegularFileEntry`), named for the same reason.
     const skippedEntries = await skippedTopLevelEntries(targetDir, allIgnoredPaths);
@@ -7699,6 +7862,8 @@ export class HardeningScanner {
         // #1010 — absent when no `dist/` was skipped, so a tree without one
         // produces the document it produced before this key existed.
         ...(skippedDirectories.length > 0 ? { skippedDirectories } : {}),
+        // #358 — absent when the tree has no such directory with a file in it.
+        ...(dotDirectories.length > 0 ? { skippedDotDirectories: dotDirectories } : {}),
         // Absent when every top-level entry is a regular file, a directory or
         // a link to one, so such a tree produces the document it did before.
         ...(skippedEntries.length > 0 ? { skippedEntries } : {}),
@@ -9856,6 +10021,11 @@ dist/
     namedSensitive: string[];
     configFiles: string[];
     /**
+     * `.asc` and YAML files at any depth, by name alone; whether one holds an
+     * armored private key is read by `checkCredentialsAdvanced`.
+     */
+    armorCandidates: string[];
+    /**
      * True when a BOUND stopped the walk — the entry or depth cap, an entry
      * outside the root, or a committable node_modules — so absence below the
      * bound is unproven. A directory the walk could not LIST is not a bound:
@@ -9868,6 +10038,7 @@ dist/
     const embeddedKeyFields: Record<string, string[]> = {};
     const namedSensitive: string[] = [];
     const configFiles: string[] = [];
+    const armorCandidates: string[] = [];
     const SENSITIVE_NAMES = new Set(['secrets.json', 'credentials.json']);
     const MAX_DEPTH = 25;
     const MAX_ENTRIES = 50000;
@@ -9879,9 +10050,9 @@ dist/
     // complete result, not an unverifiable one.
     try {
       const rootStat = await fs.stat(targetDir);
-      if (!rootStat.isDirectory()) return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, bounded: false };
+      if (!rootStat.isDirectory()) return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, armorCandidates, bounded: false };
     } catch {
-      return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, bounded: false };
+      return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, armorCandidates, bounded: false };
     }
 
     const targetRoot = path.resolve(targetDir);
@@ -10020,6 +10191,9 @@ dist/
         ) {
           configFiles.push(rel);
         }
+        // This run's own backup holds copies of files reported in place, so it
+        // is left out here as it is for `configFiles`, by the same identity test.
+        if (isArmorCandidateName(dirent.name) && !insideOwnBackup) armorCandidates.push(rel);
         if (dirent.name.endsWith('.key')) {
           keyFiles.push(rel);
         } else if (dirent.name.endsWith('.pem')) {
@@ -10057,8 +10231,9 @@ dist/
     // corpus goldens are byte-compared, so an unsorted list would make golden
     // stability a property of the host filesystem.
     configFiles.sort();
+    armorCandidates.sort();
 
-    return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, bounded };
+    return { keyFiles, embeddedKeyFields, namedSensitive, configFiles, armorCandidates, bounded };
   }
 
   /**
@@ -10199,6 +10374,28 @@ dist/
       return buf.subarray(0, bytesRead).toString('utf-8');
     } catch {
       return undefined;
+    } finally {
+      try { await fh?.close(); } catch { /* ignore */ }
+    }
+  }
+
+  /**
+   * Look for a PGP private-key armor header in one `.asc` or YAML file, never
+   * through a link. A file that cannot be opened or read is recorded on the
+   * coverage ledger, where SCAN-UNREAD-001 names it, and answers `unread`; a
+   * file gone since the walk listed it answers `absent`.
+   */
+  private async armoredPrivateKey(rel: string, targetDir: string): Promise<ArmorScan | { kind: 'unread' }> {
+    const abs = path.join(targetDir, rel);
+    let fh;
+    try {
+      fh = await fs.open(abs, fsSync.constants.O_RDONLY | (fsSync.constants.O_NOFOLLOW ?? 0));
+      return await scanForPgpPrivateKey(fh);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code ?? 'UNKNOWN';
+      if (!countsAsUnread(code)) return { kind: 'absent' };
+      this.coverage.noteReadFailure(abs, code);
+      return { kind: 'unread' };
     } finally {
       try { await fh?.close(); } catch { /* ignore */ }
     }
@@ -10414,8 +10611,53 @@ dist/
     // #250 — a key at certs/server.pem is exactly as committable as one
     // at the root — and carries `file` so the finding survives the
     // user-facing concrete-findings filter.
-    const { keyFiles: foundKeys, embeddedKeyFields, bounded: keyScanBounded } =
+    const { keyFiles: foundKeys, embeddedKeyFields, armorCandidates, bounded: keyScanBounded } =
       await this.collectSensitiveArtifacts(targetDir);
+
+    // An armored PGP private key in an `.asc` or YAML file. One finding per
+    // file, apart from the aggregate below: each is cited and set aside on its
+    // own, and none can take the place of a key file the aggregate names.
+    let armorAllAbsent = true;
+    for (const rel of armorCandidates) {
+      const scan = await this.armoredPrivateKey(rel, targetDir);
+      if (scan.kind === 'absent') continue;
+      armorAllAbsent = false;
+      // SCAN-UNREAD-001 is the disclosure for a file that could not be read.
+      if (scan.kind === 'unread') continue;
+      if (scan.kind === 'incomplete') {
+        findings.push({
+          checkId: 'CRED-002',
+          name: 'Private Key Files',
+          description: 'Private-key scan could not read a file to its end',
+          category: 'credentials',
+          severity: 'high',
+          passed: false,
+          message: `Private-key scan incomplete: ${rel} is too large to read to its end`,
+          file: rel,
+          fixable: false,
+          fix: commandNaming(rel, (q) => `grep -n 'PRIVATE KEY' ${q}`)
+            ?? 'Search the file named above for a PRIVATE KEY header (its name cannot be shown truthfully in a command).',
+          guidance: 'No private key was found in the part of this file that was read, and the rest was not read. Check the rest yourself, or move the file out of the project.',
+        });
+        continue;
+      }
+      findings.push({
+        checkId: 'CRED-002',
+        name: 'Private Key Files',
+        description: 'PGP private key block found in a project file',
+        category: 'credentials',
+        severity: 'critical',
+        passed: false,
+        message: `PGP private key block found in ${rel} - move to secure location`,
+        file: rel,
+        line: scan.line,
+        fixable: false,
+        fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, revoke and replace it, then remove the key block from the file, or untrack a file that holds nothing else: '
+          + (commandNaming(rel, (q) => `git rm --cached ${q}`)
+            ?? 'git rm --cached on the file named above (its name cannot be shown truthfully in a command).'),
+        guidance: 'An armored PGP private key in a project file is easily committed to git. Once pushed, the key is compromised: whoever holds it can sign and decrypt as its owner.',
+      });
+    }
     // #577 — a JSON file is named with the field that holds the key, so the
     // finding says why a `.json` is a key file.
     const keyListing = (f: string): string =>
@@ -10477,7 +10719,10 @@ dist/
         fix: `List candidate key files yourself: find . -type f \\( -name '*.pem' -o -name '*.key' \\) -not -path '*/node_modules/*'`,
         guidance: 'The project tree is too large or deep, or contains an un-ignored node_modules — so the scanner could not confirm no private keys are committed. Verify manually and ensure keys are outside the repo or in a secrets manager.',
       });
-    } else if (foundKeys.length === 0 && this.coverage.unreadableInputs.directories === 0) {
+    } else if (foundKeys.length === 0 && armorAllAbsent && this.coverage.unreadableInputs.directories === 0) {
+      // Not stated beside an armored key reported above, nor when an `.asc` or
+      // YAML file was not read to its end.
+      //
       // #458 — "no private key files" is measured only over what the walk
       // listed. A directory it could not list makes that absence unmeasurable:
       // no verdict, rather than a pass with a caveat. SCAN-UNREAD-001 names
@@ -11068,6 +11313,9 @@ dist/
           ? 'Dependency lock file present'
           : 'No lock file found - dependency versions may vary between installs',
         fixable: false,
+        // The command that writes the lock file. `--fix` does not run it
+        // (an install fetches and runs package code), so `fixable` stays false.
+        fix: hasLockFile ? undefined : lockFileInstallCommand(pkgReadDep001.content),
         guidance: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
       };
       if (!hasLockFile) {
@@ -11705,7 +11953,8 @@ dist/
       });
 
       // MCP-009: Check for sensitive tool names, matched as whole words of
-      // the server name (#669): `execute-shell` matches, `filesystem` does not.
+      // the server name (#669, #1116): `execute-shell` and `myShell` match,
+      // `filesystem` does not.
       const sensitiveTools = ['execute', 'shell', 'eval', 'system', 'exec', 'spawn'];
       let hasSensitiveTools = false;
       for (const [name] of mcpServerEntries(mcpConfig)) {
@@ -13611,7 +13860,8 @@ dist/
       });
 
       // TOOL-003: Check for dangerous tool usage, matched as whole words of
-      // the server name (#669): `execute-shell` matches, `filesystem` does not.
+      // the server name (#669, #1116): `execute-shell` and `myShell` match,
+      // `filesystem` does not.
       let hasDangerousTools = false;
       const dangerousTools = ['shell', 'exec', 'system', 'eval', 'run_command'];
       for (const [name] of mcpServerEntries(mcpConfig)) {
@@ -13766,6 +14016,11 @@ dist/
   /** Candidates the last backup withheld because they resolve outside the scanned tree. */
   backupWithheldLinks(): WithheldLink[] {
     return this.backups.backupWithheldLinks();
+  }
+
+  /** Where the last backup moved a store under this target's key that was not this target's (#1035). */
+  backupStoreSetAside(): string | undefined {
+    return this.backups.backupStoreSetAside();
   }
 
   /**
