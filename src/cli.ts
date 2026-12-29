@@ -532,7 +532,7 @@ import {
   sarifRunProperties,
   type SuppressionDisclosure,
 } from './output/suppression-disclosure';
-import { reportTruncations, truncationSentence } from './output/coverage-disclosure';
+import { dotDirectoryClause, reportTruncations, truncationSentence } from './output/coverage-disclosure';
 import type { CoverageTruncationRecord } from './hardening/security-check';
 import { generateBenchmarkReport, failingRecordsForControl, type BenchmarkWithheld } from './benchmarks/benchmark-report';
 import { levelPopulation, FAILING_RATINGS } from './benchmarks/oasb-1';
@@ -2375,6 +2375,27 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     console.log(`  ${colors.dim}The risk level below does not cover ${skippedDirs.length === 1 ? 'that directory' : 'those directories'}. Where dist/ is the code that runs (an extracted package): ${CLI_PREFIX} secure --include-dist ${cited}${RESET()}`);
   }
 
+  // #358 — each dot-directory a scan of this root does not analyze, with its
+  // file count, then the command that does. A disclosure, not a finding: a
+  // scan of `.github/` alone reads files a scan of the root does not, so the
+  // root result names the directory instead of reading as a verdict on it.
+  const dotDirs = localScan?.coverage?.skippedDotDirectories ?? [];
+  if (dotDirs.length > 0) {
+    const SHOWN = 5;
+    for (const d of dotDirs.slice(0, SHOWN)) {
+      const count = `${d.files}${d.countCapped ? '+' : ''} file${d.files === 1 ? '' : 's'}`;
+      console.log(`  ${colors.yellow}Not fully analyzed${RESET()}  ${escapePathForDisplay(`${d.path}/`)}  ${colors.dim}(${count}, dot-directory)${RESET()}`);
+    }
+    if (dotDirs.length > SHOWN) {
+      console.log(`  ${colors.dim}and ${dotDirs.length - SHOWN} more dot-director${dotDirs.length - SHOWN === 1 ? 'y' : 'ies'}, listed under coverage.skippedDotDirectories in --json${RESET()}`);
+    }
+    const { join: joinPath } = require('node:path') as typeof import('node:path');
+    const rerunAt = opts.nextStepsTarget ?? scanRoot;
+    const cited = rerunAt ? citationTarget(joinPath(rerunAt, dotDirs[0].path)) : '<dir>';
+    console.log(`  ${colors.dim}The result below is not a verdict on ${dotDirs.length === 1 ? 'that directory. Scan it' : 'those directories. Scan each'} on its own: ${CLI_PREFIX} secure ${cited}${RESET()}`);
+  }
+  const dotDirClause = dotDirectoryClause(dotDirs);
+
   // Each top-level FIFO, socket or device the root-reading checks did not
   // open. A disclosure, not a finding: reading a FIFO with no writer blocked
   // the scan forever, and the score is over what was read.
@@ -2402,6 +2423,11 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       // headline names the matrix it actually cleared and stays amber.
       verdictColor = colors.yellow;
       verdictText = 'No issues in the quick-scan matrix';
+    } else if (dotDirClause) {
+      // #358 — the clean headline does not stand alone over a tree with a
+      // directory this scan did not analyze, and is not green.
+      verdictColor = colors.yellow;
+      verdictText = `No security issues found, ${escapePathForDisplay(dotDirClause)}`;
     } else {
       verdictColor = colors.green;
       verdictText = 'No security issues found';
@@ -2795,7 +2821,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       coverageCategories &&
       totalFindings === 0 &&
       (explicitlySkipped.length > 0 || partiallyExamined.length > 0 ||
-        unresolvedCategories.length > 0)
+        unresolvedCategories.length > 0 || dotDirClause !== undefined)
     ) {
       const gaps: string[] = [];
       if (partiallyExamined.length > 0) {
@@ -2812,6 +2838,10 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         gaps.push(
           `${unresolvedCategories.length} had a check match that does not apply to a ${kind} project`,
         );
+      }
+      // #358 — a directory left out is a gap of the same kind.
+      if (dotDirClause) {
+        gaps.push(`${dotDirs.length} dot-director${dotDirs.length === 1 ? 'y was' : 'ies were'} not fully analyzed`);
       }
       coverageGapVerdict =
         `No issues in what was examined — but ${gaps.join(' and ')}. ` +
@@ -4781,11 +4811,14 @@ function generateScanSarif(
 
 // HTML report for non-benchmark secure scans
 function generateScanHtmlReport(
-  scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string } & SuppressionDisclosure,
+  scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string; coverage?: ScanResult['coverage'] } & SuppressionDisclosure,
   targetDir: string,
   truncations: readonly CoverageTruncationRecord[] = [],
 ): string {
   assertRedactionProvenance(scanResult.findings, 'html-scan');
+  // #358 — the dot-directories this scan did not analyze.
+  const dotDirs = scanResult.coverage?.skippedDotDirectories ?? [];
+  const dotDirClause = dotDirectoryClause(dotDirs);
   const issues = scanResult.findings.filter(isMeasured).filter(f => countsAgainstScore(f));
   // Verified fixes only, so "Auto-Fixed" and "issues" stay disjoint and the
   // header arithmetic adds up. A fix the verification pass could not confirm
@@ -4891,6 +4924,20 @@ function generateScanHtmlReport(
       </table>
     </div>` : ''}
 
+    ${dotDirs.length > 0 ? `
+    <div class="section">
+      <h2>Not fully analyzed</h2>
+      <p>This report is not a verdict on the dot-directories below. Scan each on its own.</p>
+      <table>
+        <thead><tr><th>Directory</th><th>Files</th></tr></thead>
+        <tbody>${dotDirs.map((d) => `
+          <tr>
+            <td><code>${escapeHtml(escapePathForDisplay(`${d.path}/`))}</code></td>
+            <td>${d.files}${d.countCapped ? '+' : ''}</td>
+          </tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
+
     ${issues.length > 0 ? `
     <div class="section">
       <h2>Issues (${issues.length})</h2>
@@ -4898,7 +4945,7 @@ function generateScanHtmlReport(
         <thead><tr><th>Severity</th><th>Check</th><th>Description</th><th>Location</th><th>Remediation</th></tr></thead>
         <tbody>${issueRows}</tbody>
       </table>
-    </div>` : '<div class="section"><h2>No issues found</h2></div>'}
+    </div>` : `<div class="section"><h2>No issues found${dotDirClause ? `, ${escapeHtml(escapePathForDisplay(dotDirClause))}` : ''}</h2></div>`}
 
     ${fixedFindings.length > 0 ? `
     <div class="section">
