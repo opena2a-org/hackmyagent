@@ -122,7 +122,7 @@ const VALUE_IS_THE_NAME: Position[] = [
     lines: [PKG, '', `func TestToken_${value}(t *testing.T) {}`],
     line: 3,
     severity,
-  })).filter(p => p.severity !== 'critical'),
+  })),
   {
     name: 'a value joined to the word Token with no separator',
     file: GO_TEST,
