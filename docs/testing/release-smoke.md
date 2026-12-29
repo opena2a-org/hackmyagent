@@ -2,7 +2,8 @@
 
 **Run before every tag push to `v*`. ~25 minutes by hand.**
 
-§8 is the one step that runs after the tag: it needs the version on npm.
+Two steps run after the tag, once npm serves the version: the walkthrough
+renders of §6.7 and the formula bump of §8.
 
 Every item came from a real bug, a regression, or a detection gap that shipped.
 Don't skip without writing down why in the release notes.
