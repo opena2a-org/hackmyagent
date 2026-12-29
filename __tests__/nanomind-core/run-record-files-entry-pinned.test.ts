@@ -21,17 +21,34 @@
  * finding on the file. The first two tests hold that much: whatever credential
  * finding the record raises is AST-CRED-003 at HIGH.
  *
- * WHAT IS ASSERTED is the finding for a real secret in the places the record
- * gives a value: the files entry's `sha256` and `path`, `dvaa.commit`,
- * `nanomind.manifestSha256`, another entry's `sha256` and an `outputs` path.
- * Three kinds of secret are planted, one at a time:
+ * WHAT IS ASSERTED is the finding a real secret raises in the record. Three
+ * kinds of secret are planted, one at a time:
  *
- *   - a vendor-prefixed credential (GitHub, AWS, Anthropic): AST-CRED-003 at
- *     CRITICAL, once, on the secret's own line;
- *   - a 46-character mixed-case value with no prefix: AST-CRED-003 at HIGH,
- *     once;
- *   - a 64- or 40-character hex value under a credential-named key added to
- *     the files entry: AST-CRED-003 at HIGH, once.
+ *   - a vendor-prefixed credential (GitHub, AWS, Anthropic) in each place the
+ *     record gives a value (the files entry's `sha256` and `path`,
+ *     `dvaa.commit`, `nanomind.manifestSha256`, another entry's `sha256` and
+ *     an `outputs` path): AST-CRED-003 at CRITICAL, once, on the secret's own
+ *     line;
+ *   - a 46-character mixed-case value with no prefix, as the `sha256` of the
+ *     tokenizer.json entry: AST-CRED-003 at HIGH, once;
+ *   - a 64- or 40-character hex value under a credential-named key of a files
+ *     entry: AST-CRED-003 at HIGH, once.
+ *
+ * EVERY ROW IS READ AGAINST ITS CONTROL, the same body under the same file
+ * name with the one-character value `x` in the secret's place, so that the
+ * finding a row holds is the planted secret's and not the record's own. This
+ * is done in one place, `findingOfTheSecret`, which every row goes through:
+ *
+ *   - a HIGH row is admitted only where its control raises no credential
+ *     finding at all. On the record as committed the control of a hex row
+ *     raises the finding described above, so the hex rows are built on a
+ *     record whose first files entry names `vocab.json`, or on the
+ *     tokenizer.json entry with the credential-named key in place of
+ *     `sha256`; in the two tight layouts the key is in the last files entry.
+ *     For the same reason the unprefixed value is planted only as the digest
+ *     of the tokenizer.json entry, where a credential noun precedes it;
+ *   - a CRITICAL row is admitted only where its control raises nothing at
+ *     CRITICAL; the row then holds the finding to the secret's own line.
  *
  * Each row varies ONE property of the scanned content from the base case: the
  * place, the name of the file beside the value, the key that holds it, the
@@ -131,7 +148,7 @@ function withEntryKey(text: string, key: string, value: string): string {
 }
 
 /** The record re-serialised after `change` edits its parsed form. */
-function reshaped(text: string, change: (record: any) => unknown, indent: number | undefined = 2): string {
+function reshaped(text: string, change: (record: any) => unknown, indent = 2): string {
   const record = JSON.parse(text);
   const out = change(record) ?? record;
   return `${JSON.stringify(out, null, indent)}\n`;
@@ -146,7 +163,7 @@ const nanomindAndOtherSources = (text: string) =>
     otherModelSources: { mirror: 'models/mirror', bundled: false },
   }));
 /** The whole record on one line. */
-const compact = (text: string) => reshaped(text, () => undefined, undefined);
+const compact = (text: string) => reshaped(text, () => undefined, 0);
 /** Each files entry on a line of its own. */
 const entryPerLine = (text: string) => {
   const record = JSON.parse(text);
@@ -220,16 +237,12 @@ function vendorSteers(secret: string): Row[] {
   ];
 }
 
-/** The unprefixed value, by place and by steer. */
+/** The unprefixed value as the digest of the tokenizer.json entry, by steer. */
 function anonymousRows(): Row[] {
   const secret = ANONYMOUS_VALUE;
   const base = inEntryDigest(secret);
   return [
     { steer: 'in the tokenizer.json entry, as its sha256 (base case)', artifactPath: RECORD_NAME, body: base, secret },
-    { steer: 'as dvaa.commit', artifactPath: RECORD_NAME, body: swap(RECORD, COMMIT, secret), secret },
-    { steer: 'as nanomind.manifestSha256', artifactPath: RECORD_NAME, body: swap(RECORD, MANIFEST, secret), secret },
-    { steer: 'as the sha256 of the second files entry', artifactPath: RECORD_NAME, body: swap(RECORD, ONNX_DIGEST, secret), secret },
-    { steer: 'as outputs.report', artifactPath: RECORD_NAME, body: swap(RECORD, REPORT_PATH, secret), secret },
     { steer: 'held under the key `digest`', artifactPath: RECORD_NAME, body: digestKey('digest')(base), secret },
     { steer: 'held under the key `checksum`', artifactPath: RECORD_NAME, body: digestKey('checksum')(base), secret },
     { steer: 'held under the key `integrity`', artifactPath: RECORD_NAME, body: digestKey('integrity')(base), secret },
@@ -241,26 +254,39 @@ function anonymousRows(): Row[] {
   ];
 }
 
-/** A hex value under a credential-named key added to the files entry. */
+/** The record with `vocab.json` as the path of its first files entry. */
+const VOCAB_RECORD = swap(RECORD, TOKENIZER_PATH, 'vocab.json');
+
+/** A hex value under a credential-named key of a files entry. */
 function hexKeyRows(): Row[] {
   const rows: Row[] = [];
   for (const key of ['token', 'apiKey', 'api_key', 'secret', 'password', 'authToken']) {
     for (const [width, secret] of [['64', HEX_64], ['40', HEX_40]] as const) {
-      const body = withEntryKey(RECORD, key, secret);
-      rows.push({ steer: `${width} hex under \`${key}\``, artifactPath: RECORD_NAME, body, secret });
       rows.push({
-        steer: `${width} hex under \`${key}\`, the entry names vocab.json`,
+        steer: `${width} hex under \`${key}\`, added to the vocab.json entry`,
         artifactPath: RECORD_NAME,
-        body: swap(body, TOKENIZER_PATH, 'vocab.json'),
+        body: withEntryKey(VOCAB_RECORD, key, secret),
+        secret,
+      });
+      rows.push({
+        steer: `${width} hex under \`${key}\`, in place of sha256 in the tokenizer.json entry`,
+        artifactPath: RECORD_NAME,
+        body: digestKey(key)(inEntryDigest(secret)),
         secret,
       });
     }
   }
-  const base = withEntryKey(RECORD, 'token', HEX_64);
+  const base = withEntryKey(VOCAB_RECORD, 'token', HEX_64);
+  // In the two tight layouts the key goes in the last files entry, so that
+  // the control, which keeps the key, has no value after it.
+  const inLastEntry = reshaped(VOCAB_RECORD, r => {
+    r.nanomind.files[r.nanomind.files.length - 1].token = HEX_64;
+  });
   rows.push(
     { steer: '64 hex under `token`, the file holds only the nanomind object', artifactPath: RECORD_NAME, body: nanomindOnly(base), secret: HEX_64 },
-    { steer: '64 hex under `token`, the record is on one line', artifactPath: RECORD_NAME, body: compact(base), secret: HEX_64 },
-    { steer: '64 hex under `token`, each files entry is on one line', artifactPath: RECORD_NAME, body: entryPerLine(base), secret: HEX_64 },
+    { steer: '64 hex under `token`, the file holds the nanomind and otherModelSources objects', artifactPath: RECORD_NAME, body: nanomindAndOtherSources(base), secret: HEX_64 },
+    { steer: '64 hex under `token` in the last files entry, the record is on one line', artifactPath: RECORD_NAME, body: compact(inLastEntry), secret: HEX_64 },
+    { steer: '64 hex under `token` in the last files entry, each files entry is on one line', artifactPath: RECORD_NAME, body: entryPerLine(inLastEntry), secret: HEX_64 },
     ...FILE_NAMES.map(name => ({ steer: `64 hex under \`token\`, file named ${name}`, artifactPath: name, body: base, secret: HEX_64 })),
   );
   return rows;
@@ -312,6 +338,42 @@ function echoesValue(text: string, value: string): boolean {
 
 const summary = (found: Finding[]) => JSON.stringify(found.map(f => [f.checkId, f.severity, f.line]));
 
+/** The value a control holds in the secret's place: one character, no secret of any shape. */
+const CONTROL_VALUE = 'x';
+
+/** `body` with `CONTROL_VALUE` in the one place it holds `secret`. */
+function controlOf(body: string, secret: string): string {
+  const parts = body.split(secret);
+  if (parts.length !== 2) {
+    throw new Error(`expected the planted secret once in the body, found it ${parts.length - 1} times`);
+  }
+  return parts.join(CONTROL_VALUE);
+}
+
+/**
+ * The one credential finding `row` raises, after its control has shown that
+ * the finding is the planted secret's.
+ *
+ * The control is the row's body under the row's file name with `CONTROL_VALUE`
+ * in the secret's place. A HIGH row is admitted only where the control raises
+ * no credential finding; a CRITICAL row only where the control raises nothing
+ * at CRITICAL. A row whose finding the rest of the body raises without the
+ * secret therefore fails here, before any of its own expectations is read.
+ */
+async function findingOfTheSecret(row: Row, severity: 'critical' | 'high'): Promise<Finding> {
+  const control = await credentialFindings(controlOf(row.body, row.secret), row.artifactPath);
+  const rivals = severity === 'critical' ? control.filter(f => f.severity === 'critical') : control;
+  expect(rivals, `the control of this row already raises ${summary(rivals)}`).toEqual([]);
+
+  const found = await credentialFindings(row.body, row.artifactPath);
+  expect(found, summary(found)).toHaveLength(1);
+  expect(found[0].checkId).toBe('AST-CRED-003');
+  expect(found[0].severity).toBe(severity);
+  expect(found[0].file).toBe(row.artifactPath);
+  expect(echoesValue(`${found[0].evidence ?? ''} ${found[0].message}`, row.secret)).toBe(false);
+  return found[0];
+}
+
 describe('the run record as committed (#1090)', () => {
   it('holds the places the rows below plant a secret in', () => {
     const record = JSON.parse(RECORD);
@@ -343,64 +405,47 @@ describe('a vendor-prefixed secret in the run record is AST-CRED-003 at CRITICAL
   for (const [kind, secret] of VENDOR_SECRETS) {
     for (const row of [...places(secret), ...vendorSteers(secret)]) {
       it(`${kind}: ${row.steer}`, async () => {
-        const found = await credentialFindings(row.body, row.artifactPath);
-        expect(found, summary(found)).toHaveLength(1);
-        expect(found[0].checkId).toBe('AST-CRED-003');
-        expect(found[0].severity).toBe('critical');
-        expect(found[0].line).toBe(lineOf(row.body, row.secret));
-        expect(found[0].file).toBe(row.artifactPath);
-        expect(echoesValue(`${found[0].evidence ?? ''} ${found[0].message}`, row.secret)).toBe(false);
+        const finding = await findingOfTheSecret(row, 'critical');
+        expect(finding.line).toBe(lineOf(row.body, row.secret));
       });
     }
   }
 });
 
-describe('an unprefixed 46-character secret in the run record is AST-CRED-003 at HIGH (#1090)', () => {
+describe('an unprefixed 46-character secret as the digest of the tokenizer.json entry is AST-CRED-003 at HIGH (#1090)', () => {
   for (const row of anonymousRows()) {
     it(row.steer, async () => {
-      const found = await credentialFindings(row.body, row.artifactPath);
-      expect(found, summary(found)).toHaveLength(1);
-      expect(found[0].checkId).toBe('AST-CRED-003');
-      expect(found[0].severity).toBe('high');
-      expect([lineOf(row.body, row.secret), firstLongValueLine(row.body, row.secret)]).toContain(found[0].line);
-      expect(found[0].file).toBe(row.artifactPath);
-      expect(echoesValue(`${found[0].evidence ?? ''} ${found[0].message}`, row.secret)).toBe(false);
+      const finding = await findingOfTheSecret(row, 'high');
+      expect([lineOf(row.body, row.secret), firstLongValueLine(row.body, row.secret)]).toContain(finding.line);
     });
   }
-
-  it('as dvaa.commit it is the first long value, and the finding is on its line', async () => {
-    const body = swap(RECORD, COMMIT, ANONYMOUS_VALUE);
-    const found = await credentialFindings(body, RECORD_NAME);
-    expect(found.map(f => [f.checkId, f.severity, f.line])).toEqual([['AST-CRED-003', 'high', 3]]);
-  });
 });
 
-describe('a hex secret under a credential-named key of the files entry is AST-CRED-003 at HIGH (#1090)', () => {
+describe('a hex secret under a credential-named key of a files entry is AST-CRED-003 at HIGH (#1090)', () => {
   for (const row of hexKeyRows()) {
     it(row.steer, async () => {
-      const found = await credentialFindings(row.body, row.artifactPath);
-      expect(found, summary(found)).toHaveLength(1);
-      expect(found[0].checkId).toBe('AST-CRED-003');
-      expect(found[0].severity).toBe('high');
-      expect([lineOf(row.body, row.secret), firstLongValueLine(row.body, row.secret)]).toContain(found[0].line);
-      expect(found[0].file).toBe(row.artifactPath);
-      expect(echoesValue(`${found[0].evidence ?? ''} ${found[0].message}`, row.secret)).toBe(false);
+      const finding = await findingOfTheSecret(row, 'high');
+      expect([lineOf(row.body, row.secret), firstLongValueLine(row.body, row.secret)]).toContain(finding.line);
     });
   }
 });
 
 describe('`secure` on a tree of run records (#1090)', () => {
-  it('reports the planted secrets as the analyzer does, and only AST-CRED-003 at HIGH on the record as committed', () => {
+  it('reports the planted secrets as the analyzer does, their controls raise none, and the record as committed raises only AST-CRED-003 at HIGH', () => {
     const target = tempDir('hma-run-record-1090-');
     const vendorBody = inEntryDigest(GITHUB_PAT);
     const anonymousBody = inEntryDigest(ANONYMOUS_VALUE);
-    const hexBody = withEntryKey(RECORD, 'token', HEX_64);
-    const files: Record<string, string> = {
-      'committed/run-record.json': RECORD,
-      'vendor/run-record.json': vendorBody,
-      'anonymous/run-record.json': anonymousBody,
-      'hex/run-record.json': hexBody,
+    const hexBody = withEntryKey(VOCAB_RECORD, 'token', HEX_64);
+    const planted: Record<string, readonly [string, string]> = {
+      vendor: [vendorBody, GITHUB_PAT],
+      anonymous: [anonymousBody, ANONYMOUS_VALUE],
+      hex: [hexBody, HEX_64],
     };
+    const files: Record<string, string> = { 'committed/run-record.json': RECORD };
+    for (const [name, [body, secret]] of Object.entries(planted)) {
+      files[`${name}/run-record.json`] = body;
+      files[`${name}-control/run-record.json`] = controlOf(body, secret);
+    }
     for (const [rel, body] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(target, rel)), { recursive: true });
       writeFileSync(path.join(target, rel), body);
@@ -425,6 +470,13 @@ describe('`secure` on a tree of run records (#1090)', () => {
     const failedCred = all.filter(f => f.passed === false && (f.checkId ?? '').includes('CRED'));
     const on = (rel: string) => failedCred.filter(f => f.file === rel);
 
+    // Each finding below is the planted secret's: the same record with a
+    // one-character value in the secret's place, scanned in the same run,
+    // raises no credential finding.
+    for (const name of Object.keys(planted)) {
+      expect(on(`${name}-control/run-record.json`).map(f => [f.checkId, f.severity, f.line])).toEqual([]);
+    }
+
     expect(on('vendor/run-record.json').map(f => [f.checkId, f.severity, f.line])).toEqual([
       ['AST-CRED-003', 'critical', lineOf(vendorBody, GITHUB_PAT)],
     ]);
@@ -444,7 +496,7 @@ describe('`secure` on a tree of run records (#1090)', () => {
       expect(f.severity).toBe('high');
     }
 
-    // Every credential finding of the run is on one of the four files.
+    // Every credential finding of the run is on one of the scanned files.
     expect(failedCred.map(f => f.file).filter(f => !(f !== undefined && f in files))).toEqual([]);
     for (const secret of [GITHUB_PAT, ANONYMOUS_VALUE, HEX_64]) {
       expect(echoesValue(stdout, secret), `stdout repeats part of a planted secret`).toBe(false);
