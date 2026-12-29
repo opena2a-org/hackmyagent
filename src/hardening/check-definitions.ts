@@ -1346,6 +1346,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'Applications should run in isolated containers',
     category: 'sandboxing',
     why: 'Without container isolation, a compromised application has direct access to the host filesystem, network, and other processes. Containers limit the blast radius of a breach.',
+    fix: 'Create a Dockerfile that runs the agent as a non-root user (a USER line that names an unprivileged account), and when you start the container mount only the paths the agent needs, read-only (:ro) where it does not write to them.',
   },
   'SANDBOX-002': {
     name: 'Non-Root Execution',
