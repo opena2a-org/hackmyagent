@@ -284,6 +284,14 @@ export interface ModelRuleSignals {
 export interface NanoMindScanResult {
   mergedFindings: SecurityFindingDraft[];
   astFindings: ASTFinding[];
+  /**
+   * How many entries of `mergedFindings` the semantic pass added: the findings
+   * that stand in the result as entries of their own. A semantic finding that
+   * a static finding took in (it is named in that finding's `alsoReportedBy`),
+   * and a repeat that `deduplicateFindings` rolled into its representative,
+   * is no entry and is not counted.
+   */
+  findingsAdded: number;
   integrityStatus: IntegrityStatus;
   compiledArtifacts: number;
   artifactSummaries: ArtifactSummary[];
@@ -349,6 +357,7 @@ export async function runNanoMindScan(
     return {
       mergedFindings: [...existingFindings],
       astFindings: [],
+      findingsAdded: 0,
       integrityStatus: 'QUARANTINE',
       compiledArtifacts: 0,
       artifactSummaries: [],
@@ -615,6 +624,10 @@ export async function runNanoMindScan(
     }
   };
   const mergedFindings = mergeFindings(existingFindings, dedupedASTFindings, readArtifact);
+  // `mergeFindings` keeps every static finding and appends one entry for each
+  // semantic finding it adds, so the entries past the static ones are the ones
+  // the pass added.
+  const findingsAdded = mergedFindings.length - existingFindings.length;
 
   // Step 7: Attach the advisory NanoMind intent to every finding whose artifact
   // the classifier read.
@@ -623,6 +636,7 @@ export async function runNanoMindScan(
   return {
     mergedFindings: annotatedFindings,
     astFindings: allASTFindings,
+    findingsAdded,
     integrityStatus: integrity.status,
     compiledArtifacts: compiledCount,
     artifactSummaries,
@@ -1428,8 +1442,9 @@ function indexStaticUrlPasswordFindings(findings: SecurityFindingDraft[]): Map<s
  * rule (a) never met it and a URL both checks read was listed twice. Such a
  * finding, when its URL is the only one on its line (`ONLY_URL_OF_ITS_LINE`),
  * is the same issue as a static URL-password finding at that file and line:
- * the static finding stays, at the higher of the two severities, and the AST
- * finding is not added. On a line that holds two or more URLs the two checks
+ * the static finding stays, at the higher of the two severities, records the
+ * AST check in `alsoReportedBy` as rule (a) does, and the AST finding is not
+ * added. On a line that holds two or more URLs the two checks
  * may be reading different ones, so nothing is joined and both are listed.
  * Where no static finding reports the line, the AST finding is added by (c).
  *
@@ -1469,12 +1484,15 @@ export function mergeFindings(
       const same = staticUrlPasswords.get(fileLineKey(astFinding.file, astFinding.line));
       if (same && same.length > 0) {
         for (const idx of same) {
+          // As in rule (a): the finding that stays names the check whose
+          // finding it took in, by check id and count only.
           merged[idx] = {
             ...merged[idx],
             severity: enforceSeverityFloor(
               merged[idx].severity as SeverityLevel,
               normalizeSeverity(astFinding.severity) as SeverityLevel,
             ) as Severity,
+            alsoReportedBy: withAlsoReportedBy(merged[idx].alsoReportedBy, astFinding.checkId),
           };
         }
         continue;

@@ -19,7 +19,7 @@ This runs all 255 static checks against your current directory. No config files 
 Scanning .../insecure-library...
 
 Discovering assembly components...
-NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
+NanoMind: 3 artifact(s) compiled, 0 semantic finding(s) added
 
   insecure-library-example  v1.0.0 · library · 3 files analyzed
   2 critical issues found
@@ -116,7 +116,7 @@ npx hackmyagent secure --fix --dry-run
 Scanning .../insecure-library (dry-run)...
 
 Discovering assembly components...
-NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
+NanoMind: 3 artifact(s) compiled, 0 semantic finding(s) added
 
   insecure-library-example  v1.0.0 · library · 3 files analyzed
   2 critical issues found

@@ -2,7 +2,7 @@
 Scanning .../insecure-library...
 
 Discovering assembly components...
-NanoMind: 3 artifact(s) compiled, 1 semantic finding(s) added
+NanoMind: 3 artifact(s) compiled, 0 semantic finding(s) added
 Verifying applied fixes...
 
   insecure-library-example  v1.0.0 · library · 3 files analyzed
@@ -40,7 +40,7 @@ Verifying applied fixes...
   │ `npx opena2a-cli protect` migrates `.env` and config files into the vault and
   │ replaces credential lines with vault references. Existing app code keeps
   │ working — credentials still resolve at runtime via the vault adapter.
-  │ Check: SEM-CRED-001
+  │ Check: SEM-CRED-001 · also reported by AST-CRED-003 (1 finding)
 
   │ HIGH  Hardcoded secret in config
   │ .env:5

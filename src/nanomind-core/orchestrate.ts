@@ -93,6 +93,8 @@ export interface OrchestrationResult {
   /** Compact per-artifact summaries (skills / MCPs / SOULs / A2A cards).
    *  Empty when NanoMind is unavailable or only source code was scanned. */
   artifactSummaries: ArtifactSummary[];
+  /** The findings the semantic pass added to `mergedFindings` as entries of
+   *  their own; one a static finding took in is not counted. */
   newSemanticFindings: number;
   integrityStatus: string;
   /** NanoMind generative results (present when --nanomind is used and model is available). */
@@ -238,9 +240,14 @@ export async function orchestrateNanoMind(
     const { runNanoMindScan } = await import('./scanner-bridge.js');
     const nmResult: NanoMindScanResult = await runNanoMindScan(targetDir, existingFindings, options.projectType);
 
-    const newFindings = nmResult.astFindings.filter(f => !f.passed).length;
+    // The line is written when the pass found something, and its count is of
+    // the findings the pass added to the result as entries of their own. A
+    // semantic finding that a static finding took in is named on that finding
+    // (`alsoReportedBy`) and is not counted as added.
+    const semanticFindingsFound = nmResult.astFindings.filter(f => !f.passed).length;
+    const newFindings = nmResult.findingsAdded ?? 0;
 
-    if (!silent && newFindings > 0) {
+    if (!silent && semanticFindingsFound > 0) {
       process.stderr.write(
         `NanoMind: ${nmResult.compiledArtifacts} artifact(s) compiled, ${newFindings} semantic finding(s) added\n`,
       );

@@ -166,6 +166,13 @@ describe('#538: which static finding a connection-string finding joins', () => {
     expect(listed(merged)).toEqual([`${STATIC_ID} .env:2 critical`]);
   }, 120_000);
 
+  it('the static finding that stays names the other check: its id and the count 1, and nothing else', async () => {
+    const merged = mergeFindings([staticFinding({})], await connectionStringFinding());
+    expect(merged).toHaveLength(1);
+    expect(merged[0].alsoReportedBy).toEqual([{ checkId: AST_ID, count: 1 }]);
+    expect(JSON.stringify(merged)).not.toContain(PASSWORD);
+  }, 120_000);
+
   it('a static URL finding already critical stays critical', async () => {
     const merged = mergeFindings([staticFinding({ severity: 'critical' })], await connectionStringFinding());
     expect(listed(merged)).toEqual([`${STATIC_ID} .env:2 critical`]);

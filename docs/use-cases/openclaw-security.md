@@ -25,7 +25,7 @@ HMA detects OpenClaw from an `openclaw.json`, a `SKILL.md` or `HEARTBEAT.md`, or
 Scanning .../insecure-openclaw...
 
 Discovering assembly components...
-NanoMind: 6 artifact(s) compiled, 11 semantic finding(s) added
+NanoMind: 6 artifact(s) compiled, 7 semantic finding(s) added
 
   insecure-openclaw  openclaw · 6 files analyzed
   22 critical issues found
@@ -141,7 +141,7 @@ npx hackmyagent secure --fix --dry-run
 Scanning .../insecure-openclaw (dry-run)...
 
 Discovering assembly components...
-NanoMind: 6 artifact(s) compiled, 11 semantic finding(s) added
+NanoMind: 6 artifact(s) compiled, 7 semantic finding(s) added
 
   insecure-openclaw  openclaw · 6 files analyzed
   22 critical issues found
