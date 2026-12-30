@@ -16,7 +16,7 @@ Artifact → Secure Ingestion → NanoMind Compiler → Signed AST → Analyzers
 ## Principles
 
 1. **NanoMind is the foundation**: analyzers query the AST, not raw text
-2. **Security-first**: input sanitized, ASTs signed, secrets redacted, integrity verified
+2. **Security-first**: input sanitized, ASTs signed, credential values redacted in the text shown to the user, integrity verified
 3. **Defense-in-depth**: NanoMind can upgrade findings but NEVER suppress static analysis
 
 ## Components
@@ -43,6 +43,7 @@ AST-CRED-001 and AST-SCOPE-001 are emitted by both the capability analyzer and t
 
 ### Security (`security/`)
 - `defense-in-depth.ts`: 7 rules (severity floor, benign consensus, secret redaction, AST integrity, training provenance, audit logging)
+  - The redaction runs on the text shown to the user and on the text sent to a model provider. The compiler's request to the NanoMind daemon on this machine carries the first 4,096 characters of a file's text as written, credential values included: see [Requests that stay on this machine](../../docs/what-leaves-your-machine.md#requests-that-stay-on-this-machine). `redactSecretsForNanoMind` has no caller in this package and is exported for a program that sends text to a model elsewhere.
 - `integrity-verifier.ts`: `verifyAll()` startup check, bounded hash-linked event log (diagnostic, unkeyed), manifest generation
 
 ### Bridge

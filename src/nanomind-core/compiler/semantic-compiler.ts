@@ -187,10 +187,10 @@ export class SemanticCompiler {
     // paths and before its 200-char slice — one guarantee point rather than
     // eleven presentation-site wrappers, so a future consumer of this field
     // cannot forget to wrap itself. It uses the REPORT boundary
-    // (`redactSecretsForReport`), not the daemon one: the daemon variant
-    // also redacts any long quoted value assigned to a key/token/secret
-    // identifier, which destroys ordinary prose and measurably changed what
-    // the scanner reported.
+    // (`redactSecretsForReport`), not `redactSecretsForNanoMind`: that
+    // function also redacts any long quoted value assigned to a
+    // key/token/secret identifier, which destroys ordinary prose and
+    // measurably changed what the scanner reported.
     //
     // The extractor also reports whether that redaction CHANGED anything
     // (HMA-38): the redacted value itself is inert under any later redaction
@@ -498,7 +498,7 @@ export class SemanticCompiler {
       };
     }
 
-    // Tier 2: NanoMind daemon (full model inference)
+    // Tier 2: NanoMind daemon. The text is posted as written: see Rule 4 in `security/defense-in-depth.ts`.
     try {
       const resp = await fetch(`${this.config.daemonUrl}/v1/infer`, {
         method: 'POST',
@@ -2081,7 +2081,7 @@ const NAME_GATED_CREDENTIAL_PATTERNS: Array<{ label: string; regex: RegExp }> = 
 /**
  * Test-only accessor for the canonical scan. Exported so
  * `__tests__/nanomind-core/pinned-credential-shapes.test.ts` can assert the
- * detector and the daemon-bound redactor cover the same shapes; asserting that
+ * detector and the redactor's shape rules cover the same shapes; asserting that
  * through a full CLI spawn could not distinguish "not detected" from "detected
  * and then filtered", which is the distinction that matters here.
  */
