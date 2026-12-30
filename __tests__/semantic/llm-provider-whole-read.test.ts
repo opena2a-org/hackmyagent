@@ -201,7 +201,7 @@ describe('what the command reference and the changelog entry say about the ollam
 
   it.each([
     'docs/commands.md',
-    'changelog.d/deep-analysis-sends-to-a-provider-chosen-with-llm-provider-d1f31d.md',
+    'changelog/0.34.0/deep-analysis-sends-to-a-provider-chosen-with-llm-provider-d1f31d.md',
   ])('%s gives the three numbers the code uses', (rel) => {
     const text = read(rel);
     expect(text).toContain(`a context window of ${OLLAMA_CONTEXT_TOKENS} tokens`);
