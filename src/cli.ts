@@ -3843,20 +3843,6 @@ function printFixBackupDisclosure(
 }
 
 /**
- * #1138 — the lines that name what the credential checks read as the public
- * coordinates of a JWK and not as credential values: the count, then each
- * value by file, line and member. Empty when there is none.
- */
-function publicKeyCoordinateLines(read: ReadonlyArray<{ file: string; line: number; member: string }>): string[] {
-  if (read.length === 0) return [];
-  return [
-    `${colors.yellow}Read as public key coordinates:${RESET()} ${read.length} value${read.length === 1 ? '' : 's'} of an Ed25519 or P-256 JWK `
-      + `${read.length === 1 ? 'was' : 'were'} read as the public half of a key and not as ${read.length === 1 ? 'a credential value' : 'credential values'}:`,
-    ...read.map((c) => `  ${escapePathForDisplay(c.file)}:${c.line} ${c.member}`),
-  ];
-}
-
-/**
  * #1035 — the one line `--fix` prints when it moved a backup store aside. The
  * store was under this directory's key with a record HackMyAgent did not
  * write, or one naming a directory created at another time, so it is kept
@@ -6369,13 +6355,10 @@ Backups (--fix):
       // print "not truncated" over a pass that never happened.
       if (!nmResult) throw new Error('internal: the semantic pass did not run');
 
-      // #1138 — the values read as public coordinates of a JWK are named with
-      // their count: here for every format but json, whose document carries
-      // them under `publicKeyCoordinates`.
+      // #1138 — the values read as public coordinates of a JWK. The semantic
+      // pass names them on stderr with their count, in every format; the json
+      // document carries them under `publicKeyCoordinates` as well.
       const publicKeyCoordinates = nmResult.publicKeyCoordinates ?? [];
-      if (format !== 'json') {
-        for (const line of publicKeyCoordinateLines(publicKeyCoordinates)) console.error(line);
-      }
 
       // #537 — the base side of a change-scoped run: the same scan over the
       // base tree, then every head finding the base already has is removed

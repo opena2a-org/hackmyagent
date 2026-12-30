@@ -20,6 +20,7 @@ import { ANALYZER_FAMILY_COUNT } from './analyzers/family-coverage.js';
 import type { AnalystResponse, ArtifactCoverageVerdict } from './inference/security-analyst.js';
 import { routeAnalystVerdict, combineVerdict } from './analyst-coverage.js';
 import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
+import { escapePathForDisplay } from '../ui/display-safe';
 import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
 import { getTechniqueIds } from '../hardening/technique-map';
@@ -61,6 +62,21 @@ export interface OrchestrationOptions {
    * such flag.
    */
   modelDownloadOptOut?: string;
+}
+
+/**
+ * #1138 — the lines that name what the credential checks read as the public
+ * coordinates of a JWK and not as credential values: the count, then each
+ * value by file, line and member. Empty when there is none.
+ */
+export function publicKeyCoordinateLines(read: readonly PublicKeyCoordinateRead[]): string[] {
+  if (read.length === 0) return [];
+  const one = read.length === 1;
+  return [
+    `Read as public key coordinates: ${read.length} value${one ? '' : 's'} of an Ed25519 or P-256 JWK `
+      + `${one ? 'was' : 'were'} read as the public half of a key and not as ${one ? 'a credential value' : 'credential values'}:`,
+    ...read.map((c) => `  ${escapePathForDisplay(c.file)}:${c.line} ${c.member}`),
+  ];
 }
 
 export interface OrchestrationResult {
@@ -243,6 +259,14 @@ export async function orchestrateNanoMind(
 
     const { runNanoMindScan } = await import('./scanner-bridge.js');
     const nmResult: NanoMindScanResult = await runNanoMindScan(targetDir, existingFindings, options.projectType);
+
+    // #1138 — what the credential checks read as public coordinates of a JWK
+    // is named with its count on stderr, in every output mode and for every
+    // command that runs this pass: it is part of what the scan says, not
+    // progress, so `silent` does not hold it back.
+    for (const line of publicKeyCoordinateLines(nmResult.publicKeyCoordinates ?? [])) {
+      process.stderr.write(`${line}\n`);
+    }
 
     const newFindings = nmResult.astFindings.filter(f => !f.passed).length;
 

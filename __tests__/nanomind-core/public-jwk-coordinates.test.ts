@@ -470,7 +470,7 @@ describe('each value read as a public coordinate is named in the result, with th
         env: { ...process.env, OPENA2A_HOME: path.join(base, 'opena2a-home'), NO_COLOR: '1' },
       });
 
-    it('names them in --json and, in every other format, on stderr', () => {
+    it('names them in --json and, in every format, on stderr', () => {
       const base = tempDir('hma-public-jwk-named-');
       fs.mkdirSync(path.join(base, 'tree'));
       fs.writeFileSync(path.join(base, 'tree', 'drawn.json'), pretty({ tokenKey: DRAWN_KEY }));
@@ -494,7 +494,7 @@ describe('each value read as a public coordinate is named in the result, with th
       ).toEqual([['short.json', 5]]);
       expect(json.status, 'exit code').toBe(1);
 
-      for (const format of [[], ['--format', 'sarif']]) {
+      for (const format of [[], ['--format', 'sarif'], ['--json']]) {
         const run = secure(base, ...format);
         const lines = run.stderr.split('\n');
         const at = lines.findIndex((l) => l.startsWith('Read as public key coordinates:'));
