@@ -328,7 +328,7 @@ describe('the docs page and the How it works step that links it', () => {
   const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
   const HOW_IT_WORKS = readFileSync(path.join(REPO_ROOT, 'docs', 'how-it-works.md'), 'utf8');
   const PAGE = readFileSync(path.join(REPO_ROOT, 'docs', 'onnxruntime-telemetry.md'), 'utf8');
-  const declared: string = pkg.dependencies['onnxruntime-node'];
+  const declared: string = pkg.optionalDependencies['onnxruntime-node'];
 
   it('docs/onnxruntime-telemetry.md names the range package.json declares, the variable and the store', () => {
     expect(PAGE).toContain(`\`onnxruntime-node\` \`${declared}\``);

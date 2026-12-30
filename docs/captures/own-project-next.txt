@@ -52,6 +52,7 @@ Verifying applied fixes...
   │ package-lock.json
   │ Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.
   │ Verify: test -e .../insecure-library/package-lock.json || echo "package-lock.json absent"
+  │ Fix: npm install
   │ Check: DEP-001
 
   Path forward: 69 -> 94 by fixing 2 high
@@ -68,7 +69,7 @@ Fixed 2 issues (2 verified):
     → Changed permissions to 600
   ✓✓ [GIT-002] .gitignore - Incomplete .gitignore
 
-2 remaining issues have fix guidance. Run `hackmyagent fix-all` to apply all available fixes.
+3 remaining issues have fix guidance. Run `hackmyagent fix-all` to apply all available fixes.
 
 Backup created: ~/.opena2a/backups/<directory>/<run>
   It holds a copy of each file a fix changed, taken just before the change, so it can hold a credential a fix removed. A file whose only change was its mode, such as a `.env` the permissions fix narrowed, is not copied: the backup records the mode it had. It is outside the scanned directory, so later scans do not report it, and deleting the scanned directory does not delete it. It stays until you delete it or `hackmyagent rollback` restores from it.
