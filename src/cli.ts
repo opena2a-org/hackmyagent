@@ -514,6 +514,7 @@ import {
   type PendingScan,
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
+import { alsoReportedByPhrase, type AlsoReportedBy } from './hardening/also-reported-by';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
 import {
   PROVIDER_VARIABLE,
@@ -2066,6 +2067,16 @@ function renderRegistryOnlyCheck(
   }
 }
 
+/**
+ * What a finding's `Check:` line adds when the finding took in another
+ * check's finding of the same issue: ` · also reported by AST-X (1 finding)`.
+ * Empty for a finding that took nothing in, so its line is unchanged.
+ */
+function alsoReportedBySuffix(f: { alsoReportedBy?: readonly AlsoReportedBy[] }): string {
+  const phrase = alsoReportedByPhrase(f.alsoReportedBy, escapeForDisplay);
+  return phrase === '' ? '' : ` · ${phrase}`;
+}
+
 function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
   const { name, sourceLabel, projectType, scanRoot, localScan, registry, verbose, version, nanomindScan, usedAnalm } = opts;
 
@@ -3266,7 +3277,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
           renderConceptForFinding(f, conceptsSeen, borderColor);
         }
         // The check ID closes the block, as in the list below.
-        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${alsoReportedBySuffix(f)}${RESET()}`);
       }
     } else {
       // Normal mode: individual findings sorted by attack-class tier first
@@ -3314,7 +3325,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         // `explain <ID>`, `--ignore <ID>` and `--json` share, so the report
         // can be searched for it. It is the last line of the finding's own
         // block, under the fix, so the lines above it keep their places.
-        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${alsoReportedBySuffix(f)}${RESET()}`);
         if (verbose) {
           if (f.category) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Category: ${f.category}${RESET()}`);
         }
@@ -4857,7 +4868,13 @@ function generateScanSarif(
       },
     }] : undefined,
     // #536 — the path of a history finding is read at this commit, not HEAD.
-    ...(f.commit ? { properties: { commit: f.commit } } : {}),
+    // `alsoReportedBy`: the other checks whose findings this one took in.
+    ...(f.commit || f.alsoReportedBy?.length ? {
+      properties: {
+        ...(f.commit ? { commit: f.commit } : {}),
+        ...(f.alsoReportedBy?.length ? { alsoReportedBy: f.alsoReportedBy } : {}),
+      },
+    } : {}),
   }));
 
   // #926 — every cap that stopped the scan short of the whole tree, on the key
@@ -4917,7 +4934,7 @@ function generateScanHtmlReport(
     .map(f => `
       <tr>
         <td><span class="severity-badge" style="background: ${severityColors[f.severity]}20; color: ${severityColors[f.severity]}; border: 1px solid ${severityColors[f.severity]}40;">${escapeHtml(f.severity.toUpperCase())}</span></td>
-        <td><code>${escapeHtml(f.checkId)}</code></td>
+        <td><code>${escapeHtml(f.checkId)}</code>${f.alsoReportedBy?.length ? ` ${alsoReportedByPhrase(f.alsoReportedBy, escapeHtml)}` : ''}</td>
         <td>${escapeHtml(f.description)}</td>
         <td>${f.file ? (f.commit ? escapeHtml(shortCommit(f.commit)) + ':' : '') + escapeHtml(f.file) + (f.line ? ':' + f.line : '') : ''}</td>
         <td>${f.fix ? escapeHtml(f.fix) : ''}</td>
@@ -4926,7 +4943,7 @@ function generateScanHtmlReport(
   const fixedRows = fixedFindings.map(f => `
       <tr>
         <td><span class="severity-badge" style="background: #22c55e20; color: #22c55e; border: 1px solid #22c55e40;">FIXED</span></td>
-        <td><code>${escapeHtml(f.checkId)}</code></td>
+        <td><code>${escapeHtml(f.checkId)}</code>${f.alsoReportedBy?.length ? ` ${alsoReportedByPhrase(f.alsoReportedBy, escapeHtml)}` : ''}</td>
         <td>${escapeHtml(f.description)}</td>
         <td>${f.file ? escapeHtml(f.file) : ''}</td>
         <td>${f.fixMessage ? escapeHtml(f.fixMessage) : ''}</td>

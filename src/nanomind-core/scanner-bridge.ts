@@ -83,6 +83,7 @@ import { verifyAll } from './security/integrity-verifier.js';
 import { watchForModelFallback } from './inference/tme-classifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
+import { withAlsoReportedBy } from '../hardening/also-reported-by.js';
 import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
 
 // ============================================================================
@@ -1368,7 +1369,11 @@ function findingMatchKey(file: string | undefined, attackClass: string | undefin
  *   1. Start with ALL static findings (never remove any)
  *   2. For each AST finding:
  *      a. If it matches a static finding (same file + attack class), upgrade
- *         severity if AST severity is higher. Never downgrade.
+ *         severity if AST severity is higher. Never downgrade. The static
+ *         finding records the AST check's id and how many of its findings it
+ *         took in (`alsoReportedBy`). The count is of the findings this
+ *         function was given, after `deduplicateFindings` has rolled a
+ *         check's repeats within one file into one finding.
  *      b. If AST says passed but static says failed for the same issue,
  *         the static finding wins (suppression blocked via validateEnhancement).
  *      c. If no matching static finding, add the AST finding as a new finding.
@@ -1424,9 +1429,12 @@ export function mergeFindings(
           staticFinding.severity as SeverityLevel,
           astSeverity as SeverityLevel,
         );
+        // The semantic finding is not added beside the static one, so the
+        // static one names its check and counts it: check id and count only.
         merged[idx] = {
           ...staticFinding,
           severity: resolvedSeverity as Severity,
+          alsoReportedBy: withAlsoReportedBy(staticFinding.alsoReportedBy, astFinding.checkId),
         };
       }
     } else {
