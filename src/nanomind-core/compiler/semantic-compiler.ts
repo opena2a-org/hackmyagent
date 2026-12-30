@@ -498,17 +498,7 @@ export class SemanticCompiler {
       };
     }
 
-    // Tier 2: NanoMind daemon (full model inference)
-    //
-    // The post carries the first 4,096 characters of the text as written, as
-    // the input sanitizer leaves it: no credential redaction runs on it. The
-    // daemon is a program on the same machine as the files (`daemonUrl` is the
-    // loopback address unless a library caller passes another), and the model
-    // reads the text as written, a sentence inside or beside a
-    // credential-shaped value included.
-    // `__tests__/nanomind-core/daemon-post-pinned.test.ts` pins the posted
-    // body and the intent class that follows from it;
-    // `docs/what-leaves-your-machine.md` states it for the user.
+    // Tier 2: NanoMind daemon. The text is posted as written: see Rule 4 in `security/defense-in-depth.ts`.
     try {
       const resp = await fetch(`${this.config.daemonUrl}/v1/infer`, {
         method: 'POST',
@@ -2091,8 +2081,7 @@ const NAME_GATED_CREDENTIAL_PATTERNS: Array<{ label: string; regex: RegExp }> = 
 /**
  * Test-only accessor for the canonical scan. Exported so
  * `__tests__/nanomind-core/pinned-credential-shapes.test.ts` can assert the
- * detector and the redactor's shape rules (`security/defense-in-depth.ts`)
- * cover the same shapes; asserting that
+ * detector and the redactor's shape rules cover the same shapes; asserting that
  * through a full CLI spawn could not distinguish "not detected" from "detected
  * and then filtered", which is the distinction that matters here.
  */

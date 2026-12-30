@@ -8,9 +8,7 @@
  * 1. NanoMind can UPGRADE findings (add, increase severity) but NEVER SUPPRESS
  * 2. Static checks always run regardless of NanoMind's opinion
  * 3. Simulation validates independently -- two systems must agree
- * 4. Credential values are redacted in the text shown to the user and in the
- *    text sent to a model provider; the compiler's post to the local daemon
- *    carries the text as written (see "Rule 4" below)
+ * 4. Credential redaction runs on text shown or sent to a provider; the daemon post is sent as written
  * 5. NanoMind daemon is sandboxed: localhost only, no filesystem beyond model
  * 6. AST signatures verified at every consumer
  * 7. Training data provenance tracked and Claude-reviewed
@@ -136,31 +134,8 @@ export function requireBenignConsensus(
 }
 
 // ============================================================================
-// Rule 4: Credential Redaction, and the Boundary Each Function Runs At
+// Rule 4: Credential Redaction (which function runs where: the note above `redactCredentialShapes`)
 // ============================================================================
-//
-// Report boundary: `redactSecretsForReport`, with its `Reporting` and
-// `WithOrigins` forms, runs on text that is shown to the user or carried in a
-// finding (findings, fix text, the declared purpose, a skill's permission
-// entries).
-//
-// Provider boundary: text sent to a model provider is redacted by
-// `redactTargetArtifact` (`attack-engine/target-reader.ts`), which calls
-// `redactSecretsForReportReporting`; `redactForEgress` (`semantic/egress.ts`)
-// and the simulation's prompt go through it.
-//
-// Daemon post: no function of this file runs on it. When its two local tiers
-// have no confident answer, `SemanticCompiler` posts the first 4,096
-// characters of the artifact's text, as the input sanitizer leaves it, to
-// `${daemonUrl}/v1/infer`, credential values included. The daemon is a program
-// on the same machine as the files, at the loopback address unless a library
-// caller passes another `daemonUrl`, and the model reads the text as written,
-// a sentence inside or beside a credential-shaped value included.
-// `__tests__/nanomind-core/daemon-post-pinned.test.ts` pins the posted body
-// and the intent class that follows from it.
-//
-// `redactSecretsForNanoMind` has no caller under src. It stays exported for a
-// program that sends text to a model elsewhere.
 
 /**
  * One redaction rule: the pattern, what replaces it, and — the reason this
@@ -329,6 +304,31 @@ export function redactCredentialShapesReporting(content: string): {
   return { text, shapes: [...shapes].sort() };
 }
 
+// Which function runs at which boundary.
+//
+// Report boundary: `redactSecretsForReport`, with its `Reporting` and
+// `WithOrigins` forms, runs on text that is shown to the user or carried in a
+// finding (findings, fix text, the declared purpose, a skill's permission
+// entries).
+//
+// Provider boundary: text sent to a model provider is redacted by
+// `redactTargetArtifact` (`attack-engine/target-reader.ts`), which calls
+// `redactSecretsForReportReporting`; `redactForEgress` (`semantic/egress.ts`)
+// and the simulation's prompt go through it.
+//
+// Daemon post: no function of this file runs on it. When its two local tiers
+// have no confident answer, `SemanticCompiler` posts the first 4,096
+// characters of the artifact's text, as the input sanitizer leaves it, to
+// `${daemonUrl}/v1/infer`, credential values included. The daemon is a program
+// on the same machine as the files, at the loopback address unless a library
+// caller passes another `daemonUrl`, and the model reads the text as written,
+// a sentence inside or beside a credential-shaped value included.
+// `__tests__/nanomind-core/daemon-post-pinned.test.ts` pins the posted body
+// and the intent class that follows from it.
+//
+// `redactSecretsForNanoMind` has no caller under src. It stays exported for a
+// program that sends text to a model elsewhere.
+
 /**
  * The shape rules alone, without the list of shapes they resolved.
  *
@@ -337,7 +337,7 @@ export function redactCredentialShapesReporting(content: string): {
  * so it cannot destroy ordinary prose.
  *
  * It does not run on what the semantic compiler posts to the daemon: that post
- * carries the text as written (see the note under "Rule 4" above). Its one
+ * carries the text as written (see the note above). Its one
  * caller under src is `redactSecretsForNanoMind` below; the report boundary
  * runs the same rule table through `redactCredentialShapesReporting`.
  *
