@@ -262,7 +262,7 @@ describe('what the pages say about the count of tokens read', () => {
 
   it.each([
     'docs/commands.md',
-    'changelog.d/deep-analysis-sends-to-a-provider-chosen-with-llm-provider-d1f31d.md',
+    'changelog/0.34.0/deep-analysis-sends-to-a-provider-chosen-with-llm-provider-d1f31d.md',
   ])('%s gives the number of bytes the code uses', (rel) => {
     expect(read(rel)).toContain(
       `the answer's count of tokens read must also be at least one token for every ${BYTES_PER_TOKEN_AT_MOST} bytes the request holds`,
