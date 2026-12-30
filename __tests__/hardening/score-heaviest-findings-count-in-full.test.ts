@@ -43,6 +43,16 @@ interface Scan {
   secrets: string[];
 }
 
+/** One spawn of the built CLI. */
+const SPAWN_TIMEOUT_MS = 170_000;
+/**
+ * The largest case below runs five scans, one after the other, which is past
+ * the 180 s cap of vitest.config.ts, so the describe that spawns carries its
+ * own limit: the five spawns and half a minute beside them.
+ */
+const LARGEST_CASE_SPAWNS = 5;
+const SPAWNING_CASE_TIMEOUT_MS = LARGEST_CASE_SPAWNS * SPAWN_TIMEOUT_MS + 30_000;
+
 function secure(files: Record<string, string>): Scan {
   const root = tempDir('hma-1305-score-');
   for (const [rel, body] of Object.entries(files)) {
@@ -51,7 +61,7 @@ function secure(files: Record<string, string>): Scan {
   }
   const run = spawnSync(process.execPath, [BUILT_CLI, 'secure', root, '--format', 'json'], {
     encoding: 'utf8',
-    timeout: 170_000,
+    timeout: SPAWN_TIMEOUT_MS,
     env: { ...process.env, HOME: tempDir('hma-1305-score-home-'), OPENA2A_TELEMETRY: 'off' },
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -68,7 +78,7 @@ function secure(files: Record<string, string>): Scan {
   return { score: Number(report.score), rawScore: Number(report.rawScore), status: run.status, secrets };
 }
 
-describe('#1305 JSON Web Tokens beside critical secrets never raise the score of the tree', () => {
+describe('#1305 JSON Web Tokens beside critical secrets never raise the score of the tree', { timeout: SPAWNING_CASE_TIMEOUT_MS }, () => {
   let keysOnly: Scan;
 
   beforeAll(() => {

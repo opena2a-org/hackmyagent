@@ -22,6 +22,6 @@ breaking: true
   findings of different severities in more than three places can score lower
   than before; no tree scores higher. `docs/SECURITY_CHECKS.md` states the
   rule.
-- The `--static-only` line of `secure --help` now says that the credential
-  checks on source files are part of semantic analysis and are not run with
-  that flag.
+- The `--static-only` line of `secure --help` now says: "The AST-CRED checks,
+  which read source files as code, are part of semantic analysis and are not
+  run with this flag".

@@ -46,15 +46,21 @@ interface Reported {
   message: string;
 }
 
-function secure(files: Record<string, string>): { status: number | null; stdout: string; found: Reported[] } {
+/** One spawn of the built CLI, under the 180 s cap of vitest.config.ts. Each case below spawns once. */
+const SPAWN_TIMEOUT_MS = 170_000;
+
+function secure(
+  files: Record<string, string>,
+  flags: string[] = [],
+): { status: number | null; stdout: string; found: Reported[]; open: Array<{ checkId: string; where: string }> } {
   const root = tempDir('hma-1305-');
   for (const [rel, body] of Object.entries(files)) {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
     writeFileSync(join(root, rel), body);
   }
-  const run = spawnSync(process.execPath, [BUILT_CLI, 'secure', root, '--format', 'json'], {
+  const run = spawnSync(process.execPath, [BUILT_CLI, 'secure', root, '--format', 'json', ...flags], {
     encoding: 'utf8',
-    timeout: 170_000,
+    timeout: SPAWN_TIMEOUT_MS,
     env: { ...process.env, HOME: tempDir('hma-1305-home-'), OPENA2A_TELEMETRY: 'off' },
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -72,7 +78,10 @@ function secure(files: Record<string, string>): { status: number | null; stdout:
       where: `${String(f.file)}:${String(f.line)}`,
       message: String(f.message),
     }));
-  return { status: run.status, stdout: run.stdout, found };
+  const open = (report.findings ?? [])
+    .filter(f => f.passed === false)
+    .map(f => ({ checkId: String(f.checkId), where: `${String(f.file)}:${String(f.line)}` }));
+  return { status: run.status, stdout: run.stdout, found, open };
 }
 
 const secret = (severity: string, where: string, summary: string): Reported => ({
@@ -178,15 +187,29 @@ describe('#1305 the JWT finding is added beside what was reported before, never 
 });
 
 describe('#1305 the --static-only help line', () => {
-  it('says the credential checks on source files are not run with it', () => {
+  it('says the AST-CRED checks are part of semantic analysis and are not run with it', () => {
     const run = spawnSync(process.execPath, [BUILT_CLI, 'secure', '--help'], {
       encoding: 'utf8',
+      timeout: SPAWN_TIMEOUT_MS,
       env: { ...process.env, HOME: tempDir('hma-1305-home-'), OPENA2A_TELEMETRY: 'off' },
     });
     const help = run.stdout.replace(/\s+/g, ' ');
     const line = help.slice(help.indexOf(' --static-only Disable'));
     expect(line.slice(0, 260)).toContain(
-      'The credential checks on source files are part of semantic analysis and are not run with this flag',
+      'The AST-CRED checks, which read source files as code, are part of semantic analysis and are not run with this flag',
     );
+  });
+
+  it('with the flag, a key in a script of a web-served folder is a WEBCRED finding and no AST-CRED finding', () => {
+    const files = {
+      'public/index.html': '<!doctype html>\n<title>page</title>\n<script type="module" src="app.js"></script>\n',
+      'public/app.js': `export const version = "1.0.0";\nexport const label = "${GOOGLE_KEY}";\n`,
+    };
+    const { status, open } = secure(files, ['--static-only']);
+    expect(open.filter(f => f.checkId.startsWith('WEBCRED-'))).toEqual([
+      { checkId: 'WEBCRED-001', where: 'public/app.js:2' },
+    ]);
+    expect(open.filter(f => f.checkId.startsWith('AST-CRED-'))).toEqual([]);
+    expect(status).toBe(1);
   });
 });
