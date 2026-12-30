@@ -23,6 +23,7 @@ import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
 import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
 import { getTechniqueIds } from '../hardening/technique-map';
+import { keepsFileInSweep } from '../hardening/sweep-read';
 
 export type { ArtifactSummary } from './scanner-bridge.js';
 
@@ -460,11 +461,21 @@ async function runAnalystOnFindings(
   const results: AnalystResponse[] = [];
   const failed = findings.filter(isMeasured).filter(f => countsAgainstScore(f));
 
-  // Limit to top 10 most important findings to keep inference time reasonable
+  // Limit to top 10 most important findings to keep inference time reasonable.
+  //
+  // #1305 — within one severity, a finding that carries `KEEPS_FILE_IN_SWEEP`
+  // comes after the ones that do not. Its route reports a string literal the
+  // file's author chose to write, any number of times; placed where the file
+  // was read, eleven of them would take every one of these ten places from
+  // the findings that had them. Behind the others they take the places left
+  // over, so the findings analyzed before are analyzed still, in the same
+  // order.
   const prioritized = failed
     .sort((a, b) => {
       const sevRank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
-      return (sevRank[b.severity] ?? 0) - (sevRank[a.severity] ?? 0);
+      const bySeverity = (sevRank[b.severity] ?? 0) - (sevRank[a.severity] ?? 0);
+      if (bySeverity !== 0) return bySeverity;
+      return Number(keepsFileInSweep(a)) - Number(keepsFileInSweep(b));
     })
     .slice(0, 10);
 
@@ -604,6 +615,11 @@ export async function runCoverageSweep(
     // IO-004 matches two words anywhere in a file. Naming that file is no
     // reason for the sweep to stop reading it.
     if (f.checkId === 'IO-004') continue;
+    // #1305 — a JSON Web Token found in a source file by the shape of its
+    // value is reported under AST-CRED-003, and its finding carries this key.
+    // The file was read here before that route existed, and a string literal
+    // in it is no reason to stop.
+    if (keepsFileInSweep(f)) continue;
     if (findingVisible && !findingVisible(f)) continue;
     structurallyFlagged.add(f.file);
   }

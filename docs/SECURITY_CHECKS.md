@@ -33,7 +33,7 @@ score = round(100 * exp(-sum / 150))
 A scan with no open finding scores 100. Two adjustments apply to a finding's weight before it is added:
 
 - **Governance findings count at 0.4 of their weight.** These are findings in the `governance`, `injection-hardening` or `trust-hierarchy` category, or with a check ID starting `AST-GOV`, `AST-PROMPT` or `AST-HEARTBEAT`.
-- **After the third finding from one check, each further finding counts at 0.1 of its weight.** The first three findings with the same check ID count in full. Every finding is still reported; only its share of the score is reduced.
+- **After the third finding from one check, each further finding counts at 0.1 of its weight.** The three findings of highest weight with the same check ID count in full, whatever order the files are read in; among equal weights, the ones read first. Every finding is still reported; only its share of the score is reduced.
 
 When any critical or high finding is open, the score shown is capped at 69, the top of the band below 70, and the report gives the uncapped score beside it.
 
