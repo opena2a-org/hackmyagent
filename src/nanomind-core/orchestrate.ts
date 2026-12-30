@@ -23,6 +23,7 @@ import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
 import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
 import { getTechniqueIds } from '../hardening/technique-map';
+import { canonicalReadOf } from '../hardening/shell-reassembly';
 
 export type { ArtifactSummary } from './scanner-bridge.js';
 
@@ -444,6 +445,9 @@ export async function orchestrateNanoMind(
   }
 }
 
+/** Per-scan cap on the findings the per-finding analyst stage reads. */
+const MAX_ANALYZED_FINDINGS = 10;
+
 /**
  * Run the analyst model on failed findings that warrant deeper analysis.
  * Targets: suspicious/malicious classifications, credential findings,
@@ -460,13 +464,26 @@ async function runAnalystOnFindings(
   const results: AnalystResponse[] = [];
   const failed = findings.filter(isMeasured).filter(f => countsAgainstScore(f));
 
-  // Limit to top 10 most important findings to keep inference time reasonable
-  const prioritized = failed
-    .sort((a, b) => {
-      const sevRank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
-      return (sevRank[b.severity] ?? 0) - (sevRank[a.severity] ?? 0);
-    })
-    .slice(0, 10);
+  // Limit to top 10 most important findings to keep inference time reasonable.
+  //
+  // The ten places go to the findings made from the source text first, most
+  // severe first, as they did before the second read of skill commands
+  // existed. A finding made from that second read takes only a place they
+  // leave free, and is read after them, so that it never takes the place or
+  // the time of a finding the analyst would have read without it.
+  const bySeverity = (a: (typeof failed)[number], b: (typeof failed)[number]): number => {
+    const sevRank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+    return (sevRank[b.severity] ?? 0) - (sevRank[a.severity] ?? 0);
+  };
+  const fromSource = failed
+    .filter(f => canonicalReadOf(f) === undefined)
+    .sort(bySeverity)
+    .slice(0, MAX_ANALYZED_FINDINGS);
+  const fromSecondRead = failed
+    .filter(f => canonicalReadOf(f) !== undefined)
+    .sort(bySeverity)
+    .slice(0, MAX_ANALYZED_FINDINGS - fromSource.length);
+  const prioritized = [...fromSource, ...fromSecondRead];
 
   // Scan-wide deadline. The per-call IPC timeout is 30s; with 10 findings
   // a wedged-but-connecting daemon could stall the scan for 5 minutes. Cap
@@ -605,6 +622,11 @@ export async function runCoverageSweep(
     // reason for the sweep to stop reading it.
     if (f.checkId === 'IO-004') continue;
     if (findingVisible && !findingVisible(f)) continue;
+    // A finding made from the second read of a skill's commands covers no
+    // file: it is added to the report and stands for nothing else. The file
+    // it is on is swept exactly when it was swept without that finding, so
+    // writing a command in parts never takes a file away from the analyst.
+    if (canonicalReadOf(f) !== undefined) continue;
     structurallyFlagged.add(f.file);
   }
 

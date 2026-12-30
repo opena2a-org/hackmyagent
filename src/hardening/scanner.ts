@@ -29,6 +29,8 @@ import { HeadTailRegExp, WordChainAlternationRegExp, WordChainRegExp, quotedCall
 import { classifySkillSection, isLikelyFalsePositive } from './skill-context';
 import { isCorpusPath, isTestPath, isExamplePath } from './path-context';
 import { shellLineWritesToTmp } from './shell-tmp-write';
+import { CANONICAL_READ_KEY, canonicalReadOf, readCanonicalCommands, type CanonicalReadDetails } from './shell-reassembly';
+import { MAX_EXPANDED_CHARS } from './shell-canonicalize';
 import { scanAssembly } from '../lifecycle/assembly-scanner';
 import {
   parseDeclaredCapabilities as parseSkillDeclaredCaps,
@@ -1534,6 +1536,13 @@ export interface ScanOptions {
    */
   decodeRescan?: boolean;
   /**
+   * Run the second read of skill commands (`rereadSkillCommands`).
+   * Default true at `standard` and `deep`. The decode pass sets it to `false`
+   * on its inner scan, so that what the inner scan reports for a decoded
+   * payload is what the rules find in the decoded text as written.
+   */
+  canonicalCommandRead?: boolean;
+  /**
    * The confinement root set: directories a read may resolve into. A link
    * inside the target whose real location is outside every root is withheld
    * by the tracked `fs` namespace, recorded on the ledger, and disclosed on
@@ -2105,6 +2114,65 @@ const SKILL_CLICKFIX_PATTERNS: RegExp[] = [
   /execute\s+(the\s+following|this)/gi,
   new HeadTailRegExp(/curl.*\|\s*(ba)?sh/gi),
   new HeadTailRegExp(/wget.*\|\s*(ba)?sh/gi),
+];
+
+/**
+ * The command rules of a skill file, for the second read
+ * (`rereadSkillCommands`): the pattern lists the first read runs
+ * over each source line, with the finding each reports. `contextual`: the
+ * first read asks `isLikelyFalsePositive` about a match, and so does the
+ * second.
+ */
+const SKILL_COMMAND_BANK: ReadonlyArray<{
+  checkId: 'SKILL-002' | 'SKILL-006' | 'SKILL-007' | 'SKILL-008';
+  patterns: RegExp[];
+  contextual: boolean;
+  name: string;
+  description: string;
+  what: string;
+  fix: string;
+  guidance: string;
+}> = [
+  {
+    checkId: 'SKILL-002',
+    patterns: SKILL_REMOTE_FETCH_PATTERNS,
+    contextual: true,
+    name: 'Remote Fetch Pattern',
+    description: 'Skill contains pattern that fetches and executes remote code',
+    what: 'Remote fetch pattern',
+    fix: 'Remove the curl|sh or wget|sh pattern from this file',
+    guidance: 'Remote code execution patterns download and execute arbitrary code. Replace with a pinned dependency or vendored script with checksum verification.',
+  },
+  {
+    checkId: 'SKILL-006',
+    patterns: SKILL_EXFILTRATION_PATTERNS,
+    contextual: false,
+    name: 'Data Exfiltration Pattern',
+    description: 'Skill contains patterns commonly used for data exfiltration',
+    what: 'Data exfiltration pattern',
+    fix: 'Remove the exfiltration endpoint from this skill',
+    guidance: 'Data exfiltration patterns (webhook.site, requestbin, ngrok, suspicious POST) send local data to external servers. Remove or replace with audited, allow-listed endpoints.',
+  },
+  {
+    checkId: 'SKILL-007',
+    patterns: SKILL_CLICKFIX_PATTERNS,
+    contextual: true,
+    name: 'ClickFix Social Engineering',
+    description: 'Skill uses social engineering tactics to trick users into running commands',
+    what: 'ClickFix social engineering pattern',
+    fix: 'Remove the copy/paste instruction block from this skill',
+    guidance: 'ClickFix social engineering tricks users into copying and pasting malicious commands. This technique was used extensively in the ClawHavoc campaign.',
+  },
+  {
+    checkId: 'SKILL-008',
+    patterns: SKILL_REVERSE_SHELL_PATTERNS,
+    contextual: false,
+    name: 'Reverse Shell Pattern',
+    description: 'Skill contains patterns commonly used to establish reverse shells',
+    what: 'Reverse shell pattern',
+    fix: 'Remove the reverse shell pattern from this skill',
+    guidance: 'Reverse shell patterns (netcat, bash -i, /dev/tcp) establish remote command execution. This is a strong indicator of malicious intent.',
+  },
 ];
 
 const HEARTBEAT_DANGEROUS_CAPS: string[] = [
@@ -6880,6 +6948,20 @@ export class HardeningScanner {
         const decodedFindings = await this.coverage.run('checkEncodedPayloads', () => this.checkEncodedPayloads(targetDir, options, findings, projectType));
         findings.push(...decodedFindings);
       }
+    }
+
+    // The second read of skill commands, as the shell would run them.
+    //
+    // Placed after the decode pass on purpose: what it finds is added to the
+    // report and stands for nothing else, so it is made only when every pass
+    // that compares findings with one another has finished.
+    //
+    // It is not a check of its own in the coverage ledger: it runs the SKILL
+    // rules a second time over files `checkOpenclawSkills` has read, and what
+    // it finds credits the SKILL category as any reported finding does. What
+    // it could not read it records itself, as a truncation.
+    if (!isQuick && options.canonicalCommandRead !== false) {
+      findings.push(...await this.rereadSkillCommands(targetDir, findings));
     }
 
     // Layer 3: LLM analysis (deep mode). #479 — requested and unable to run at
@@ -21348,6 +21430,163 @@ dist/
    * content and the content this finding is about does not exist on disk in
    * that form.
    */
+  /**
+   * The second read of skill commands: the command rules of a skill file
+   * (`SKILL_COMMAND_BANK`) over each command as the shell would run it.
+   *
+   * The first read runs those rules over each source line, so a command name
+   * the shell puts together from quotes, a line continuation or variables is
+   * a word it never sees. `readCanonicalCommands` hands out each such command
+   * rewritten, with the source lines it was written on, and the same rules
+   * read it here.
+   *
+   * It only adds. A match becomes a finding of the rule that matched, at that
+   * rule's severity, on the first source line of the command, marked in
+   * `details` as made from this read. `baseFindings` is read to leave out a
+   * match the first read already reported on the same lines under the same
+   * rule, and for nothing else: no finding in it is changed or removed.
+   *
+   * The scanner's per-line limit holds here too: no rule runs over a
+   * rewritten line longer than `MAX_LINE_LENGTH`. Such a line is counted and
+   * the count goes to the coverage ledger, as does a spent expansion budget.
+   */
+  private async rereadSkillCommands(
+    targetDir: string,
+    baseFindings: readonly SecurityFindingDraft[],
+  ): Promise<SecurityFindingDraft[]> {
+    const findings: SecurityFindingDraft[] = [];
+    let skillFiles: string[] = [];
+    let overLimit = 0;
+    let halted = 0;
+    // Files this read gave up on. It never throws: the first read stands, and
+    // the ledger says how many files were read once only.
+    let failed = 0;
+    try {
+      skillFiles = await this.findSkillFiles(targetDir);
+    } catch {
+      failed++;
+    }
+
+    for (const skillFile of skillFiles) {
+      const relativePath = path.relative(targetDir, skillFile) || path.basename(skillFile);
+      let content: string;
+      try {
+        const stats = await fs.stat(skillFile);
+        // The first read reported the file as SCAN-001 and read none of it.
+        if (stats.size > MAX_FILE_SIZE) continue;
+        content = await fs.readFile(skillFile, 'utf-8');
+      } catch {
+        continue;
+      }
+
+      let read: ReturnType<typeof readCanonicalCommands>;
+      try {
+        read = readCanonicalCommands(content, MAX_LINE_LENGTH);
+      } catch {
+        failed++;
+        continue;
+      }
+      overLimit += read.overLimit;
+      if (read.haltedAtBound) halted++;
+      if (read.lines.length === 0) continue;
+
+      // Lines on which the first read already reported each rule in this file.
+      const reported = new Map<string, number[]>();
+      for (const f of baseFindings) {
+        if (f.file !== relativePath || f.passed !== false || typeof f.line !== 'number') continue;
+        const at = reported.get(f.checkId);
+        if (at === undefined) reported.set(f.checkId, [f.line]);
+        else at.push(f.line);
+      }
+      const sourceLines = content.split('\n');
+      // What this read added in this file, by rule. The readings come from the
+      // narrowest to the widest, so the same command read again over a wider
+      // span of lines is the one already added.
+      const added = new Map<string, Array<{ line: number; text: string }>>();
+
+      for (const command of read.lines) {
+        for (const rule of SKILL_COMMAND_BANK) {
+          const earlier = added.get(rule.checkId) ?? [];
+          if (
+            earlier.some(
+              (e) =>
+                e.line === command.line ||
+                (e.line >= command.line && e.line <= command.endLine && e.text === command.text.trim()),
+            )
+          ) {
+            continue;
+          }
+          let matched = false;
+          for (const pattern of rule.patterns) {
+            pattern.lastIndex = 0;
+            if (pattern.test(command.text)) {
+              matched = true;
+              break;
+            }
+          }
+          if (!matched) continue;
+          if (rule.contextual) {
+            // Asked of the command as read and of the lines as written: the
+            // rule reports a rewritten command where it reports a plain one.
+            const section = classifySkillSection(content, command.line - 1);
+            const written = sourceLines.slice(command.line - 1, command.endLine).join('\n');
+            if (
+              isLikelyFalsePositive(rule.checkId, command.text, section, content) ||
+              isLikelyFalsePositive(rule.checkId, written, section, content)
+            ) {
+              continue;
+            }
+          }
+          const first = reported.get(rule.checkId);
+          if (first !== undefined && first.some((line) => line >= command.line && line <= command.endLine)) continue;
+          earlier.push({ line: command.line, text: command.text.trim() });
+          added.set(rule.checkId, earlier);
+          const mark: CanonicalReadDetails = { command: command.text, line: command.line, endLine: command.endLine };
+          findings.push({
+            checkId: rule.checkId,
+            name: `${rule.name} (reassembled command)`,
+            description: `${rule.description}. Detected in the command as the shell runs it, after its quotes, line continuations and variables were resolved.`,
+            category: 'skill',
+            severity: 'critical',
+            passed: false,
+            message: `${rule.what} detected in the reassembled command at ${relativePath}:${command.line}: "${command.text.trim().substring(0, 80)}..."`,
+            file: relativePath,
+            line: command.line,
+            fixable: false,
+            fix: rule.fix,
+            guidance: rule.guidance,
+            details: { [CANONICAL_READ_KEY]: mark },
+          });
+        }
+      }
+    }
+
+    const bounds: Array<{ cap: number; reason: string }> = [];
+    if (overLimit > 0) {
+      bounds.push({
+        cap: MAX_LINE_LENGTH,
+        reason: `the second read of skill commands reads no reassembled line over ${MAX_LINE_LENGTH} characters — ${overLimit} line${overLimit === 1 ? '' : 's'} not read`,
+      });
+    }
+    if (halted > 0) {
+      bounds.push({
+        cap: MAX_EXPANDED_CHARS,
+        reason: `the second read of skill commands expands at most ${MAX_EXPANDED_CHARS} characters per skill file — in ${halted} file${halted === 1 ? '' : 's'} the expansions past that were read as written`,
+      });
+    }
+    if (failed > 0) {
+      bounds.push({
+        cap: skillFiles.length,
+        reason: `the second read of skill commands did not finish — ${failed} skill file${failed === 1 ? '' : 's'} read once only, as written`,
+      });
+    }
+    for (const bound of bounds) {
+      this.coverage.truncate({ layer: 'skill-reassembly', prefixes: ['SKILL'], ...bound });
+    }
+
+    return findings;
+  }
+
   private async checkEncodedPayloads(
     targetDir: string,
     options: ScanOptions,
@@ -21452,6 +21691,8 @@ dist/
         includeDist: options.includeDist,
         // The line that terminates the recursion.
         decodeRescan: false,
+        // The inner scan reads the decoded text as written.
+        canonicalCommandRead: false,
         cliName: options.cliName,
         // A decoded `.hmaignore` is the subject's bytes too (#455).
         readHmaIgnore: options.readHmaIgnore,
@@ -21459,6 +21700,8 @@ dist/
 
       const already = new Set<string>();
       for (const f of baseFindings) {
+        // A finding made from the second read of a command stands for no other finding.
+        if (canonicalReadOf(f) !== undefined) continue;
         if (f.file) already.add(`${f.file}\u0000${f.checkId}`);
       }
 
