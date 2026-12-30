@@ -14,9 +14,10 @@
  * The rows for private and symmetric keys are held by
  * private-jwk-hardcoded-secret.test.ts.
  *
- * The last group holds 32 bytes that are not a key, written as the `x` of an
- * Ed25519 object. node:crypto imports each of these objects as a public key,
- * and the row is the row of a well-formed public key.
+ * The last two groups hold 32 bytes that are not a key, written as the `x` of
+ * an Ed25519 object and, with the `y` computed for them, as the `x` of a P-256
+ * object. node:crypto imports each of these objects as a public key, and the
+ * row is the row of a well-formed public key.
  *
  * No flag, setting or ignore file is involved: each tree is scanned with the
  * defaults. No key or secret here is in use anywhere: each is derived from a
@@ -493,5 +494,38 @@ describe('32 bytes that are not a key, as the x of an Ed25519 object, are report
     expect(inGroupOfPublicKeys(x)).toBe(false);
     expect(imports(jwk)).toBe(true);
     expect(await secretRows('keys.json', compact({ tokenKey: jwk }))).toEqual([hardcoded(1)]);
+  });
+});
+
+/** The prime of P-256 and the constant of its curve. */
+const P256 = 2n ** 256n - 2n ** 224n + 2n ** 192n + 2n ** 96n - 1n;
+const B256 = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+
+/** A y that makes a point of P-256 with `x`, where there is one: about half of all values of 32 bytes have one. */
+function yFor(x: string): string | undefined {
+  const value = BigInt(`0x${Buffer.from(x, 'base64url').toString('hex')}`);
+  if (value >= P256) return undefined;
+  const square = mod(value ** 3n - 3n * value + B256, P256);
+  const y = power(square, (P256 + 1n) / 4n, P256);
+  return (y * y) % P256 === square ? Buffer.from(y.toString(16).padStart(64, '0'), 'hex').toString('base64url') : undefined;
+}
+
+/** The 32 bytes derived from `p256-secret-n`, in base64url. */
+const drawnForP256 = (n: number): string => digest(`p256-secret-${n}`).subarray(0, 32).toString('base64url');
+
+describe('32 bytes that are not a key, as the x of a P-256 object beside the y computed for them, are reported', () => {
+  it('the helper finds the y of a key, up to its sign, and none for the x of the pair exchanged', () => {
+    const other = Buffer.from((P256 - BigInt(`0x${Buffer.from(EC.y, 'base64url').toString('hex')}`)).toString(16).padStart(64, '0'), 'hex');
+    expect([EC.y, other.toString('base64url')]).toContain(yFor(EC.x));
+    expect(imports({ ...EC, y: other.toString('base64url') })).toBe(true);
+  });
+
+  // Each of these four is one unbroken run of letters and digits, as a secret
+  // of 32 bytes is, and has a y. The object is in every part a public P-256 JWK.
+  it.each([0, 4, 7, 20])('the bytes drawn from p256-secret-%i', async (n) => {
+    const x = drawnForP256(n);
+    const y = yFor(x);
+    expect(y).toBeDefined();
+    await expectReportedOnEachRoute({ kty: 'EC', crv: 'P-256', x, y }, 'ES256');
   });
 });
