@@ -95,6 +95,38 @@ prose and SOUL-IH-003 is not detected, the state pinned in
 Do not set `OPENA2A_CORPUS_UPDATE_GOLDEN=1` on a release branch to make this pass: a golden
 moves only in the PR that moved the score, with the cause named in the commit.
 
+### Labelled baseline over the same corpus (not a release step)
+
+`scripts/corpus-baseline.ts` runs the built CLI over the same fixtures and writes what each
+check reports today, labelled from the fixtures' manifests. It passes or fails nothing and
+leaves `golden/hma/` alone:
+
+```bash
+npx tsx scripts/corpus-baseline.ts --corpus $HOME/.opena2a/corpus \
+  --out /tmp/corpus-baseline.json --date 2026-12-29
+```
+
+- `checks` has one row per check id. `expectedFound` counts findings on fixtures whose
+  manifest expects the check, `notExpected` counts findings on fixtures whose manifest does
+  not, and `expectedNotReported` counts fixtures that expect the check and got no such
+  finding, out of `fixturesExpecting`.
+- `evaluationSet` has one record per reported finding: check id, fixture id, class, kind of
+  file, location, and the label `expected` or `not expected`. A finding is matched to the
+  manifest by check id within its fixture. No fixture text is written.
+- `header` states the scanner version, the corpus commit and the date, repeats the lines at
+  the corpus root that name training use, and lists the fixtures left out of the counts and
+  the scans that exited 2.
+
+The same build, corpus commit and `--date` give the same file. Without `--date` the file
+states today's date (UTC). The command exits 2 and writes nothing when the corpus is not a
+clean git clone (a modified, untracked or ignored file is named), when a scan gives no
+result, or when the classifier model is neither cached nor downloadable.
+
+The file is for evaluation only and is not training material. The corpus is private: keep
+the file, and any number from it, out of this repository and out of release notes.
+
+### When to fail the release
+
 Fail the release if:
 - Any test is red
 - Any benign oracle fixture (b01–b10) triggers a HIGH or CRITICAL finding
