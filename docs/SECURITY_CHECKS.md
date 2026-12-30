@@ -335,7 +335,7 @@ Rows without "governance" are findings outside the governance categories; rows w
 - **Severity:** Medium
 - **Fixable:** No
 - **Description:** No Docker/container configuration found
-- **Remediation:** Run applications in isolated containers
+- **Remediation:** Create a Dockerfile that runs the agent as a non-root user (a `USER` line that names an unprivileged account), and when you start the container mount only the paths the agent needs, read-only (`:ro`) where it does not write to them
 
 ### SANDBOX-002: Non-Root Execution
 - **Severity:** High

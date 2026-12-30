@@ -13819,6 +13819,9 @@ dist/
       if (!hasContainerization) {
         // Absent-mitigation advisory: `file` is the path the fix creates.
         sandbox001.file = 'Dockerfile';
+        // `--fix` does not write the file: what the image runs and which paths
+        // it needs are the project's to state, so `fixable` stays false.
+        sandbox001.fix = 'Create a Dockerfile that runs the agent as a non-root user (a USER line that names an unprivileged account), and when you start the container mount only the paths the agent needs, read-only (:ro) where it does not write to them.';
       }
       findings.push(sandbox001);
     }
