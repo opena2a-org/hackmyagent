@@ -16,6 +16,7 @@ import type { SecurityAST, DataAccessPattern, DataAccessMatch, EvidenceSpan, Art
 import type { ASTFinding, FindingMatch } from './capability-analyzer.js';
 import { urlOrigin } from '../compiler/structured-colocation.js';
 import type { ProjectType } from '../../hardening/security-check.js';
+import { KEEPS_FILE_IN_SWEEP } from '../../hardening/sweep-read.js';
 import { assertASTIntegrity } from '../security/defense-in-depth.js';
 import { lineFromOffset, findLineFromString } from '../../types/text-position.js';
 import { URL_IN_PURPOSE } from '../compiler/declared-purpose-urls.js';
@@ -730,6 +731,13 @@ function hardcodedSecretFinding(
  * token's opening letters also occur inside camel-case identifiers followed
  * by two property names.
  *
+ * Each record carries `KEEPS_FILE_IN_SWEEP`. The `--nanomind` coverage sweep
+ * reads the files that carry no high or critical attack finding, and a file
+ * was read by it whatever string literals it held under a neutral name. A
+ * record of this route is reported and scored like any other and leaves that
+ * read where it was; the per-finding stage of the same flag analyzes it in
+ * the places the findings it analyzed before leave.
+ *
  * Linear in the file: each search resumes past the previous token, and the
  * line count is carried forward rather than recounted per token.
  */
@@ -764,9 +772,10 @@ function checkHardcodedJwtInSource(
       if (artifactContent.charCodeAt(counted) === 10 /* \n */) line++;
     }
     if (start !== reportedIndex) {
-      findings.push(
-        hardcodedSecretFinding(ast, 'high', VALUE_ROUTE_CONFIDENCE, credentialValueMarker(hit.value), line),
-      );
+      findings.push({
+        ...hardcodedSecretFinding(ast, 'high', VALUE_ROUTE_CONFIDENCE, credentialValueMarker(hit.value), line),
+        [KEEPS_FILE_IN_SWEEP]: true,
+      });
     }
     offset = start + hit.value.length;
   }

@@ -18,6 +18,7 @@ import type { ProjectType } from '../../hardening/security-check.js';
 import type { ShapeId } from '../../types/credential-format.js';
 import { nonAgentGateApplies } from './family-coverage.js';
 import { FIX_LINES } from '../../hardening/fix-lines.js';
+import { KEEPS_FILE_IN_SWEEP } from '../../hardening/sweep-read.js';
 import { redactForReport } from '../../hardening/finding-emit.js';
 import { resolveFindingLine } from '../../types/finding-location.js';
 import { lineFromOffset } from '../../types/text-position.js';
@@ -85,6 +86,12 @@ export interface ASTFinding {
    * carry it — see `FIX_LINES`.
    */
   readonly [FIX_LINES]?: readonly string[];
+  /**
+   * #1305 — set by a route whose finding does not stand in for the coverage
+   * sweep's read of its file. Symbol-keyed so no JSON channel can carry it —
+   * see `KEEPS_FILE_IN_SWEEP`.
+   */
+  readonly [KEEPS_FILE_IN_SWEEP]?: true;
   guidance?: string;
   attackClass?: string;
   /** AST-specific: confidence from NanoMind semantic analysis */

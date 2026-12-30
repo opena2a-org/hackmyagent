@@ -9,6 +9,7 @@ import type { ShapeId } from '../types/credential-format';
 import type { RedactedFinding } from './finding-emit';
 import type { AlsoReportedBy } from './also-reported-by';
 import { FIX_LINES } from './fix-lines';
+import { KEEPS_FILE_IN_SWEEP } from './sweep-read';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -269,6 +270,13 @@ export interface SecurityFinding {
    * never serializes, so no JSON channel carries it from any site.
    */
   readonly [FIX_LINES]?: readonly string[];
+  /**
+   * #1305 — the finding does not stand in for the `--nanomind` coverage
+   * sweep's read of its file: the sweep reads the file as it would without
+   * the finding. Set by the producer of the route, never from the scanned
+   * content. The key is a symbol, so no JSON channel carries it.
+   */
+  readonly [KEEPS_FILE_IN_SWEEP]?: true;
   /**
    * Remedy to cite when the auto-fix ran but the verification pass proved it
    * did not land. `fix` normally names the auto-fix itself, which is a dead

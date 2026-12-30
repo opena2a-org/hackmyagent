@@ -11,6 +11,10 @@ breaking: true
   0; it now scores 69/100 and exits 1. The finding reads
   `JSON Web Token: [REDACTED]` and does not print the value. Every finding
   reported before is still reported, at the same severity and line.
+- With `--nanomind`, a source file that holds such a token is still read by
+  the coverage sweep, and an escalation for it is still reported. The
+  per-finding analysis, which covers ten findings, takes up the token's
+  finding after the other findings of the same severity.
 - The score counts in full the three findings of highest weight from one
   check, whatever order the files are read in, and each further finding of
   that check at a tenth of its weight. It counted in full the first three

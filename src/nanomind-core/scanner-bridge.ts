@@ -83,6 +83,12 @@ import { verifyAll } from './security/integrity-verifier.js';
 import { watchForModelFallback } from './inference/tme-classifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
+import {
+  KEEPS_FILE_IN_SWEEP,
+  keepsFileInSweep,
+  groupKeepsFileInSweep,
+  mergedKeepsFileInSweep,
+} from '../hardening/sweep-read.js';
 import { withAlsoReportedBy } from '../hardening/also-reported-by.js';
 import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
 
@@ -1316,7 +1322,10 @@ function deduplicateFindings(findings: ASTFinding[]): ASTFinding[] {
       return (b.confidence ?? 0) - (a.confidence ?? 0);
     });
 
-    const representative = { ...group[0] };
+    // #1305 — the representative stands for the whole group, so whether it
+    // leaves its file in the coverage sweep is the group's answer, not the
+    // answer of whichever member sorted first.
+    const representative = withSweepKey({ ...group[0] }, groupKeepsFileInSweep(group));
 
     if (group.length > 1) {
       // Collect unique affected files
@@ -1431,11 +1440,16 @@ export function mergeFindings(
         );
         // The semantic finding is not added beside the static one, so the
         // static one names its check and counts it: check id and count only.
-        merged[idx] = {
-          ...staticFinding,
-          severity: resolvedSeverity as Severity,
-          alsoReportedBy: withAlsoReportedBy(staticFinding.alsoReportedBy, astFinding.checkId),
-        };
+        // #1305 — a record raised here by a finding that leaves its file in
+        // the coverage sweep leaves it there too.
+        merged[idx] = withSweepKey(
+          {
+            ...staticFinding,
+            severity: resolvedSeverity as Severity,
+            alsoReportedBy: withAlsoReportedBy(staticFinding.alsoReportedBy, astFinding.checkId),
+          },
+          mergedKeepsFileInSweep(staticFinding, resolvedSeverity, astFinding),
+        );
       }
     } else {
       // No matching static finding -- add as a new finding
@@ -1508,6 +1522,19 @@ function nameScanEvasionReporters(
  * reader is absent or the trigger is not in the content — a dedupe rollup
  * (`[5 instances across: ...]`) never is — the line stays undefined.
  */
+/**
+ * #1305 — sets `KEEPS_FILE_IN_SWEEP` on `finding` or removes it, as `keeps`
+ * says, and returns it. Both callers hand it a copy they have just made.
+ * Removed, not set to `undefined`: a record that does not carry the key has
+ * the own keys it had before the key existed.
+ */
+function withSweepKey<T extends object>(finding: T, keeps: boolean): T {
+  const carrier = finding as { [KEEPS_FILE_IN_SWEEP]?: true };
+  if (keeps) carrier[KEEPS_FILE_IN_SWEEP] = true;
+  else delete carrier[KEEPS_FILE_IN_SWEEP];
+  return finding;
+}
+
 function astFindingToSecurityFinding(
   ast: ASTFinding,
   readArtifact?: (file: string) => string | undefined,
@@ -1544,6 +1571,7 @@ function astFindingToSecurityFinding(
     line,
     fix: ast.fix,
     [FIX_LINES]: ast[FIX_LINES],
+    ...(keepsFileInSweep(ast) ? { [KEEPS_FILE_IN_SWEEP]: true as const } : {}),
     guidance: ast.guidance,
     attackClass: ast.attackClass,
     details: {
