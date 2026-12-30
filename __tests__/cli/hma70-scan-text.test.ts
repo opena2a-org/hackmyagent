@@ -831,10 +831,10 @@ describe('HMA-70.AC13 the document goes through the JSON chokepoint and the reda
 // ---------------------------------------------------------------------------
 
 describe('HMA-70.AC14 the tree documents the command', () => {
-  it('HMA-70.AC14 CHANGELOG.md records scan-text under the Unreleased section', () => {
+  it('HMA-70.AC14 CHANGELOG.md records scan-text under the 0.34.0 section', () => {
     const changelog = virtualChangelog();
     const section = sectionRecording(changelog, 'scan-text');
-    expect(section.startsWith('## [Unreleased]'), 'the record must sit under ## [Unreleased]').toBe(true);
+    expect(section.startsWith('## [0.34.0] - 2026-12-30'), 'the record must sit under ## [0.34.0] - 2026-12-30').toBe(true);
   });
 
   it('HMA-70.AC14 docs/commands.md has a scan-text row in the Scan anything table', () => {

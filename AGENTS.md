@@ -90,7 +90,7 @@ Add `--json` to a command whose row lists it, as in `npx hackmyagent secure --js
 
 For `secure`, the document holds `findings` (failed checks, and after `--fix` the ones it changed too), `allFindings` (passed checks too), `score`, `maxScore`, `verdict`, `exitCode`, `measured`, `counts` and `coverage`, among other keys. Findings the developer asked to leave out by check ID on the command line are listed by check under `suppressed`, each with a count and with `suppressedBy`, and still count toward `score` and `exitCode`. When the target does not exist, `measured` is `false` and there is no `findings` key. `secure --format sarif` writes SARIF instead.
 
-A finding of `secure` or `check` has these 32 fields, read by `npm run agents-md` from `SecurityFinding` in [src/hardening/security-check.ts](src/hardening/security-check.ts). A field that is not always present is left out when it does not apply. A finding is an open issue, which counts against the score, when `notApplicable` is absent and either `fixed` is `true` with `fixVerified` `false`, or neither `passed` nor `fixed` is `true`. Neither `passed` nor `fixed` says it alone: after `--fix`, `passed` can stay `false` on an issue that is resolved, and `fixed` is `true` on one that is still there.
+A finding of `secure` or `check` has these 33 fields, read by `npm run agents-md` from `SecurityFinding` in [src/hardening/security-check.ts](src/hardening/security-check.ts). A field that is not always present is left out when it does not apply. A finding is an open issue, which counts against the score, when `notApplicable` is absent and either `fixed` is `true` with `fixVerified` `false`, or neither `passed` nor `fixed` is `true`. Neither `passed` nor `fixed` says it alone: after `--fix`, `passed` can stay `false` on an issue that is resolved, and `fixed` is `true` on one that is still there.
 
 | Field | Present | Meaning |
 | --- | --- | --- |
@@ -119,6 +119,7 @@ A finding of `secure` or `check` has these 32 fields, read by `npm run agents-md
 | `guidance` | sometimes | Why it matters and how to remedy it. |
 | `attackClass` | sometimes | The attack family. |
 | `techniqueIds` | sometimes | Technique IDs, or an empty list. |
+| `alsoReportedBy` | sometimes | The other checks that found the same issue, whose findings this one took in: each `checkId` with a `count` of its findings. Absent when there is none. |
 | `details` | sometimes | More from the check, such as the files it concerns. Its keys differ from check to check. |
 | `evidence` | sometimes | The lines the finding rests on, each with its number `n` and its `content`. `kind` is `positive`, `absence` or `mixed`. |
 | `rationale` | sometimes | The reason in plain words, under `plainEnglish`. |

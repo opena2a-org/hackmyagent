@@ -30,7 +30,7 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   │ Data exfiltration patterns (webhook.site, requestbin, ngrok, suspicious POST) send local data to external servers. Remove or replace with audited, allow-listed endpoints.
   │ Verify: sed -n '24p' .../skills/malicious-skill/SKILL.md
   │ Fix: Remove the exfiltration endpoint from this skill
-  │ Check: SKILL-006
+  │ Check: SKILL-006 · also reported by AST-EXFIL-001 (1 finding)
 
   │ LOW  Missing .gitignore
   │ .gitignore
