@@ -16,7 +16,7 @@
  * and a VERIFY command. No dead ends.
  */
 
-import { citationTarget, commandNaming } from '../ui/shell-quote.js';
+import { citationTarget, gitUntrackCommand } from '../ui/shell-quote.js';
 import type { SecurityAST, ArtifactType, Capability, Constraint } from './types.js';
 import { purposeRedactionProvenance, type ASTFinding } from './analyzers/capability-analyzer.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
@@ -427,7 +427,7 @@ function fixPrivateKeyInFile(finding: ASTFinding, ast: SecurityAST, keyOnly: boo
   if (keyOnly && file !== undefined) {
     parts.push(
       'The file holds nothing but the key, so stop tracking it: '
-        + (commandNaming(file, (q) => `git rm --cached ${q}`)
+        + (gitUntrackCommand(file)
           ?? 'git rm --cached on the file named above (its name cannot be shown truthfully in a command).'),
     );
   }

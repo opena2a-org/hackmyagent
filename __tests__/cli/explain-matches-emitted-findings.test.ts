@@ -83,12 +83,12 @@ describe('CRED-002 is explained as the finding secure reports', () => {
 
   it('gives the remedy the finding gives', async () => {
     const finding = await cred002Finding();
-    expect(finding.fix).toMatch(/git rm --cached/);
+    expect(finding.fix).toMatch(/git --literal-pathspecs rm --cached -- /);
     expect(finding.fix).toMatch(/rotate/i);
     // The hand-written line describes the file; the fix line after it is the
     // finding's own (#1132), so the two cannot name different remedies. The
     // finding names its file in the command, and explain states it as <file>.
-    const general = finding.fix!.replace(/git rm --cached \S+$/, 'git rm --cached <file>');
+    const general = finding.fix!.replace(/rm --cached -- \S+$/, 'rm --cached -- <file>');
     expect(general).not.toBe(finding.fix);
     expect(explainBody('CRED-002')).toContain(`Fix: ${general}`);
     expect(STATIC_EXPLANATIONS['CRED-002']).not.toMatch(/\bFix:/);

@@ -178,6 +178,11 @@ interface RenderedFinding {
   name: string;
   location: string;
   verify?: string;
+  /**
+   * The first line of the finding's fix, without its marker: `Fix: ` before
+   * prose, `→  ` before a command of this tool.
+   */
+  fix?: string;
   /** The id on the `Check:` line that closes the block, when one is printed. */
   checkId?: string;
   /**
@@ -237,6 +242,9 @@ function parseRenderedFindings(text: string): RenderedFinding[] {
     if (indent.length === 1 && content.startsWith("Check: ")) {
       current.checkId = content.slice("Check: ".length).trim();
       continue;
+    }
+    if (indent.length === 1 && current.fix === undefined) {
+      current.fix = /^(?:Fix: |→ {2})(.+)$/.exec(content)?.[1];
     }
     const embedded = content.indexOf("Verify: ");
     if (embedded > 0) {
@@ -583,6 +591,35 @@ describe("locatable, runnable citations (#368, #286)", () => {
       expect(present.status, `${f.verify} exited non-zero`).toBe(0);
       expect(present.stdout).toBe("");
     }
+  });
+
+  it("on a tree that holds only a package.json, each finding prints its Fix, and its Verify", () => {
+    const dir = tempDir("hma-cite-manifest-");
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "billing-worker", version: "1.0.0", dependencies: { express: "4.19.2" } }, null, 2) + "\n",
+      "utf-8",
+    );
+    const run = runCli(["secure", dir, "--static-only", "--no-machine-posture", "--verbose"]);
+    const byId = new Map(parseRenderedFindings(run.combined).map(f => [f.checkId, f]));
+
+    // The whole list, so a finding added to this tree is held to the same two
+    // lines or named here.
+    expect([...byId.keys()].sort(), run.combined).toEqual(["DEP-001", "GIT-001", "SANDBOX-001"]);
+
+    for (const [id, f] of byId) {
+      expect(f.fix, `${id} printed no Fix`).toBeTruthy();
+      // GIT-001 has no line to cite and gets no Verify (the case above).
+      if (id === "GIT-001") continue;
+      expect(f.verify, `${id} printed no Verify`).toBeTruthy();
+    }
+
+    const sandbox = byId.get("SANDBOX-001")!;
+    expect(sandbox.location).toBe("Dockerfile");
+    expect(sandbox.verify).toBe(`test -e ${join(dir, "Dockerfile")} || echo "Dockerfile absent"`);
+    // It names the file to create, the user it runs as and what to mount.
+    expect(sandbox.fix).toMatch(/^Create a Dockerfile that runs the agent as a non-root user\b/);
+    expect(sandbox.fix).toContain("mount only the paths the agent needs");
   });
 
   it("a Verify embedded in a Fix text runs from the scan target", () => {

@@ -145,6 +145,9 @@ function failingRecordRef(checkId: string, finding: SecurityFinding): BenchmarkF
     checkId,
     ...(finding.file ? { file: finding.file } : {}),
     ...(finding.file && finding.line !== undefined ? { line: finding.line } : {}),
+    ...(finding.alsoReportedBy?.length
+      ? { alsoReportedBy: finding.alsoReportedBy.map((r) => ({ checkId: r.checkId, count: r.count })) }
+      : {}),
   };
 }
 
