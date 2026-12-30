@@ -25,5 +25,9 @@ breaking: true
   that a static finding took in, which that finding names as "also reported
   by", is no longer counted, so M can be 0. This holds for every check, not
   only for URL passwords.
+- With `--nanomind`, the coverage sweep reads the files it read before, and
+  the per-finding analysis the findings it read before: the URL's finding
+  takes no part in choosing them, and is analysed itself when fewer than ten
+  other findings are.
 - Breaking: `secure` on a project whose only critical or high finding is such
   a URL exited 0 and now exits 1.

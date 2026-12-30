@@ -23,6 +23,7 @@ import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
 import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
 import { getTechniqueIds } from '../hardening/technique-map';
+import { withoutConnectionStringPassword } from './without-connection-string-password';
 
 export type { ArtifactSummary } from './scanner-bridge.js';
 
@@ -468,11 +469,19 @@ async function runAnalystOnFindings(
   const failed = findings.filter(isMeasured).filter(f => countsAgainstScore(f));
 
   // Limit to top 10 most important findings to keep inference time reasonable
+  //
+  // #538: each finding is ranked as the merged list holds it without the
+  // findings for a password in a connection-string URL, and the entry added
+  // for one is ranked last. The findings read before that finding existed are
+  // so the first chosen, in the order they had, and a connection-string
+  // finding is read when a place among the ten is left.
+  const sevRank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
+  const rank = (finding: SecurityFindingDraft): number => {
+    const weighed = withoutConnectionStringPassword(finding);
+    return weighed ? (sevRank[weighed.severity ?? ''] ?? 0) : -1;
+  };
   const prioritized = failed
-    .sort((a, b) => {
-      const sevRank: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
-      return (sevRank[b.severity] ?? 0) - (sevRank[a.severity] ?? 0);
-    })
+    .sort((a, b) => rank(b) - rank(a))
     .slice(0, 10);
 
   // Scan-wide deadline. The per-call IPC timeout is 30s; with 10 findings
@@ -604,16 +613,22 @@ export async function runCoverageSweep(
   // filter drops (findingVisible returns false) does not cover its file —
   // the user never sees it, so the sweep must still read the file.
   const structurallyFlagged = new Set<string>();
-  for (const f of mergedFindings) {
+  //
+  // #538: the finding for a password in a connection-string URL is no such
+  // cover, on any route by which the merge holds it. Each finding is weighed
+  // as the merged list holds it without those findings, so the files left to
+  // the per-finding stage, and the ten read here, are the ones chosen before
+  // that finding existed. A file with any other AST-CRED-003 is left to the
+  // per-finding stage as it was.
+  for (const merged of mergedFindings) {
+    const f = withoutConnectionStringPassword(merged);
+    if (!f) continue;
     if (f.passed || f.fixed || !f.file) continue;
     if (f.severity !== 'critical' && f.severity !== 'high') continue;
     if (POSTURE_HARDENING_CHECKS.has(f.checkId)) continue;
     // IO-004 matches two words anywhere in a file. Naming that file is no
     // reason for the sweep to stop reading it.
     if (f.checkId === 'IO-004') continue;
-    // AST-CRED-003 names a password in a connection string. It is not a
-    // reading of the file's behaviour, so the sweep keeps reading the file.
-    if (f.checkId === 'AST-CRED-003') continue;
     if (findingVisible && !findingVisible(f)) continue;
     structurallyFlagged.add(f.file);
   }

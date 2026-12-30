@@ -5,9 +5,10 @@
 // whose one credential is a password in a postgres URL. The sweep is run on
 // them with a stand-in for the analyst that records the text it is handed.
 //
-//   1. The file's only high or critical finding is AST-CRED-003: the sweep
-//      hands the file to the analyst, and an attack verdict is escalated.
-//   2. The file carries AST-CRED-003 and a critical finding of another check:
+//   1. The file's only high or critical finding is the URL's AST-CRED-003:
+//      the sweep hands the file to the analyst, and an attack verdict is
+//      escalated.
+//   2. The file carries that finding and a critical finding of another check:
 //      the sweep leaves the file to the per-finding stage, as it does for that
 //      finding alone.
 //
@@ -63,7 +64,7 @@ const highOrCriticalOn = (findings: readonly SecurityFinding[], file: string) =>
     && !POSTURE_HARDENING_CHECKS.has(f.checkId));
 
 describe('#538 the coverage sweep and a file with a password in a connection-string URL', () => {
-  it('reads a file whose only high or critical finding is AST-CRED-003', async () => {
+  it('reads a file whose only high or critical finding is the AST-CRED-003 of the URL', async () => {
     const { dir, scan } = await scanSkill();
     const findings = scan.mergedFindings as SecurityFinding[];
 

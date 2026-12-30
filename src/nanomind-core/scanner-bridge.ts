@@ -89,6 +89,11 @@ import { watchForModelFallback } from './inference/tme-classifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
 import { withAlsoReportedBy } from '../hardening/also-reported-by.js';
+import {
+  markConnectionStringPasswordEntry,
+  recordedSeverityWithoutConnectionStringPassword,
+  withSeverityWithoutConnectionStringPassword,
+} from './without-connection-string-password.js';
 import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
 
 // ============================================================================
@@ -1471,6 +1476,25 @@ export function mergeFindings(
 
   const staticUrlPasswords = indexStaticUrlPasswordFindings(merged);
 
+  // #538: the severity each static finding has when the connection-string
+  // findings are left out of this merge, kept for the findings one of them
+  // raises. It starts at the severity the finding holds when the first one
+  // reaches it, and every other semantic finding that reaches it afterwards
+  // raises it as it raises the finding. The stages that ration their reading
+  // weigh the finding at it (`without-connection-string-password.ts`). A
+  // static finding that an earlier merge already recorded one for is carried
+  // on from that record.
+  const severityWithout = new Map<number, Severity | undefined>();
+  merged.forEach((f, idx) => {
+    const recorded = recordedSeverityWithoutConnectionStringPassword(f);
+    if (recorded !== undefined) severityWithout.set(idx, recorded);
+  });
+  const raisedByOther = (idx: number, astSeverity: Severity): void => {
+    const held = severityWithout.get(idx);
+    if (held === undefined) return;
+    severityWithout.set(idx, enforceSeverityFloor(held as SeverityLevel, astSeverity as SeverityLevel) as Severity);
+  };
+
   for (const astFinding of astFindings) {
     // Skip passed AST findings -- they don't add value in defense-in-depth
     // (they can't suppress static findings and don't represent new issues)
@@ -1484,6 +1508,7 @@ export function mergeFindings(
       const same = staticUrlPasswords.get(fileLineKey(astFinding.file, astFinding.line));
       if (same && same.length > 0) {
         for (const idx of same) {
+          if (!severityWithout.has(idx)) severityWithout.set(idx, merged[idx].severity);
           // As in rule (a): the finding that stays names the check whose
           // finding it took in, by check id and count only.
           merged[idx] = {
@@ -1524,6 +1549,11 @@ export function mergeFindings(
           staticFinding.severity as SeverityLevel,
           astSeverity as SeverityLevel,
         );
+        if (astFinding[CONNECTION_STRING_PASSWORD_FINDING]) {
+          if (!severityWithout.has(idx)) severityWithout.set(idx, staticFinding.severity);
+        } else {
+          raisedByOther(idx, astSeverity);
+        }
         // The semantic finding is not added beside the static one, so the
         // static one names its check and counts it: check id and count only.
         merged[idx] = {
@@ -1537,7 +1567,14 @@ export function mergeFindings(
       const named = astFinding.scanEvasion
         ? nameScanEvasionReporters(astFinding, staticFindings, staticIndex, astFindings)
         : astFinding;
-      merged.push(astFindingToSecurityFinding(named, readArtifact));
+      const added = astFindingToSecurityFinding(named, readArtifact);
+      merged.push(astFinding[CONNECTION_STRING_PASSWORD_FINDING] ? markConnectionStringPasswordEntry(added) : added);
+    }
+  }
+
+  for (const [idx, severity] of severityWithout) {
+    if (severity !== undefined) {
+      merged[idx] = withSeverityWithoutConnectionStringPassword(merged[idx], severity);
     }
   }
 

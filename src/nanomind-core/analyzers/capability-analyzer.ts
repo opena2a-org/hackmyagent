@@ -126,7 +126,10 @@ export interface ASTFinding {
  * class with every other hardcoded secret, and the two places that group
  * credential findings (the per-line rollup in `scanner-bridge.ts`, the vendor
  * tier in `document-vendor-tier.ts`) must tell it apart from them, so that it
- * is reported beside the others and never in the place of one.
+ * is reported beside the others and never in the place of one. The merge
+ * writes the mark on the entry it adds for the finding, and the two stages
+ * that ration their reading choose without it
+ * (`without-connection-string-password.ts`).
  */
 export const CONNECTION_STRING_PASSWORD_FINDING: unique symbol = Symbol('connectionStringPasswordFinding');
 
