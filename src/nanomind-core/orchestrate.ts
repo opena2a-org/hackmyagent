@@ -611,6 +611,9 @@ export async function runCoverageSweep(
     // IO-004 matches two words anywhere in a file. Naming that file is no
     // reason for the sweep to stop reading it.
     if (f.checkId === 'IO-004') continue;
+    // AST-CRED-003 names a password in a connection string. It is not a
+    // reading of the file's behaviour, so the sweep keeps reading the file.
+    if (f.checkId === 'AST-CRED-003') continue;
     if (findingVisible && !findingVisible(f)) continue;
     structurallyFlagged.add(f.file);
   }
