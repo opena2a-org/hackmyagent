@@ -1,0 +1,15 @@
+{
+  "project": {
+    ".vscode/mcp.json": {
+      "servers": {
+        "vscode-project": {
+          "command": "node",
+          "args": [
+            "./tools/vscode-project.js"
+          ]
+        }
+      }
+    }
+  },
+  "home": {}
+}

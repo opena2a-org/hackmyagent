@@ -1,0 +1,29 @@
+{
+  "project": {
+    ".cursorrules": "Use two-space indentation.\nRun the tests before every commit.\n",
+    ".cursor/mcp.json": {
+      "mcpServers": {
+        "cursor-project": {
+          "command": "node",
+          "args": [
+            "./tools/cursor-project.js"
+          ]
+        }
+      }
+    },
+    ".cursor/config.json": {},
+    ".cursor/rules/": null
+  },
+  "home": {
+    ".cursor/mcp.json": {
+      "mcpServers": {
+        "cursor-global": {
+          "command": "node",
+          "args": [
+            "./tools/cursor-global.js"
+          ]
+        }
+      }
+    }
+  }
+}

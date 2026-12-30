@@ -23,6 +23,7 @@
  * Disclosure only: nothing here raises a finding or changes a severity.
  */
 
+import { CLAUDE_INSTRUCTION_FILE, CURSOR_INSTRUCTION_FILE, CLINE_INSTRUCTION_FILE, WINDSURF_INSTRUCTION_FILE } from '../../assistants';
 import type { ArtifactType, SecurityAST } from '../types.js';
 import type { ProjectType } from '../../hardening/security-check.js';
 import { isCodeArtifact } from './code-analyzer.js';
@@ -320,10 +321,10 @@ export function analyzerRouteFor(
   const pathLower = (ast.artifactPath ?? '').toLowerCase();
   const isDevInstructionFile =
     ast.artifactType === 'system_prompt' &&
-    (pathLower.includes('claude.md') ||
-      pathLower.includes('.cursorrules') ||
-      pathLower.includes('.clinerules') ||
-      pathLower.includes('.windsurfrules'));
+    (pathLower.includes(CLAUDE_INSTRUCTION_FILE.toLowerCase()) ||
+      pathLower.includes(CURSOR_INSTRUCTION_FILE) ||
+      pathLower.includes(CLINE_INSTRUCTION_FILE) ||
+      pathLower.includes(WINDSURF_INSTRUCTION_FILE));
   if (AGENT_TYPES.has(ast.artifactType)) return 'agent';
   if (ast.artifactType === 'system_prompt' && !isDevInstructionFile) return 'agent';
   if (ast.artifactType === 'source_code') return 'source_code';

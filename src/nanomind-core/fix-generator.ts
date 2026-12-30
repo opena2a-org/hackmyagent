@@ -16,6 +16,7 @@
  * and a VERIFY command. No dead ends.
  */
 
+import { CLAUDE_SETTINGS_FILE, CLAUDE_LOCAL_SETTINGS_FILE } from '../assistants';
 import { citationTarget, commandNaming } from '../ui/shell-quote.js';
 import type { SecurityAST, ArtifactType, Capability, Constraint } from './types.js';
 import { purposeRedactionProvenance, type ASTFinding } from './analyzers/capability-analyzer.js';
@@ -933,8 +934,8 @@ function isStructuredConfigPath(artifactPath?: string): boolean {
   // Path-suffix matches: host-tool settings + standard repo configs that
   // are not agent-definition surfaces.
   const hostToolPaths = [
-    '.claude/settings.json',
-    '.claude/settings.local.json',
+    CLAUDE_SETTINGS_FILE,
+    CLAUDE_LOCAL_SETTINGS_FILE,
     '.vscode/settings.json',
     '.cursor/settings.json',
     '.idea/workspace.xml',

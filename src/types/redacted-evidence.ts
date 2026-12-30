@@ -14,7 +14,7 @@
  *   - typed, uppercase: `[REDACTED_GITHUB_TOKEN]`, `[REDACTED_AWS_SECRET]`, …
  *     (the shape registry's `CREDENTIAL_REDACTION_MARKERS`, plus
  *     `[REDACTED_META_INSTRUCTION]` from the prompt redactor)
- *   - bare: `[REDACTED]` (`semantic/structural/credential-context.ts:456`,
+ *   - bare: `[REDACTED]` (`semantic/structural/credential-context.ts:457`,
  *     `nanomind-core/security/defense-in-depth.ts:270-274`)
  *   - lowercase: `[redacted]` and `[redacted-jwt]`
  *     (`scanner/permission-vocabulary.ts:415-421`)

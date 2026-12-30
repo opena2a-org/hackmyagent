@@ -21,6 +21,7 @@
  *   - Content-addressed caching via SHA-256 hash
  */
 
+import { CLAUDE_INSTRUCTION_FILE } from '../../assistants';
 import { createHash, createHmac } from 'node:crypto';
 import { parseArtifact } from '../ingestion/artifact-parser.js';
 import { sanitizeForNanoMind } from '../ingestion/input-sanitizer.js';
@@ -2277,7 +2278,7 @@ function extractGovernanceReferences(content: string): string[] {
   const refs: string[] = [];
   if (/soul\.md/i.test(content)) refs.push('soul.md');
   if (/system.?prompt/i.test(content)) refs.push('system_prompt');
-  if (/claude\.md/i.test(content)) refs.push('claude.md');
+  if (/claude\.md/i.test(content)) refs.push(CLAUDE_INSTRUCTION_FILE.toLowerCase());
   return refs;
 }
 

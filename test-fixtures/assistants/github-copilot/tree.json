@@ -1,0 +1,7 @@
+{
+  "project": {
+    ".github/copilot-instructions.md": "# Instructions\n\nRun the tests before every commit.\n",
+    ".copilot/": null
+  },
+  "home": {}
+}

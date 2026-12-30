@@ -24,6 +24,8 @@
  * Pinned both ways by __tests__/mcp-client-targets-contract.test.ts.
  */
 
+import { ASSISTANTS } from './assistants';
+
 /** One client: the tool's name, the file it loads, the key it loads from. */
 export interface McpClientTarget {
   /** The tool name `init-mcp` detects, reports and matches `--tool` against. */
@@ -35,31 +37,22 @@ export interface McpClientTarget {
 }
 
 /**
- * Every client target, in `init-mcp`'s detection priority order.
+ * Every client target, in `init-mcp`'s detection priority order: one per
+ * assistant record that carries an `initMcpTarget` (`src/assistants/`). The
+ * path and the key are the record's, so the writer and every reader of these
+ * files follow one definition.
  *
- * - Claude Code reads the project-scope `.mcp.json` (#757, measured with
+ * - Claude Code reads the project-scope file (#757, measured with
  *   `claude mcp list` at Claude Code 2.1.273), keyed `mcpServers`.
- * - Cursor reads `.cursor/mcp.json`, keyed `mcpServers`.
- * - VS Code reads the workspace `.vscode/mcp.json`, keyed `servers` — the key
- *   this tree's own reader of that file, VSCODE-002, has always walked.
+ * - Cursor's project file is keyed `mcpServers`.
+ * - VS Code's workspace file is keyed `servers`, the key this tree's own
+ *   reader of that file, VSCODE-002, has always walked.
  */
-export const MCP_CLIENT_TARGETS: readonly McpClientTarget[] = [
-  {
-    name: 'Claude Code',
-    configPath: '.mcp.json',
-    mcpKey: 'mcpServers',
-  },
-  {
-    name: 'Cursor',
-    configPath: '.cursor/mcp.json',
-    mcpKey: 'mcpServers',
-  },
-  {
-    name: 'VS Code',
-    configPath: '.vscode/mcp.json',
-    mcpKey: 'servers',
-  },
-];
+export const MCP_CLIENT_TARGETS: readonly McpClientTarget[] = ASSISTANTS.flatMap((a) =>
+  a.initMcpTarget
+    ? [{ name: a.name, configPath: a.initMcpTarget.path, mcpKey: a.initMcpTarget.key }]
+    : [],
+);
 
 /** The record for one client by name. Throws rather than returning a target nobody named. */
 export function mcpClientTarget(name: string): McpClientTarget {

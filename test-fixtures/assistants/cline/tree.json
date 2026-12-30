@@ -1,0 +1,17 @@
+{
+  "project": {
+    ".clinerules": "Run the tests before every commit.\n"
+  },
+  "home": {
+    ".vscode/globalStorage/saoudrizwan.claude-dev/mcp_servers.json": {
+      "mcpServers": {
+        "cline-global": {
+          "command": "node",
+          "args": [
+            "./tools/cline-global.js"
+          ]
+        }
+      }
+    }
+  }
+}

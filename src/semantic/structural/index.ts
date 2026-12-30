@@ -22,6 +22,11 @@ import { InstructionAnalyzer } from './instruction';
 import { PermissionModelAnalyzer } from './permission-model';
 import { getGitContext } from './git-context';
 import { walkForArtifacts, type WalkOptions } from './discovery-walk';
+import {
+  ASSISTANT_INSTRUCTION_FILES,
+  ASSISTANT_PROJECT_MCP_FILES,
+  CLAUDE_SETTINGS_FILE,
+} from '../../assistants';
 
 /** Max file size to read (prevents OOM on huge files) */
 const MAX_FILE_SIZE = 512 * 1024; // 512KB
@@ -42,12 +47,8 @@ export type DiscoveryOptions = WalkOptions;
 
 /** Security-relevant files to look for */
 const FILE_DISCOVERY: Array<{ glob: string; type: FileType }> = [
-  // Agent instruction files
-  { glob: 'CLAUDE.md', type: 'agent_instructions' },
-  { glob: '.cursorrules', type: 'agent_instructions' },
-  { glob: '.windsurfrules', type: 'agent_instructions' },
-  { glob: '.clinerules', type: 'agent_instructions' },
-  { glob: '.github/copilot-instructions.md', type: 'agent_instructions' },
+  // Agent instruction files: every assistant's, from the assistant table.
+  ...ASSISTANT_INSTRUCTION_FILES.map((glob) => ({ glob, type: 'agent_instructions' as const })),
 
   // MCP config files
   { glob: 'mcp.json', type: 'mcp_config' },
@@ -56,12 +57,12 @@ const FILE_DISCOVERY: Array<{ glob: string; type: FileType }> = [
   // including the SEM-CRED-004 secret check — silently never ran on it: an
   // identical config with a live token scored 69/100 as `.cursor/mcp.json` and
   // 96/100 as `.mcp.json`.
-  { glob: '.mcp.json', type: 'mcp_config' },
-  { glob: '.cursor/mcp.json', type: 'mcp_config' },
-  { glob: '.vscode/mcp.json', type: 'mcp_config' },
+  //
+  // Every assistant's project MCP file, from the assistant table.
+  ...ASSISTANT_PROJECT_MCP_FILES.map((glob) => ({ glob, type: 'mcp_config' as const })),
 
   // Claude settings
-  { glob: '.claude/settings.json', type: 'claude_settings' },
+  { glob: CLAUDE_SETTINGS_FILE, type: 'claude_settings' },
 
   // Env files
   { glob: '.env', type: 'env_file' },

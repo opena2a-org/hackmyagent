@@ -1,3 +1,5 @@
+import { CLAUDE_PROJECT_MCP_FILE } from '../assistants';
+
 /**
  * #637 — the root-level MCP configuration files the deterministic MCP checks
  * read, in probe order. `mcp.json` is the historical subject; `.mcp.json` is
@@ -16,4 +18,4 @@
  * `.vscode/mcp.json` have their own checks, `.well-known/mcp.json` is agent
  * discovery, and `~/.claude.json` is user scope, outside a repository scan.
  */
-export const ROOT_MCP_CONFIG_FILES = ['mcp.json', '.mcp.json'] as const;
+export const ROOT_MCP_CONFIG_FILES = ['mcp.json', CLAUDE_PROJECT_MCP_FILE] as const;

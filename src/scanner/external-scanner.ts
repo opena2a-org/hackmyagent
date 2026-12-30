@@ -10,6 +10,13 @@ import { randomBytes } from 'crypto';
 import type { ExternalScanResult, ExternalFinding, ScannerOptions, FindingSeverity, PortState } from './types';
 import { citationPath, shellQuote } from '../ui/shell-quote';
 import { clampScoreToVerdictBand } from '../ui/verdict-band';
+import {
+  CLAUDE_DIR,
+  CLAUDE_INSTRUCTION_FILE,
+  CLAUDE_SETTINGS_FILE,
+  CURSOR_MCP_FILE,
+  VSCODE_PROJECT_MCP_FILE,
+} from '../assistants';
 
 // Default ports to scan
 export const DEFAULT_PORTS = [80, 443];
@@ -20,16 +27,16 @@ const MAX_PROBE_CHAIN = 6;
 
 // Config file paths to check
 const CONFIG_PATHS = [
-  '/.claude/settings.json',
+  `/${CLAUDE_SETTINGS_FILE}`,
   '/mcp.json',
-  '/.cursor/mcp.json',
-  '/.vscode/mcp.json',
+  `/${CURSOR_MCP_FILE}`,
+  `/${VSCODE_PROJECT_MCP_FILE}`,
   '/config.json',
   '/.env',
 ];
 
 const DOTENV_PATH = '/.env';
-const MCP_CONFIG_PATHS = new Set(['/mcp.json', '/.cursor/mcp.json', '/.vscode/mcp.json']);
+const MCP_CONFIG_PATHS = new Set(['/mcp.json', `/${CURSOR_MCP_FILE}`, `/${VSCODE_PROJECT_MCP_FILE}`]);
 
 // Probe bodies are capped at this many characters: httpProbe stops reading
 // past it and keeps only this much, and isTruncatedObject treats a body of
@@ -41,7 +48,7 @@ const MCP_SSE_PATHS = ['/sse', '/events', '/mcp/sse', '/mcp/events'];
 const MCP_TOOLS_PATHS = ['/tools', '/list', '/mcp/tools', '/mcp/list'];
 
 // CLAUDE.md paths
-const CLAUDE_MD_PATHS = ['/CLAUDE.md', '/.claude/CLAUDE.md'];
+const CLAUDE_MD_PATHS = [`/${CLAUDE_INSTRUCTION_FILE}`, `/${CLAUDE_DIR}/${CLAUDE_INSTRUCTION_FILE}`];
 
 // API key patterns
 const API_KEY_PATTERNS = [

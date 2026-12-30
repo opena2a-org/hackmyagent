@@ -1,5 +1,6 @@
 export const VERSION = '0.1.0';
 
+import { CLAUDE_INSTRUCTION_FILE, VSCODE_PROJECT_MCP_FILE, CLAUDE_SETTINGS_FILE } from '../assistants';
 import type {
   OpenA2APlugin,
   PluginMetadata,
@@ -44,11 +45,11 @@ const CONFIG_FILES: readonly string[] = [
   'config.json', 'config.yaml', 'config.yml',
   '.env', '.env.local',
   'package.json', ...ROOT_MCP_CONFIG_FILES,
-  'CLAUDE.md',
+  CLAUDE_INSTRUCTION_FILE,
   '.openclaw/config.json', '.moltbot/config.json',
   'openclaw.json', 'moltbot.json',
-  '.curse/mcp.json', '.vscode/mcp.json',
-  '.claude/settings.json',
+  '.curse/mcp.json', VSCODE_PROJECT_MCP_FILE,
+  CLAUDE_SETTINGS_FILE,
 ];
 
 const KEY_FILE_EXTENSIONS = ['.key', '.pem', '.p12', '.pfx'];

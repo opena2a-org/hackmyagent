@@ -1,0 +1,18 @@
+{
+  "project": {
+    ".windsurfrules": "Use two-space indentation.\nRun the tests before every commit.\n",
+    ".windsurf/config.json": {}
+  },
+  "home": {
+    ".config/windsurf/mcp.json": {
+      "mcpServers": {
+        "windsurf-global": {
+          "command": "node",
+          "args": [
+            "./tools/windsurf-global.js"
+          ]
+        }
+      }
+    }
+  }
+}

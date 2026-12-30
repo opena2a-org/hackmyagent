@@ -1,3 +1,10 @@
+import {
+  CLAUDE_INSTRUCTION_FILE,
+  CLINE_INSTRUCTION_FILE,
+  COPILOT_INSTRUCTION_FILE,
+  CURSOR_INSTRUCTION_FILE,
+} from '../assistants';
+
 /**
  * The governance artifacts `harden-soul` will target, in priority order.
  *
@@ -13,14 +20,16 @@
  * sides read THIS list, so adding a governance artifact cannot leave the
  * backup side behind.
  */
+/* The assistant file names come from the assistant table; membership and
+ * order are unchanged. */
 export const GOVERNANCE_FILES = [
   'SOUL.md',
   'system-prompt.md',
   'SYSTEM_PROMPT.md',
-  '.cursorrules',
-  '.github/copilot-instructions.md',
-  'CLAUDE.md',
-  '.clinerules',
+  CURSOR_INSTRUCTION_FILE,
+  COPILOT_INSTRUCTION_FILE,
+  CLAUDE_INSTRUCTION_FILE,
+  CLINE_INSTRUCTION_FILE,
   'instructions.md',
   'constitution.md',
   'agent-config.yaml',

@@ -26,6 +26,17 @@ import { readStaysInsideTree } from '../hardening/contain';
 import { withheldLinkRecords, withheldLinkLines } from '../hardening/withheld-links';
 import type { WithheldLink } from '../hardening/coverage-ledger';
 import { CLI_PREFIX, rebrandOpena2aCitations } from '../cli-prefix';
+import {
+  ASSISTANTS,
+  ASSISTANTS_IN_CONFIG_PROBE_ORDER,
+  ASSISTANT_MCP_KEYS,
+  ASSISTANT_PROJECT_MCP_FILES,
+  assistantProjectFiles,
+  CLAUDE_CODE,
+  CLAUDE_DESKTOP_WINDOWS_MCP_FILE,
+  CLAUDE_DIR,
+  CLAUDE_PROJECT_MCP_FILE,
+} from '../assistants';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -375,18 +386,12 @@ export function remedyLines(
 // ---------------------------------------------------------------------------
 
 const AGENT_PATTERNS: { name: string; category: DetectedAgent['category']; patterns: RegExp[] }[] = [
-  { name: 'Claude Code',      category: 'ai-assistant', patterns: [/@anthropic-ai\/claude-code/i, /\bclaude\s*$/im, /\bclaude\s+/i] },
-  { name: 'Cursor',           category: 'ai-assistant', patterns: [/Cursor\.app/i, /cursor-agent/i] },
-  { name: 'GitHub Copilot',   category: 'ai-assistant', patterns: [/\bcopilot\b/i] },
-  { name: 'Windsurf',         category: 'ai-assistant', patterns: [/Windsurf\.app/i, /windsurf-agent/i] },
-  { name: 'Aider',            category: 'ai-assistant', patterns: [/\baider\b/] },
-  { name: 'Continue',         category: 'ai-assistant', patterns: [/continue-server/i, /\bcontinue\.dev\b/i] },
-  { name: 'Cline',            category: 'ai-assistant', patterns: [/\bcline\b/] },
-  { name: 'Amazon Q',         category: 'ai-assistant', patterns: [/\bamazon-q\b/i, /\bq-developer\b/i] },
-  { name: 'Tabnine',          category: 'ai-assistant', patterns: [/\btabnine\b/i] },
-  { name: 'Sourcegraph Cody', category: 'ai-assistant', patterns: [/\bcody\b/i, /sourcegraph.*cody/i] },
-  { name: 'Supermaven',       category: 'ai-assistant', patterns: [/\bsupermaven\b/i] },
-  { name: 'Augment Code',     category: 'ai-assistant', patterns: [/\baugment\b/i] },
+  // Assistants: one row per record of the assistant table that names a process.
+  ...ASSISTANTS.filter((a) => a.processPatterns.length > 0).map((a) => ({
+    name: a.name,
+    category: 'ai-assistant' as const,
+    patterns: a.processPatterns,
+  })),
   // Local LLM runtimes
   { name: 'Ollama',      category: 'local-llm', patterns: [/\bollama\b/] },
   { name: 'LM Studio',   category: 'local-llm', patterns: [/lmstudio/i, /LM Studio/] },
@@ -402,21 +407,33 @@ const AGENT_PATTERNS: { name: string; category: DetectedAgent['category']; patte
 // MCP config locations (home-relative)
 // ---------------------------------------------------------------------------
 
-const MCP_CONFIG_LOCATIONS: { path: string; label: string; tool: string; rootIsServerMap?: boolean }[] = [
-  { path: '.claude/mcp_servers.json',                                       label: 'Claude Code (global)', tool: 'Claude Code' },
-  // Claude Code's user-scope servers live under `mcpServers` in `~/.claude.json`,
-  // a file whose other top-level keys are settings and per-project state.
-  // `rootIsServerMap: false` keeps the fallback that treats the whole document
-  // as a server map from listing those keys as servers.
-  { path: '.claude.json',                                                    label: 'Claude Code (user)', tool: 'Claude Code', rootIsServerMap: false },
-  { path: 'Library/Application Support/Claude/claude_desktop_config.json',   label: 'Claude Desktop', tool: 'Claude Desktop' },
-  { path: '.config/Claude/claude_desktop_config.json',                       label: 'Claude Desktop', tool: 'Claude Desktop' },
-  { path: '.cursor/mcp.json',                                                label: 'Cursor (global)', tool: 'Cursor' },
-  { path: '.config/windsurf/mcp.json',                                       label: 'Windsurf (global)', tool: 'Windsurf' },
-  { path: '.vscode/globalStorage/saoudrizwan.claude-dev/mcp_servers.json',   label: 'Cline (global)', tool: 'Cline' },
-];
+// Every assistant's home MCP config, from the assistant table. A `win32`
+// entry is relative to %APPDATA% and is read where that is set, below.
+const MCP_CONFIG_LOCATIONS: { path: string; label: string; tool: string; rootIsServerMap?: boolean }[] =
+  ASSISTANTS.flatMap((a) =>
+    a.homeMcpConfigs
+      .filter((c) => c.os !== 'win32')
+      .map((c) => ({
+        path: c.path,
+        label: c.label,
+        tool: a.name,
+        ...(c.rootIsServerMap === undefined ? {} : { rootIsServerMap: c.rootIsServerMap }),
+      })),
+  );
 
-const PROJECT_MCP_FILES = ['mcp.json', '.mcp.json', '.mcp/config.json'];
+// The project MCP files whose presence marks a folder as an agent project:
+// the three root spellings, and no other. This list decides which report a
+// target gets (its own, or the list of the projects below it), so it is kept
+// apart from the list of files read and does not grow with the assistant
+// table.
+const PROJECT_MARKER_MCP_FILES = ['mcp.json', CLAUDE_PROJECT_MCP_FILE, '.mcp/config.json'];
+
+// The project MCP files `detect` reads in a project it scans: the root
+// spellings, then every assistant's project MCP config from the assistant
+// table.
+const PROJECT_MCP_FILES = [
+  ...new Set([...PROJECT_MARKER_MCP_FILES, ...ASSISTANT_PROJECT_MCP_FILES]),
+];
 
 const HIGH_RISK_CAPABILITIES   = ['execute', 'shell', 'bash', 'terminal', 'run', 'eval'];
 const MEDIUM_RISK_CAPABILITIES = ['filesystem', 'file', 'write', 'database', 'db', 'sql', 'network', 'http', 'fetch'];
@@ -428,12 +445,13 @@ void MEDIUM_RISK_CAPABILITIES;
 // ---------------------------------------------------------------------------
 
 const AI_CONFIG_PATTERNS: { files: string[]; tool: string }[] = [
-  { files: ['.cursorrules', '.cursor/config.json', '.cursor/rules'],              tool: 'Cursor' },
-  { files: ['.claude/settings.json', '.claude/settings.local.json', 'CLAUDE.md'], tool: 'Claude Code' },
-  { files: ['.github/copilot-instructions.md', '.copilot'],                       tool: 'GitHub Copilot' },
-  { files: ['.windsurfrules', '.windsurf/config.json'],                            tool: 'Windsurf' },
-  { files: ['.aider.conf.yml', '.aiderignore'],                                    tool: 'Aider' },
-  { files: ['.continue/config.json', '.continuerules'],                            tool: 'Continue' },
+  // Assistants: the instruction and settings files of each record of the
+  // assistant table, in the probe order. The findings cite the first file
+  // that carries a credential or a grant, so the order is the one this list
+  // had before the table: Cursor, Claude Code, then the rest.
+  ...ASSISTANTS_IN_CONFIG_PROBE_ORDER.map((a) => ({ files: assistantProjectFiles(a), tool: a.name })).filter(
+    (p) => p.files.length > 0,
+  ),
   { files: ['langchain.config.js', 'langchain.config.ts'],                         tool: 'LangChain' },
   { files: ['.env.ai', 'ai.config.json', 'ai.config.yml'],                        tool: 'AI Framework' },
 ];
@@ -492,15 +510,17 @@ const WALK_SKIP_DIRS = new Set([
 const WALK_MAX_DIRS = 20_000;
 
 /**
- * The files whose presence makes a directory an agent project: anything the
- * per-project scan would read. One list, derived from the three tables the
- * scans use, so a new config name cannot be scanned in one place and missed
- * by discovery.
+ * The files whose presence makes a directory an agent project: the AI config
+ * files, the root MCP files and the governance files the per-project scan
+ * reads. An assistant's own project MCP file (`PROJECT_MCP_FILES` beyond the
+ * root spellings) is read in a project and is not a marker: a workspace root
+ * that holds one still gets the list of the projects below it.
+ * Held by __tests__/scanner/detect-workspace-root-assistant-mcp-file.test.ts.
  */
 function projectMarkerFiles(): string[] {
   return [
     ...AI_CONFIG_PATTERNS.flatMap((p) => p.files),
-    ...PROJECT_MCP_FILES,
+    ...PROJECT_MARKER_MCP_FILES,
     ...GOVERNANCE_FILES,
     path.join('.opena2a', 'SOUL.md'),
     path.join('.opena2a', 'policy.yml'),
@@ -705,13 +725,13 @@ export function scanInstalledAgents(): DetectedAgent[] {
   const seen = new Set<string>();
   const candidates: { file: string; tool: string; label: string }[] = [
     ...MCP_CONFIG_LOCATIONS.map((loc) => ({ file: path.join(home, loc.path), tool: loc.tool, label: `~/${loc.path}` })),
-    { file: path.join(home, '.claude', '.mcp.json'), tool: 'Claude Code', label: '~/.claude/.mcp.json' },
+    { file: path.join(home, CLAUDE_DIR, CLAUDE_PROJECT_MCP_FILE), tool: CLAUDE_CODE.name, label: `~/${CLAUDE_DIR}/${CLAUDE_PROJECT_MCP_FILE}` },
   ];
   if (process.env.APPDATA) {
     candidates.push({
-      file: path.join(process.env.APPDATA, 'Claude', 'claude_desktop_config.json'),
+      file: path.join(process.env.APPDATA, CLAUDE_DESKTOP_WINDOWS_MCP_FILE),
       tool: 'Claude Desktop',
-      label: '%APPDATA%/Claude/claude_desktop_config.json',
+      label: `%APPDATA%/${CLAUDE_DESKTOP_WINDOWS_MCP_FILE}`,
     });
   }
   for (const c of candidates) {
@@ -760,16 +780,37 @@ export function mergeAgents(...lists: readonly (readonly DetectedAgent[])[]): De
 // MCP config parsing
 // ---------------------------------------------------------------------------
 
+/**
+ * The server maps of a parsed MCP config: the map under EVERY key some
+ * assistant keeps its servers under (`ASSISTANT_MCP_KEYS`), in that order.
+ *
+ * Which key holds the map is the assistant's choice, and one file can carry
+ * more than one: taking the first key that was present listed no server for
+ * a file with an empty map under one key beside a populated map under the
+ * other, while `secure` read both. A value that is not a map (a string, a
+ * list) contributes nothing and does not hide the map under another key.
+ *
+ * A file that carries none of the keys is read as one server map when
+ * `rootIsServerMap` allows it, as before.
+ */
+function mcpServerMaps(config: unknown, rootIsServerMap: boolean): Record<string, unknown>[] {
+  const isMap = (v: unknown): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!isMap(config)) return [];
+  const present = ASSISTANT_MCP_KEYS.filter((key) => config[key] !== undefined && config[key] !== null);
+  if (present.length === 0) return rootIsServerMap ? [config] : [];
+  return present.map((key) => config[key]).filter(isMap);
+}
+
 export function parseMcpConfig(filePath: string, label: string, rootIsServerMap = true): DetectedMcpServer[] {
   try {
     const content = fs.readFileSync(filePath, 'utf-8');
     const config = JSON.parse(content);
     const servers: DetectedMcpServer[] = [];
 
-    const serversObj = config.mcpServers ?? config.servers ?? (rootIsServerMap ? config : undefined);
-    if (typeof serversObj !== 'object' || serversObj === null || Array.isArray(serversObj)) return [];
+    const entries = mcpServerMaps(config, rootIsServerMap).flatMap((map) => Object.entries(map));
 
-    for (const [name, entry] of Object.entries(serversObj)) {
+    for (const [name, entry] of entries) {
       if (typeof entry !== 'object' || entry === null) continue;
       const e = entry as Record<string, unknown>;
 
@@ -809,11 +850,11 @@ export function scanGlobalMcpServers(): DetectedMcpServer[] {
   }
   // Claude Desktop on Windows keeps its config under %APPDATA%, not the home directory.
   if (process.env.APPDATA) {
-    servers.push(...parseMcpConfig(path.join(process.env.APPDATA, 'Claude', 'claude_desktop_config.json'), 'Claude Desktop'));
+    servers.push(...parseMcpConfig(path.join(process.env.APPDATA, CLAUDE_DESKTOP_WINDOWS_MCP_FILE), 'Claude Desktop'));
   }
 
   // Claude Code project-level .mcp.json
-  servers.push(...parseMcpConfig(path.join(home, '.claude', '.mcp.json'), 'Claude Code (project)'));
+  servers.push(...parseMcpConfig(path.join(home, CLAUDE_DIR, CLAUDE_PROJECT_MCP_FILE), 'Claude Code (project)'));
 
   // VS Code extension MCP configs
   const vscodeExtDir = path.join(home, '.vscode', 'extensions');
@@ -830,17 +871,40 @@ export function scanGlobalMcpServers(): DetectedMcpServer[] {
   return servers;
 }
 
-/** MCP servers declared by the project at `targetDir` itself. */
-export function scanProjectMcpServers(targetDir: string): DetectedMcpServer[] {
+/**
+ * MCP servers declared by the project at `targetDir` itself.
+ *
+ * Every name on `PROJECT_MCP_FILES` is one the scanned tree writes, and
+ * `parseMcpConfig` reads with `readFileSync`, which follows links. So a name
+ * that resolves outside the scanned tree (the file is a link, or a folder on
+ * its way is one) is withheld before the read: recorded on `withheld` for
+ * the report's disclosure, and skipped like an absent file, as `scanAiConfigs`
+ * does. The check is the rule for every name on the list, so a record added
+ * to the assistant table is read inside the tree with no change here.
+ *
+ * The one exception is named: the three root spellings this command read
+ * before the assistant table (`PROJECT_MARKER_MCP_FILES`) are read as they
+ * were. What `detect` lists for them through a link is held, as it stands, by
+ * __tests__/scanner/detect-root-mcp-file-through-a-link.test.ts.
+ */
+export function scanProjectMcpServers(targetDir: string, withheld?: WithheldLink[]): DetectedMcpServer[] {
   const servers: DetectedMcpServer[] = [];
   for (const filename of PROJECT_MCP_FILES) {
-    servers.push(...parseMcpConfig(path.join(targetDir, filename), `${filename} (project)`));
+    const fullPath = path.join(targetDir, filename);
+    if (!PROJECT_MARKER_MCP_FILES.includes(filename)) {
+      const stays = readStaysInsideTree(fullPath, targetDir);
+      if (!stays.ok) {
+        withheld?.push({ rel: filename, resolved: stays.resolved, call: 'readFileSync' });
+        continue;
+      }
+    }
+    servers.push(...parseMcpConfig(fullPath, `${filename} (project)`));
   }
   return servers;
 }
 
-export function scanMcpServers(targetDir: string): DetectedMcpServer[] {
-  return [...scanGlobalMcpServers(), ...scanProjectMcpServers(targetDir)];
+export function scanMcpServers(targetDir: string, withheld?: WithheldLink[]): DetectedMcpServer[] {
+  return [...scanGlobalMcpServers(), ...scanProjectMcpServers(targetDir, withheld)];
 }
 
 // ---------------------------------------------------------------------------
@@ -2436,7 +2500,8 @@ interface ProjectScan {
  * of the project the agent is judged against, not of the process.
  */
 async function scanProject(dir: string, machine: MachineScan): Promise<ProjectScan> {
-  const mcpServers = [...machine.mcpServers, ...scanProjectMcpServers(dir)];
+  const mcpWithheld: WithheldLink[] = [];
+  const mcpServers = [...machine.mcpServers, ...scanProjectMcpServers(dir, mcpWithheld)];
   const identity   = scanIdentity(dir);
   const aiConfigWithheld: WithheldLink[] = [];
   const aiConfigs  = scanAiConfigs(dir, aiConfigWithheld);
@@ -2455,12 +2520,13 @@ async function scanProject(dir: string, machine: MachineScan): Promise<ProjectSc
   identity.governanceFile = soul.file;
 
   // Links inside the tree that resolve outside it and were not read, from
-  // both read paths that meet governance-named files here (`scanAiConfigs`
-  // and the soul scan). Deduped by name: `CLAUDE.md` is on both lists. A
+  // the read paths that withhold one here: `scanAiConfigs` and the soul scan,
+  // which meet governance-named files, and the project MCP files of the
+  // assistant table. Deduped by name: `CLAUDE.md` is on two lists. A
   // policy skip that is announced, never a finding — same channel `secure`
   // uses, same wording.
   const withheldLinks = withheldLinkRecords(
-    [...aiConfigWithheld, ...(soul.withheldLinks ?? [])],
+    [...aiConfigWithheld, ...(soul.withheldLinks ?? []), ...mcpWithheld],
     CLI_PREFIX,
   );
 
