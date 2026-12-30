@@ -58,7 +58,7 @@ import type { IntegrityStatus } from './security/integrity-verifier.js';
 import { SemanticCompiler, extractDeclaredConstraints } from './compiler/semantic-compiler.js';
 import type { Constraint } from './types.js';
 import { analyzeCapabilities, analyzeInjectionSurface } from './analyzers/capability-analyzer.js';
-import { analyzeCredentials, publicKeyCoordinatesRead, type PublicKeyCoordinate } from './analyzers/credential-analyzer.js';
+import { analyzeCredentials } from './analyzers/credential-analyzer.js';
 import { analyzeGovernance } from './analyzers/governance-analyzer.js';
 import { analyzeScope } from './analyzers/scope-analyzer.js';
 import { analyzePrompt } from './analyzers/prompt-analyzer.js';
@@ -275,11 +275,6 @@ export interface ModelRuleSignals {
   modelVersion: string | null;
 }
 
-/** One value read as the public coordinate of a JWK, and the file it stands in. */
-export interface PublicKeyCoordinateRead extends PublicKeyCoordinate {
-  file: string;
-}
-
 export interface NanoMindScanResult {
   mergedFindings: SecurityFindingDraft[];
   astFindings: ASTFinding[];
@@ -308,12 +303,6 @@ export interface NanoMindScanResult {
    * what let a 529-file repo report "200 files analyzed" beside "(all clear)".
    */
   compileSetTruncated: boolean;
-  /**
-   * #1138 — each value the credential checks read as the public coordinate of
-   * a JWK and not as a credential value: its file, line and member, in the
-   * order the files were read. The commands name them, with their count.
-   */
-  publicKeyCoordinates?: PublicKeyCoordinateRead[];
   /**
    * #520 — the off-ledger, site-confined re-read of a file this run already
    * read (`readArtifact` below). The coverage sweep reads `compiled`
@@ -427,7 +416,6 @@ export async function runNanoMindScan(
 
   // Step 4: Compile each file and run analyzers
   const allASTFindings: ASTFinding[] = [];
-  const publicKeyCoordinates: PublicKeyCoordinateRead[] = [];
   const artifactSummaries: ArtifactSummary[] = [];
   const coverageCandidates: CoverageCandidate[] = [];
   // Advisory per-artifact NanoMind intent, keyed by relative path. Populated
@@ -558,9 +546,6 @@ export async function runNanoMindScan(
         ? applyDocumentVendorTier(routedFindings, content)
         : routedFindings;
       allASTFindings.push(...findings);
-      for (const coordinate of publicKeyCoordinatesRead(result.ast, content)) {
-        publicKeyCoordinates.push({ file: relativePath, ...coordinate });
-      }
       // #456 — recorded only AFTER the analyzers returned. Assigning before the
       // call would let a throw inside an analyzer discard every finding for this
       // artifact while the ledger still claimed its families examined it:
@@ -644,7 +629,6 @@ export async function runNanoMindScan(
       modelVersion: classifierVersion ?? fallbackVersion,
     },
     compileSetTruncated,
-    publicKeyCoordinates,
     rereadArtifact: readArtifact,
   };
 }

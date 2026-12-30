@@ -6355,11 +6355,6 @@ Backups (--fix):
       // print "not truncated" over a pass that never happened.
       if (!nmResult) throw new Error('internal: the semantic pass did not run');
 
-      // #1138 — the values read as public coordinates of a JWK. The semantic
-      // pass names them on stderr with their count, in every format; the json
-      // document carries them under `publicKeyCoordinates` as well.
-      const publicKeyCoordinates = nmResult.publicKeyCoordinates ?? [];
-
       // #537 — the base side of a change-scoped run: the same scan over the
       // base tree, then every head finding the base already has is removed
       // BEFORE the filters below, so the suppression record, the score and
@@ -7186,9 +7181,6 @@ Backups (--fix):
           ...(nmResult.analystFindings?.length ? { analystFindings: nmResult.analystFindings } : {}),
           ...(nmResult.analystEscalations?.length ? { analystEscalations: nmResult.analystEscalations } : {}),
           ...(nmResult.coverageSweep ? { coverageSweep: nmResult.coverageSweep } : {}),
-          ...(publicKeyCoordinates.length > 0
-            ? { publicKeyCoordinates: { count: publicKeyCoordinates.length, values: publicKeyCoordinates } }
-            : {}),
           ...(changeScopeReport ? { changeScope: changeScopeReport } : {}),
           // #983 — what the `--deep` simulation observed. Advisory: nothing
           // above moves with it. Absent without `--deep`.

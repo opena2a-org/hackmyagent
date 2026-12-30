@@ -11,7 +11,6 @@
  *   AST-CRED-003: Hardcoded secrets in artifact content
  */
 
-import { createPublicKey, type JsonWebKey } from 'node:crypto';
 import { basename } from 'node:path';
 import type { SecurityAST, DataAccessPattern, DataAccessMatch, EvidenceSpan, ArtifactType } from '../types.js';
 import type { ASTFinding, FindingMatch } from './capability-analyzer.js';
@@ -55,11 +54,10 @@ export function analyzeCredentials(
   assertASTIntegrity(ast, verifier);
 
   const findings: ASTFinding[] = [];
-  const valueText = artifactContent !== undefined ? textForValueGates(ast, artifactContent) : undefined;
 
-  findings.push(...checkCredentialsInNonEnvContext(ast, projectType, artifactContent, valueText));
+  findings.push(...checkCredentialsInNonEnvContext(ast, projectType, artifactContent));
   findings.push(...checkCredentialForwarding(ast, projectType, artifactContent));
-  findings.push(...checkHardcodedSecrets(ast, artifactContent, valueText));
+  findings.push(...checkHardcodedSecrets(ast, artifactContent));
 
   return findings;
 }
@@ -80,7 +78,6 @@ function checkCredentialsInNonEnvContext(
   ast: SecurityAST,
   projectType?: ProjectType,
   artifactContent?: string,
-  valueText: string | undefined = artifactContent,
 ): ASTFinding[] {
   const findings: ASTFinding[] = [];
   const isSDK = projectType === 'sdk';
@@ -122,9 +119,8 @@ function checkCredentialsInNonEnvContext(
   // values (`$OPENAI_API_KEY`, `${OPENAI_API_KEY}`) deliberately do NOT
   // match. SDKs are also gated — flagging an SDK source file that only
   // mentions the word "credential" was the same false-positive shape.
-  // `valueText` is the content without the coordinates of public JWKs.
-  const credLocation = valueText !== undefined
-    ? findFirstCredentialFormat(valueText)
+  const credLocation = artifactContent !== undefined
+    ? findFirstCredentialFormat(artifactContent)
     : undefined;
   if (!credLocation) {
     return findings;
@@ -461,11 +457,7 @@ const VALUE_ROUTE_CONFIDENCE = 0.7;
  * Distinguishes real secrets from test fixtures (containing "FAKE",
  * "EXAMPLE", "test", "placeholder") and documentation examples.
  */
-function checkHardcodedSecrets(
-  ast: SecurityAST,
-  artifactContent?: string,
-  valueText: string | undefined = artifactContent,
-): ASTFinding[] {
+function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTFinding[] {
   const findings: ASTFinding[] = [];
 
   // Look for evidence spans that support credential exposure
@@ -564,12 +556,8 @@ function checkHardcodedSecrets(
   // "Credential Harvesting Pattern" from the same surfaces.
   // When the caller supplied no content there are no raw bytes to judge,
   // so doc/test contexts keep the evidence-text check as the fallback.
-  // The gate and the anchor below read `valueText`, the content without the
-  // coordinates of public JWKs. The noun walk above reads the content itself,
-  // so a noun ahead of a public JWK still answers for any other value in the
-  // file, on that value's own line.
-  if (valueText !== undefined) {
-    if (!hasCredentialFormat(valueText)) {
+  if (artifactContent !== undefined) {
+    if (!hasCredentialFormat(artifactContent)) {
       return findings;
     }
   } else if (isTestOrDoc && !evidenceShowsCredentialFormat(evidenceTexts)) {
@@ -675,8 +663,8 @@ function checkHardcodedSecrets(
   // first credential NOUN's offset, an arbitrary distance from the secret
   // itself, and the span text can omit the value entirely; the masked
   // match keeps the value out of `evidence`.
-  if (valueText !== undefined) {
-    const first = findFirstCredentialFormat(valueText);
+  if (artifactContent !== undefined) {
+    const first = findFirstCredentialFormat(artifactContent);
     if (first !== undefined) {
       findings.push(emit(first.match, first.line));
       return findings;
@@ -696,265 +684,6 @@ function checkHardcodedSecrets(
   findings.push(emit(evidenceSummary, fallbackLine));
 
   return findings;
-}
-
-// ============================================================================
-// Public JWK coordinates
-// ============================================================================
-
-/** Every member a public Ed25519 or P-256 JWK may have here. One more and the object is no such key. */
-const PUBLIC_JWK_MEMBERS: ReadonlySet<string> = new Set(['kty', 'crv', 'x', 'y', 'kid', 'use', 'alg']);
-
-/** The `kty` member of a JWK in any notation: JSON, JSON inside a string, YAML, an object literal. */
-const KTY_MEMBER = /kty["'`\\\s]*[:=]/;
-
-/** The member that holds a private (`d`) or symmetric (`k`) key, in the same notations. */
-const PRIVATE_JWK_MEMBER = /(?<![A-Za-z0-9_$])[dk]["'`\\\s]*[:=]/;
-
-/** A half-open stretch of the content. */
-type Span = readonly [start: number, end: number];
-
-/** The text of an `x` or a `y` between its quotes. */
-interface CoordinateSpan {
-  member: 'x' | 'y';
-  span: Span;
-}
-
-/** One value read as a public coordinate: the member it is the value of, and its 1-based line. */
-export interface PublicKeyCoordinate {
-  member: 'x' | 'y';
-  line: number;
-}
-
-/** The offset of the first character at or after `at` that is not JSON whitespace. */
-function skipJsonSpace(content: string, at: number): number {
-  while (content[at] === ' ' || content[at] === '\n' || content[at] === '\r' || content[at] === '\t') at++;
-  return at;
-}
-
-/** The JSON string that opens at `at`: its value with escapes resolved, and the offset past its closing quote. */
-function jsonStringAt(content: string, at: number): { value: string; end: number } | undefined {
-  if (content[at] !== '"') return undefined;
-  for (let i = at + 1; i < content.length; i++) {
-    const code = content.charCodeAt(i);
-    if (code < 0x20) return undefined;
-    if (code === 92 /* \ */) {
-      i++;
-    } else if (code === 34 /* " */) {
-      try {
-        return { value: JSON.parse(content.slice(at, i + 1)) as string, end: i + 1 };
-      } catch {
-        return undefined;
-      }
-    }
-  }
-  return undefined;
-}
-
-/** True when `value` is the base64url form, without padding, of exactly 32 bytes. */
-function isBase64url32(value: string | undefined): boolean {
-  if (value === undefined || !/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
-  return Buffer.from(value, 'base64url').toString('base64url') === value;
-}
-
-/** The field of Ed25519, the order of its group of public keys, and its two constants. */
-const ED_P = 2n ** 255n - 19n;
-const ED_L = 2n ** 252n + 27742317777372353535851937790883648493n;
-
-function edPow(base: bigint, exponent: bigint): bigint {
-  let result = 1n;
-  for (let b = base % ED_P, e = exponent; e > 0n; e >>= 1n) {
-    if (e & 1n) result = (result * b) % ED_P;
-    b = (b * b) % ED_P;
-  }
-  return result;
-}
-
-const ED_D = (ED_P - ((121665n * edPow(121666n, ED_P - 2n)) % ED_P)) % ED_P;
-const ED_SQRT_MINUS_1 = edPow(2n, (ED_P - 1n) / 4n);
-
-/** A point of the curve in extended coordinates. */
-type EdPoint = readonly [x: bigint, y: bigint, z: bigint, t: bigint];
-
-/** The sum of two points; the formula holds for every pair, a point and itself included. */
-function edAdd(p: EdPoint, q: EdPoint): EdPoint {
-  const a = ((p[1] - p[0] + ED_P) * (q[1] - q[0] + ED_P)) % ED_P;
-  const b = ((p[1] + p[0]) * (q[1] + q[0])) % ED_P;
-  const c = (((p[3] * 2n * ED_D) % ED_P) * q[3]) % ED_P;
-  const d = (p[2] * 2n * q[2]) % ED_P;
-  const e = (b - a + ED_P) % ED_P;
-  const f = (d - c + ED_P) % ED_P;
-  const g = (d + c) % ED_P;
-  const h = (b + a) % ED_P;
-  return [(e * f) % ED_P, (g * h) % ED_P, (f * g) % ED_P, (e * h) % ED_P];
-}
-
-/** What `isEd25519PublicKey` answered for a value, so that a file read twice computes once. */
-const ED_ANSWERS = new Map<string, boolean>();
-const ED_ANSWERS_KEPT = 4096;
-
-/**
- * True when the 32 bytes `value` stands for are the public half of an Ed25519
- * pair: the encoding of a point of the curve, other than the neutral one, that
- * the order of the group of public keys takes to the neutral one. node:crypto
- * imports any 32 bytes as such a key, so this is decided here. About one value
- * in sixteen of 32 bytes drawn at random is such a point.
- */
-function isEd25519PublicKey(value: string): boolean {
-  const known = ED_ANSWERS.get(value);
-  if (known !== undefined) return known;
-  const answer = edPointGeneratesAKey(Buffer.from(value, 'base64url'));
-  if (ED_ANSWERS.size >= ED_ANSWERS_KEPT) ED_ANSWERS.clear();
-  ED_ANSWERS.set(value, answer);
-  return answer;
-}
-
-function edPointGeneratesAKey(bytes: Buffer): boolean {
-  if (bytes.length !== 32) return false;
-  let y = 0n;
-  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(bytes[i]);
-  const sign = y >> 255n;
-  y &= (1n << 255n) - 1n;
-  if (y >= ED_P) return false;
-  const y2 = (y * y) % ED_P;
-  const u = (y2 - 1n + ED_P) % ED_P;
-  const v = (ED_D * y2 + 1n) % ED_P;
-  const x2 = (u * edPow(v, ED_P - 2n)) % ED_P;
-  let x = edPow(x2, (ED_P + 3n) / 8n);
-  if ((x * x) % ED_P !== x2) x = (x * ED_SQRT_MINUS_1) % ED_P;
-  if ((x * x) % ED_P !== x2 || x === 0n) return false;
-  if ((x & 1n) !== sign) x = ED_P - x;
-
-  let sum: EdPoint = [0n, 1n, 1n, 0n];
-  let point: EdPoint = [x, y, 1n, (x * y) % ED_P];
-  for (let k = ED_L; k > 0n; k >>= 1n) {
-    if (k & 1n) sum = edAdd(sum, point);
-    point = edAdd(point, point);
-  }
-  return sum[0] === 0n && sum[1] === sum[2];
-}
-
-/**
- * The public JWK whose `{` stands at `open`, or undefined when the object there
- * is anything else. The object decides, and all of it is read:
- *
- * - it is one JSON object of string members, no name twice once escapes in
- *   names are resolved, and no name outside `PUBLIC_JWK_MEMBERS`;
- * - it is OKP / Ed25519 with an `x` and no `y`, or EC / P-256 with both, each
- *   coordinate the base64url of exactly 32 bytes;
- * - node:crypto imports it as a public key, which for P-256 means that `x` and
- *   `y` are a point of the curve;
- * - for Ed25519, `x` is the public half of a pair (`isEd25519PublicKey`).
- *
- * `coordinates` holds the text of `x` and `y` between their quotes, each with its name. A
- * coordinate with the shape of a vendor key is left out, so it is read like
- * any other value.
- *
- * The walk ends at the first member that does not fit, so it reads at most
- * seven members from any `{`, and a file of braces costs a linear scan.
- */
-function publicJwkAt(content: string, open: number): { end: number; coordinates: CoordinateSpan[] } | undefined {
-  const members = new Map<string, { value: string; span: Span }>();
-  let at = open;
-  do {
-    const nameAt = skipJsonSpace(content, at + 1);
-    const name = jsonStringAt(content, nameAt);
-    if (name === undefined || !PUBLIC_JWK_MEMBERS.has(name.value) || members.has(name.value)) return undefined;
-    const colon = skipJsonSpace(content, name.end);
-    if (content[colon] !== ':') return undefined;
-    const valueAt = skipJsonSpace(content, colon + 1);
-    const member = jsonStringAt(content, valueAt);
-    if (member === undefined) return undefined;
-    members.set(name.value, { value: member.value, span: [valueAt + 1, member.end - 1] });
-    at = skipJsonSpace(content, member.end);
-  } while (content[at] === ',');
-  if (content[at] !== '}') return undefined;
-
-  const text = (name: string): string | undefined => members.get(name)?.value;
-  const wellFormed =
-    text('kty') === 'OKP'
-      ? text('crv') === 'Ed25519' && !members.has('y') && isBase64url32(text('x')) && isEd25519PublicKey(text('x') as string)
-      : text('kty') === 'EC' && text('crv') === 'P-256' && isBase64url32(text('x')) && isBase64url32(text('y'));
-  if (!wellFormed) return undefined;
-  try {
-    const key: JsonWebKey = Object.fromEntries([...members].map(([name, m]) => [name, m.value]));
-    createPublicKey({ key, format: 'jwk' });
-  } catch {
-    return undefined;
-  }
-
-  const coordinates: CoordinateSpan[] = [];
-  for (const [name, { value, span }] of members) {
-    if ((name === 'x' || name === 'y') && !hasAnchoredVendorCredential(value)) coordinates.push({ member: name, span });
-  }
-  return { end: at + 1, coordinates };
-}
-
-/** `content` with each of `spans`, in order and disjoint, written as spaces. Offsets and lines stay. */
-function blank(content: string, spans: readonly Span[]): string {
-  let out = '';
-  let from = 0;
-  for (const [start, end] of spans) {
-    out += content.slice(from, start) + ' '.repeat(end - start);
-    from = end;
-  }
-  return out + content.slice(from);
-}
-
-/**
- * The content as the value gates read it, and what was read differently: `x`
- * and `y` of each public JWK (`publicJwkAt`) are coordinates its owner
- * publishes, not credential values, and are blanked. Every other byte stays,
- * at its own offset. `coordinates` holds each blanked value, in file order.
- *
- * The content is returned whole, with no coordinate, when it holds a key that
- * is not public, since the row of that key can be the row of a coordinate
- * beside it: when the canonical value scan located a credential (a PEM
- * private key, a vendor key), or when a JWK with a `d` or `k` stands outside
- * the public ones, in any notation.
- */
-function readPublicJwks(ast: SecurityAST, content: string): { text: string; coordinates: CoordinateSpan[] } {
-  const whole = { text: content, coordinates: [] };
-  if (ast.inferredRiskSurface.some(r => typeof r.offset === 'number' && r.offset >= 0)) return whole;
-
-  const objects: Span[] = [];
-  const coordinates: CoordinateSpan[] = [];
-  for (let open = content.indexOf('{'); open !== -1; ) {
-    const jwk = publicJwkAt(content, open);
-    if (jwk !== undefined) {
-      objects.push([open, jwk.end]);
-      coordinates.push(...jwk.coordinates);
-    }
-    open = content.indexOf('{', jwk?.end ?? open + 1);
-  }
-  if (coordinates.length === 0) return whole;
-
-  const rest = blank(content, objects).replace(/\\u00([0-7][0-9a-fA-F])/g, (_, hex: string) =>
-    String.fromCharCode(parseInt(hex, 16)),
-  );
-  if (KTY_MEMBER.test(rest) && PRIVATE_JWK_MEMBER.test(rest)) return whole;
-  return { text: blank(content, coordinates.map(c => c.span)), coordinates };
-}
-
-function textForValueGates(ast: SecurityAST, content: string): string {
-  return readPublicJwks(ast, content).text;
-}
-
-/**
- * Each value of `content` that `analyzeCredentials` reads as a public
- * coordinate and not as a credential value, in file order. The caller names
- * them in the result of the scan, with their count.
- */
-export function publicKeyCoordinatesRead(ast: SecurityAST, content: string): PublicKeyCoordinate[] {
-  const read: PublicKeyCoordinate[] = [];
-  let line = 1;
-  let from = 0;
-  for (const { member, span } of readPublicJwks(ast, content).coordinates) {
-    for (let i = content.indexOf('\n', from); i !== -1 && i < span[0]; i = content.indexOf('\n', i + 1)) line++;
-    from = span[0];
-    read.push({ member, line });
-  }
-  return read;
 }
 
 // ============================================================================
