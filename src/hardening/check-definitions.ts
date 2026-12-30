@@ -517,7 +517,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'Private key or certificate files found in project directory',
     category: 'credentials',
     why: 'Private key files (.pem, .key) in a project directory are easily committed to git. Once pushed, the keys are compromised and must be rotated.',
-    fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, rotate it, then run: git rm --cached <file>',
+    fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, rotate it, then run: git --literal-pathspecs rm --cached -- <file>',
   },
   'CRED-003': {
     name: 'Secrets in package.json',
