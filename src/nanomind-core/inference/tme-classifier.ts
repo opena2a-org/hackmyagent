@@ -11,6 +11,7 @@
  * Security: model file integrity verified before loading.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync, existsSync, mkdirSync, createWriteStream, unlinkSync, createReadStream, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -223,6 +224,28 @@ export interface TMEClassification {
   attackClass: string;
   confidence: number;
   topClasses: Array<{ class: string; score: number }>;
+}
+
+/** Open while `watchForModelFallback` runs; `classifyAsync` writes to it. */
+const fallbackWatch = new AsyncLocalStorage<{ fellBack: boolean }>();
+
+/**
+ * Run `work` and say whether a `classifyAsync` call inside it was answered
+ * without the model: by vocabulary scoring, or by the fixed answer given when
+ * no tokenizer is loaded. The answer itself has the same shape either way, so
+ * a caller that names the model as the source of a verdict asks here first.
+ * Two scans in one process each see their own calls.
+ */
+export async function watchForModelFallback<T>(work: () => Promise<T>): Promise<{ value: T; fellBack: boolean }> {
+  const watch = { fellBack: false };
+  const value = await fallbackWatch.run(watch, work);
+  return { value, fellBack: watch.fellBack };
+}
+
+/** Called by `classifyAsync` for every answer the model did not give. */
+function noteModelFallback(): void {
+  const watch = fallbackWatch.getStore();
+  if (watch) watch.fellBack = true;
 }
 
 /**
@@ -763,6 +786,7 @@ export class TMEClassifier {
     if (this.needsDownload) await this.ensureModel(this.downloadOptions);
 
     if (!this.load()) {
+      noteModelFallback();
       return { intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [] };
     }
 
@@ -806,6 +830,7 @@ export class TMEClassifier {
     }
 
     // Fall back to sync vocabulary scoring
+    noteModelFallback();
     return this.classify(text);
   }
 

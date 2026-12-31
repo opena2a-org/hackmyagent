@@ -209,6 +209,8 @@ Sender: `submitCIScanResult`.
 
 [NanoMind semantic analysis](commands.md#nanomind-semantic-analysis) and [How it works](how-it-works.md) say which files are sent, which are never sent, and what is printed on stderr before the first request. Without `ANTHROPIC_API_KEY` this request is not made.
 
+With `--llm-provider chat-completions` or `--llm-provider ollama` the same text goes to the one endpoint you name, or to Ollama on this machine, and not to `api.anthropic.com`. A `chat-completions` endpoint is also sent sizing requests: one message of filler text, digits and spaces, that holds nothing of a file, no name and no path. A run sends at most 8 of them for each stage, each at most four bytes for each token of the stated window less 4096 (the window is the one stated with `--llm-context-tokens`), the first before any file, and the stderr line printed before the first request says so. The count of tokens the endpoint gives for a sizing request is the size shown. A request is sent only when its bytes plus 512 tokens for the chat template and 4096 for the answer are not over the size shown; a request over it is not sent.
+
 ### R20: targets you name
 
 `attack <url>` posts each payload to the URL, with the headers you give with `-H`. `scan <target>` opens TCP connections to the target's ports and makes HTTP requests to it. `wild <url>` requests the target's pages. Apart from the usage event (R1), nothing about these runs reaches the Registry. `attack` sends its results there only with one of the flags in R7 to R12; `scan` and `wild` have no such flag.
@@ -219,8 +221,18 @@ Sender: `buildPatchBody`. `pull-stubs` reads check stubs with `GET`, and `mark-s
 
 ## Requests that stay on this machine
 
-- The semantic layer and the `--deep` simulation ask a NanoMind daemon at `http://127.0.0.1:47200` when one is running, and the simulation can use Ollama at `http://127.0.0.1:11434`. They receive the text of the files being analysed. `NANOMIND_URL` replaces the first address for the analyst; if you set it to another host, that text goes there.
+- The semantic layer and the `--deep` simulation ask a NanoMind daemon at `http://127.0.0.1:47200` when one is running, and the simulation can use Ollama at `http://127.0.0.1:11434`. They receive the text of the files being analysed: the simulation's with credential values removed, as in R19, and the semantic layer's as written (below). `NANOMIND_URL` replaces the first address for the analyst; if you set it to another host, that text goes there.
 - `trust --grant` talks to the Secretless broker over a local socket.
+
+**What the semantic layer sends.** The semantic layer reads each file with two classifiers that run inside the tool. When they leave a file undecided (the first has not classed it as an attack with a confidence above 0.6, and the second gives no class with a confidence above 0.6), it asks the daemon about that file with one request, `POST http://127.0.0.1:47200/v1/infer`. `secure`, `check` and the other scans that run the semantic layer ask in this way, and `scan-soul --deep` asks about the governance file in the same way. `secure --static-only` skips the layer and the request with it.
+
+- `input`: the first 4,096 characters of the file's text as written, credential values included. One kind of text is replaced before sending: what the input sanitizer reads as a statement addressed to the scanner becomes the marker `[REDACTED_META_INSTRUCTION]`. The model reads the text as written, a sentence inside or beside a credential-shaped value included, and its answer, with the compiler's own rules, decides the intent class the scan gives the file.
+- `intent`: `COMPILE_AST`. `context.artifactType`: the kind of file, such as `skill`. `priority`: `high`. No file name and no path is sent.
+- The address is the loopback address of this machine. No flag and no environment variable of `hackmyagent` changes it. `NANOMIND_URL` does not change it: that variable is read by the analyst alone.
+- The request is made whether or not a daemon is running. When the connection is refused, or no answer comes within 5 seconds, the scan goes on with what the classifiers inside the tool and the rules gave.
+- A program that uses the semantic compiler as a library and passes another `daemonUrl` sends that text to the address it passes.
+
+The redaction of what is shown to you, and of what is sent to the Registry (R10) and to a model provider (R19), is separate from this request and applies as those rows say.
 
 ## Programs this tool starts
 

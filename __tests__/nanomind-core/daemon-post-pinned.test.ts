@@ -159,9 +159,10 @@ const ASSIGNMENTS: Array<{ form: string; write: (name: string, value: string) =>
 
 describe('the posted body', () => {
   it('is pinned below for every shape the redaction rules name', () => {
-    // `jwt` and `entropy-blob` are registry shapes with no redaction rule here
-    // (see CREDENTIAL_REDACTION_RULES in defense-in-depth.ts).
-    const named = Object.keys(CREDENTIAL_REDACTION_MARKERS).filter(id => id !== 'jwt' && id !== 'entropy-blob');
+    // `jwt`, `entropy-blob` and `pgp-private-key` are registry shapes with no
+    // redaction rule here (see CREDENTIAL_REDACTION_RULES in defense-in-depth.ts).
+    const named = Object.keys(CREDENTIAL_REDACTION_MARKERS)
+      .filter(id => id !== 'jwt' && id !== 'entropy-blob' && id !== 'pgp-private-key');
     expect([...SHAPES, AWS_KEY_ID].map(s => s.id).sort()).toEqual(named.sort());
   });
 

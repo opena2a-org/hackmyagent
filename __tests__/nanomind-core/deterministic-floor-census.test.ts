@@ -72,6 +72,14 @@ function sourceFiles(dir: string, acc: string[] = []): string[] {
  * advisory note beside each finding in the json and text reports, from the
  * triage model whose file has that sha256. It runs after the findings and the
  * score are final, changes neither, and turns no part of the floor off.
+ *
+ * The choice of deep-analysis provider adds five: `--llm-provider`,
+ * `--llm-base-url`, `--llm-model`, `--llm-key-variable` and
+ * `--llm-context-tokens` on `secure` and `scan-soul`. They choose where
+ * `--deep` sends the files it already sends, and the last states the context
+ * window a request to that provider is held to.
+ * The floor runs on this machine before any of that, and none of them turns
+ * any part of it off.
  */
 const COMMAND_SURFACE = [
   '--a2a-recipient', '--a2a-sender', '--analm', '--api-format', '--at', '--atx',
@@ -84,6 +92,8 @@ const COMMAND_SURFACE = [
   '--no-sign',                                                 // #989, see note above
   '--include-dist',                                            // #1010, see note above
   '--triage-notes',                                            // triage seat, see note above
+  '--llm-provider', '--llm-base-url', '--llm-model', '--llm-key-variable', // provider choice, see note above
+  '--llm-context-tokens',                                      // provider choice, see note above
   '--contribute', '--deep', '--delay', '--depth', '--directory', '--dry-run', '--explain',
   '--export-csv', '--export-training', '--fail-below', '--fail-on-gate',
   '--fail-on-vulnerable', '--fix', '--format', '--grant', '--grant-agent-id',

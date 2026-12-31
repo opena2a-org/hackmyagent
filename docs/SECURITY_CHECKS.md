@@ -63,7 +63,7 @@ Rows without "governance" are findings outside the governance categories; rows w
 ### CRED-002: Sensitive File Types
 - **Severity:** High
 - **Fixable:** No
-- **Description:** Private key files (.pem, .key) detected in repository
+- **Description:** Private key files (.pem, .key), or a PGP private key block in an `.asc` or YAML file, detected in repository
 - **Remediation:** Remove private keys from repository, use secret management
 
 ### CRED-003: Hardcoded Secrets in Scripts
@@ -335,7 +335,7 @@ Rows without "governance" are findings outside the governance categories; rows w
 - **Severity:** Medium
 - **Fixable:** No
 - **Description:** No Docker/container configuration found
-- **Remediation:** Run applications in isolated containers
+- **Remediation:** Create a Dockerfile that runs the agent as a non-root user (a `USER` line that names an unprivileged account), and when you start the container mount only the paths the agent needs, read-only (`:ro`) where it does not write to them
 
 ### SANDBOX-002: Non-Root Execution
 - **Severity:** High
@@ -395,9 +395,9 @@ Rows without "governance" are findings outside the governance categories; rows w
 
 ### GIT-002: Incomplete .gitignore
 - **Severity:** Low. High when a private key file, `secrets.json` or `credentials.json` is present and git would commit it, or when a pattern other than `.env` is missing and the project tree is too large or deep to scan in full
-- **Fixable:** Yes
+- **Fixable:** Yes when a pattern is missing. No when every pattern is present and git would still commit a sensitive file
 - **Description:** Critical patterns (.env, secrets.json, *.pem, *.key) are missing from .gitignore, allowing sensitive files to be accidentally committed
-- **Remediation:** Run `npx hackmyagent secure --fix` to add missing patterns to .gitignore. Missing patterns mean sensitive files could be accidentally committed and pushed to remote repositories.
+- **Remediation:** Run `npx hackmyagent secure --fix` to add missing patterns to .gitignore. Missing patterns mean sensitive files could be accidentally committed and pushed to remote repositories. When every pattern is present and a sensitive file would still be committed, `secure --fix` has no pattern to add. For a file git already tracks, run `git --literal-pathspecs rm --cached -- <file>`, which untracks that file and no other. For a file git does not track, add a rule for it to .gitignore or remove the .gitignore rule that re-includes it. For a file that is meant to be committed, add the line `<file>:GIT-002 # <reason>` to `.hmaignore`.
 
 ### GIT-003: .env Not Ignored
 - **Severity:** Critical

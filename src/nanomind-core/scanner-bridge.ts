@@ -22,7 +22,7 @@
 // below is a read OF THE SCAN TARGET and therefore coverage evidence; HMA's own
 // state (models, integrity manifest, LLM cache) is read elsewhere and stays raw.
 import { fs as trackedFs } from '../hardening/tracked-fs';
-import { noteReadFailure, noteListFailure, currentLedger } from '../hardening/coverage-ledger';
+import { noteReadFailure, noteDiscoveredUnopenable, noteListFailure, currentLedger } from '../hardening/coverage-ledger';
 import { readStaysInsideTree } from '../hardening/contain';
 import { ROOT_MCP_CONFIG_FILES } from '../hardening/root-mcp-config-files';
 const { readFile, readdir, stat, open } = trackedFs;
@@ -50,14 +50,14 @@ import { readFileSync } from 'node:fs';
 import { join, relative, extname, isAbsolute } from 'node:path';
 
 import type { SecurityFinding, SecurityFindingDraft, Severity, ProjectType, NanoMindIntentSignal } from '../hardening/security-check.js';
-import { emitFinding, type RedactedFinding } from '../hardening/finding-emit.js';
+import { emitFindingKnowing, type RedactedFinding } from '../hardening/finding-emit.js';
 import type { SecurityAST, CompilationResult } from './types.js';
 import type { ASTFinding } from './analyzers/capability-analyzer.js';
 import type { IntegrityStatus } from './security/integrity-verifier.js';
 
 import { SemanticCompiler, extractDeclaredConstraints } from './compiler/semantic-compiler.js';
 import type { Constraint } from './types.js';
-import { analyzeCapabilities, analyzeInjectionSurface } from './analyzers/capability-analyzer.js';
+import { analyzeCapabilities, analyzeInjectionSurface, reportedCredentialValuesOf } from './analyzers/capability-analyzer.js';
 import { analyzeCredentials } from './analyzers/credential-analyzer.js';
 import { analyzeGovernance } from './analyzers/governance-analyzer.js';
 import { analyzeScope } from './analyzers/scope-analyzer.js';
@@ -67,6 +67,7 @@ import { analyzeSteganography } from './analyzers/stego-analyzer.js';
 import {
   ANALYZER_FAMILY_COUNT,
   analyzerFamiliesExamined,
+  familyCoverageShortfall,
   analyzerRouteFor,
   analyzerSingleChecksRun,
   isDocumentBasename,
@@ -79,8 +80,10 @@ import { enrichFindings, scanEvasionFix } from './fix-generator.js';
 import { enforceSeverityFloor, validateEnhancement } from './security/defense-in-depth.js';
 import type { SeverityLevel } from './security/defense-in-depth.js';
 import { verifyAll } from './security/integrity-verifier.js';
+import { watchForModelFallback } from './inference/tme-classifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
+import { withAlsoReportedBy } from '../hardening/also-reported-by.js';
 import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
 
 // ============================================================================
@@ -228,6 +231,14 @@ export interface SemanticFamilyCoverageGroup {
   artifacts: number;
   /** Up to three paths, so the reader can go and look. */
   examplePaths: string[];
+  /**
+   * The shortfall in words, on the analyzer-family line's terms
+   * (`familyCoverageShortfall`, #589). `familiesExamined` alone listed
+   * `credentials` as though the credentials had been checked in full; this
+   * names which families did not run and, when `credentials` is listed, that
+   * it is the semantic credential family only.
+   */
+  shortfall: string;
 }
 
 /**
@@ -301,6 +312,15 @@ export interface NanoMindScanResult {
    */
   rereadArtifact?: (file: string) => string | undefined;
 }
+
+/**
+ * The version reported for an artifact the classifier did not read, the one
+ * the compiler gives its own fallback. The compiler stamps the classifier's
+ * version on a verdict vocabulary scoring gave (no runtime to load, no model),
+ * and the AST is signed over that field, so the report corrects it here and
+ * leaves the AST as signed.
+ */
+const FALLBACK_READER_VERSION = 'heuristic-v1';
 
 /**
  * Run the NanoMind AST-based scan and merge results with existing static
@@ -397,6 +417,11 @@ export async function runNanoMindScan(
 
   // Step 4: Compile each file and run analyzers
   const allASTFindings: ASTFinding[] = [];
+  // The values the credential findings of this scan report, as written in the
+  // artifacts. Read off each artifact's findings as they are kept, before the
+  // rollup, so a value whose finding is folded into a representative is still
+  // here. The merge removes each of them from every finding it returns.
+  const reportedCredentialValues = new Set<string>();
   const artifactSummaries: ArtifactSummary[] = [];
   const coverageCandidates: CoverageCandidate[] = [];
   // Advisory per-artifact NanoMind intent, keyed by relative path. Populated
@@ -426,13 +451,21 @@ export async function runNanoMindScan(
   let downgradesRefused = 0;
   let classifierVersion: string | null = null;
   let fallbackVersion: string | null = null;
+  // The ASTs whose verdict the classifier did not give, although the compiler
+  // stamped its version on them. Kept for the whole scan because the compiler
+  // serves a byte-identical file the same AST again.
+  const readWithoutClassifier = new WeakSet<SecurityAST>();
 
   for (const filePath of files) {
     try {
       const content = await readFile(filePath, 'utf-8');
       const relativePath = relative(targetDir, filePath);
 
-      const result = attributedTo(await compiler.compile(content, relativePath), relativePath);
+      const { value: compiled, fellBack } = await watchForModelFallback(() => compiler.compile(content, relativePath));
+      if (fellBack) readWithoutClassifier.add(compiled.ast);
+      const classifierRead = compiled.nanomindUsed && !fellBack;
+      const readerVersion = readWithoutClassifier.has(compiled.ast) ? FALLBACK_READER_VERSION : compiled.ast.modelVersion;
+      const result = attributedTo(compiled, relativePath);
       compiledCount++;
       coverageCandidates.push({ path: relativePath, artifactType: result.ast.artifactType, provenance: 'compiled' });
       const familyCoverage = {
@@ -449,8 +482,8 @@ export async function runNanoMindScan(
       }
       downgradesGranted += result.verdictAdjustments?.length ?? 0;
       downgradesRefused += result.refusedAdjustments?.length ?? 0;
-      if (result.nanomindUsed) classifierVersion ??= result.ast.modelVersion;
-      else fallbackVersion ??= result.ast.modelVersion;
+      if (classifierRead) classifierVersion ??= readerVersion;
+      else fallbackVersion ??= readerVersion;
 
       // Queue classification telemetry (opt-in via contribute.enabled)
       queueClassificationStat(
@@ -458,7 +491,7 @@ export async function runNanoMindScan(
         content,
         result.ast.intentClassification,
         result.ast.intentConfidence,
-        result.ast.modelVersion,
+        readerVersion,
       );
 
       // Capture a compact summary for the CLI Observations block. Only
@@ -472,8 +505,8 @@ export async function runNanoMindScan(
         // finding on it carries the classifier's read (trust score / ARIA /
         // ATM signal). The gate lives in intentSignalFromCompilation: a
         // heuristic-fallback label is not a model verdict and must not
-        // masquerade as one.
-        const intent = intentSignalFromCompilation(result);
+        // masquerade as one, and neither is a vocabulary score.
+        const intent = intentSignalFromCompilation({ ...result, nanomindUsed: classifierRead });
         if (intent) intentByPath.set(relativePath, intent);
       }
 
@@ -519,6 +552,10 @@ export async function runNanoMindScan(
         ? applyDocumentVendorTier(routedFindings, content)
         : routedFindings;
       allASTFindings.push(...findings);
+      for (const finding of findings) {
+        if (finding.passed) continue;
+        for (const value of reportedCredentialValuesOf(finding)) reportedCredentialValues.add(value);
+      }
       // #456 — recorded only AFTER the analyzers returned. Assigning before the
       // call would let a throw inside an analyzer discard every finding for this
       // artifact while the ledger still claimed its families examined it:
@@ -581,7 +618,12 @@ export async function runNanoMindScan(
       return undefined;
     }
   };
-  const mergedFindings = mergeFindings(existingFindings, dedupedASTFindings, readArtifact);
+  const mergedFindings = mergeFindings(
+    existingFindings,
+    dedupedASTFindings,
+    readArtifact,
+    [...reportedCredentialValues],
+  );
 
   // Step 7: Attach the advisory NanoMind intent to every finding whose artifact
   // the classifier read.
@@ -655,7 +697,16 @@ export function rollUpFamilyCoverage(
       ...(singleChecks.length > 0 ? { singleChecksExamined: singleChecks } : {}),
       artifacts: 1,
       examplePaths: [row.path],
+      shortfall: '',
     });
+  }
+  // Worded once the class is complete: the sentence names one artifact or many.
+  for (const group of groups.values()) {
+    group.shortfall = familyCoverageShortfall(
+      group.familiesExamined,
+      group.artifacts,
+      group.singleChecksExamined,
+    );
   }
 
   return {
@@ -902,6 +953,7 @@ async function discoverFiles(dir: string): Promise<DiscoveredFiles> {
       // so a multi-GB lone file can't OOM the reader and a 0-byte file is
       // skipped exactly as in a directory scan.
       const ok = await isWithinSizeLimit(dir);
+      if (!ok) await noteIfUnopenable(dir);
       return { compileFiles: ok ? [dir] : [], sweepOnlyFiles: [], truncated: false };
     }
   } catch {
@@ -981,10 +1033,14 @@ async function walkDir(
 
     if (!entry.isFile()) continue;
 
+    // Only a file that lands in `results` is opened by the compile loop, which
+    // records it when it cannot be read. Every other listed file is opened
+    // here, whatever its name, extension or size, so an unreadable one is on
+    // the unread-input record too (#588).
     const pushTo = async (target: string[]) => {
-      if (target.length < MAX_FILES_PER_SCAN && await isWithinSizeLimit(fullPath)) {
-        target.push(fullPath);
-      }
+      const pushed = target.length < MAX_FILES_PER_SCAN && await isWithinSizeLimit(fullPath);
+      if (pushed) target.push(fullPath);
+      if (!pushed || target !== results) await noteIfUnopenable(fullPath);
     };
 
     // Check by exact name first
@@ -995,6 +1051,7 @@ async function walkDir(
 
     // Skip test files -- their `should`/`expect` language is not governance
     if (TEST_FILE_PATTERN.test(entry.name)) {
+      await noteIfUnopenable(fullPath);
       continue;
     }
 
@@ -1016,8 +1073,44 @@ async function walkDir(
     // compile checks above (the `continue`s), so a file lands in exactly one set.
     if (SWEEP_ONLY_EXTENSIONS.has(ext)) {
       await pushTo(sweepOnly);
+      continue;
     }
+
+    // Neither compiled nor a sweep candidate.
+    await noteIfUnopenable(fullPath);
   }
+}
+
+/**
+ * Open a discovered file and close it again, recording the file as an unread
+ * input when it does not open.
+ *
+ * No bytes are read, and a file that opens is recorded nowhere: the walk runs
+ * outside a `coverage.run()` frame, where a success is dropped as
+ * unattributable, so `filesExamined` is unchanged. The ledger decides which
+ * errno codes count, and it keeps one record per path, so a file a static
+ * check also failed to read is still counted once.
+ *
+ * `compiled` says the file is one the compile loop reads: its failure goes on
+ * the channel that loop's `readFile` uses. Any other file is recorded under
+ * the walk's own name, so the record tells a file nothing in the run reads
+ * from an input a reader tried and could not read.
+ *
+ * The record is the one of the scan the walk runs inside: `secure`, and
+ * `check` on a local path. Where the walk runs after `scan()` returned, as it
+ * does for a downloaded target, no ledger is active and nothing is recorded.
+ */
+async function noteIfUnopenable(filePath: string, compiled = false): Promise<void> {
+  let handle;
+  try {
+    handle = await open(filePath, 'r');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (compiled) noteReadFailure(filePath, code);
+    else noteDiscoveredUnopenable(filePath, code);
+    return;
+  }
+  await handle.close().catch(() => {});
 }
 
 /**
@@ -1065,26 +1158,14 @@ async function isWithinSizeLimit(filePath: string): Promise<boolean> {
  * This runs the same walk the compile loop consumes and opens each file it
  * would have read, so the set of inputs the run reports as discovered does
  * not depend on whether the analyzer runs. Nothing is compiled or analyzed and
- * no bytes are read: a file that opens is not recorded anywhere (outside a
- * `coverage.run()` frame a success is unattributable and dropped, so
- * `filesExamined` is unchanged), and a file that does not open is recorded on
- * the failure channel the compile loop's `readFile` would have used. The
- * walker's own list and `stat` failures are recorded by the walk itself.
- * Sweep-only documents are left out because the compile loop does not read
- * them either.
+ * no bytes are read; a file that does not open is recorded on the failure
+ * channel the compile loop's `readFile` would have used. The walk itself
+ * records its own list and `stat` failures, and every file it lists and leaves
+ * out of the compile set (#588).
  */
 export async function noteUnreadDiscoveredInputs(targetDir: string): Promise<void> {
   const { compileFiles } = await discoverFiles(targetDir);
-  for (const filePath of compileFiles) {
-    let handle;
-    try {
-      handle = await open(filePath, 'r');
-    } catch (err) {
-      noteReadFailure(filePath, (err as NodeJS.ErrnoException | null)?.code);
-      continue;
-    }
-    await handle.close().catch(() => {});
-  }
+  for (const filePath of compileFiles) await noteIfUnopenable(filePath, true);
 }
 
 // ============================================================================
@@ -1302,7 +1383,11 @@ function findingMatchKey(file: string | undefined, attackClass: string | undefin
  *   1. Start with ALL static findings (never remove any)
  *   2. For each AST finding:
  *      a. If it matches a static finding (same file + attack class), upgrade
- *         severity if AST severity is higher. Never downgrade.
+ *         severity if AST severity is higher. Never downgrade. The static
+ *         finding records the AST check's id and how many of its findings it
+ *         took in (`alsoReportedBy`). The count is of the findings this
+ *         function was given, after `deduplicateFindings` has rolled a
+ *         check's repeats within one file into one finding.
  *      b. If AST says passed but static says failed for the same issue,
  *         the static finding wins (suppression blocked via validateEnhancement).
  *      c. If no matching static finding, add the AST finding as a new finding.
@@ -1315,9 +1400,30 @@ export function mergeFindings(
   staticFindings: SecurityFindingDraft[],
   astFindings: ASTFinding[],
   readArtifact?: (file: string) => string | undefined,
+  reportedCredentialValues?: readonly string[],
 ): SecurityFindingDraft[] {
-  // Clone static findings so we don't mutate the originals
-  const merged: SecurityFindingDraft[] = staticFindings.map(f => ({ ...f }));
+  // The values the credential findings report as a credential, as written in
+  // the artifacts. A finding raised on a value says so with a mask or a
+  // classification; another finding of the same scan can repeat the value
+  // itself (a request clause, a URL), and the report boundary's shape rules
+  // leave an anonymous high-entropy run in place. So each reported value is
+  // removed, by its own bytes, from every finding this merge returns: an AST
+  // finding as it is converted, and a static finding that holds one. The
+  // caller's list is joined with what the findings handed in carry, so a
+  // caller that passes none is served the same.
+  const reported = [
+    ...new Set([
+      ...(reportedCredentialValues ?? []),
+      ...astFindings.filter(f => !f.passed).flatMap(reportedCredentialValuesOf),
+    ]),
+  ];
+
+  // Clone static findings so we don't mutate the originals. One that holds a
+  // reported value crosses the boundary again with the values in hand, which
+  // removes them and stamps the finding `'applied'`; the others are untouched.
+  const merged: SecurityFindingDraft[] = staticFindings.map(f =>
+    holdsReportedValue(f, reported) ? emitFindingKnowing(f, reported) : { ...f },
+  );
 
   // Index static findings by match key for O(1) lookup
   const staticIndex = new Map<string, number[]>();
@@ -1358,9 +1464,12 @@ export function mergeFindings(
           staticFinding.severity as SeverityLevel,
           astSeverity as SeverityLevel,
         );
+        // The semantic finding is not added beside the static one, so the
+        // static one names its check and counts it: check id and count only.
         merged[idx] = {
           ...staticFinding,
           severity: resolvedSeverity as Severity,
+          alsoReportedBy: withAlsoReportedBy(staticFinding.alsoReportedBy, astFinding.checkId),
         };
       }
     } else {
@@ -1368,7 +1477,7 @@ export function mergeFindings(
       const named = astFinding.scanEvasion
         ? nameScanEvasionReporters(astFinding, staticFindings, staticIndex, astFindings)
         : astFinding;
-      merged.push(astFindingToSecurityFinding(named, readArtifact));
+      merged.push(astFindingToSecurityFinding(named, readArtifact, reported));
     }
   }
 
@@ -1437,6 +1546,7 @@ function nameScanEvasionReporters(
 function astFindingToSecurityFinding(
   ast: ASTFinding,
   readArtifact?: (file: string) => string | undefined,
+  reportedCredentialValues: readonly string[] = [],
 ): RedactedFinding {
   const needsLine = ast.line === undefined && !!ast.file;
   const raw = needsLine && readArtifact && ast.file ? readArtifact(ast.file) : undefined;
@@ -1447,7 +1557,10 @@ function astFindingToSecurityFinding(
   // therefore a property of the control flow here, not a convention a later
   // edit could quietly invert — there is no path on which the redacted text is
   // what gets located.
-  return emitFinding({
+  //
+  // `reportedCredentialValues` are removed by the same pass, after the line is
+  // settled, so a finding located by a clause that holds one keeps its line.
+  return emitFindingKnowing({
     // Redaction provenance forwarded from construction (HMA-38): an AST
     // finding that interpolated a declaredPurpose whose extraction removed
     // content carries a prior 'applied', which emitFinding's absorbing rule
@@ -1486,7 +1599,30 @@ function astFindingToSecurityFinding(
       // surface above 0.7 with its line and the findings that report it.
       ...(ast.scanEvasion ? { scanEvasion: ast.scanEvasion } : {}),
     },
-  });
+  }, reportedCredentialValues);
+}
+
+/**
+ * True when any string the report boundary walks in `finding` holds one of
+ * `values`: the finding's own string fields, and every string at any depth of
+ * its `evidence`, `rationale` and `details`.
+ */
+function holdsReportedValue(finding: SecurityFindingDraft, values: readonly string[]): boolean {
+  if (values.length === 0) return false;
+  const seen = new WeakSet<object>();
+  const holds = (node: unknown, depth: number): boolean => {
+    if (typeof node === 'string') return values.some(v => node.includes(v));
+    if (node === null || typeof node !== 'object' || depth > 200 || seen.has(node)) return false;
+    seen.add(node);
+    const children: unknown[] = Array.isArray(node) ? node : Object.values(node);
+    if (!Array.isArray(node)) {
+      for (const key of Object.getOwnPropertySymbols(node)) {
+        children.push((node as Record<symbol, unknown>)[key]);
+      }
+    }
+    return children.some(child => holds(child, depth + 1));
+  };
+  return holds(finding, 0);
 }
 
 /**

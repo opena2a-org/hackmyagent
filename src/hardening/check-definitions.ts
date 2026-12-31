@@ -517,7 +517,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'Private key or certificate files found in project directory',
     category: 'credentials',
     why: 'Private key files (.pem, .key) in a project directory are easily committed to git. Once pushed, the keys are compromised and must be rotated.',
-    fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, rotate it, then run: git rm --cached <file>',
+    fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, rotate it, then run: git --literal-pathspecs rm --cached -- <file>',
   },
   'CRED-003': {
     name: 'Secrets in package.json',
@@ -574,6 +574,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'No dependency lock file found',
     category: 'dependencies',
     why: 'Without a lock file, npm install can resolve to different package versions on different machines, including versions with known vulnerabilities or supply-chain backdoors.',
+    fix: 'Run the install command of the package manager the project uses, then commit the lock file it writes: npm install (package-lock.json), yarn install (yarn.lock) or pnpm install (pnpm-lock.yaml). The finding names the command for the package manager the package.json declares, and npm install when it declares none.',
   },
   'DEP-002': {
     name: 'Known Vulnerable Packages',
@@ -1345,6 +1346,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'Applications should run in isolated containers',
     category: 'sandboxing',
     why: 'Without container isolation, a compromised application has direct access to the host filesystem, network, and other processes. Containers limit the blast radius of a breach.',
+    fix: 'Create a Dockerfile that runs the agent as a non-root user (a USER line that names an unprivileged account), and when you start the container mount only the paths the agent needs, read-only (:ro) where it does not write to them.',
   },
   'SANDBOX-002': {
     name: 'Non-Root Execution',
@@ -1817,10 +1819,10 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
   },
   'TOCTOU-001': {
     name: 'Time-of-check-time-of-use race condition',
-    description: 'File is verified (checksum/signature) and then used (executed/loaded) in separate operations without file locking. An attacker can replace the file between verify and use.',
+    description: 'A file is checked and then executed or imported in a separate operation. The check is an existence, access or stat check of the path, or a checksum or signature verification; the finding says which. The file can be replaced between the two operations.',
     category: 'toctou-race',
-    why: 'TOCTOU races allow file replacement between verification and use. An attacker can swap a verified file with a malicious one in the time window between the two operations.',
-    fix: 'Use atomic file operations: verify and load in a single locked operation, or copy to a temp location before verification.',
+    why: 'A check describes the file only at the moment it runs. Anyone who can write to the file or to a directory above it can replace it after the check, and the replacement is what runs.',
+    fix: 'Keep the file and every directory above it writable only by trusted users, so that it cannot be replaced. After an existence, access or stat check: run or import the file directly and handle the error if that fails, instead of relying on the check. After a checksum or signature verification: verify and load in a single locked operation, or copy to a temp location before verification.',
   },
   'TOOL-001': {
     name: 'Tool Whitelisting',

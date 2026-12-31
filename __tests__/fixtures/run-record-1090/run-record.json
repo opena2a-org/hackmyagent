@@ -1,0 +1,45 @@
+{
+  "dvaa": {
+    "commit": "cdeda2d7ae08daeb4e75e7a2c7d45a4a8371d45c",
+    "scenarios": 72,
+    "filesVerified": 218
+  },
+  "nanomindUse": {
+    "filesClassified": 218,
+    "neural": 204,
+    "vocabulary": 14,
+    "skipped": 0,
+    "failed": 0
+  },
+  "runtime": {
+    "node": "v22.11.0",
+    "platform": "linux",
+    "arch": "x64"
+  },
+  "outputs": {
+    "report": "out/report.json",
+    "summary": "out/summary.md",
+    "log": "out/run.log"
+  },
+  "nanomind": {
+    "manifestSha256": "b5f2085714eeb95f652e5652f731b1f542d1a5b1c6dd1531a436610645b42dfc",
+    "modelVersion": {
+      "name": "nanomind-tme",
+      "version": "0.5.0"
+    },
+    "files": [
+      {
+        "path": "tokenizer.json",
+        "sha256": "cd96b71851f30e36ef9bd37c63f8f76b5bceb22abc28b1d4d23771603a0102fe"
+      },
+      {
+        "path": "nanomind-tme.onnx",
+        "sha256": "41ac8cf03377df4bb4c4e2b3745f73cdf8911d06cbc9c7989770cb22d3857075"
+      },
+      {
+        "path": "nanomind-tme.onnx.data",
+        "sha256": "d07338b43d851ec9d1cbaa786368b42c855d4392ccfb8946b1975a73360e1410"
+      }
+    ]
+  }
+}
