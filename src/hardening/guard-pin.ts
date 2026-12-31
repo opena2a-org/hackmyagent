@@ -49,6 +49,55 @@ const EXACT_ONE_LINE_PIN = new RegExp(
   `^<!-- opena2a-guard hash="sha256:[a-f0-9]{64}" signed="${ISO}"(?: expires_at="${ISO}")? -->$`,
 );
 
+/** More characters than a pin of either form holds when its writer wrote it. */
+const EXACT_PIN_MAX = 400;
+
+const BLOCK_OPEN = '<!-- opena2a-guard\n';
+const ONE_LINE_OPEN = '<!-- opena2a-guard hash="sha256:';
+
+/**
+ * Where `PIN_BLOCK_RE` first matches, found by two searches: the first
+ * opening line, and the first `-->` after it. No later opening line can match
+ * where the first does not, since a `-->` after a later one is after the first.
+ */
+export function firstPinBlockSpan(content: string): [number, number] | undefined {
+  const open = content.indexOf(BLOCK_OPEN);
+  if (open === -1) return undefined;
+  const close = content.indexOf('-->', open + BLOCK_OPEN.length);
+  return close === -1 ? undefined : [open, close + '-->'.length];
+}
+
+/** Where `ONE_LINE_PIN_RE` matches from its opening text at `open`, as the end of the match; -1 where it does not. */
+function oneLinePinEnd(content: string, open: number): number {
+  let at = open + ONE_LINE_OPEN.length;
+  const digits = at;
+  for (let c = content.charCodeAt(at); (c >= 0x30 && c <= 0x39) || (c >= 0x61 && c <= 0x66); c = content.charCodeAt(at)) at++;
+  if (at === digits || !content.startsWith('" signed="', at)) return -1;
+  at += '" signed="'.length;
+  let quote = content.indexOf('"', at);
+  if (quote <= at) return -1;
+  at = quote + 1;
+  if (content.startsWith(' expires_at="', at)) {
+    const value = at + ' expires_at="'.length;
+    quote = content.indexOf('"', value);
+    if (quote > value && content.startsWith(' -->', quote + 1)) return quote + 1 + ' -->'.length;
+  }
+  return content.startsWith(' -->', at) ? at + ' -->'.length : -1;
+}
+
+/**
+ * Where `ONE_LINE_PIN_RE` first matches, with no pattern run over the file:
+ * each place its opening text stands is tried in turn, and a try reads no
+ * further than the next two double quotes, which the next opening text holds.
+ */
+export function firstOneLinePinSpan(content: string): [number, number] | undefined {
+  for (let open = content.indexOf(ONE_LINE_OPEN); open !== -1; open = content.indexOf(ONE_LINE_OPEN, open + 1)) {
+    const end = oneLinePinEnd(content, open);
+    if (end !== -1) return [open, end];
+  }
+  return undefined;
+}
+
 /**
  * Where the pins stand in `content`, as `[start, end)` offsets: the pin of
  * each form that the scanner reads (the first match of each pattern above),
@@ -58,12 +107,19 @@ const EXACT_ONE_LINE_PIN = new RegExp(
  * covered it could not hold beside it. A comment that only looks like a pin
  * (another key, a value of another shape, any other text inside, a second
  * pin of one form) gets no span: it is content, and stays covered.
+ *
+ * The scan calls this on a skill file's whole text, which its author wrote,
+ * so the first match of each pattern is found by string search, in time in
+ * proportion to the text, and the exact pattern is run only on a match short
+ * enough to be a writer's pin.
  */
 export function exactGuardPinSpans(content: string): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
-  for (const [read, exact] of [[PIN_BLOCK_RE, EXACT_PIN_BLOCK], [ONE_LINE_PIN_RE, EXACT_ONE_LINE_PIN]] as const) {
-    const match = read.exec(content);
-    if (match && exact.test(match[0])) spans.push([match.index, match.index + match[0].length]);
+  for (const [span, exact] of [
+    [firstPinBlockSpan(content), EXACT_PIN_BLOCK],
+    [firstOneLinePinSpan(content), EXACT_ONE_LINE_PIN],
+  ] as const) {
+    if (span && span[1] - span[0] <= EXACT_PIN_MAX && exact.test(content.slice(span[0], span[1]))) spans.push(span);
   }
   return spans;
 }

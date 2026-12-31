@@ -16719,7 +16719,9 @@ dist/
       // SUPPLY-004: Version Drift Detection
       // Issue #135: shares the same malice-upgrade gate as SUPPLY-001.
       // The field passes only when its value is the hash of the bytes it
-      // covers, read by the same code `fix-all --with-aim` writes it with.
+      // covers, computed by the code `fix-all --with-aim` writes it with.
+      // The reading is string work on the file's text and nothing else, and
+      // the message and the fix follow from the state it gives.
       const installedHash = readInstalledHash(content);
       const hasInstalledHash = installedHash === 'match';
 
@@ -16733,7 +16735,7 @@ dist/
         message: describeInstalledHash(installedHash),
         file: relativePath,
         fixable: false,
-        fix: installedHashFix(content),
+        fix: installedHashFix(installedHash),
         guidance: 'Without an installed_hash, modifications to the skill cannot be detected. The hash enables tamper detection on every scan.',
       });
 

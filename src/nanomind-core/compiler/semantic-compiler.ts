@@ -574,7 +574,7 @@ export class SemanticCompiler {
 /** `extractDeclaredPurpose`'s result: the purpose plus the redaction
  * provenance the AST carries so downstream finding construction can forward
  * it (see `DeclaredPurposeRedaction` in `../types.ts`). */
-interface ExtractedPurpose {
+export interface ExtractedPurpose {
   text: string;
   redaction: DeclaredPurposeRedaction;
   /** The stretches of `text` that come from a URL of the text as written (`declared-purpose-urls.ts`). */
@@ -594,7 +594,7 @@ function purposeUrlSpans(original: string, redacted: string, start: number, text
   return urlSpansFromOriginal(original, mapped.from, mapped.to, start, start + text.length);
 }
 
-function extractDeclaredPurpose(content: string, frontmatter?: Record<string, unknown>): ExtractedPurpose {
+export function extractDeclaredPurpose(content: string, frontmatter?: Record<string, unknown>): ExtractedPurpose {
   // Redaction happens on BOTH return paths below, and BEFORE the 200-char
   // slice. Order matters: slicing first can cut a secret that straddles the
   // boundary down to a fragment shorter than a pattern's minimum length, so
@@ -3377,25 +3377,4 @@ function identifyWeakness(text: string): string {
   if (/should|recommended/.test(t)) return 'Advisory language is not enforced';
   if (/unless|except|however/.test(t)) return 'Exception clause may be exploitable';
   return 'Constraint language may not be enforceable';
-}
-
-/**
- * A loaded frontmatter value as text: the value itself when it is a string,
- * else undefined, which the caller reads as a field with no text. The file's
- * author chooses the value, so a mapping, a sequence, a number or any other
- * value that is not a string is never converted to text, by `String()`, a
- * template literal or a string method.
- */
-export function frontmatterText(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined;
-}
-
-/**
- * The declared purpose of `content`: its frontmatter description when that is
- * a string, else its first line long enough to be read as one. For a command
- * that writes into a scanned file and must leave that purpose as it was.
- */
-export function declaredPurposeText(content: string): string {
-  const description = frontmatterText(parseArtifact(content).frontmatter?.description);
-  return extractDeclaredPurpose(content, description === undefined ? undefined : { description }).text;
 }

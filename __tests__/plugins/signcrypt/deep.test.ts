@@ -30,9 +30,11 @@ describe('SignCryptPlugin (deep)', () => {
       try {
         await signer.plugin.fix(tmpDir);
         const findings = await signer.plugin.scan(tmpDir);
-        // Signed, so nothing is left to write. The skill declares no
-        // description, so its installed_hash is listed and not written.
-        expect(findings.map((f) => [f.id, f.autoFixable])).toEqual([['SUPPLY-004', false]]);
+        // Signed, so nothing is left to sign. The skill has no installed_hash,
+        // so it is still listed; it declares no description, so the fix named
+        // it and did not write the field.
+        expect(findings.map((f) => f.id)).toEqual(['SUPPLY-004']);
+        expect(fs.readFileSync(path.join(tmpDir, 'SKILL.md'), 'utf-8')).not.toMatch(/installed_hash/);
         expect(fs.readFileSync(path.join(tmpDir, 'SKILL.md'), 'utf-8')).toMatch(/^# My Skill\nDoes stuff\n/);
       } finally {
         fs.rmSync(signer.dataDir, { recursive: true, force: true });

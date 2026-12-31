@@ -128,7 +128,8 @@ function locateBlock(content: string): LocatedBlock | UnsignedReason {
   const close = content.indexOf(SIGNCRYPT_CLOSE, open + SIGNCRYPT_OPEN.length);
   if (close === -1) return 'incomplete-block';
   // Anything after the block is content the signature does not cover.
-  if (!/^\s*$/.test(content.slice(close + SIGNCRYPT_CLOSE.length))) return 'content-after-block';
+  // `trim` takes off what `\s` matches, with no pattern run over the rest of the file.
+  if (content.slice(close + SIGNCRYPT_CLOSE.length).trim() !== '') return 'content-after-block';
   const before = content.slice(0, open);
   return {
     body: before.endsWith(SEPARATOR) ? before.slice(0, -SEPARATOR.length) : before,
@@ -151,6 +152,9 @@ const EXACT_BLOCK_LINES = [
   /^expires_at: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
 ];
 
+/** More characters than the writer's five lines and their line breaks can hold. */
+const EXACT_BLOCK_MAX = 400;
+
 /**
  * The content with a trailing signcrypt block removed, but only a block that
  * holds the writer's five lines and nothing else. For a reader that leaves the
@@ -159,7 +163,7 @@ const EXACT_BLOCK_LINES = [
  */
 export function stripExactSigncryptBlock(content: string): string {
   const located = locateBlock(content);
-  if (typeof located === 'string') return content;
+  if (typeof located === 'string' || located.inner.length > EXACT_BLOCK_MAX) return content;
   const lines = located.inner.split('\n');
   const exact = lines.length === EXACT_BLOCK_LINES.length + 2
     && lines[0] === '' && lines[lines.length - 1] === ''

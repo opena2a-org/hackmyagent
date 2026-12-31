@@ -14,7 +14,7 @@
  * SKILL-001 the suite then has to tolerate.
  */
 import { signcryptSigned } from './signcrypt-signed';
-import { withInstalledHash } from '../../src/plugins/installed-hash';
+import { withInstalledHash } from '../../src/plugins/installed-hash-write';
 
 /**
  * A skill that trips the SKILL-* family hard: remote fetch, pipe-to-shell,

@@ -10905,6 +10905,9 @@ Examples:
         // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
         // a refused write. The finding it would have fixed stays outstanding.
         const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
+        // Each file a plugin judged and left as it is, with what to change by
+        // hand so that the fix can write it. Its finding stays outstanding.
+        const notWritten: Array<{ plugin: string; file: string; reason: string }> = [];
 
         // A real write gets a real backup, as harden-soul's does. Credential
         // Protection rewrites config files, and with no backup `rollback` had
@@ -10952,6 +10955,7 @@ Examples:
 
             let remediations: Remediation[] = [];
             const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
+            const notWrittenHere: Array<{ plugin: string; file: string; reason: string }> = [];
             if (!options.scanOnly && findings.length > 0) {
               try {
                 remediations = await plugin.fix(targetDir, {
@@ -10967,6 +10971,10 @@ Examples:
                       ...(kind === 'refused' ? { noBackup: true } : {}),
                       ...(kind === 'uncontained' ? { uncontained: true } : {}),
                     });
+                  },
+                  onNotWritten: (filePath, reason) => {
+                    const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
+                    notWrittenHere.push({ plugin: name, file: rel || path.basename(filePath), reason });
                   },
                   // Every write is one the plugin names and makes itself, so a
                   // refused one is reported above; a step another package
@@ -10991,6 +10999,7 @@ Examples:
               }
             }
             writeFailures.push(...failedHere);
+            notWritten.push(...notWrittenHere);
 
             results.push({ name, findings, remediations });
             allFindings.push(...findings);
@@ -11012,6 +11021,10 @@ Examples:
                       ? `       Not written; its finding stays below. fix-all writes a file only once a backup can put it back. Make the file readable and the backup store ($HMA_BACKUP_HOME, else $OPENA2A_HOME/backups, else ~/.opena2a/backups) writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
                       : `       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
                   );
+                }
+                for (const left of notWrittenHere) {
+                  console.log(`  ${colors.yellow}[!] NOT-WRITTEN ${escapePathForDisplay(left.file)}${RESET()}`);
+                  console.log(`       Left as it is; its finding stays below. ${escapeForDisplay(left.reason)}`);
                 }
                 if (
                   name === 'AI Visibility Protection'
@@ -11102,6 +11115,12 @@ Examples:
               file: w.file,
               reason: w.reason,
             })),
+            // Each file a fix judged and left as it is, with what to change
+            // by hand first. Its finding is in remainingFindings.
+            notWritten,
+            // The file of each recorded skill pin this run moved to the
+            // content it wrote, one entry for each pin.
+            pinsMoved: allRemediations.flatMap((r) => r.pinsMoved ?? []),
             // The backup this run kept, or null: the directory that holds a
             // copy of each file Credential Protection rewrote, as it was, so
             // with the credentials the fix took out of the tree. `rollback`
@@ -11193,6 +11212,15 @@ Examples:
               for (const file of remediation.filesModified) {
                 console.log(`     ${colors.cyan}→${RESET()} ${escapePathForDisplay(file)}`);
               }
+            }
+          }
+          // A pin moved is a SKILL-TAMPER report this run did not make, so
+          // each one is named, with the count.
+          const pinsMoved = allRemediations.flatMap((r) => r.pinsMoved ?? []);
+          if (pinsMoved.length > 0 && !options.dryRun) {
+            console.log(`  Skill pins moved: ${pinsMoved.length}. Each held over its file as it was before this run wrote the installed_hash, and now holds over the file as written (.opena2a/skillguard/pins.json):`);
+            for (const file of pinsMoved) {
+              console.log(`     ${colors.cyan}→${RESET()} ${escapePathForDisplay(file)}`);
             }
           }
           console.log();

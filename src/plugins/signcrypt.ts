@@ -20,15 +20,9 @@ import {
   trustedSignersFor,
   verifySigncryptSignature,
 } from './signcrypt-block';
-import {
-  readInstalledHash,
-  withInstalledHash,
-  describeInstalledHash,
-  installedHashBlocker,
-  whereReadable,
-  REPAIR_FRONTMATTER,
-  REWRITE_INSTALLED_HASH,
-} from './installed-hash';
+import { readInstalledHash, describeInstalledHash, REWRITE_INSTALLED_HASH } from './installed-hash';
+// The write's own questions: used by `fix` below and by nothing the scan runs.
+import { withInstalledHash, installedHashBlocker, REPAIR_FRONTMATTER } from './installed-hash-write';
 import { renewPinAfterOwnWrite, SKILL_PINS_FILE } from './skillguard';
 import { SKILL_WALK_DOT_DIRS } from '../hardening/skill-walk-dirs';
 import * as fs from 'fs';
@@ -191,18 +185,14 @@ function scanHeartbeatFiles(agentDir: string, trusted: readonly string[]): Findi
  * SUPPLY-004: each skill file whose frontmatter lacks an `installed_hash` that
  * holds. The files are the ones the static scanner reads for SUPPLY-004
  * (`SKILL.md` and `*.skill.md` at any depth, links not followed), judged by
- * the same reader.
+ * the same reader, and by nothing else: the listing says what state the field
+ * is in, and does not ask whether a write would succeed. That is asked by
+ * `fix`, one file at a time (`installedHashWrite`).
  *
- * Only a missing field is written. A value that no longer matches is the drift
- * the field exists to show, and a file signed under another key the user
- * trusts would lose that signature on rewrite: both are reported and left as
- * they are.
+ * Only a missing field is offered for writing. A value that no longer matches
+ * is the drift the field exists to show: it is reported and left as it is.
  */
-function scanInstalledHashes(
-  agentDir: string,
-  trusted: readonly string[],
-  ownSigner: string | undefined,
-): Finding[] {
+function scanInstalledHashes(agentDir: string): Finding[] {
   const findings: Finding[] = [];
   const enterDir = (name: string) => !name.startsWith('.') || SKILL_WALK_DOT_DIRS.has(name);
   for (const file of findFiles(agentDir, /^SKILL\.md$|\.skill\.md$/, 0, enterDir)) {
@@ -218,28 +208,14 @@ function scanInstalledHashes(
     const state = readInstalledHash(content);
     if (state === 'match') continue;
 
-    // One guard for every reading of the file made here, the one the static
-    // scan reads through: a file whose text stops a reading is reported and
-    // left as it is, and the findings of the other files and checks stay.
-    const blocker = whereReadable<string | undefined>(() => {
-      if (state === 'unreadable') return REPAIR_FRONTMATTER;
-      if (state !== 'missing') return REWRITE_INSTALLED_HASH;
-      const signature = verifySigncryptSignature(content, trusted);
-      const unwritable = installedHashBlocker(content);
-      if (!unwritable && signature.signed && signature.signer !== ownSigner) {
-        return `It is signed by ${signature.signer}, and writing the field would remove that signature. ` +
-          'Ask the signer for a copy with an installed_hash, or delete the signcrypt block and run hackmyagent fix-all --with-aim to sign it yourself.';
-      }
-      return unwritable;
-    }, REPAIR_FRONTMATTER);
     const relativePath = path.relative(agentDir, file);
     findings.push({
       id: 'SUPPLY-004',
       title: state === 'missing' ? 'No installed_hash' : 'installed_hash does not hold',
-      description: `${relativePath}: ${describeInstalledHash(state)}.${blocker ? ` ${blocker}` : ''}`,
+      description: `${relativePath}: ${describeInstalledHash(state)}.${state === 'missing' ? '' : ` ${REWRITE_INSTALLED_HASH}`}`,
       severity: 'medium',
       filePath: relativePath,
-      autoFixable: blocker === undefined,
+      autoFixable: state === 'missing',
     });
   }
   return findings;
@@ -251,6 +227,40 @@ const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB limit for hash computation
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * What `fix` writes into one skill file that has no `installed_hash`, before
+ * it is signed; or why it writes nothing, as what to change by hand.
+ *
+ * The field is written only where the file reads the same with it as without
+ * it (`installedHashBlocker`), and a file signed under another key the user
+ * trusts would lose that signature on rewrite. Those questions run a parser
+ * over the file's text, which is its author's, and a parser can stop on it.
+ * Whatever is thrown here is caught here, for this file alone: it is left as
+ * it is and named with the reason, and the run goes on to the next file.
+ */
+function installedHashWrite(
+  content: string,
+  filePath: string,
+  trusted: readonly string[],
+  ownSigner: string | undefined,
+): { body: string } | { reason: string } {
+  try {
+    const blocker = installedHashBlocker(content, filePath);
+    if (blocker) return { reason: blocker };
+    const signature = verifySigncryptSignature(content, trusted);
+    if (signature.signed && signature.signer !== ownSigner) {
+      return {
+        reason: `It is signed by ${signature.signer}, and writing the field would remove that signature. ` +
+          'Ask the signer for a copy with an installed_hash, or delete the signcrypt block and run hackmyagent fix-all --with-aim to sign it yourself.',
+      };
+    }
+    const body = withInstalledHash(content);
+    return body === null ? { reason: REPAIR_FRONTMATTER } : { body };
+  } catch (err) {
+    return { reason: `The file could not be read for the write (${errorText(err)}). ${REPAIR_FRONTMATTER}` };
+  }
 }
 
 function computeFileHash(filePath: string): string | null {
@@ -392,7 +402,7 @@ export class SignCryptPlugin implements OpenA2APlugin {
     // so the file has to be signed again in the same write.
     const ownSigner = this.ownSigner(agentDir);
     if (ownSigner || this.config.previewWithIdentity) {
-      findings.push(...scanInstalledHashes(agentDir, trusted, ownSigner));
+      findings.push(...scanInstalledHashes(agentDir));
     }
 
     if (this.aimCore) {
@@ -417,6 +427,8 @@ export class SignCryptPlugin implements OpenA2APlugin {
     if (options?.dryRun) {
       return findings
         .filter((f) => f.autoFixable)
+        // A file the run would leave as it is is named with the reason, as the run names it.
+        .filter((f) => f.id !== 'SUPPLY-004' || !f.filePath || this.judgeInstalledHashWrite(agentDir, f.filePath, options) !== undefined)
         .map((f) => ({
           findingId: f.id,
           description: f.id === 'SUPPLY-004'
@@ -502,6 +514,36 @@ export class SignCryptPlugin implements OpenA2APlugin {
     return remediations;
   }
 
+  /**
+   * The bytes of one skill file and the content `fix` writes over them, before
+   * signing. Undefined where nothing is written: the caller's `onNotWritten`
+   * has then been told the file and what to change by hand, or its
+   * `onWriteFailed` that the file could not be opened.
+   */
+  private judgeInstalledHashWrite(
+    agentDir: string,
+    relativePath: string,
+    options?: FixOptions,
+  ): { before: Buffer; body: string } | undefined {
+    const fullPath = path.join(agentDir, relativePath);
+    let before: Buffer;
+    try {
+      before = fs.readFileSync(fullPath);
+    } catch (err) {
+      options?.onWriteFailed?.(relativePath, errorText(err), 'filesystem');
+      return undefined;
+    }
+    // Judged on the bytes read here: the file may have changed since the scan listed it.
+    const write = installedHashWrite(
+      before.toString('utf-8'), fullPath, this.trustedSigners(agentDir), this.ownSigner(agentDir),
+    );
+    if ('reason' in write) {
+      options?.onNotWritten?.(relativePath, write.reason);
+      return undefined;
+    }
+    return { before, body: write.body };
+  }
+
   /** Write a missing `installed_hash` into one skill file and sign the result. */
   private writeInstalledHash(
     agentDir: string,
@@ -512,20 +554,18 @@ export class SignCryptPlugin implements OpenA2APlugin {
     const fullPath = path.join(agentDir, relativePath);
     let hash: string;
     let signer: string;
-    let pinsFile: string | undefined;
+    let pins: { file: string; moved: string[] } | undefined;
+    const judged = this.judgeInstalledHashWrite(agentDir, relativePath, options);
+    if (!judged) return [];
     try {
-      const before = fs.readFileSync(fullPath);
-      const body = withInstalledHash(before.toString('utf-8'));
-      // Judged again on the bytes read here: the file may have changed since the scan listed it.
-      if (body === null || installedHashBlocker(before.toString('utf-8'))) return [];
-      const signed = signatureBlockOver(body, this.aimCore);
+      const signed = signatureBlockOver(judged.body, this.aimCore);
       if (!signed.signer) return []; // The identity did not sign: leave the file as it is.
       ({ hash, signer } = { hash: signed.hash, signer: signed.signer });
       fs.writeFileSync(fullPath, signed.content, 'utf-8');
       // The Skill Safety Scanner step reads the pin next, and would report
       // this write as tampering.
       try {
-        pinsFile = renewPinAfterOwnWrite(agentDir, relativePath, before, signed.content);
+        pins = renewPinAfterOwnWrite(agentDir, relativePath, judged.before, signed.content);
       } catch (err) {
         options?.onWriteFailed?.(SKILL_PINS_FILE, errorText(err), 'filesystem');
       }
@@ -545,12 +585,18 @@ export class SignCryptPlugin implements OpenA2APlugin {
     });
 
     const remediation = {
-      filesModified: [relativePath, path.join(SIGNATURE_DIR, SIGNATURES_FILE), ...(pinsFile ? [pinsFile] : [])],
+      filesModified: [relativePath, path.join(SIGNATURE_DIR, SIGNATURES_FILE), ...(pins ? [pins.file] : [])],
       rollbackAvailable: false,
       resolved: [{ filePath: relativePath }],
     };
     return [
-      { findingId: 'SUPPLY-004', description: `Wrote installed_hash to ${relativePath} and signed it`, ...remediation },
+      {
+        findingId: 'SUPPLY-004',
+        description: `Wrote installed_hash to ${relativePath} and signed it`,
+        ...remediation,
+        // Each recorded pin moved to the file as written, so the run can name it.
+        ...(pins ? { pinsMoved: pins.moved } : {}),
+      },
       ...(alsoUnsigned
         ? [{ findingId: 'SKILL-001', description: `Signed ${relativePath} with SHA-256 hash pin and Ed25519 signature`, ...remediation }]
         : []),

@@ -25,29 +25,39 @@ breaking: true
   that holds. Only a pin made of exactly what its writer puts there is left
   out; a comment that carries anything else is covered like the rest of the
   file.
-- `fix-all --with-aim` lists as SUPPLY-004, and leaves as it is, a skill whose
-  value does not match, one signed under another key you trust, and one whose
-  frontmatter cannot be read (CRLF line endings, for example). Each says what
-  to do.
-- A skill file that stops the reading of its `installed_hash` (one line of
-  several megabytes, for example) is reported as SUPPLY-004 with a message
-  that says it could not be read, by `secure` and by `fix-all --with-aim`,
-  and is left as it is. The other findings of the run are reported as
-  before.
+- SUPPLY-004 reads the field from the file's text by string search alone, in
+  `secure` and in the listing of `fix-all --with-aim`: its message says which
+  of the five states the field is in (held, missing, given twice, malformed,
+  not matching), and its fix names the command for a missing field, or says
+  to review the skill and delete the line for the other three. The reading
+  takes time in proportion to the file's length whatever the file holds, so
+  the findings of the other files and checks are reported as before.
+- `fix-all --with-aim` judges each skill with a missing field by itself before
+  it writes. One it leaves as it is is printed as `NOT-WRITTEN` with the file
+  and what to change by hand, in a `--dry-run` too, and is listed under
+  `notWritten` in `--json`; its SUPPLY-004 stays in the remaining findings and
+  the run goes on to the next file. That covers a skill signed under another
+  key you trust, one whose frontmatter cannot be read (CRLF line endings, for
+  example), and one the command could not read for the write. A skill whose
+  value does not match is listed as SUPPLY-004 with what to do, and is not
+  offered for writing.
 - The field is written only where the skill's declared purpose stays what
   `secure` read before the write, so the findings that compare a skill's
   capabilities with its purpose (AST-SCOPE-001, AST-SCOPE-003) are the same
   after it. A skill where it would not stay (one with no `description`, or
-  with no frontmatter) is listed as SUPPLY-004 and left as it is; SUPPLY-004
-  and the listing both say to add a `description` and run the command again.
+  with no frontmatter) is left as it is, and the command says to add a
+  `description` and run it again. So is a skill whose `description` is not
+  text (a mapping or a list, for example): the command says to write it as
+  text.
 - The field is also written only where the frontmatter, loaded as YAML with
   the field, holds every field it held before and the new one. A skill whose
   frontmatter is laid out another way (top-level keys indented, braces around
-  the mapping, a `...` line, an `installed_hash` key in quotes) is listed as
-  SUPPLY-004 and left as it is, so the capabilities it declares and the
+  the mapping, a `...` line, an `installed_hash` key in quotes) is left as
+  it is, so the capabilities it declares and the
   findings on them (AST-CAP-002, AST-SCOPE-001) are the same after the run.
-  SUPPLY-004 and the listing both say how to lay the frontmatter out before
-  running the command again.
+  The command says how to lay the frontmatter out before running it again.
 - A skill pinned in `.opena2a/skillguard/pins.json` keeps its pin across this
-  write when the pin held before it. A pin that did not hold is still reported
-  as SKILL-TAMPER.
+  write when the pin held before it. The run prints `Skill pins moved:` with
+  the count and the file of each pin it moved, and lists them under
+  `pinsMoved` in `--json`. A pin that did not hold is still reported as
+  SKILL-TAMPER.

@@ -171,15 +171,17 @@ function savePins(agentDir: string, pins: SkillPin[]): void {
  * Move the recorded pin of `relativePath` from `before` to `after`: the bytes
  * another step of the same run is replacing and the bytes it wrote. A pin that
  * did not hold over `before` is left as it is, so a change made by anyone else
- * is still reported as SKILL-TAMPER. Returns the pins file, relative to
- * `agentDir`, when it was written.
+ * is still reported as SKILL-TAMPER. Returns, when a pin was moved, the pins
+ * file relative to `agentDir` and the file each moved pin is of, one entry for
+ * each pin: the caller names them, since a pin moved is a SKILL-TAMPER finding
+ * that this run will not report.
  */
 export function renewPinAfterOwnWrite(
   agentDir: string,
   relativePath: string,
   before: Buffer,
   after: string,
-): string | undefined {
+): { file: string; moved: string[] } | undefined {
   const pins = loadPins(agentDir);
   if (!Array.isArray(pins)) return undefined;
   const sha256 = (bytes: Buffer | string) => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -191,7 +193,7 @@ export function renewPinAfterOwnWrite(
     pin.pinnedAt = new Date().toISOString();
   }
   savePins(agentDir, pins);
-  return SKILL_PINS_FILE;
+  return { file: SKILL_PINS_FILE, moved: renewed.map(() => relativePath) };
 }
 
 function scanForDangerousPatterns(filePath: string, agentDir: string): Finding[] {
