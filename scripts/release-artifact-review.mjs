@@ -3,6 +3,7 @@
  * HMA-40 — review the RELEASE ARTIFACT: the CI-packed tarball, never the tree.
  *
  *   node scripts/release-artifact-review.mjs --tarball <path>
+ *       [--registry-step-limit <seconds>]
  *
  * `.github/workflows/release.yml` runs this in the `review` job between
  * `build` (which packed the tarball and recorded its sha256) and `publish`
@@ -58,6 +59,22 @@
  * `precondition: registry unreachable` when the registry cannot be reached,
  * and the artifact-executing checks refuse to run (as a precondition) over a
  * tarball that already failed a static check.
+ *
+ * The registry-dependent checks are the five that run the installed CLI
+ * (their global install resolves the packed dependencies) and audit-high (its
+ * lockfile resolution and `npm audit`). Before the first of those steps that
+ * needs the registry — a packed package.json that declares no dependency
+ * needs none — the registry npm is configured to use is asked ONCE, by
+ * `npm ping` with no retry and a limit of 20 seconds. A probe that fails in
+ * any way, or is ended by that limit, records every registry-dependent check
+ * still to run as `precondition: registry unreachable`, and no global
+ * install, lockfile resolution or audit is started, so a registry that stays
+ * silent costs the run 20 seconds and the census is still printed.
+ *
+ * Each registry step has its own time limit (600 seconds, or
+ * `--registry-step-limit`). A step ended by that limit has no exit status and
+ * often no output; it is recorded as a precondition that names the step and
+ * the limit in seconds, never as FAIL and never as a pass.
  *
  * Exit codes:
  *   0  every check ran and passed
@@ -135,7 +152,9 @@ function sh(cmd, args, opts = {}) {
 }
 
 function usage(msg) {
-  process.stderr.write(`${msg}\nusage: node scripts/release-artifact-review.mjs --tarball <path>\n`);
+  process.stderr.write(
+    `${msg}\nusage: node scripts/release-artifact-review.mjs --tarball <path> [--registry-step-limit <seconds>]\n`,
+  );
   process.exit(3);
 }
 
@@ -143,9 +162,17 @@ function usage(msg) {
 
 const argv = process.argv.slice(2);
 let tarball = null;
+/** The time limit of each registry step: global install, lockfile resolution, audit. */
+let registryStepLimitS = 600;
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--tarball') {
     tarball = argv[i + 1];
+    i++;
+  } else if (argv[i] === '--registry-step-limit') {
+    registryStepLimitS = Number(argv[i + 1]);
+    if (!Number.isInteger(registryStepLimitS) || registryStepLimitS <= 0) {
+      usage(`--registry-step-limit needs a whole number of seconds above 0, got: ${argv[i + 1]}`);
+    }
     i++;
   } else {
     usage(`unknown argument: ${argv[i]}`);
@@ -306,6 +333,65 @@ function hermeticRun(nodeArgs, timeoutMs = 180_000) {
   return sh(cmd, args, { env, timeout: timeoutMs, cwd: tmp });
 }
 
+// ---------------------------------------------------------------- registry
+
+const REGISTRY_PROBE_LIMIT_S = 20;
+const DEPENDENCY_SECTIONS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+
+/** True when the packed package.json declares a dependency in one of `sections`. */
+function declaresDependency(sections) {
+  if (!packedPkg) return false;
+  return sections.some((s) => {
+    const section = packedPkg[s];
+    return section !== null && section !== undefined && Object.keys(Object(section)).length > 0;
+  });
+}
+
+/**
+ * Asks the registry npm is configured to use, once for the whole run, and
+ * returns null when it answered or the `registry unreachable` detail when it
+ * did not. `npm ping` is npm's own request to its own configuration: the same
+ * registry, proxy and certificate settings as the installs that follow.
+ */
+let registryProbe = null;
+function registryUnreachable() {
+  if (registryProbe === null) {
+    const r = sh('npm', ['ping', '--fetch-retries=0', '--no-update-notifier'], {
+      timeout: REGISTRY_PROBE_LIMIT_S * 1000,
+    });
+    const out = `${r.stderr || ''}\n${r.stdout || ''}`;
+    // npm names the registry it is about to ask before it asks. Shown without
+    // any user part of the address.
+    let where = 'the configured registry';
+    try {
+      const url = new URL(/\bPING (\S+)/.exec(out)[1]);
+      where = `${url.protocol}//${url.host}`;
+    } catch {
+      /* no address on record; the detail stays general */
+    }
+    let detail = null;
+    if (endedByLimit(r)) {
+      detail = `registry unreachable: ${where} did not answer one request within ${REGISTRY_PROBE_LIMIT_S} s`;
+    } else if (r.error) {
+      detail = `registry unreachable: the request could not be made: ${r.error.message}`;
+    } else if (r.status !== 0) {
+      const code = /^npm error code (\S+)/m.exec(out)?.[1] ?? `exit ${r.status}`;
+      detail = `registry unreachable: one request to ${where} failed (${code})`;
+    }
+    registryProbe = { detail };
+  }
+  return registryProbe.detail;
+}
+
+/** A spawn ended by its own time limit: no exit status, and often no output. */
+function endedByLimit(r) {
+  return r.error?.code === 'ETIMEDOUT';
+}
+
+function limitDetail(step) {
+  return `${step} ended by its own time limit of ${registryStepLimitS} s: the registry did not answer in time`;
+}
+
 const isolationNote = canUnshare ? 'network cut via unshare -rn' : 'no netns available; proxy-poisoned env only';
 
 function cliProblem(r) {
@@ -379,6 +465,12 @@ if (staticFailures.length) {
   for (const name of EXECUTING_CHECKS) {
     record(name, 'precondition', 'no dist/ in tarball; nothing to execute');
   }
+} else if (declaresDependency(DEPENDENCY_SECTIONS) && registryUnreachable()) {
+  // The global install would resolve the packed dependencies from a registry
+  // that just failed to answer; it is not started.
+  for (const name of EXECUTING_CHECKS) {
+    record(name, 'precondition', registryUnreachable());
+  }
 } else {
   // Clean global prefix, named with the --prefix flag rather than npm's
   // prefix environment variable: that variable's name is a credential-shape
@@ -390,10 +482,14 @@ if (staticFailures.length) {
   const install = sh(
     'npm',
     ['install', '-g', tarball, '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', prefix],
-    { timeout: 600_000 },
+    { timeout: registryStepLimitS * 1000 },
   );
 
-  if (install.status !== 0) {
+  if (endedByLimit(install)) {
+    for (const name of EXECUTING_CHECKS) {
+      record(name, 'precondition', limitDetail('global install'));
+    }
+  } else if (install.status !== 0) {
     const firstErr = `${install.stderr || ''}`.trim().split('\n').find((l) => l.includes('npm error')) ||
       `${install.stderr || install.stdout || ''}`.trim().split('\n')[0] || '(no output)';
     const network = NETWORK_ERROR.test(`${install.stdout}\n${install.stderr}`);
@@ -533,6 +629,9 @@ if (staticFailures.length) {
 
 if (!packedPkg) {
   record('audit-high', 'precondition', 'packed package.json unreadable; nothing to resolve');
+} else if (declaresDependency([...DEPENDENCY_SECTIONS, 'devDependencies']) && registryUnreachable()) {
+  // The lockfile resolution reads devDependencies too, so they count here.
+  record('audit-high', 'precondition', registryUnreachable());
 } else {
   // The packed package.json is the root of the resolution, so its `overrides`
   // apply exactly as they do for this repository's own installs. The tree a
@@ -544,9 +643,11 @@ if (!packedPkg) {
   const resolve = sh(
     'npm',
     ['install', '--package-lock-only', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund'],
-    { cwd: auditDir, timeout: 600_000 },
+    { cwd: auditDir, timeout: registryStepLimitS * 1000 },
   );
-  if (resolve.status !== 0) {
+  if (endedByLimit(resolve)) {
+    record('audit-high', 'precondition', limitDetail('lock-only install'));
+  } else if (resolve.status !== 0) {
     const network = NETWORK_ERROR.test(`${resolve.stdout}\n${resolve.stderr}`);
     record(
       'audit-high',
@@ -558,7 +659,7 @@ if (!packedPkg) {
   } else {
     const audit = sh('npm', ['audit', '--omit=dev', '--audit-level=high', '--json'], {
       cwd: auditDir,
-      timeout: 600_000,
+      timeout: registryStepLimitS * 1000,
     });
     let meta = null;
     try {
@@ -566,7 +667,9 @@ if (!packedPkg) {
     } catch {
       meta = null;
     }
-    if (meta) {
+    if (endedByLimit(audit)) {
+      record('audit-high', 'precondition', limitDetail('npm audit'));
+    } else if (meta) {
       const highPlus = (meta.high ?? 0) + (meta.critical ?? 0);
       record(
         'audit-high',

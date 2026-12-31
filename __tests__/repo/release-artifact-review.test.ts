@@ -187,9 +187,22 @@ interface Review {
   fails: string[];
   preconditions: string[];
   census: string;
+  /** Wall-clock time of the script's run. */
+  ms: number;
 }
 
-function review(tarball: string): Review {
+/**
+ * What a row may add to a run of the script: variables laid over the
+ * stripped environment, arguments after the tarball, and a limit for the
+ * whole run shorter than the default.
+ */
+interface ReviewOptions {
+  env?: Record<string, string>;
+  args?: string[];
+  timeout?: number;
+}
+
+function review(tarball: string, opts: ReviewOptions = {}): Review {
   // npm_config_* stripped: `npm test` exports its own configuration to every
   // child, and the script's inner `npm install -g` / `npm audit` must see the
   // environment the release review job gives them, not vitest's.
@@ -197,12 +210,17 @@ function review(tarball: string): Review {
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && !/^npm_/i.test(k)) env[k] = v;
   }
-  const r = spawnSync(process.execPath, [SCRIPT, '--tarball', tarball], {
+  // A row's own variables go in after the strip, so a row that names a
+  // registry reaches the script's npm with it and with nothing of vitest's.
+  Object.assign(env, opts.env ?? {});
+  const started = Date.now();
+  const r = spawnSync(process.execPath, [SCRIPT, '--tarball', tarball, ...(opts.args ?? [])], {
     encoding: 'utf8',
     env,
-    timeout: 570_000,
+    timeout: opts.timeout ?? 570_000,
     maxBuffer: 64 * 1024 * 1024,
   });
+  const ms = Date.now() - started;
   const stdout = r.stdout ?? '';
   return {
     status: r.status ?? -1,
@@ -210,6 +228,41 @@ function review(tarball: string): Review {
     fails: [...stdout.matchAll(/^check (\S+): FAIL/gm)].map((m) => m[1]),
     preconditions: [...stdout.matchAll(/^check (\S+): precondition/gm)].map((m) => m[1]),
     census: /^census: (.*)$/m.exec(stdout)?.[1] ?? '',
+    ms,
+  };
+}
+
+/** The checks that need an answer from the registry: the five that run the installed CLI, and the audit. */
+const EXECUTING_NAMES = ['smoke-version', 'smoke-help', 'smoke-secure-ci', 'credential-control', 'self-check-live'];
+const REGISTRY_NAMES = [...EXECUTING_NAMES, 'audit-high'];
+
+/** The npm this suite runs with, as an absolute path a stand-in can hand over to. */
+function realNpm(): string {
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (dir && fs.existsSync(path.join(dir, 'npm'))) return path.join(dir, 'npm');
+  }
+  throw new Error('no npm on PATH');
+}
+
+/**
+ * A stand-in `npm` for the script to find first on PATH. It writes each call's
+ * arguments as one line of `log`, runs `body` (shell), and otherwise becomes
+ * the real npm with the same arguments. `exec` keeps it one process, so the
+ * script's time limit ends the step itself and leaves nothing behind.
+ */
+function standInNpm(name: string, body: string): { pathValue: string; calls: () => string[] } {
+  const dir = path.join(work, `npm-${name}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const log = path.join(dir, 'calls.log');
+  fs.writeFileSync(log, '');
+  fs.writeFileSync(
+    path.join(dir, 'npm'),
+    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n${body}\nexec '${realNpm()}' "$@"\n`,
+    { mode: 0o755 },
+  );
+  return {
+    pathValue: `${dir}${path.delimiter}${process.env.PATH ?? ''}`,
+    calls: () => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean),
   };
 }
 
@@ -377,5 +430,73 @@ describe('HMA-40: release-artifact-review over poisoned and clean tarballs', { t
       expect(r.status).not.toBe(0);
       expect(r.stdout).toContain('precondition');
     }
+  });
+
+  it('a registry that does not answer ends the review of the packed tree inside 60 seconds, every registry-dependent check a named precondition', () => {
+    // 192.0.2.1 is in the documentation range: nothing answers there. The
+    // address reaches the script's npm as npm's own registry variable, set
+    // by this row after review() has stripped the variables `npm test`
+    // exports. The stand-in records each npm call and hands it to the real
+    // npm, so the one request is a real one and its count is on record.
+    const dest = path.join(work, 'pack-silent');
+    fs.mkdirSync(dest, { recursive: true });
+    const packOut = execFileSync('npm', ['pack', '--pack-destination', dest], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: Object.fromEntries(
+        Object.entries(process.env).filter(([k, v]) => v !== undefined && !/^npm_/i.test(k)),
+      ) as Record<string, string>,
+    })
+      .trim()
+      .split('\n');
+    const tarball = path.join(dest, packOut[packOut.length - 1]);
+    const npm = standInNpm('silent', '');
+    const registryVariable = ['npm', 'config', 'registry'].join('_');
+    const r = review(tarball, {
+      env: { PATH: npm.pathValue, [registryVariable]: 'http://192.0.2.1/' },
+      timeout: 60_000,
+    });
+    console.log(`review of the packed tree with a silent registry: ${(r.ms / 1000).toFixed(1)} s`);
+    expect(r.ms).toBeLessThan(60_000);
+    expectFullCensus(r);
+    expect(r.fails).toEqual([]);
+    expect(r.preconditions).toEqual(REGISTRY_NAMES);
+    for (const name of REGISTRY_NAMES) {
+      expect(r.stdout).toMatch(new RegExp(`^check ${name}: precondition \\S+ registry unreachable`, 'm'));
+    }
+    expect(r.stdout).toMatch(/^result: error /m);
+    expect(r.status).toBe(2);
+    // The registry was asked once, and no install or audit was started.
+    const calls = npm.calls();
+    expect(calls.filter((c) => /^(install|audit)\b/.test(c))).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    { step: 'global install', hangOn: '-g', blocked: EXECUTING_NAMES },
+    { step: 'lock-only install', hangOn: '--package-lock-only', blocked: ['audit-high'] },
+    { step: 'npm audit', hangOn: 'audit', blocked: ['audit-high'] },
+  ])('a $step ended by its own time limit is a precondition that names the step and its limit', ({ step, hangOn, blocked }) => {
+    // The stand-in never returns from the one npm call that carries `hangOn`
+    // and is the real npm for every other call, and the row sets the limit of
+    // a registry step to 2 seconds: the step is ended by its limit with no
+    // exit status and no output, over a tarball with no dependency.
+    const tag = `limit-${hangOn.replace(/\W/g, '')}`;
+    const npm = standInNpm(tag, `case " $* " in *" ${hangOn} "*) exec sleep 600 ;; esac`);
+    const r = review(makeTarball(tag, baseFiles()), {
+      env: { PATH: npm.pathValue },
+      args: ['--registry-step-limit', '2'],
+      timeout: 120_000,
+    });
+    expect(npm.calls().some((c) => ` ${c} `.includes(` ${hangOn} `))).toBe(true); // the step under test was started
+    expect(r.fails).toEqual([]);
+    expect(r.preconditions).toEqual(blocked);
+    for (const name of blocked) {
+      expect(r.stdout).toMatch(
+        new RegExp(`^check ${name}: precondition \\S+ ${step} ended by its own time limit of 2 s`, 'm'),
+      );
+    }
+    expectFullCensus(r);
+    expect(r.status).toBe(2);
   });
 });
