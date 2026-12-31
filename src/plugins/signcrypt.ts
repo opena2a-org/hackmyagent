@@ -225,8 +225,10 @@ function scanInstalledHashes(agentDir: string): Finding[] {
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB limit for hash computation
 
+/** The message of what was thrown; nothing thrown is converted to text. */
 function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  if (err instanceof Error && typeof err.message === 'string') return err.message;
+  return typeof err === 'string' ? err : 'an error with no message';
 }
 
 /**
@@ -402,7 +404,8 @@ export class SignCryptPlugin implements OpenA2APlugin {
     // so the file has to be signed again in the same write.
     const ownSigner = this.ownSigner(agentDir);
     if (ownSigner || this.config.previewWithIdentity) {
-      findings.push(...scanInstalledHashes(agentDir));
+      // One at a time: a list spread into a call is limited in length.
+      for (const finding of scanInstalledHashes(agentDir)) findings.push(finding);
     }
 
     if (this.aimCore) {

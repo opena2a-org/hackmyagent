@@ -10999,7 +10999,7 @@ Examples:
               }
             }
             writeFailures.push(...failedHere);
-            notWritten.push(...notWrittenHere);
+            for (const left of notWrittenHere) notWritten.push(left);
 
             results.push({ name, findings, remediations });
             allFindings.push(...findings);
