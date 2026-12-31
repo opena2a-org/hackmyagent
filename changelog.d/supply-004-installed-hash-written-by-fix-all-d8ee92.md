@@ -29,6 +29,11 @@ breaking: true
   value does not match, one signed under another key you trust, and one whose
   frontmatter cannot be read (CRLF line endings, for example). Each says what
   to do.
+- A skill file that stops the reading of its `installed_hash` (one line of
+  several megabytes, for example) is reported as SUPPLY-004 with a message
+  that says it could not be read, by `secure` and by `fix-all --with-aim`,
+  and is left as it is. The other findings of the run are reported as
+  before.
 - The field is written only where the skill's declared purpose stays what
   `secure` read before the write, so the findings that compare a skill's
   capabilities with its purpose (AST-SCOPE-001, AST-SCOPE-003) are the same

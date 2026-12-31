@@ -25,6 +25,8 @@ import {
   withInstalledHash,
   describeInstalledHash,
   installedHashBlocker,
+  whereReadable,
+  REPAIR_FRONTMATTER,
   REWRITE_INSTALLED_HASH,
 } from './installed-hash';
 import { renewPinAfterOwnWrite, SKILL_PINS_FILE } from './skillguard';
@@ -216,12 +218,20 @@ function scanInstalledHashes(
     const state = readInstalledHash(content);
     if (state === 'match') continue;
 
-    const signature = verifySigncryptSignature(content, trusted);
-    let blocker = state !== 'missing' ? REWRITE_INSTALLED_HASH : installedHashBlocker(content);
-    if (!blocker && signature.signed && signature.signer !== ownSigner) {
-      blocker = `It is signed by ${signature.signer}, and writing the field would remove that signature. ` +
-        'Ask the signer for a copy with an installed_hash, or delete the signcrypt block and run hackmyagent fix-all --with-aim to sign it yourself.';
-    }
+    // One guard for every reading of the file made here, the one the static
+    // scan reads through: a file whose text stops a reading is reported and
+    // left as it is, and the findings of the other files and checks stay.
+    const blocker = whereReadable<string | undefined>(() => {
+      if (state === 'unreadable') return REPAIR_FRONTMATTER;
+      if (state !== 'missing') return REWRITE_INSTALLED_HASH;
+      const signature = verifySigncryptSignature(content, trusted);
+      const unwritable = installedHashBlocker(content);
+      if (!unwritable && signature.signed && signature.signer !== ownSigner) {
+        return `It is signed by ${signature.signer}, and writing the field would remove that signature. ` +
+          'Ask the signer for a copy with an installed_hash, or delete the signcrypt block and run hackmyagent fix-all --with-aim to sign it yourself.';
+      }
+      return unwritable;
+    }, REPAIR_FRONTMATTER);
     const relativePath = path.relative(agentDir, file);
     findings.push({
       id: 'SUPPLY-004',
@@ -329,7 +339,10 @@ function saveSignatureRecord(agentDir: string, record: SignatureRecord): void {
 
   if (fs.existsSync(sigFile)) {
     try {
-      records = JSON.parse(fs.readFileSync(sigFile, 'utf-8'));
+      // The file sits in the tree: whatever it holds that is not a list of
+      // records is no record, and never stops the write of this one.
+      const stored: unknown = JSON.parse(fs.readFileSync(sigFile, 'utf-8'));
+      records = Array.isArray(stored) ? stored.filter((r) => r !== null && typeof r === 'object') : [];
     } catch {
       records = [];
     }

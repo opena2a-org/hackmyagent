@@ -12,7 +12,7 @@
  * The hash below is computed here from the definition, not by the module, so
  * the module cannot agree with itself and still be wrong.
  */
-import { describe, it, expect, beforeAll, onTestFinished } from 'vitest';
+import { describe, it, expect, beforeAll, onTestFinished, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -36,6 +36,10 @@ import { signcryptSigned, signingPlugin, testSigner, trustSigner } from '../help
 import { assertDistFresh, BUILT_CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
 import { guardPinHash, parseGuardPin, repinGuard } from '../../src/hardening/guard-pin';
+import * as artifactParser from '../../src/nanomind-core/ingestion/artifact-parser';
+import * as semanticCompiler from '../../src/nanomind-core/compiler/semantic-compiler';
+import * as signcryptBlock from '../../src/plugins/signcrypt-block';
+import * as guardPin from '../../src/hardening/guard-pin';
 
 type Finding = { checkId: string; passed: boolean; message: string; severity: string; file?: string; fix?: string };
 
@@ -836,5 +840,163 @@ describe('a frontmatter value that is not a string decides nothing the scan repo
       expect(held.supply.map((f) => f.passed)).toEqual([true]);
       expect(held.others).toEqual(expected.others);
     }
+  });
+});
+
+/**
+ * SUPPLY-004 reads a skill file with patterns and a YAML load, in the static
+ * scan and in `fix-all --with-aim`. The file's author chooses its text, and a
+ * reading can throw on it: the frontmatter parser's key pattern runs out of
+ * stack on one line of nine megabytes that opens with a quote. A throw that
+ * left the reading ended the scan of every file. Every reading SUPPLY-004
+ * makes now goes through one guard (`whereReadable` in
+ * src/plugins/installed-hash.ts): the file is reported as failed and left as
+ * it is, and every other finding stays.
+ *
+ * One table, every way a reading can stop, over every route. The first rows
+ * are files that stop a reading by themselves. The rest take each function a
+ * reading calls on the file's text, in turn, and make it throw on the marked
+ * file alone, so the guard is shown to hold wherever the next such text stops.
+ * `frontmatterText`, the one function left out, is a `typeof` test and reads
+ * no text.
+ */
+describe('a skill file whose text stops a reading is reported as failed, and every other finding stays', () => {
+  const MARKED = 'skills/a/SKILL.md';
+  const MARK = 'supply-004-marked-file';
+  const NO_FIELD = SKILL.replace('Summarize a file.', `Summarize a file. ${MARK}`);
+  const FIELD_HOLDS = NO_FIELD.replace('\n---\n# Demo', `\ninstalled_hash: sha256:${sha256(NO_FIELD)}\n---\n# Demo`);
+  /** An opening fence the parser reads and no closing one, then one line of plain words that opens with a quote. */
+  const quoted = (quote: string, length: number) => `\n---\n${quote}${'the '.repeat(length / 4)}\n`;
+  const LONG = 9_500_000;
+
+  type Route = 'the static scan' | 'the File Signing scan and fix';
+  const BOTH: Route[] = ['the static scan', 'the File Signing scan and fix'];
+  interface Way {
+    /** The file at `MARKED`. */
+    content: string;
+    /** The file the comparison tree holds there: one no reading stops on. */
+    twin: string;
+    /** The function made to throw on the marked file; none when the file stops a reading by itself. */
+    thrower?: [module: object, name: string];
+    routes: Route[];
+  }
+  const WAYS: Array<[string, Way]> = [
+    ['an unclosed fence, then a 9.5 MB line opening with a double quote',
+      { content: quoted('"', LONG), twin: quoted('"', 1000), routes: BOTH }],
+    ['an unclosed fence, then a 9.5 MB line opening with a single quote',
+      { content: quoted('\'', LONG), twin: quoted('\'', 1000), routes: BOTH }],
+    ...([
+      ['parseArtifact', artifactParser, NO_FIELD, BOTH],
+      ['declaredPurposeText', semanticCompiler, NO_FIELD, BOTH],
+      ['stripSigncryptBlock', signcryptBlock, NO_FIELD, BOTH],
+      ['stripExactSigncryptBlock', signcryptBlock, NO_FIELD, BOTH],
+      ['stripExactSigncryptBlock', signcryptBlock, FIELD_HOLDS, BOTH],
+      ['exactGuardPinSpans', guardPin, NO_FIELD, BOTH],
+      ['exactGuardPinSpans', guardPin, FIELD_HOLDS, BOTH],
+      ['sha256Hex', signcryptBlock, NO_FIELD, BOTH],
+      ['sha256Hex', signcryptBlock, FIELD_HOLDS, BOTH],
+      // SKILL-001 of the static scan reads the block through this one too, as it does on the default branch.
+      ['verifySigncryptSignature', signcryptBlock, NO_FIELD, ['the File Signing scan and fix']],
+    ] as Array<[string, object, string, Route[]]>).map(([name, module, content, routes]): [string, Way] => [
+      `${name} throwing on a file ${content === NO_FIELD ? 'with no installed_hash' : 'whose installed_hash holds'}`,
+      { content, twin: content, thrower: [module, name], routes },
+    ]),
+  ];
+  const ROWS = WAYS.flatMap(([label, way]) => way.routes.map((route): [string, Route, Way] => [label, route, way]));
+
+  const trees = (content: string) => tree({
+    [MARKED]: content,
+    'SKILL.md': SKILL,
+    'one.skill.md': SKILL,
+    'HEARTBEAT.md': '# Heartbeat\n\nCheck the queue.\n',
+  });
+
+  /** Makes `module[name]` throw as a pattern out of stack does, on the marked file alone; says whether it did. */
+  function throwOnMarked(module: object, name: string): () => boolean {
+    const target = module as Record<string, (...args: unknown[]) => unknown>;
+    const real = target[name];
+    const spy = vi.spyOn(target, name).mockImplementation((...args: unknown[]) => {
+      if (args.some((arg) => typeof arg === 'string' && arg.includes(MARK))) {
+        throw new RangeError('Maximum call stack size exceeded');
+      }
+      return real(...args);
+    });
+    onTestFinished(() => spy.mockRestore());
+    return () => spy.mock.results.some((result) => result.type === 'throw');
+  }
+
+  interface Read { onMarked: Array<{ failed: boolean; writable: boolean; text: string }>; rest: unknown[] }
+
+  async function staticScan(dir: string): Promise<Read> {
+    const result = await new HardeningScanner().scan({ targetDir: dir });
+    const findings = (result.allFindings || result.findings) as Finding[];
+    const mine = (f: Finding) => f.checkId === 'SUPPLY-004' && f.file === MARKED;
+    return {
+      onMarked: findings.filter(mine).map((f) => ({ failed: !f.passed, writable: false, text: `${f.message} ${f.fix}` })),
+      rest: findings.filter((f) => !mine(f)),
+    };
+  }
+
+  async function signingScan(plugin: SignCryptPlugin, dir: string): Promise<Read> {
+    const findings = await plugin.scan(dir);
+    const mine = (f: { id: string; filePath?: string }) => f.id === 'SUPPLY-004' && f.filePath === MARKED;
+    return {
+      onMarked: findings.filter(mine).map((f) => ({ failed: true, writable: f.autoFixable === true, text: f.description })),
+      rest: findings.filter((f) => !mine(f)),
+    };
+  }
+
+  it.each(ROWS)('%s, in %s', async (_label, route, way) => {
+    const signer = await signingPlugin();
+    const read = (dir: string) => (route === 'the static scan' ? staticScan(dir) : signingScan(signer.plugin, dir));
+
+    // The comparison first, before anything is made to throw.
+    const expected = await read(trees(way.twin));
+    expect(expected.rest.length).toBeGreaterThan(0);
+
+    // The row stops a reading: by the function named, or by the parser on the file as it is.
+    const threw = way.thrower ? throwOnMarked(...way.thrower) : undefined;
+    if (!way.thrower) expect(() => parseArtifact(way.content)).toThrow(RangeError);
+
+    const dir = trees(way.content);
+    const found = await read(dir);
+    if (threw) expect(threw()).toBe(true);
+
+    // SUPPLY-004 on the file: reported, failed, not offered for writing, the frontmatter named as what to repair.
+    expect(found.onMarked).toHaveLength(1);
+    expect(found.onMarked[0].failed).toBe(true);
+    expect(found.onMarked[0].writable).toBe(false);
+    expect(found.onMarked[0].text).toContain('Make the frontmatter readable');
+    // Every other finding, of this file and of the others, is the one reported where no reading stops.
+    expect(found.rest).toEqual(expected.rest);
+
+    if (route === 'the File Signing scan and fix') {
+      const dryRun = await signer.plugin.fix(dir, { dryRun: true });
+      expect(dryRun.flatMap((r) => r.filesModified)).not.toContain(MARKED);
+      await signer.plugin.fix(dir);
+      // The file is left as it is, and the others get what the command writes.
+      expect(sha256(fs.readFileSync(path.join(dir, MARKED), 'utf-8'))).toBe(sha256(way.content));
+      for (const rel of ['SKILL.md', 'one.skill.md']) {
+        const written = fs.readFileSync(path.join(dir, rel), 'utf-8');
+        expect(readInstalledHash(written), rel).toBe('match');
+        expect(verifySigncryptSignature(written, [signer.publicKey]).signed, rel).toBe(true);
+      }
+    }
+  }, 120_000);
+
+  // The record of signatures sits in the tree, and the write of the field reads it.
+  it.each([
+    ['a mapping', '{}'],
+    ['a list holding null', '[null]'],
+    ['a string', '"x"'],
+    ['a number', '5'],
+  ])('a signature record file holding %s does not stop the write', async (_label, stored) => {
+    const signer = await signingPlugin();
+    const dir = tree({ 'SKILL.md': SKILL, '.opena2a/signcrypt/signatures.json': stored });
+    const remediations = await signer.plugin.fix(dir);
+    expect(remediations.map((r) => r.findingId)).toContain('SUPPLY-004');
+    expect(readInstalledHash(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf-8'))).toBe('match');
+    const records = JSON.parse(fs.readFileSync(path.join(dir, '.opena2a/signcrypt/signatures.json'), 'utf-8'));
+    expect(records.map((r: { target: string }) => r.target)).toEqual(['SKILL.md']);
   });
 });

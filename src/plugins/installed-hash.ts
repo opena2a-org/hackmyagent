@@ -48,9 +48,31 @@ export type InstalledHashState =
   | 'malformed'
   /** A well-formed value that is not the hash of the file's canonical bytes. */
   | 'mismatch'
+  /** The file's text stopped the reading (`whereReadable`): no value was checked, so none holds. */
+  | 'unreadable'
   | 'match';
 
 type Span = [number, number];
+
+/**
+ * What `read` gives, or `unreadable` when it throws.
+ *
+ * Every reading SUPPLY-004 makes of a skill file goes through here, in the
+ * static scan and in `fix-all --with-aim` alike. The text of a skill file is
+ * its author's, and the readings below run patterns and a YAML load over it:
+ * a line of several megabytes can exhaust a pattern's stack, and that throws.
+ * A throw that left this module would end the scan of every file, and the
+ * findings of every other check with it. So a file that cannot be read is a
+ * file whose `installed_hash` does not hold: SUPPLY-004 is reported on it as
+ * failed, nothing is written into it, and the scan goes on.
+ */
+export function whereReadable<T>(read: () => T, unreadable: T): T {
+  try {
+    return read();
+  } catch {
+    return unreadable;
+  }
+}
 
 /**
  * The `installed_hash:` lines of the frontmatter text `inner`, which starts
@@ -100,13 +122,15 @@ export function computeInstalledHash(content: string): string {
 }
 
 export function readInstalledHash(content: string): InstalledHashState {
-  const fm = FRONTMATTER.exec(content);
-  const fields = fm ? fm[1].split('\n').filter((line) => FIELD_LINE.test(line)) : [];
-  if (fields.length === 0) return 'missing';
-  if (fields.length > 1) return 'duplicate';
-  const value = VALUE.exec(fields[0].slice('installed_hash:'.length).trim());
-  if (!value) return 'malformed';
-  return value[1] === computeInstalledHash(content) ? 'match' : 'mismatch';
+  return whereReadable<InstalledHashState>(() => {
+    const fm = FRONTMATTER.exec(content);
+    const fields = fm ? fm[1].split('\n').filter((line) => FIELD_LINE.test(line)) : [];
+    if (fields.length === 0) return 'missing';
+    if (fields.length > 1) return 'duplicate';
+    const value = VALUE.exec(fields[0].slice('installed_hash:'.length).trim());
+    if (!value) return 'malformed';
+    return value[1] === computeInstalledHash(content) ? 'match' : 'mismatch';
+  }, 'unreadable');
 }
 
 /**
@@ -146,6 +170,8 @@ export function describeInstalledHash(state: InstalledHashState): string {
       return 'Skill installed_hash is not sha256: followed by 64 lowercase hex digits';
     case 'mismatch':
       return 'Skill installed_hash does not match its content - the skill changed after the hash was written';
+    case 'unreadable':
+      return 'Skill could not be read for its installed_hash - cannot detect version drift or tampering';
   }
 }
 
@@ -195,18 +221,24 @@ function frontmatterStaysAsLoaded(content: string, written: string): boolean {
  * capabilities the skill declares (AST-CAP-002, AST-SCOPE-001), and the
  * declared purpose the purpose checks (AST-SCOPE-001, AST-SCOPE-003) compare
  * those capabilities with.
+ *
+ * A file whose text stops either reading is left as it is, with its
+ * frontmatter named as what to repair (`whereReadable`).
  */
 export function installedHashBlocker(content: string): string | undefined {
-  const written = withInstalledHash(content);
-  if (written === null) return REPAIR_FRONTMATTER;
-  if (!frontmatterStaysAsLoaded(content, written)) return PLAIN_FRONTMATTER;
-  if (declaredPurposeText(written) !== declaredPurposeText(content)) return DECLARE_PURPOSE;
-  return undefined;
+  return whereReadable<string | undefined>(() => {
+    const written = withInstalledHash(content);
+    if (written === null) return REPAIR_FRONTMATTER;
+    if (!frontmatterStaysAsLoaded(content, written)) return PLAIN_FRONTMATTER;
+    if (declaredPurposeText(written) !== declaredPurposeText(content)) return DECLARE_PURPOSE;
+    return undefined;
+  }, REPAIR_FRONTMATTER);
 }
 
 /** What clears SUPPLY-004 on this file. */
 export function installedHashFix(content: string): string {
   const state = readInstalledHash(content);
+  if (state === 'unreadable') return REPAIR_FRONTMATTER;
   if (state !== 'missing' && state !== 'match') return REWRITE_INSTALLED_HASH;
   const blocker = state === 'missing' ? installedHashBlocker(content) : undefined;
   if (blocker) return blocker;
