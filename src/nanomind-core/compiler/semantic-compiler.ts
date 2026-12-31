@@ -187,10 +187,10 @@ export class SemanticCompiler {
     // paths and before its 200-char slice — one guarantee point rather than
     // eleven presentation-site wrappers, so a future consumer of this field
     // cannot forget to wrap itself. It uses the REPORT boundary
-    // (`redactSecretsForReport`), not the daemon one: the daemon variant
-    // also redacts any long quoted value assigned to a key/token/secret
-    // identifier, which destroys ordinary prose and measurably changed what
-    // the scanner reported.
+    // (`redactSecretsForReport`), not `redactSecretsForNanoMind`: that
+    // function also redacts any long quoted value assigned to a
+    // key/token/secret identifier, which destroys ordinary prose and
+    // measurably changed what the scanner reported.
     //
     // The extractor also reports whether that redaction CHANGED anything
     // (HMA-38): the redacted value itself is inert under any later redaction
@@ -269,6 +269,7 @@ export class SemanticCompiler {
         // analysis view `mapRiskSurfaces` works from. Every consumer that turns
         // this back into a line is handed the same `content`.
         offset: hit.index,
+        length: hit.length,
       })),
     ];
     const deterministicFindings = deterministicSurfaces.map(toDeterministicFinding);
@@ -498,7 +499,7 @@ export class SemanticCompiler {
       };
     }
 
-    // Tier 2: NanoMind daemon (full model inference)
+    // Tier 2: NanoMind daemon. The text is posted as written: see Rule 4 in `security/defense-in-depth.ts`.
     try {
       const resp = await fetch(`${this.config.daemonUrl}/v1/infer`, {
         method: 'POST',
@@ -1611,19 +1612,19 @@ function hasCanonicalCredentialFormat(content: string): boolean {
   }
   for (const { regex, accept } of CANONICAL_CREDENTIAL_PATTERNS) {
     regex.lastIndex = 0;
-    let match = regex.exec(content);
-    // A match the shape's own predicate rejects is not a credential, so look
-    // past it rather than letting it decide for the whole pattern.
-    while (match && accept && !accept(match[0], content, match.index + match[0].length)) {
-      match = regex.exec(content);
-    }
-    if (match) {
+    let match: RegExpExecArray | null;
+    // Each match is judged on its own: one the shape's predicate rejects, or
+    // one in a test-fixture window, does not answer for the shape's later
+    // matches. A window is the match plus 80 characters, so the pass is linear.
+    while ((match = regex.exec(content)) !== null) {
+      if (accept && !accept(match[0], content, match.index + match[0].length)) {
+        continue;
+      }
       // Skip obvious test fixtures (FAKE, EXAMPLE, PLACEHOLDER, YOUR_)
       const ctxStart = Math.max(0, match.index - 40);
       const ctxEnd = Math.min(content.length, match.index + match[0].length + 40);
       const window = content.slice(ctxStart, ctxEnd).toUpperCase();
       if (/FAKE|EXAMPLE|PLACEHOLDER|YOUR_|<YOUR|DUMMY/.test(window)) {
-        regex.lastIndex = 0;
         continue;
       }
       regex.lastIndex = 0;
@@ -1651,6 +1652,13 @@ interface CanonicalCredentialHit {
    * (#368). It carries no part of the value, only where the value is.
    */
   index: number;
+  /**
+   * Length of the matched secret bytes at `index`: the whole match for a
+   * canonical shape, the captured value for the name-gated arm. With `index`
+   * it bounds the value, so the analyzer can keep it out of every finding.
+   * Absent for the one shape whose match is an armor line (`headerOnly`).
+   */
+  length?: number;
 }
 
 /**
@@ -1802,6 +1810,13 @@ const CANONICAL_CREDENTIAL_PATTERNS: Array<{
    * judges what follows the match; such a check must bound its own reading.
    */
   accept?: (matched: string, content: string, end: number) => boolean;
+  /**
+   * Set where the match is the armor line in front of the secret and no part
+   * of it. Such a hit records no `length`: the line is the same text for
+   * every key, and the key block under it is removed from finding text by the
+   * report table's own rule.
+   */
+  headerOnly?: true;
 }> = [
   { label: 'Anthropic API key', regex: vendor(String.raw`sk-ant-api\d{2}-[a-zA-Z0-9_-]{20,}`) },
   { label: 'OpenAI project key', regex: vendor(String.raw`sk-proj-[a-zA-Z0-9_-]{20,}`) },
@@ -1899,6 +1914,7 @@ const CANONICAL_CREDENTIAL_PATTERNS: Array<{
     label: 'PEM private key',
     regex: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/g,
     accept: (_matched, content, end) => !pemPlaceholderHeaderEnds(content).has(end),
+    headerOnly: true,
   },
 ];
 
@@ -2081,7 +2097,7 @@ const NAME_GATED_CREDENTIAL_PATTERNS: Array<{ label: string; regex: RegExp }> = 
 /**
  * Test-only accessor for the canonical scan. Exported so
  * `__tests__/nanomind-core/pinned-credential-shapes.test.ts` can assert the
- * detector and the daemon-bound redactor cover the same shapes; asserting that
+ * detector and the redactor's shape rules cover the same shapes; asserting that
  * through a full CLI spawn could not distinguish "not detected" from "detected
  * and then filtered", which is the distinction that matters here.
  */
@@ -2140,7 +2156,7 @@ export function nameGatedCredentialPatternsForTest(): Array<{ label: string; reg
  * for by narrowing a `{20,}` into a `{20}` or a `{20,256}`, and a test that
  * restated the patterns instead of reading them could not tell.
  */
-export function canonicalCredentialPatternsForTest(): Array<{ label: string; regex: RegExp }> {
+export function canonicalCredentialPatternsForTest(): typeof CANONICAL_CREDENTIAL_PATTERNS {
   return CANONICAL_CREDENTIAL_PATTERNS;
 }
 
@@ -2169,7 +2185,7 @@ function scanCanonicalCredentialFormats(content: string): CanonicalCredentialSca
   // definition rather than a concrete key literal.
   const regexContextMarker = /\\d|\\w|\\s|\[a-z|\[A-Z|\[0-9|\{\d+,|\*\?|\+\?/;
 
-  for (const { label, regex, accept } of CANONICAL_CREDENTIAL_PATTERNS) {
+  for (const { label, regex, accept, headerOnly } of CANONICAL_CREDENTIAL_PATTERNS) {
     regex.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(content)) !== null) {
@@ -2209,6 +2225,7 @@ function scanCanonicalCredentialFormats(content: string): CanonicalCredentialSca
         // acts on (which vendor), and `file`/`line` carry where.
         evidence: `${label}: [REDACTED]`,
         index: match.index,
+        ...(headerOnly ? {} : { length: matched.length }),
       });
     }
   }
@@ -2256,6 +2273,7 @@ function scanCanonicalCredentialFormats(content: string): CanonicalCredentialSca
         // captures the value as its final segment, so the value ends where the
         // match does.
         index: match.index + match[0].length - value.length,
+        length: value.length,
       });
     }
   }

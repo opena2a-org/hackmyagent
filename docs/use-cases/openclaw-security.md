@@ -69,7 +69,7 @@ NanoMind: 6 artifact(s) compiled, 11 semantic finding(s) added
   │ Remote code execution patterns download and execute arbitrary code. Replace with a pinned dependency or vendored script with checksum verification.
   │ Verify: sed -n '9p' .../insecure-openclaw/SKILL.md
   │ Fix: Remove the curl|sh or wget|sh pattern from this file
-  │ Check: SKILL-002
+  │ Check: SKILL-002 · also reported by AST-HEARTBEAT-001 (1 finding)
 
   │ CRITICAL  Remote Fetch Pattern
   │ skills/malicious-skill/SKILL.md:15

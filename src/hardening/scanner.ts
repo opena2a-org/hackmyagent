@@ -17788,7 +17788,8 @@ dist/
   /**
    * Check for Unicode steganography attacks (GlassWorm detection)
    * Detects invisible codepoints, decoder patterns, eval on empty strings,
-   * and tag character block presence in source files.
+   * and invisible plane-14 characters (Tags block, Variation Selectors
+   * Supplement and unassigned code points) in source files.
    */
   private async checkUnicodeSteganography(
     targetDir: string,
@@ -18404,7 +18405,7 @@ dist/
         }
       }
 
-      // UNICODE-STEGO-004: Tag Character Block Presence
+      // UNICODE-STEGO-004: Invisible Plane-14 Characters
       // Scan for any plane-14 character, U+E0000-U+EFFFF (broader than 001:
       // adds the Tags block U+E0000-E007F and the unassigned U+E0080-E00FF and
       // U+E0200-EFFFF, #999)

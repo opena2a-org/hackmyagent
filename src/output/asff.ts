@@ -34,6 +34,8 @@ export interface SecurityFinding {
   manualFix?: string;
   guidance?: string;
   category?: string;
+  /** The other checks whose findings of the same issue this one took in. */
+  alsoReportedBy?: ReadonlyArray<{ checkId: string; count: number }>;
 }
 
 interface ASSFinding {
@@ -143,6 +145,11 @@ export function toASSF(
         // primary id first. A ProductFields value is a non-empty string, so
         // the key is left out for a check the vendored mapping gives none.
         ...(techniqueIds.length > 0 ? { 'opena2a/techniqueIds': techniqueIds.join(',') } : {}),
+        // The other checks whose findings of the same issue this one took
+        // in, as `ID:count` joined by commas. Left out when there is none.
+        ...(f.alsoReportedBy?.length
+          ? { 'opena2a/alsoReportedBy': f.alsoReportedBy.map((r) => `${r.checkId}:${r.count}`).join(',') }
+          : {}),
       },
       RecordState: 'ACTIVE',
       Workflow: { Status: 'NEW' },
