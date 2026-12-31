@@ -160,6 +160,11 @@ export interface BenchmarkFailingRecord {
   checkId: string;
   file?: string;
   line?: number;
+  /**
+   * The other checks whose findings of the same issue the record took in,
+   * as the scan's own record carries them. Absent when it took none in.
+   */
+  alsoReportedBy?: Array<{ checkId: string; count: number }>;
 }
 
 export interface BenchmarkControlResult {

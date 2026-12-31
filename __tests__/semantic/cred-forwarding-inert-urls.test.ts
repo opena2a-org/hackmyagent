@@ -21,8 +21,6 @@
  * prompt analyzers, so this class was invisible to it.
  */
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
-import path from 'node:path';
 import { SemanticCompiler } from '../../src/nanomind-core/compiler/semantic-compiler';
 import { analyzeCredentials } from '../../src/nanomind-core/analyzers/credential-analyzer';
 import type { ASTFinding } from '../../src/nanomind-core/analyzers/capability-analyzer';
@@ -33,6 +31,7 @@ import {
   stripJsonc,
   urlOrigin,
 } from '../../src/nanomind-core/compiler/structured-colocation';
+import { virtualChangelog } from '../helpers/changelog-record';
 import { timeScaling, scalesLinearly, describeScaling } from '../helpers/scaling-time';
 
 const compiler = new SemanticCompiler({ useNanoMind: false });
@@ -513,17 +512,9 @@ describe('env-var indirection: a command reading a credential path from its `env
   });
 
   it('the #571 changelog subject names both cases these tests pin: a credential path and a destination URL from `env`', () => {
-    // The entry waits in changelog.d until a release moves it into CHANGELOG.md.
-    const root = path.resolve(__dirname, '../..');
-    const dir = path.join(root, 'changelog.d');
-    const texts = [
-      ...readdirSync(dir)
-        .filter(n => n.endsWith('.md') && n !== 'README.md')
-        .map(n => readFileSync(path.join(dir, n), 'utf8')),
-      readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'),
-    ];
-    const subjects = texts
-      .flatMap(t => t.split('\n'))
+    // The virtual reading holds the entry while it is pending and after its release.
+    const subjects = virtualChangelog()
+      .split('\n')
       .filter(l => /^#{2,} .*AST-CRED-002.*\(#571\)\s*$/.test(l));
     expect(subjects).toHaveLength(1);
     expect(subjects[0]).toMatch(/credential path/);

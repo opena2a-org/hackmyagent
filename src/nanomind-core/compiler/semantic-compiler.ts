@@ -187,10 +187,10 @@ export class SemanticCompiler {
     // paths and before its 200-char slice — one guarantee point rather than
     // eleven presentation-site wrappers, so a future consumer of this field
     // cannot forget to wrap itself. It uses the REPORT boundary
-    // (`redactSecretsForReport`), not the daemon one: the daemon variant
-    // also redacts any long quoted value assigned to a key/token/secret
-    // identifier, which destroys ordinary prose and measurably changed what
-    // the scanner reported.
+    // (`redactSecretsForReport`), not `redactSecretsForNanoMind`: that
+    // function also redacts any long quoted value assigned to a
+    // key/token/secret identifier, which destroys ordinary prose and
+    // measurably changed what the scanner reported.
     //
     // The extractor also reports whether that redaction CHANGED anything
     // (HMA-38): the redacted value itself is inert under any later redaction
@@ -499,7 +499,7 @@ export class SemanticCompiler {
       };
     }
 
-    // Tier 2: NanoMind daemon (full model inference)
+    // Tier 2: NanoMind daemon. The text is posted as written: see Rule 4 in `security/defense-in-depth.ts`.
     try {
       const resp = await fetch(`${this.config.daemonUrl}/v1/infer`, {
         method: 'POST',
@@ -1612,19 +1612,19 @@ function hasCanonicalCredentialFormat(content: string): boolean {
   }
   for (const { regex, accept } of CANONICAL_CREDENTIAL_PATTERNS) {
     regex.lastIndex = 0;
-    let match = regex.exec(content);
-    // A match the shape's own predicate rejects is not a credential, so look
-    // past it rather than letting it decide for the whole pattern.
-    while (match && accept && !accept(match[0], content, match.index + match[0].length)) {
-      match = regex.exec(content);
-    }
-    if (match) {
+    let match: RegExpExecArray | null;
+    // Each match is judged on its own: one the shape's predicate rejects, or
+    // one in a test-fixture window, does not answer for the shape's later
+    // matches. A window is the match plus 80 characters, so the pass is linear.
+    while ((match = regex.exec(content)) !== null) {
+      if (accept && !accept(match[0], content, match.index + match[0].length)) {
+        continue;
+      }
       // Skip obvious test fixtures (FAKE, EXAMPLE, PLACEHOLDER, YOUR_)
       const ctxStart = Math.max(0, match.index - 40);
       const ctxEnd = Math.min(content.length, match.index + match[0].length + 40);
       const window = content.slice(ctxStart, ctxEnd).toUpperCase();
       if (/FAKE|EXAMPLE|PLACEHOLDER|YOUR_|<YOUR|DUMMY/.test(window)) {
-        regex.lastIndex = 0;
         continue;
       }
       regex.lastIndex = 0;
@@ -2097,7 +2097,7 @@ const NAME_GATED_CREDENTIAL_PATTERNS: Array<{ label: string; regex: RegExp }> = 
 /**
  * Test-only accessor for the canonical scan. Exported so
  * `__tests__/nanomind-core/pinned-credential-shapes.test.ts` can assert the
- * detector and the daemon-bound redactor cover the same shapes; asserting that
+ * detector and the redactor's shape rules cover the same shapes; asserting that
  * through a full CLI spawn could not distinguish "not detected" from "detected
  * and then filtered", which is the distinction that matters here.
  */
@@ -2156,7 +2156,7 @@ export function nameGatedCredentialPatternsForTest(): Array<{ label: string; reg
  * for by narrowing a `{20,}` into a `{20}` or a `{20,256}`, and a test that
  * restated the patterns instead of reading them could not tell.
  */
-export function canonicalCredentialPatternsForTest(): Array<{ label: string; regex: RegExp }> {
+export function canonicalCredentialPatternsForTest(): typeof CANONICAL_CREDENTIAL_PATTERNS {
   return CANONICAL_CREDENTIAL_PATTERNS;
 }
 

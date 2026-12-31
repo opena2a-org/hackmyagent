@@ -172,6 +172,24 @@ export function commandNaming(p: string, build: (cited: string) => string): stri
 }
 
 /**
+ * The command that stops git tracking the file `p` and no other, or
+ * `undefined` when `p` cannot be put into a command truthfully.
+ *
+ * Shell quoting keeps the name from the shell, and git then reads it a second
+ * time: a path argument is a pathspec, in which `*`, `?` and `[` match, a
+ * backslash escapes, and a leading `:` starts pathspec magic. So
+ * `git rm --cached 'certs/a*.key'` also untracks a tracked `certs/ab.key`,
+ * and for a file named `*.key` it untracks every tracked `.key` file.
+ * `--literal-pathspecs` makes git take each path argument byte for byte, and
+ * `--` ends the options. Every `git rm --cached` this tool names for a file
+ * of a scanned tree is built here, so none of them can name more than its
+ * file.
+ */
+export function gitUntrackCommand(p: string): string | undefined {
+  return commandNaming(p, (cited) => `git --literal-pathspecs rm --cached -- ${cited}`);
+}
+
+/**
  * Several paths as one space-separated operand list, or null if ANY of them
  * cannot be named truthfully.
  *

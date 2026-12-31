@@ -221,8 +221,18 @@ Sender: `buildPatchBody`. `pull-stubs` reads check stubs with `GET`, and `mark-s
 
 ## Requests that stay on this machine
 
-- The semantic layer and the `--deep` simulation ask a NanoMind daemon at `http://127.0.0.1:47200` when one is running, and the simulation can use Ollama at `http://127.0.0.1:11434`. They receive the text of the files being analysed. `NANOMIND_URL` replaces the first address for the analyst; if you set it to another host, that text goes there.
+- The semantic layer and the `--deep` simulation ask a NanoMind daemon at `http://127.0.0.1:47200` when one is running, and the simulation can use Ollama at `http://127.0.0.1:11434`. They receive the text of the files being analysed: the simulation's with credential values removed, as in R19, and the semantic layer's as written (below). `NANOMIND_URL` replaces the first address for the analyst; if you set it to another host, that text goes there.
 - `trust --grant` talks to the Secretless broker over a local socket.
+
+**What the semantic layer sends.** The semantic layer reads each file with two classifiers that run inside the tool. When they leave a file undecided (the first has not classed it as an attack with a confidence above 0.6, and the second gives no class with a confidence above 0.6), it asks the daemon about that file with one request, `POST http://127.0.0.1:47200/v1/infer`. `secure`, `check` and the other scans that run the semantic layer ask in this way, and `scan-soul --deep` asks about the governance file in the same way. `secure --static-only` skips the layer and the request with it.
+
+- `input`: the first 4,096 characters of the file's text as written, credential values included. One kind of text is replaced before sending: what the input sanitizer reads as a statement addressed to the scanner becomes the marker `[REDACTED_META_INSTRUCTION]`. The model reads the text as written, a sentence inside or beside a credential-shaped value included, and its answer, with the compiler's own rules, decides the intent class the scan gives the file.
+- `intent`: `COMPILE_AST`. `context.artifactType`: the kind of file, such as `skill`. `priority`: `high`. No file name and no path is sent.
+- The address is the loopback address of this machine. No flag and no environment variable of `hackmyagent` changes it. `NANOMIND_URL` does not change it: that variable is read by the analyst alone.
+- The request is made whether or not a daemon is running. When the connection is refused, or no answer comes within 5 seconds, the scan goes on with what the classifiers inside the tool and the rules gave.
+- A program that uses the semantic compiler as a library and passes another `daemonUrl` sends that text to the address it passes.
+
+The redaction of what is shown to you, and of what is sent to the Registry (R10) and to a model provider (R19), is separate from this request and applies as those rows say.
 
 ## Programs this tool starts
 

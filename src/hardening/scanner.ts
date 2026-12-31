@@ -37,7 +37,7 @@ import {
 } from './skill-capability-validator';
 import { clampScoreToVerdictBand, confirmedFix, countsAgainstScore, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed } from '../ui/verdict-band';
 import { DEEP_SCAN_NOT_RUN_FIX, DEEP_SCAN_NOT_RUN_FIX_CHOSEN_PROVIDER, DEEP_SCAN_NOT_RUN_NAME } from './settled-outcome';
-import { shellQuote, citationTarget, citationPath, citationPaths, commandNaming } from '../ui/shell-quote';
+import { shellQuote, citationTarget, citationPath, citationPaths, commandNaming, gitUntrackCommand } from '../ui/shell-quote';
 import {
   isPathWithinDirectory as containIsPathWithinDirectory,
   resolveInsideTree as containResolveInsideTree,
@@ -4270,6 +4270,99 @@ function chmodFix(files: readonly string[]): string {
     : `chmod 600 ${cited}`;
 }
 
+/**
+ * What GIT-002 names when `.gitignore` already holds every expected pattern
+ * and a sensitive file would be committed all the same. `secure --fix` has no
+ * pattern to add there and writes nothing, so the remedy is one the reader
+ * carries out, and which one depends on whether git tracks the file:
+ *
+ *   - a file in git's index is untracked with `gitUntrackCommand`, which
+ *     names that file and no other whatever characters its name holds;
+ *   - a file git does not track (a rule re-includes it, or no rule covers
+ *     it) gets no `git rm --cached`: that command fails on it, and in a list
+ *     joined with `&&` it would stop the commands after it. Its remedy is a
+ *     `.gitignore` rule, written as a sentence;
+ *   - `tracked` is null when git could not say which files it tracks. No
+ *     command is named then, and the sentence gives both remedies.
+ *
+ * A tracked name that cannot be shown truthfully gets no command; one
+ * sentence stands in for all such names and the `fix` is then a sentence too.
+ *
+ * `scopeLines` holds one `<file>:GIT-002 # <reason>` per file: the parser
+ * refuses a `<path>:<CHECK-ID>` rule that gives no reason, so the line is
+ * named with the place the reader writes theirs. A line is named only when
+ * the `.hmaignore` parser reads it back as a scope rule covering that file.
+ * A name the format cannot carry verbatim (a ` #`, a leading `!`, a `*`)
+ * gets the form of the line instead of a line that would cover something
+ * else, or nothing.
+ */
+function git002TrackedRemedy(
+  files: readonly string[],
+  tracked: ReadonlySet<string> | null,
+): { fix: string; steps: string; scopeLines: string[] } {
+  const scopeLines: string[] = [];
+  let allScoped = true;
+  for (const file of files) {
+    const line = `${file}:GIT-002 # <reason>`;
+    const parsed = { present: true, file: '.hmaignore', ...parseHmaIgnore(line, '0000-01-01') };
+    const readBack = citationPath(file) !== null
+      && parsed.errors.length === 0
+      && parsed.rules.length === 1
+      && parsed.rules[0].channel === PATH_CHECK_CHANNEL
+      && parsed.rules[0].path === file
+      && matchHmaIgnore({ checkId: 'GIT-002', file }, parsed)?.channel === PATH_CHECK_CHANNEL;
+    if (readBack) scopeLines.push(line);
+    else allScoped = false;
+  }
+  if (!allScoped) {
+    scopeLines.push('a line of the form <path>:GIT-002 # <reason> for each file whose name cannot be written as it stands (the full list is on this finding)');
+  }
+
+  const IGNORE_RULE = 'add a rule for it to .gitignore, or remove the .gitignore rule that re-includes it';
+  if (tracked === null) {
+    const both = 'Git gave no list of the files it tracks here. Stop tracking each file listed on this finding that git tracks with git rm --cached; '
+      + `for each one git does not track, ${IGNORE_RULE}.`;
+    return { fix: both, steps: both, scopeLines };
+  }
+
+  const inIndex = files.filter((f) => tracked.has(f));
+  const notInIndex = files.filter((f) => !tracked.has(f));
+  const commands: string[] = [];
+  let allNamed = true;
+  for (const file of inIndex) {
+    const command = gitUntrackCommand(file);
+    if (command === undefined) allNamed = false;
+    else commands.push(command);
+  }
+  const listed = (names: readonly string[]): string =>
+    `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` (+${names.length - 3} more)` : ''}`;
+
+  const steps: string[] = [];
+  if (inIndex.length > 0) {
+    const named = allNamed
+      ? commands
+      : [...commands, 'git rm --cached on each tracked file whose name cannot be shown truthfully in a command (the full list is on this finding)'];
+    steps.push(`To stop tracking a file git already tracks, run in the scanned directory: ${named.join('; ')}.`);
+  }
+  if (notInIndex.length > 0) {
+    steps.push(`Git does not track ${listed(notInIndex)}. To keep such a file out of a commit, ${IGNORE_RULE}.`);
+  }
+
+  const untrackedFix = `For each file listed on this finding that git does not track, ${IGNORE_RULE}.`;
+  let fix: string;
+  if (inIndex.length === 0) {
+    fix = `Git tracks none of the files listed on this finding. For each, ${IGNORE_RULE}.`;
+  } else if (!allNamed) {
+    fix = 'Stop tracking each tracked file listed on this finding with git rm --cached. At least one name cannot be shown truthfully in a shell command, so no runnable citation is offered.'
+      + (notInIndex.length > 0 ? ` ${untrackedFix}` : '');
+  } else if (notInIndex.length > 0) {
+    fix = `${untrackedFix} Stop tracking the others: ${commands.join(' && ')}`;
+  } else {
+    fix = commands.join(' && ');
+  }
+  return { fix, steps: steps.join(' '), scopeLines };
+}
+
 function removeFileFix(relativePath: string, why: string): string {
   return commandNaming(relativePath, (p) => `rm ${p}`)
     ?? `${why} Remove the file named in this finding. Its name contains characters that cannot be shown truthfully in a shell command, so no runnable citation is offered — delete it from a file manager, or quote the name yourself.`;
@@ -5786,7 +5879,11 @@ function describeSkillBundlePayload(line: string): string | null {
 }
 
 /** One input a run could not read, with the path its counts leave out. */
-type UnreadInput = { path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders };
+type UnreadInput = {
+  path: string; code: string; kind: 'file' | 'directory'; rel: string; obstructedBy?: string; readers?: LostInputReaders;
+  /** Set when only the discovery walk's open failed on the file: nothing in the run reads it (#588). */
+  walkOnly?: true;
+};
 
 /**
  * Everything one `scan()` builds its result from.
@@ -7212,16 +7309,17 @@ export class HardeningScanner {
     // list, unscoped, so the finding, the count and the exit code cannot
     // disagree about a file (#590).
     const unreadable: UnreadInput[] = [];
-    for (const u of this.coverage.unreadablePaths()) {
+    for (const { readers, walkOnly, ...u } of this.coverage.unreadInputs()) {
       const rel = path.relative(targetDir, u.path) || path.basename(u.path);
       // A permission denial on a file inside a directory this user cannot
       // ENTER is the directory's fault, and the remedy has to say so (#515).
       const permission = u.code === 'EACCES' || u.code === 'EPERM';
       const obstructedBy = permission ? await this.unsearchableAncestor(u.path, targetDir) : undefined;
-      // Which checks got the bytes and which did not (#510), so the finding
-      // does not tell the user a file no check read when one did.
-      const readers = this.coverage.lostInputReaders(u.path, u.kind);
-      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers });
+      // `readers`: which checks got the bytes and which did not (#510), so
+      // the finding does not tell the user a file no check read when one did.
+      // `walkOnly`: nothing in the run tried to read the file (#588). Both are
+      // answered over every name the input was recorded under.
+      unreadable.push({ ...u, rel, ...(obstructedBy ? { obstructedBy } : {}), readers, ...(walkOnly ? { walkOnly } : {}) });
     }
     this.unreadableAll = unreadable;
     for (const u of unreadable) {
@@ -9402,6 +9500,24 @@ dist/
         const git002Unverifiable = !git002Exposed && walkBounded && nonEnvMissing;
         const git002High = git002Exposed || git002Unverifiable;
         const missingLabel = missingPatterns.length > 0 ? missingPatterns.join(', ') : '(patterns present)';
+        // With no pattern missing, `secure --fix` has nothing to add to
+        // `.gitignore`: the file is committable because git tracks it, a
+        // later rule re-includes it, or no rule covers it. The record then is
+        // not fixable and names what the reader does for each file, by
+        // whether git tracks it. `secure --fix` is cited only when a pattern
+        // is missing, which is when it writes.
+        const patternMissing = missingPatterns.length > 0;
+        const tracked = patternMissing
+          ? null
+          : git002TrackedRemedy(exposedFiles, await this.gitTrackedFiles(targetDir, exposedFiles));
+        const trackedGuidance = tracked === null
+          ? null
+          : 'These sensitive files would be committed although .gitignore holds every expected pattern ('
+            + `${exposedFiles.slice(0, 3).join(', ')}${exposedFiles.length > 3 ? ` (+${exposedFiles.length - 3} more)` : ''}`
+            + '). Rotate the contents of any that was committed. '
+            + tracked.steps
+            + ' For a file that is meant to be committed, add its line to .hmaignore, with your reason after the #: '
+            + tracked.scopeLines.join('; ');
 
         findings.push({
           checkId: 'GIT-002',
@@ -9418,17 +9534,17 @@ dist/
           passed: git002Fixed,
           message: missingPatterns.length > 0 ? `Add patterns: ${missingPatterns.join(', ')}` : 'Ignore or remove the committable sensitive files',
           file: '.gitignore',
-          fixable: true,
+          fixable: patternMissing,
           fixed: git002Fixed,
-          fix: `${this.cliName} secure --fix`,
+          fix: tracked === null ? `${this.cliName} secure --fix` : tracked.fix,
           details: git002Exposed ? { files: exposedFiles } : undefined,
-          guidance: git002Exposed
+          guidance: trackedGuidance ?? (git002Exposed
             ? `These sensitive files are not git-ignored and would be committed by a single git add . (${exposedFiles.slice(0, 3).join(', ')}). Ignore them; if any was already committed, rotate its contents and run git rm --cached on it.`
             : git002Unverifiable
               ? `The .gitignore is missing ${missingLabel} and the project tree is too large or deep to confirm no matching key or secrets files exist. Add the patterns and verify no such files are tracked.`
               : unlistedDirs
                 ? `No committable files match the missing patterns among what could be listed, but a directory in this tree could not be — the SCAN-UNREAD-001 finding names it. Adding the patterns now (${missingLabel}) means a future key or secrets file is never committed by accident.`
-                : `No committable files match the missing patterns yet, but adding them now (${missingLabel}) means a future key or secrets file is never committed by accident.`,
+                : `No committable files match the missing patterns yet, but adding them now (${missingLabel}) means a future key or secrets file is never committed by accident.`),
         });
       }
     }
@@ -10507,6 +10623,58 @@ dist/
   }
 
   /**
+   * Of the given relative paths under `targetDir`, the ones git's index
+   * holds. An empty set when the target is not in a git repository, where
+   * git tracks nothing; `null` when git could not say (no git binary, a
+   * timeout, any other failure), so the caller names no command that
+   * depends on the answer.
+   *
+   * Used only to word a remedy: it decides between `git rm --cached` and a
+   * `.gitignore` rule for a file that is reported either way.
+   *
+   * `git` runs through execFile with a fixed argv, no shell. The paths are
+   * operands after `--`, read byte for byte (`--literal-pathspecs`), so a
+   * name holding `*` or a leading `:` asks about that one name. Git's own
+   * message decides "not a repository", so the child's locale is fixed.
+   */
+  private async gitTrackedFiles(targetDir: string, relPaths: readonly string[]): Promise<Set<string> | null> {
+    const absTarget = path.resolve(targetDir);
+    const posixPaths = relPaths.map((p) => p.split(path.sep).join('/'));
+    if (posixPaths.some((p) => p.includes('\0'))) return null;
+    const tracked = new Set<string>();
+    const CHUNK = 100;
+    for (let i = 0; i < posixPaths.length; i += CHUNK) {
+      const chunk = posixPaths.slice(i, i + CHUNK);
+      const out = await new Promise<string | null | 'NOT-A-REPOSITORY'>((resolve) => {
+        let child;
+        try {
+          child = execFile(
+            'git',
+            ['--literal-pathspecs', '-C', absTarget, 'ls-files', '-z', '--cached', '--', ...chunk],
+            {
+              timeout: 10000, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
+              env: { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' },
+            },
+            (err, stdout, stderr) => {
+              if (!err) { resolve(String(stdout ?? '')); return; }
+              resolve(/not a git repository/i.test(String(stderr ?? '')) ? 'NOT-A-REPOSITORY' : null);
+            },
+          );
+        } catch {
+          resolve(null);
+          return;
+        }
+        child.stdin?.on('error', () => { /* async pipe error — settled via exit code */ });
+        try { child.stdin?.end(); } catch { /* ignore */ }
+      });
+      if (out === 'NOT-A-REPOSITORY') return new Set();
+      if (out === null) return null;
+      for (const f of out.split('\0')) if (f) tracked.add(f);
+    }
+    return tracked;
+  }
+
+  /**
    * Effective (non-comment, non-blank, non-negation) `.gitignore` rules,
    * each trimmed and CR-stripped. A leading globstar segment (`**` followed
    * by `/`) is stripped: it is match-anywhere, same as the bare form. A leading `/` is
@@ -10653,7 +10821,7 @@ dist/
         line: scan.line,
         fixable: false,
         fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, revoke and replace it, then remove the key block from the file, or untrack a file that holds nothing else: '
-          + (commandNaming(rel, (q) => `git rm --cached ${q}`)
+          + (gitUntrackCommand(rel)
             ?? 'git rm --cached on the file named above (its name cannot be shown truthfully in a command).'),
         guidance: 'An armored PGP private key in a project file is easily committed to git. Once pushed, the key is compromised: whoever holds it can sign and decrypt as its owner.',
       });
@@ -10686,7 +10854,7 @@ dist/
         ...(keyLine !== undefined ? { line: keyLine } : {}),
         fixable: false,
         fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, rotate it, then run: '
-          + (commandNaming(foundKeys[0], (q) => `git rm --cached ${q}`)
+          + (gitUntrackCommand(foundKeys[0])
             ?? 'git rm --cached on the file named above (its name cannot be shown truthfully in a command).'),
         details: hasEmbeddedKey ? { files: foundKeys, embeddedKeyFields } : { files: foundKeys },
         guidance: 'Private key files (.pem, .key) in a project directory are easily committed to git. Once pushed, the keys are compromised and must be rotated.'
@@ -13651,6 +13819,9 @@ dist/
       if (!hasContainerization) {
         // Absent-mitigation advisory: `file` is the path the fix creates.
         sandbox001.file = 'Dockerfile';
+        // `--fix` does not write the file: what the image runs and which paths
+        // it needs are the project's to state, so `fixable` stays false.
+        sandbox001.fix = 'Create a Dockerfile that runs the agent as a non-root user (a USER line that names an unprivileged account), and when you start the container mount only the paths the agent needs, read-only (:ro) where it does not write to them.';
       }
       findings.push(sandbox001);
     }
@@ -17617,7 +17788,8 @@ dist/
   /**
    * Check for Unicode steganography attacks (GlassWorm detection)
    * Detects invisible codepoints, decoder patterns, eval on empty strings,
-   * and tag character block presence in source files.
+   * and invisible plane-14 characters (Tags block, Variation Selectors
+   * Supplement and unassigned code points) in source files.
    */
   private async checkUnicodeSteganography(
     targetDir: string,
@@ -18233,7 +18405,7 @@ dist/
         }
       }
 
-      // UNICODE-STEGO-004: Tag Character Block Presence
+      // UNICODE-STEGO-004: Invisible Plane-14 Characters
       // Scan for any plane-14 character, U+E0000-U+EFFFF (broader than 001:
       // adds the Tags block U+E0000-E007F and the unassigned U+E0080-E00FF and
       // U+E0200-EFFFF, #999)
@@ -20174,13 +20346,15 @@ dist/
           const lineIdx = content.slice(0, m.index!).split('\n').length - 1;
           return windowHasUse(lineIdx, execUseRe(varName));
         });
-        const readAfterCheck = accessGateHit || statExecHit;
+        const pathCheckThenExec = accessGateHit || statExecHit;
         // Pattern 2: integrity verify (hash/signature) followed by exec/spawn on the same path.
         const hasIntegrityVerify = /\b(verify|validate)(Hash|Signature|Digest|Checksum|Integrity)\s*\(/i.test(content);
         const hasShellExec = /\b(execFile|spawnSync|execSync|child_process)\s*\(/i.test(content);
         const hasFilePath = /\b(filePath|targetPath|scriptPath|modulePath)\b/.test(content);
 
-        if (readAfterCheck || (hasIntegrityVerify && hasShellExec && hasFilePath)) {
+        const integrityThenExec = hasIntegrityVerify && hasShellExec && hasFilePath;
+
+        if (pathCheckThenExec || integrityThenExec) {
           {
             // Find the line with the check for reporting
             let verifyLine = 0;
@@ -20191,19 +20365,40 @@ dist/
                 break;
               }
             }
+            // The texts state the shape that matched: an existence or stat
+            // check is not a checksum or signature verification. A file with
+            // both shapes gets both texts, the path check first.
+            const pathChecks = [
+              ...(accessGateHit ? ['existsSync, accessSync or fs.access'] : []),
+              ...(statExecHit ? ['stat or lstat'] : []),
+            ].join('; ');
+            const texts = [
+              ...(pathCheckThenExec ? [{
+                summary: 'path checked, then executed or imported in a separate operation',
+                description: `A path held in a variable is checked (${pathChecks}), and the same variable is then executed or imported in a separate operation. The file at that path can be replaced between the two.`,
+                fix: 'Keep the file and every directory above it writable only by trusted users, so that it cannot be replaced. Run or import it directly and handle the error if that fails, instead of relying on the earlier check.',
+                guidance: 'The check describes the path only at the moment it runs, and does not verify what the file contains. Anyone who can write to the file or to a directory above it can replace it after the check, and the replacement is what runs.',
+              }] : []),
+              ...(integrityThenExec ? [{
+                summary: 'verify-then-use without atomic operation',
+                description: 'File is verified (checksum/signature) and then used (executed/loaded) in separate operations without file locking. An attacker can replace the file between verify and use.',
+                fix: 'Use atomic file operations: verify and load in a single locked operation, or copy to a temp location before verification.',
+                guidance: 'TOCTOU races allow file replacement between verification and use. An attacker can swap a verified file with a malicious one in the time window between the two operations.',
+              }] : []),
+            ];
             findings.push({
               checkId: 'TOCTOU-001',
               name: 'Time-of-check-time-of-use race condition',
-              description: 'File is verified (checksum/signature) and then used (executed/loaded) in separate operations without file locking. An attacker can replace the file between verify and use.',
+              description: texts.map(t => t.description).join(' '),
               category: 'toctou-race',
               severity: 'high',
               passed: false,
-              message: `TOCTOU risk: verify-then-use without atomic operation in ${relativePath}`,
+              message: `TOCTOU risk: ${texts[0].summary} in ${relativePath}`,
               file: relativePath,
               line: verifyLine,
               fixable: false,
-              fix: 'Use atomic file operations: verify and load in a single locked operation, or copy to a temp location before verification.',
-              guidance: 'TOCTOU races allow file replacement between verification and use. An attacker can swap a verified file with a malicious one in the time window between the two operations.',
+              fix: texts.map(t => t.fix).join(' '),
+              guidance: texts.map(t => t.guidance).join(' '),
             });
           }
         }

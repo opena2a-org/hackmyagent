@@ -1,4 +1,4 @@
-// CHANGELOG.md, the pending changelog fragments and the test tree cite only
+// CHANGELOG.md, the changelog entries, pending and released, and the test tree cite only
 // what a reader of this repository can open: an issue or pull request number,
 // a file in the tree, or a plain statement of the point. Each expression below
 // is one shape of citation to a planning document or a role that is not in the
@@ -18,8 +18,10 @@ const REPO_ROOT = path.join(__dirname, '..', '..');
 // This file must quote the shapes it forbids, so the walk skips exactly it.
 const SELF_PATH = '__tests__/repo/no-absent-planning-citations.test.ts';
 
-// The roots walked. Every regular file under a directory root is read.
-const ROOTS: readonly string[] = ['CHANGELOG.md', 'changelog.d', '__tests__'];
+// The roots walked. Every regular file under a directory root is read. A
+// release makes `changelog/`, so it is a root from the first release on.
+const RELEASED = fs.existsSync(path.join(REPO_ROOT, 'changelog')) ? ['changelog'] : [];
+const ROOTS: readonly string[] = ['CHANGELOG.md', 'changelog.d', ...RELEASED, '__tests__'];
 
 // Files the walk reads but does not hold to these shapes, each by exact path:
 // byte-identical copies of an upstream gitleaks configuration, pinned by

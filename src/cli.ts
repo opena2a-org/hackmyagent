@@ -301,13 +301,28 @@ function scanResultVerdict(
   result: { coverage?: { filesExamined: number; unreadableInputs?: ReadFailureRecord; executions?: unknown[] } },
   counts: { critical: number; high: number; issues?: number },
   displayTarget: string,
+  /**
+   * The inputs behind the record, as the scanner that produced `result` holds
+   * them (`lastUnreadInputs`). Required of every arm, downloaded and local: a
+   * `walkOnly` input is a file only the discovery walk could not open, which
+   * nothing in the run reads (#588). Such a file is counted and named like
+   * every unread input and settles exit 2 unless the band is critical or
+   * high, but it is not an input the run tried to read, so it does not make
+   * "every input was unread" true and does not withhold the band or the
+   * findings of what the run did read. Only the local arm has such inputs: it
+   * runs the walk inside `scan()`. The downloaded arms run it after `scan()`
+   * returned, when the record is settled, so none of their inputs is
+   * `walkOnly`.
+   */
+  unread: ReadonlyArray<{ walkOnly?: true }>,
   /** The nothing-to-examine sentence, when the arm words it itself (#740, the local arm). */
   nothingToExamineDetail?: string,
   /**
    * The local arm: an existing, readable directory the scanner walked and ran
    * its checks over is measured even when it read no file, the reading
    * `secure` gives the same tree (ruled 2026-09-15). A record with no
-   * executions stays nothing-to-examine; an unread input stays unmeasured.
+   * executions stays nothing-to-examine; an unread input the run tried to
+   * read stays unmeasured.
    */
   localTarget = false,
 ): CheckVerdict {
@@ -320,8 +335,13 @@ function scanResultVerdict(
   // carries the denominator, and every input was unread is said as such
   // rather than as "nothing to examine".
   const record = result.coverage?.unreadableInputs ?? { count: 0, codes: {}, directories: 0 };
-  const allUnread = filesExamined === 0 && record.count > 0;
-  const measuredAbsence = localTarget && filesExamined === 0 && record.count === 0 && executed > 0;
+  // Never below zero, and never above the record: the list and the record
+  // are two readings of one scan, and the record is the one the count, the
+  // finding and the exit code are settled on.
+  const walkOnly = Math.min(record.count, unread.filter((u) => u.walkOnly === true).length);
+  const triedAndUnread = record.count - walkOnly;
+  const allUnread = filesExamined === 0 && triedAndUnread > 0;
+  const measuredAbsence = localTarget && filesExamined === 0 && triedAndUnread === 0 && executed > 0;
   const target = escapeForDisplay(displayTarget);
   return deriveCheckVerdict(
     counts,
@@ -494,6 +514,7 @@ import {
   type PendingScan,
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
+import { alsoReportedByPhrase, type AlsoReportedBy } from './hardening/also-reported-by';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
 import {
   PROVIDER_VARIABLE,
@@ -1177,10 +1198,14 @@ Examples:
         // PLUS discovered-and-not-read. A run that read some inputs and not
         // others keeps its band (an upper bound over what it read) and exits
         // 2; a run whose every attempted input was unread says so.
+        // The paths behind `coverage.unreadableInputs`, for the verdict and
+        // for the header below.
+        const unreadPaths = scanner.lastUnreadInputs;
         const verdict = scanResultVerdict(
           result,
           { critical: critical.length, high: high.length, issues: gated.length },
           resolved,
+          unreadPaths,
           // Worded to read after the renderer's band word and separator.
           `no file was read from ${escapePathForDisplay(resolved)}, so no risk level can be reported for it.`,
           // An existing, readable directory the scanner walked is measured
@@ -1188,8 +1213,6 @@ Examples:
           true,
         );
         await settleCheckVerdict(verdict);
-        // The paths behind `coverage.unreadableInputs`, for the header below.
-        const unreadPaths = scanner.lastUnreadInputs;
 
         if (options.json) {
           // #1111 — the same `verdict` / `exitCode` / `counts` keys `secure
@@ -2042,6 +2065,16 @@ function renderRegistryOnlyCheck(
     }
     console.log();
   }
+}
+
+/**
+ * What a finding's `Check:` line adds when the finding took in another
+ * check's finding of the same issue: ` · also reported by AST-X (1 finding)`.
+ * Empty for a finding that took nothing in, so its line is unchanged.
+ */
+function alsoReportedBySuffix(f: { alsoReportedBy?: readonly AlsoReportedBy[] }): string {
+  const phrase = alsoReportedByPhrase(f.alsoReportedBy, escapeForDisplay);
+  return phrase === '' ? '' : ` · ${phrase}`;
 }
 
 function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
@@ -3244,7 +3277,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
           renderConceptForFinding(f, conceptsSeen, borderColor);
         }
         // The check ID closes the block, as in the list below.
-        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${alsoReportedBySuffix(f)}${RESET()}`);
       }
     } else {
       // Normal mode: individual findings sorted by attack-class tier first
@@ -3292,7 +3325,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         // `explain <ID>`, `--ignore <ID>` and `--json` share, so the report
         // can be searched for it. It is the last line of the finding's own
         // block, under the fix, so the lines above it keep their places.
-        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${alsoReportedBySuffix(f)}${RESET()}`);
         if (verbose) {
           if (f.category) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Category: ${f.category}${RESET()}`);
         }
@@ -4835,7 +4868,13 @@ function generateScanSarif(
       },
     }] : undefined,
     // #536 — the path of a history finding is read at this commit, not HEAD.
-    ...(f.commit ? { properties: { commit: f.commit } } : {}),
+    // `alsoReportedBy`: the other checks whose findings this one took in.
+    ...(f.commit || f.alsoReportedBy?.length ? {
+      properties: {
+        ...(f.commit ? { commit: f.commit } : {}),
+        ...(f.alsoReportedBy?.length ? { alsoReportedBy: f.alsoReportedBy } : {}),
+      },
+    } : {}),
   }));
 
   // #926 — every cap that stopped the scan short of the whole tree, on the key
@@ -4895,7 +4934,7 @@ function generateScanHtmlReport(
     .map(f => `
       <tr>
         <td><span class="severity-badge" style="background: ${severityColors[f.severity]}20; color: ${severityColors[f.severity]}; border: 1px solid ${severityColors[f.severity]}40;">${escapeHtml(f.severity.toUpperCase())}</span></td>
-        <td><code>${escapeHtml(f.checkId)}</code></td>
+        <td><code>${escapeHtml(f.checkId)}</code>${f.alsoReportedBy?.length ? ` ${alsoReportedByPhrase(f.alsoReportedBy, escapeHtml)}` : ''}</td>
         <td>${escapeHtml(f.description)}</td>
         <td>${f.file ? (f.commit ? escapeHtml(shortCommit(f.commit)) + ':' : '') + escapeHtml(f.file) + (f.line ? ':' + f.line : '') : ''}</td>
         <td>${f.fix ? escapeHtml(f.fix) : ''}</td>
@@ -4904,7 +4943,7 @@ function generateScanHtmlReport(
   const fixedRows = fixedFindings.map(f => `
       <tr>
         <td><span class="severity-badge" style="background: #22c55e20; color: #22c55e; border: 1px solid #22c55e40;">FIXED</span></td>
-        <td><code>${escapeHtml(f.checkId)}</code></td>
+        <td><code>${escapeHtml(f.checkId)}</code>${f.alsoReportedBy?.length ? ` ${alsoReportedByPhrase(f.alsoReportedBy, escapeHtml)}` : ''}</td>
         <td>${escapeHtml(f.description)}</td>
         <td>${f.file ? escapeHtml(f.file) : ''}</td>
         <td>${f.fixMessage ? escapeHtml(f.fixMessage) : ''}</td>
@@ -16097,7 +16136,7 @@ async function checkGitHubRepo(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the clone actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16470,7 +16509,7 @@ async function checkPyPiPackage(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the download actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16772,7 +16811,7 @@ async function checkRawUrl(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the fetch actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -17069,7 +17108,7 @@ async function checkNpmPackage(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the download actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 

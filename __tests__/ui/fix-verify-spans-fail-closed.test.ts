@@ -398,7 +398,7 @@ describe('angle brackets that stay', { timeout: 300_000 }, () => {
     // a fix of their own, and CRED-002's comes from its check definition
     // (#1132). AST-GOV-001's pointer to harden-soul is a Run: line now.
     const rows: Array<[string, string]> = [
-      ['CRED-002', 'then run: git rm --cached <file>'],
+      ['CRED-002', 'then run: git --literal-pathspecs rm --cached -- <file>'],
       ['AST-PROMPT-001', 'Run: hackmyagent harden-soul <dir>'],
       ['AST-PROMPT-003', 'Run: hackmyagent harden-soul <dir>'],
       ['AST-INJECT-001', 'Run: hackmyagent harden-soul <dir> to generate injection-resistant governance'],

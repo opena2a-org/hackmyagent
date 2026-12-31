@@ -46,19 +46,19 @@ describe('HMA-71.AC6: docs/commands.md and CHANGELOG name the files init-mcp wri
     expect(offenders.map((o) => o.text.trim())).toEqual([]);
   });
 
-  const unreleased = section(CHANGELOG, '\n## [Unreleased]\n');
+  const released = section(CHANGELOG, '\n## [0.34.0] - 2026-12-30\n');
 
-  it('HMA-71.AC6 the Unreleased section carries an entry for the key each client reads', () => {
+  it('HMA-71.AC6 the 0.34.0 section carries an entry for the key each client reads', () => {
     // Entries are `#### <title>` under a `### <Type>` heading in the virtual reading.
-    const entry = unreleased.split(/\n####? /).find((e) => e.includes('--tool vscode'));
-    expect(entry, 'no [Unreleased] entry names the `--tool vscode` spelling').toBeDefined();
+    const entry = released.split(/\n####? /).find((e) => e.includes('--tool vscode'));
+    expect(entry, 'no [0.34.0] entry names the `--tool vscode` spelling').toBeDefined();
 
     for (const token of ['init-mcp', '.vscode/mcp.json', '`servers`', '--tool vscode', 'MCP-001', 'mcpServers', '.mcp.json']) {
       expect(entry).toContain(token);
     }
   });
 
-  it('HMA-71.AC6 the Unreleased section no longer calls the VS Code target unchanged', () => {
-    expect(unreleased).not.toMatch(/and VS Code \(`\.vscode\/mcp\.json`\) are\s+unchanged/);
+  it('HMA-71.AC6 the 0.34.0 section no longer calls the VS Code target unchanged', () => {
+    expect(released).not.toMatch(/and VS Code \(`\.vscode\/mcp\.json`\) are\s+unchanged/);
   });
 });
