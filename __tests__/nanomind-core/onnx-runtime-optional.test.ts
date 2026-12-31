@@ -295,7 +295,7 @@ TMEClassifier.computeHash = async function (p) {
     return new Promise<Scan>((resolve) => {
       const child = spawn(process.execPath, [CLI, ...args.map((a) => (a === '<target>' ? target : a))], {
         cwd: target,
-        env,
+        env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       let stdout = '';

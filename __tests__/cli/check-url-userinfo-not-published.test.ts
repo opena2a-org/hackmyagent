@@ -213,6 +213,7 @@ function run(
       NODE_OPTIONS: [env.NODE_OPTIONS, `--require "${LOOPBACK_ONLY}"`].filter(Boolean).join(' '),
       HMA_TEST_CONNECT_LOG: connectLogPath,
       ...extraEnv,
+      OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return {

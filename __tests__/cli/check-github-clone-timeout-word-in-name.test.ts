@@ -136,6 +136,7 @@ function run(label: string, gitScript: string, target: string, extraEnv: NodeJS.
       PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
       NODE_OPTIONS: [env.NODE_OPTIONS, ...[LOOPBACK_ONLY, ...preloads].map((file) => `--require "${file}"`)].filter(Boolean).join(' '),
       ...extraEnv,
+      OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return {

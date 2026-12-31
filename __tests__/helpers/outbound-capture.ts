@@ -230,6 +230,7 @@ export function runCli(args: string[], opts: RunOptions): CliRun {
       ...(opts.pathPrefix ? { PATH: [...opts.pathPrefix, process.env.PATH ?? ''].join(path.delimiter) } : {}),
       NODE_OPTIONS: [env.NODE_OPTIONS, ...preloads].filter(Boolean).join(' '),
       ...(opts.env ?? {}),
+      OPENA2A_TELEMETRY: opts.env?.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   const endedAt = Date.now();

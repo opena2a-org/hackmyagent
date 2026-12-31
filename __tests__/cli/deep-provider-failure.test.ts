@@ -34,7 +34,7 @@ function run(command: string, args: string[]): { stdout: string; stderr: string 
     'HMA_LLM_KEY_VARIABLE', 'HMA_LLM_API_KEY',
   ]) delete env[name];
   const r = spawnSync(process.execPath, [BUILT_CLI, command, dir, '--deep', '--llm-provider', 'ollama', '--no-contribute', ...args], {
-    encoding: 'utf8', env, timeout: 150_000, maxBuffer: 64 * 1024 * 1024,
+    encoding: 'utf8', env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, timeout: 150_000, maxBuffer: 64 * 1024 * 1024,
   });
   if (r.error) throw r.error;
   expect(existsSync(log), 'a provider request was answered').toBe(false);

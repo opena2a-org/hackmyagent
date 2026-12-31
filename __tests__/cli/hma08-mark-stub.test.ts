@@ -62,7 +62,7 @@ afterEach(async () => { await registry?.close(); registry = undefined; });
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI, ...args], {
-      env: { ...process.env, NO_COLOR: '1', INTERNAL_API_KEY: 'test-key', NODE_OPTIONS: '', ...env },
+      env: { ...process.env, NO_COLOR: '1', INTERNAL_API_KEY: 'test-key', NODE_OPTIONS: '', ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' },
     });
     let stdout = '';
     let stderr = '';

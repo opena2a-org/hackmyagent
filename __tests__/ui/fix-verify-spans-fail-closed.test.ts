@@ -73,6 +73,7 @@ function hma(args: string[], extraEnv: Record<string, string> = {}) {
       NO_COLOR: '1',
       OPENA2A_TELEMETRY: 'off',
       ...extraEnv,
+      OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };

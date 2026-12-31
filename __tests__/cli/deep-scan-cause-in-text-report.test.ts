@@ -51,7 +51,7 @@ function runDeep(marker: string, env: Record<string, string>, extraArgs: string[
     const res = spawnSync(process.execPath, [CLI, 'secure', '.', '--deep', ...extraArgs], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...parent, OPENA2A_HOME: path.join(base, 'opena2a-home'), NO_COLOR: '1', ...env },
+      env: { ...parent, OPENA2A_HOME: path.join(base, 'opena2a-home'), NO_COLOR: '1', ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' },
     });
     const stdout = res.stdout ?? '';
     const stderr = res.stderr ?? '';

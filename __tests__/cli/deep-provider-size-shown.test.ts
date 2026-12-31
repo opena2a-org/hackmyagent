@@ -105,7 +105,7 @@ function scan(bytes: number, capture: Record<string, string>, home: string, earl
       BUILT_CLI, 'secure', dir, '--deep', '--llm-provider', 'chat-completions', '--llm-base-url', `http://${HOST}/v1`,
       '--llm-model', 'model-a', '--llm-context-tokens', String(STATED), '--json', '--no-contribute',
     ],
-    { encoding: 'utf8', env, timeout: 150_000, maxBuffer: 64 * 1024 * 1024 },
+    { encoding: 'utf8', env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, timeout: 150_000, maxBuffer: 64 * 1024 * 1024 },
   );
   if (r.error) throw r.error;
   const requests = existsSync(log)
