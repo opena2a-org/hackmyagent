@@ -22,6 +22,52 @@ import * as crypto from 'crypto';
 
 const PIN_BLOCK_RE = /<!-- opena2a-guard\n([\s\S]*?)-->/;
 
+/**
+ * The one-line pin SKILL-019 and HEARTBEAT-007 read:
+ * `<!-- opena2a-guard hash="sha256:<hex>" signed="<iso>" expires_at="<iso>" -->`,
+ * `expires_at` optional. Its hash covers the file without the matched text
+ * and without one trailing newline.
+ */
+export const ONE_LINE_PIN_RE =
+  /<!-- opena2a-guard hash="sha256:([a-f0-9]+)" signed="([^"]+)"(?: expires_at="([^"]+)")? -->/;
+
+/** A timestamp as `Date.prototype.toISOString` writes it. */
+const ISO = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z`;
+
+/** The multi-line block as its writer and `repinGuard` produce it: these lines, in this order, nothing else. */
+const EXACT_PIN_BLOCK = new RegExp(
+  '^<!-- opena2a-guard\n'
+  + 'pinned_hash: sha256:[0-9a-f]{64}\n'
+  + `(?:pinned_at|signed_at): ${ISO}\n`
+  + '(?:pinned_by: [A-Za-z0-9][A-Za-z0-9._-]{0,63}\n)?'
+  + `(?:expires_at: ${ISO}\n)?`
+  + '-->$',
+);
+
+/** The one-line pin as the scanner's re-pin writes it. */
+const EXACT_ONE_LINE_PIN = new RegExp(
+  `^<!-- opena2a-guard hash="sha256:[a-f0-9]{64}" signed="${ISO}"(?: expires_at="${ISO}")? -->$`,
+);
+
+/**
+ * Where the pins stand in `content`, as `[start, end)` offsets: the pin of
+ * each form that the scanner reads (the first match of each pattern above),
+ * and only when it is exactly what its writer produces. For a reader that
+ * leaves a pin out of what it hashes, as `installed_hash` does: a pin is
+ * rewritten in place whenever the file is pinned again, so a hash that
+ * covered it could not hold beside it. A comment that only looks like a pin
+ * (another key, a value of another shape, any other text inside, a second
+ * pin of one form) gets no span: it is content, and stays covered.
+ */
+export function exactGuardPinSpans(content: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = [];
+  for (const [read, exact] of [[PIN_BLOCK_RE, EXACT_PIN_BLOCK], [ONE_LINE_PIN_RE, EXACT_ONE_LINE_PIN]] as const) {
+    const match = read.exec(content);
+    if (match && exact.test(match[0])) spans.push([match.index, match.index + match[0].length]);
+  }
+  return spans;
+}
+
 export interface GuardPin {
   /** The full matched block, as it stands in the file. */
   block: string;

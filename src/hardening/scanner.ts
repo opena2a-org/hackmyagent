@@ -69,7 +69,7 @@ import { scanGitHistory, shortCommit, type HistoryCredentialHit, type HistorySca
 import { verifySigncryptSignature, describeUnsigned, trustedSignersFor } from '../plugins/signcrypt-block';
 import { readInstalledHash, describeInstalledHash, installedHashFix } from '../plugins/installed-hash';
 import { SKILL_WALK_DOT_DIRS } from './skill-walk-dirs';
-import { parseGuardPin, guardPinHash, repinGuard } from './guard-pin';
+import { parseGuardPin, guardPinHash, repinGuard, ONE_LINE_PIN_RE } from './guard-pin';
 import {
   decodeArtifact,
   MAX_DECODE_DEPTH,
@@ -14799,9 +14799,7 @@ dist/
       findings.push(...capFindings);
 
       // SKILL-019: Stale Skill Signature
-      const signatureMatch = content.match(
-        /<!-- opena2a-guard hash="sha256:([a-f0-9]+)" signed="([^"]+)"(?: expires_at="([^"]+)")? -->/
-      );
+      const signatureMatch = content.match(ONE_LINE_PIN_RE);
       if (signatureMatch) {
         const storedHash = signatureMatch[1];
         const signatureBlock = signatureMatch[0];

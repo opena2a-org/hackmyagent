@@ -11,12 +11,20 @@ breaking: true
   and signs the file in the same write. After `create-skill` and then
   `fix-all <dir> --with-aim`, `secure` reports neither SUPPLY-004 nor SKILL-001.
   `fix-all --with-aim --dry-run` lists each of these writes.
-- The value is the sha256 of the file without its trailing signcrypt block and
-  without its own `installed_hash` line. SUPPLY-004 now checks it: a value that
-  is not that hash, is not `sha256:` and 64 lowercase hex digits, or is given
-  twice is reported, with a message that says which. Any non-empty value used
-  to pass, so a skill that carries one can gain a finding, HIGH when it also
-  shows malicious signals, and `secure` can then exit 1.
+- The value is the sha256 of the file without its trailing signcrypt block,
+  without an opena2a-guard pin and without its own `installed_hash` line.
+  SUPPLY-004 now checks it: a value that is not that hash, is not `sha256:`
+  and 64 lowercase hex digits, or is given twice is reported, with a message
+  that says which. A skill whose value was computed another way gains the
+  finding, HIGH when it also shows malicious signals, and `secure` can then
+  exit 1, until the `installed_hash` line is deleted and written again by
+  `fix-all --with-aim`.
+- The value does not cover an opena2a-guard pin, in the multi-line form
+  `opena2a skill create` and `opena2a guard sign` write or in the one-line
+  form, so a skill pinned again by `secure --fix` (SKILL-019) keeps a value
+  that holds. Only a pin made of exactly what its writer puts there is left
+  out; a comment that carries anything else is covered like the rest of the
+  file.
 - `fix-all --with-aim` lists as SUPPLY-004, and leaves as it is, a skill whose
   value does not match, one signed under another key you trust, and one whose
   frontmatter cannot be read (CRLF line endings, for example). Each says what

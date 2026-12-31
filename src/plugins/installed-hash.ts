@@ -11,14 +11,26 @@
  *      is written after the field, and signing must not change what the field
  *      covers). Only a block made of nothing but the signcrypt fields is left
  *      out; anything else between the markers is content, and is covered;
- *   2. with every `installed_hash:` line of the leading `---` frontmatter
+ *   2. without an opena2a-guard pin, in each of the two forms the scanner
+ *      reads (the multi-line block with `pinned_hash:`, and the one-line
+ *      `<!-- opena2a-guard hash=".." signed=".." -->`). A pin covers the
+ *      `installed_hash` line and is rewritten in place when the file is
+ *      pinned again, so a value that covered the pin could never hold beside
+ *      it. Only the pin SKILL-019 reads is left out, and only when it is
+ *      exactly what its writer produces: the known keys, each value of its
+ *      strict shape, nothing else inside (`exactGuardPinSpans` in
+ *      src/hardening/guard-pin.ts, beside the patterns that check reads
+ *      with). Any other comment that looks like a pin is content, and is
+ *      covered;
+ *   3. with every `installed_hash:` line of the leading `---` frontmatter
  *      removed (a value cannot cover itself).
  *
  * Nothing else is normalized: line endings, whitespace and every other field
- * are covered as they are.
+ * are covered as they are, and so are the bytes on each side of a pin.
  */
 import { isDeepStrictEqual } from 'node:util';
 import { sha256Hex, stripExactSigncryptBlock, stripSigncryptBlock } from './signcrypt-block';
+import { exactGuardPinSpans } from '../hardening/guard-pin';
 import { declaredPurposeText } from '../nanomind-core/compiler/semantic-compiler';
 import { parseArtifact } from '../nanomind-core/ingestion/artifact-parser';
 
@@ -38,13 +50,53 @@ export type InstalledHashState =
   | 'mismatch'
   | 'match';
 
+type Span = [number, number];
+
+/**
+ * The `installed_hash:` lines of the frontmatter text `inner`, which starts
+ * at `offset`, each run with one line break beside it: what is left reads as
+ * the other lines joined as they were.
+ */
+function fieldLineSpans(inner: string, offset: number): Span[] {
+  const lines = inner.split('\n');
+  const starts: number[] = [];
+  let at = offset;
+  for (const line of lines) {
+    starts.push(at);
+    at += line.length + 1;
+  }
+  const spans: Span[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!FIELD_LINE.test(lines[i])) continue;
+    let last = i;
+    while (last + 1 < lines.length && FIELD_LINE.test(lines[last + 1])) last++;
+    if (last + 1 < lines.length) spans.push([starts[i], starts[last + 1]]);
+    else spans.push([i > 0 ? starts[i] - 1 : starts[i], offset + inner.length]);
+    i = last;
+  }
+  return spans;
+}
+
+/** `text` with every span left out. */
+function without(text: string, spans: Span[]): string {
+  let out = '';
+  let at = 0;
+  for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+    if (start > at) out += text.slice(at, start);
+    at = Math.max(at, end);
+  }
+  return out + text.slice(at);
+}
+
 /** The sha256, in hex, of the bytes `installed_hash` covers. */
 export function computeInstalledHash(content: string): string {
   const body = stripExactSigncryptBlock(content);
+  // The pins and the field lines are both found in the same text, the one the
+  // scanner reads them from, so leaving one out never changes where the other is.
+  const cuts: Span[] = exactGuardPinSpans(body);
   const fm = FRONTMATTER.exec(body);
-  if (!fm) return sha256Hex(body);
-  const kept = fm[1].split('\n').filter((line) => !FIELD_LINE.test(line));
-  return sha256Hex(`---\n${kept.join('\n')}\n---${body.slice(fm[0].length)}`);
+  if (fm) cuts.push(...fieldLineSpans(fm[1], '---\n'.length));
+  return sha256Hex(without(body, cuts));
 }
 
 export function readInstalledHash(content: string): InstalledHashState {
