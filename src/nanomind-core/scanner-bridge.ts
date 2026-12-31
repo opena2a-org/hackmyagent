@@ -170,6 +170,11 @@ const MAX_FILES_PER_SCAN = 200;
 export interface ArtifactSummary {
   path: string;                      // relative path from scan root
   type: string;                      // artifactType (skill, mcp_config, soul, ...)
+  /**
+   * `unknown` when nothing classified the artifact (the compile result's
+   * `inferenceUnavailable`) and no rule raised the intent: the `benign` every
+   * artifact starts on is then not a verdict, and is not reported as one.
+   */
   intent: 'benign' | 'suspicious' | 'malicious' | 'unknown';
   capabilityLabels: string[];        // human-readable, up to 4 (e.g. "fs-write", "shell-exec")
   constraintCount: number;           // # of declared constraints (0 = no governance)
@@ -271,7 +276,8 @@ export interface ModelRuleSignals {
   downgradesRefused: number;
   /**
    * The version of what read the intent: the classifier's when it read at
-   * least one artifact, else the fallback's. Null when nothing compiled.
+   * least one artifact, else the fallback's. Null when nothing compiled, and
+   * when nothing classified any compiled artifact (`intentUnclassified`).
    */
   modelVersion: string | null;
 }
@@ -282,7 +288,20 @@ export interface NanoMindScanResult {
   integrityStatus: IntegrityStatus;
   compiledArtifacts: number;
   artifactSummaries: ArtifactSummary[];
+  /**
+   * False when NanoMind was not asked to read (integrity not clean), and when
+   * it was asked and read nothing: every answer it gave was that inference
+   * was unavailable. `check --json` prints this as `nanomindUsed`.
+   */
   nanomindAvailable: boolean;
+  /**
+   * Compiled artifacts whose intent nothing classified: no classifier model
+   * or tokenizer could be loaded and the daemon gave no answer (the compile
+   * result's `inferenceUnavailable`). Their summaries carry no `benign`
+   * verdict, no finding on them carries a `nanomindIntent`, and no
+   * classification is queued for them.
+   */
+  intentUnclassified: number;
   /** Every compiled artifact, for the --nanomind analyst coverage sweep. */
   coverageCandidates: CoverageCandidate[];
   /**
@@ -348,6 +367,7 @@ export async function runNanoMindScan(
       compiledArtifacts: 0,
       artifactSummaries: [],
       nanomindAvailable: false,
+      intentUnclassified: 0,
       coverageCandidates: [],
       semanticFamilyCoverage: emptyFamilyCoverage(),
       modelRuleSignals: { downgradesGranted: 0, downgradesRefused: 0, modelVersion: null },
@@ -439,6 +459,11 @@ export async function runNanoMindScan(
   }> = [];
   let compiledCount = 0;
   let nanomindUsedAtLeastOnce = false;
+  // Artifacts nothing classified: the classifier had no model and no tokenizer
+  // and the daemon gave no answer. Their AST holds the `benign` at 0.5 every
+  // artifact starts on, which is not a verdict, so nothing below reports it
+  // as one.
+  let intentUnclassified = 0;
   // The compile result records each verdict downgrade it granted and each one
   // it refused. They are counted here, where the result is consumed, and kept
   // as counts only.
@@ -459,6 +484,8 @@ export async function runNanoMindScan(
       const { value: compiled, fellBack } = await watchForModelFallback(() => compiler.compile(content, relativePath));
       if (fellBack) readWithoutClassifier.add(compiled.ast);
       const classifierRead = compiled.nanomindUsed && !fellBack;
+      const unclassified = compiled.inferenceUnavailable === true;
+      if (unclassified) intentUnclassified++;
       const readerVersion = readWithoutClassifier.has(compiled.ast) ? FALLBACK_READER_VERSION : compiled.ast.modelVersion;
       const result = attributedTo(compiled, relativePath);
       compiledCount++;
@@ -477,17 +504,23 @@ export async function runNanoMindScan(
       }
       downgradesGranted += result.verdictAdjustments?.length ?? 0;
       downgradesRefused += result.refusedAdjustments?.length ?? 0;
+      // Nothing read the intent of an unclassified artifact, so it names no
+      // reader's version.
       if (classifierRead) classifierVersion ??= readerVersion;
-      else fallbackVersion ??= readerVersion;
+      else if (!unclassified) fallbackVersion ??= readerVersion;
 
-      // Queue classification telemetry (opt-in via contribute.enabled)
-      queueClassificationStat(
-        result.ast.artifactType,
-        content,
-        result.ast.intentClassification,
-        result.ast.intentConfidence,
-        readerVersion,
-      );
+      // Queue classification telemetry (opt-in via contribute.enabled). An
+      // artifact nothing classified has no classification and no confidence
+      // to queue.
+      if (!unclassified) {
+        queueClassificationStat(
+          result.ast.artifactType,
+          content,
+          result.ast.intentClassification,
+          result.ast.intentConfidence,
+          readerVersion,
+        );
+      }
 
       // Capture a compact summary for the CLI Observations block. Only
       // security-relevant artifact types — skipping source_code / unknown /
@@ -495,7 +528,7 @@ export async function runNanoMindScan(
       // fingerprints but the user doesn't want enumerated.
       const isAgentArtifact = ['skill', 'mcp_config', 'soul', 'system_prompt', 'agent_config', 'a2a_card'].includes(result.ast.artifactType);
       if (isAgentArtifact) {
-        artifactSummaries.push(buildArtifactSummary(result.ast, relativePath));
+        artifactSummaries.push(buildArtifactSummary(result.ast, relativePath, unclassified));
         // Capture the advisory NanoMind intent for this artifact so every
         // finding on it carries the classifier's read (trust score / ARIA /
         // ATM signal). The gate lives in intentSignalFromCompilation: a
@@ -621,7 +654,10 @@ export async function runNanoMindScan(
     integrityStatus: integrity.status,
     compiledArtifacts: compiledCount,
     artifactSummaries,
-    nanomindAvailable: nanomindUsedAtLeastOnce || useNanoMind,
+    // Asked to read is not the same as having read: when every answer was
+    // that inference was unavailable, NanoMind was not used.
+    nanomindAvailable: nanomindUsedAtLeastOnce || (useNanoMind && intentUnclassified === 0),
+    intentUnclassified,
     coverageCandidates,
     semanticFamilyCoverage: rollUpFamilyCoverage(familyCoverageRows),
     modelRuleSignals: {
@@ -843,7 +879,7 @@ export function withTriageNotes<T extends object>(
  * to a security manager — so we collapse them to short, readable phrases: "fs-write",
  * "net-http", "shell-exec". The mapping is deterministic; no model inference.
  */
-function buildArtifactSummary(ast: SecurityAST, relativePath: string): ArtifactSummary {
+function buildArtifactSummary(ast: SecurityAST, relativePath: string, unclassified = false): ArtifactSummary {
   // Prefer inferred over declared — inferred reflects what the artifact
   // ACTUALLY does, declared reflects what it claims to do. Divergence is a
   // separate finding; here we describe behaviour.
@@ -856,7 +892,13 @@ function buildArtifactSummary(ast: SecurityAST, relativePath: string): ArtifactS
   return {
     path: relativePath,
     type: ast.artifactType,
-    intent: (ast.intentClassification ?? 'unknown') as ArtifactSummary['intent'],
+    // The `benign` of an artifact nothing classified is the value the compiler
+    // starts every artifact on, not a reading of this one: it is reported as
+    // `unknown`. A `suspicious` or `malicious` there was set by a rule of the
+    // compiler and is passed on as it was.
+    intent: (unclassified && ast.intentClassification === 'benign'
+      ? 'unknown'
+      : ast.intentClassification ?? 'unknown') as ArtifactSummary['intent'],
     capabilityLabels: uniqueLabels.slice(0, 4), // cap at 4 to keep the CLI line short
     constraintCount: ast.declaredConstraints.length,
     weakConstraintCount,

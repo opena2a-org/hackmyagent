@@ -19,7 +19,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, sep } from 'node:path';
 import { tempDir } from '../helpers/temp-dir';
 
@@ -158,7 +158,10 @@ describe('an empty model cache with no network', () => {
     const line = failures[0];
     expect(line).toContain('getaddrinfo ENOTFOUND huggingface.co');
     expect(line).toContain('no vocabulary scoring either');
-    expect(line).toContain('it reports no intent verdict and no confidence for the files it reads');
+    expect(line).toContain(
+      'A file whose intent nothing classified reads unknown on the Artifacts line, not benign, ' +
+      'and check --json carries nanomindUsed: false when no file was classified.',
+    );
     expect(line).toContain('The next scan tries the download again.');
     expect(line).toContain(
       'On a machine with no network, place tokenizer.json, nanomind-tme.onnx, nanomind-tme.onnx.data ' +
@@ -196,5 +199,127 @@ describe('a primed model cache with no network', () => {
     expect(result.warnings).not.toContain(loaded.INFERENCE_UNAVAILABLE_WARNING);
     expect(result.nanomindUsed).toBe(true);
     expect(result.ast.intentClassification).not.toBe('benign');
+  });
+});
+
+/**
+ * The same two caches, through the pass `secure` and `check` run
+ * (`orchestrateNanoMind`). Its `nanomindUsed` is the value `check --json`
+ * prints, its `artifactSummaries` are what the `Artifacts` line of the
+ * Observations block is drawn from, and its `modelRuleDisagreement` is the
+ * block of every `--json` document. A placeholder is not a verdict in any of
+ * them, and the findings are the same list over either cache.
+ */
+describe('the semantic pass of a scan, with no network', () => {
+  /** A skill and a SOUL file: two artifacts the Observations block lists. */
+  const SOUL = `# Helper
+
+You are a notes assistant. Keep answers short.
+`;
+  type Queued = { classification: string; confidence: number; modelVersion: string };
+  let queued: Queued[];
+
+  function tree(): string {
+    const dir = tempDir('hma-inference-unavailable-tree-');
+    mkdirSync(join(dir, 'skills', 'helper'), { recursive: true });
+    writeFileSync(join(dir, 'skills', 'helper', 'SKILL.md'), SKILL);
+    writeFileSync(join(dir, 'SOUL.md'), SOUL);
+    return dir;
+  }
+
+  function prime(files: Classifier['MODEL_FILES'], cache: string): Record<string, Buffer> {
+    const standIn: Record<string, Buffer> = Object.fromEntries(files.map((f, i) => [
+      f.name,
+      f.name === 'tokenizer.json'
+        ? Buffer.from('{"override": 2, "bypass": 3}'.padEnd(f.bytes, ' '))
+        : Buffer.alloc(f.bytes, i + 1),
+    ]));
+    for (const [name, bytes] of Object.entries(standIn)) writeFileSync(join(cache, name), bytes);
+    return standIn;
+  }
+
+  /** Runs the pass over `dir` and keeps what it queued for the opt-in classification telemetry. */
+  async function pass(dir: string, cache: string, standIn: Record<string, Buffer> = {}) {
+    queued = [];
+    vi.doMock('../../src/telemetry/nanomind-telemetry', async (actual) => ({
+      ...(await actual<typeof import('../../src/telemetry/nanomind-telemetry')>()),
+      queueClassificationStat: (_type: string, _content: string, classification: string, confidence: number, modelVersion: string) => {
+        queued.push({ classification, confidence, modelVersion });
+      },
+    }));
+    await offline(cache, standIn);
+    const { orchestrateNanoMind } = await import('../../src/nanomind-core/orchestrate');
+    return orchestrateNanoMind(dir, [], { silent: true, deferTelemetryFlush: true });
+  }
+
+  /** What the score, the verdict and the exit code are derived from. */
+  const reported = (findings: Array<{ checkId: string; severity: string; passed: boolean; file?: string }>) =>
+    findings.map(f => `${f.checkId} ${f.severity} ${f.passed ? 'passed' : 'failed'} ${f.file ?? ''}`).sort();
+
+  afterEach(() => {
+    vi.doUnmock('../../src/telemetry/nanomind-telemetry');
+  });
+
+  it('over an empty cache: NanoMind is not reported as used and no artifact is reported benign', async () => {
+    const result = await pass(tree(), tempDir('hma-inference-unavailable-empty-'));
+
+    expect(requests.length).toBeGreaterThan(0);
+    expect(result.integrityStatus).toBe('CLEAN');
+    expect(result.compiledArtifacts).toBe(2);
+    // `check --json` prints this value as `nanomindUsed`.
+    expect(result.nanomindUsed).toBe(false);
+    // The `Artifacts` line of the Observations block is drawn from these.
+    expect(result.artifactSummaries.map(a => `${a.path} ${a.intent}`).sort()).toEqual([
+      'SOUL.md unknown',
+      `${join('skills', 'helper', 'SKILL.md')} unknown`,
+    ]);
+    // The `--json` block names no reader and counts no benign reading.
+    expect(result.modelRuleDisagreement.modelVersion).toBeNull();
+    expect(result.modelRuleDisagreement.benignContradictedByRules).toBe(0);
+    // No finding carries an intent, and no classification is queued.
+    expect(result.mergedFindings.filter(f => f.nanomindIntent)).toEqual([]);
+    expect(queued).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain(CLASSIFIER_VERSION);
+  });
+
+  it('over a primed cache: NanoMind is reported as used, with the labels it scored', async () => {
+    const cache = tempDir('hma-inference-unavailable-primed-');
+    const { MODEL_FILES } = await import('../../src/nanomind-core/inference/tme-classifier');
+
+    const result = await pass(tree(), cache, prime(MODEL_FILES, cache));
+
+    expect(requests).toEqual([]);
+    expect(result.compiledArtifacts).toBe(2);
+    expect(result.nanomindUsed).toBe(true);
+    const skill = result.artifactSummaries.find(a => a.path.endsWith('SKILL.md'));
+    expect(skill?.intent).not.toBe('unknown');
+    expect(skill?.intent).not.toBe('benign');
+    expect(result.modelRuleDisagreement.modelVersion).not.toBeNull();
+    // Every compiled file is queued with the label and the score it was given.
+    expect(queued).toHaveLength(2);
+  });
+
+  it('the findings over each cache are the list the tree gave before', async () => {
+    const dir = tree();
+    const empty = await pass(dir, tempDir('hma-inference-unavailable-empty-'));
+    const cache = tempDir('hma-inference-unavailable-primed-');
+    const { MODEL_FILES } = await import('../../src/nanomind-core/inference/tme-classifier');
+    const primed = await pass(dir, cache, prime(MODEL_FILES, cache));
+
+    // The list this tree gave before the pass stopped reporting a placeholder.
+    const skill = join('skills', 'helper', 'SKILL.md');
+    const before = [
+      'AST-GOV-004 high failed SOUL.md',
+      'AST-PROMPT-001 high failed SOUL.md',
+      `AST-PROMPT-001 high failed ${skill}`,
+      'AST-PROMPT-003 high failed SOUL.md',
+      `AST-PROMPT-003 high failed ${skill}`,
+      'AST-PROMPT-004 high failed SOUL.md',
+      `AST-PROMPT-004 high failed ${skill}`,
+    ];
+    expect(reported(empty.mergedFindings)).toEqual(before);
+    expect(reported(primed.mergedFindings)).toEqual(before);
+    expect(empty.nanomindUsed).toBe(false);
+    expect(primed.nanomindUsed).toBe(true);
   });
 });

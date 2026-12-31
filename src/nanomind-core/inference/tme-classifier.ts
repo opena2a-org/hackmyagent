@@ -554,8 +554,9 @@ export class TMEClassifier {
     const fallback = (vocabulary
       ? 'The classifier did not run; this scan uses vocabulary scoring and its results can differ.'
       : 'The classifier did not run, and no tokenizer that passes its pinned check is cached, ' +
-        'so this scan has no vocabulary scoring either: it reports no intent verdict and no ' +
-        'confidence for the files it reads, and its results can differ.') + offline;
+        'so this scan has no vocabulary scoring either and its results can differ. ' +
+        'A file whose intent nothing classified reads unknown on the Artifacts line, not benign, ' +
+        'and check --json carries nanomindUsed: false when no file was classified.') + offline;
     // host:port and the variable's name only: a proxy URL can carry a password.
     // The route is stated for every host a redirect can reach, not only for
     // huggingface.co, because NO_PROXY can send some of them direct.
