@@ -301,13 +301,28 @@ function scanResultVerdict(
   result: { coverage?: { filesExamined: number; unreadableInputs?: ReadFailureRecord; executions?: unknown[] } },
   counts: { critical: number; high: number; issues?: number },
   displayTarget: string,
+  /**
+   * The inputs behind the record, as the scanner that produced `result` holds
+   * them (`lastUnreadInputs`). Required of every arm, downloaded and local: a
+   * `walkOnly` input is a file only the discovery walk could not open, which
+   * nothing in the run reads (#588). Such a file is counted and named like
+   * every unread input and settles exit 2 unless the band is critical or
+   * high, but it is not an input the run tried to read, so it does not make
+   * "every input was unread" true and does not withhold the band or the
+   * findings of what the run did read. Only the local arm has such inputs: it
+   * runs the walk inside `scan()`. The downloaded arms run it after `scan()`
+   * returned, when the record is settled, so none of their inputs is
+   * `walkOnly`.
+   */
+  unread: ReadonlyArray<{ walkOnly?: true }>,
   /** The nothing-to-examine sentence, when the arm words it itself (#740, the local arm). */
   nothingToExamineDetail?: string,
   /**
    * The local arm: an existing, readable directory the scanner walked and ran
    * its checks over is measured even when it read no file, the reading
    * `secure` gives the same tree (ruled 2026-09-15). A record with no
-   * executions stays nothing-to-examine; an unread input stays unmeasured.
+   * executions stays nothing-to-examine; an unread input the run tried to
+   * read stays unmeasured.
    */
   localTarget = false,
 ): CheckVerdict {
@@ -320,8 +335,13 @@ function scanResultVerdict(
   // carries the denominator, and every input was unread is said as such
   // rather than as "nothing to examine".
   const record = result.coverage?.unreadableInputs ?? { count: 0, codes: {}, directories: 0 };
-  const allUnread = filesExamined === 0 && record.count > 0;
-  const measuredAbsence = localTarget && filesExamined === 0 && record.count === 0 && executed > 0;
+  // Never below zero, and never above the record: the list and the record
+  // are two readings of one scan, and the record is the one the count, the
+  // finding and the exit code are settled on.
+  const walkOnly = Math.min(record.count, unread.filter((u) => u.walkOnly === true).length);
+  const triedAndUnread = record.count - walkOnly;
+  const allUnread = filesExamined === 0 && triedAndUnread > 0;
+  const measuredAbsence = localTarget && filesExamined === 0 && triedAndUnread === 0 && executed > 0;
   const target = escapeForDisplay(displayTarget);
   return deriveCheckVerdict(
     counts,
@@ -478,6 +498,7 @@ import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, set
 import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
 import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
+import { soulNextLevelLines } from './ui/soul-next-level';
 import { fixSummaryLine } from './ui/fix-summary';
 import { guidanceAfterDemotion } from './ui/demoted-guidance';
 import { shouldShowDeepProgress } from './ui/progress-gate';
@@ -493,6 +514,7 @@ import {
   type PendingScan,
 } from './telemetry/pending-scans';
 import { escapeForDisplay, escapePathForDisplay } from './ui/display-safe';
+import { alsoReportedByPhrase, type AlsoReportedBy } from './hardening/also-reported-by';
 import { runDeepSimulation, deepSimulationFailure, type DeepSimulationReport } from './simulation/deep-run';
 import {
   PROVIDER_VARIABLE,
@@ -531,7 +553,7 @@ import {
   sarifRunProperties,
   type SuppressionDisclosure,
 } from './output/suppression-disclosure';
-import { reportTruncations, truncationSentence } from './output/coverage-disclosure';
+import { dotDirectoryClause, reportTruncations, truncationSentence } from './output/coverage-disclosure';
 import type { CoverageTruncationRecord } from './hardening/security-check';
 import { generateBenchmarkReport, failingRecordsForControl, type BenchmarkWithheld } from './benchmarks/benchmark-report';
 import { levelPopulation, FAILING_RATINGS } from './benchmarks/oasb-1';
@@ -1176,10 +1198,14 @@ Examples:
         // PLUS discovered-and-not-read. A run that read some inputs and not
         // others keeps its band (an upper bound over what it read) and exits
         // 2; a run whose every attempted input was unread says so.
+        // The paths behind `coverage.unreadableInputs`, for the verdict and
+        // for the header below.
+        const unreadPaths = scanner.lastUnreadInputs;
         const verdict = scanResultVerdict(
           result,
           { critical: critical.length, high: high.length, issues: gated.length },
           resolved,
+          unreadPaths,
           // Worded to read after the renderer's band word and separator.
           `no file was read from ${escapePathForDisplay(resolved)}, so no risk level can be reported for it.`,
           // An existing, readable directory the scanner walked is measured
@@ -1187,8 +1213,6 @@ Examples:
           true,
         );
         await settleCheckVerdict(verdict);
-        // The paths behind `coverage.unreadableInputs`, for the header below.
-        const unreadPaths = scanner.lastUnreadInputs;
 
         if (options.json) {
           // #1111 — the same `verdict` / `exitCode` / `counts` keys `secure
@@ -2043,6 +2067,16 @@ function renderRegistryOnlyCheck(
   }
 }
 
+/**
+ * What a finding's `Check:` line adds when the finding took in another
+ * check's finding of the same issue: ` · also reported by AST-X (1 finding)`.
+ * Empty for a finding that took nothing in, so its line is unchanged.
+ */
+function alsoReportedBySuffix(f: { alsoReportedBy?: readonly AlsoReportedBy[] }): string {
+  const phrase = alsoReportedByPhrase(f.alsoReportedBy, escapeForDisplay);
+  return phrase === '' ? '' : ` · ${phrase}`;
+}
+
 function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
   const { name, sourceLabel, projectType, scanRoot, localScan, registry, verbose, version, nanomindScan, usedAnalm } = opts;
 
@@ -2374,6 +2408,27 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     console.log(`  ${colors.dim}The risk level below does not cover ${skippedDirs.length === 1 ? 'that directory' : 'those directories'}. Where dist/ is the code that runs (an extracted package): ${CLI_PREFIX} secure --include-dist ${cited}${RESET()}`);
   }
 
+  // #358 — each dot-directory a scan of this root does not analyze, with its
+  // file count, then the command that does. A disclosure, not a finding: a
+  // scan of `.github/` alone reads files a scan of the root does not, so the
+  // root result names the directory instead of reading as a verdict on it.
+  const dotDirs = localScan?.coverage?.skippedDotDirectories ?? [];
+  if (dotDirs.length > 0) {
+    const SHOWN = 5;
+    for (const d of dotDirs.slice(0, SHOWN)) {
+      const count = `${d.files}${d.countCapped ? '+' : ''} file${d.files === 1 ? '' : 's'}`;
+      console.log(`  ${colors.yellow}Not fully analyzed${RESET()}  ${escapePathForDisplay(`${d.path}/`)}  ${colors.dim}(${count}, dot-directory)${RESET()}`);
+    }
+    if (dotDirs.length > SHOWN) {
+      console.log(`  ${colors.dim}and ${dotDirs.length - SHOWN} more dot-director${dotDirs.length - SHOWN === 1 ? 'y' : 'ies'}, listed under coverage.skippedDotDirectories in --json${RESET()}`);
+    }
+    const { join: joinPath } = require('node:path') as typeof import('node:path');
+    const rerunAt = opts.nextStepsTarget ?? scanRoot;
+    const cited = rerunAt ? citationTarget(joinPath(rerunAt, dotDirs[0].path)) : '<dir>';
+    console.log(`  ${colors.dim}The result below is not a verdict on ${dotDirs.length === 1 ? 'that directory. Scan it' : 'those directories. Scan each'} on its own: ${CLI_PREFIX} secure ${cited}${RESET()}`);
+  }
+  const dotDirClause = dotDirectoryClause(dotDirs);
+
   // Each top-level FIFO, socket or device the root-reading checks did not
   // open. A disclosure, not a finding: reading a FIFO with no writer blocked
   // the scan forever, and the score is over what was read.
@@ -2401,6 +2456,11 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       // headline names the matrix it actually cleared and stays amber.
       verdictColor = colors.yellow;
       verdictText = 'No issues in the quick-scan matrix';
+    } else if (dotDirClause) {
+      // #358 — the clean headline does not stand alone over a tree with a
+      // directory this scan did not analyze, and is not green.
+      verdictColor = colors.yellow;
+      verdictText = `No security issues found, ${escapePathForDisplay(dotDirClause)}`;
     } else {
       verdictColor = colors.green;
       verdictText = 'No security issues found';
@@ -2794,7 +2854,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       coverageCategories &&
       totalFindings === 0 &&
       (explicitlySkipped.length > 0 || partiallyExamined.length > 0 ||
-        unresolvedCategories.length > 0)
+        unresolvedCategories.length > 0 || dotDirClause !== undefined)
     ) {
       const gaps: string[] = [];
       if (partiallyExamined.length > 0) {
@@ -2811,6 +2871,10 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         gaps.push(
           `${unresolvedCategories.length} had a check match that does not apply to a ${kind} project`,
         );
+      }
+      // #358 — a directory left out is a gap of the same kind.
+      if (dotDirClause) {
+        gaps.push(`${dotDirs.length} dot-director${dotDirs.length === 1 ? 'y was' : 'ies were'} not fully analyzed`);
       }
       coverageGapVerdict =
         `No issues in what was examined — but ${gaps.join(' and ')}. ` +
@@ -3213,7 +3277,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
           renderConceptForFinding(f, conceptsSeen, borderColor);
         }
         // The check ID closes the block, as in the list below.
-        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${alsoReportedBySuffix(f)}${RESET()}`);
       }
     } else {
       // Normal mode: individual findings sorted by attack-class tier first
@@ -3261,7 +3325,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         // `explain <ID>`, `--ignore <ID>` and `--json` share, so the report
         // can be searched for it. It is the last line of the finding's own
         // block, under the fix, so the lines above it keep their places.
-        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${RESET()}`);
+        if (f.checkId) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Check: ${escapeForDisplay(f.checkId)}${alsoReportedBySuffix(f)}${RESET()}`);
         if (verbose) {
           if (f.category) console.log(`  ${borderColor}│${RESET()} ${colors.dim}Category: ${f.category}${RESET()}`);
         }
@@ -3773,7 +3837,14 @@ function printFixBackupDisclosure(
   // stderr for a `-b` report whose format has no field to carry the path
   // (`sarif`, `html`, `asp`): stdout is the document there.
   write: (line: string) => void = console.log,
+  // The scanner of this run, which knows where it moved a store that was
+  // under the directory's key and was not the directory's (#1035). Given by
+  // the text reports; a document report has said the line on stderr already.
+  scanner?: { backupStoreSetAside(): string | undefined },
 ): void {
+  // Ahead of the backup check: the store is moved before the run's backup
+  // directory is made, so a run whose backup then failed has moved it too.
+  if (scanner) printStoreSetAside(scanner, write);
   if (!result.backupPath) return;
   // #339 — the backup path is rendered escaped, and the rollback hint is a
   // command the report tells the user to paste.
@@ -3781,6 +3852,55 @@ function printFixBackupDisclosure(
   write(`  ${backupContentsNotice()}`);
   write(`${colors.yellow}Something wrong?${RESET()} Run \`${CLI_PREFIX} rollback ${citationTarget(directory)}\` to undo all changes.\n`);
 }
+
+/**
+ * #1035 — the one line `--fix` prints when it moved a backup store aside. The
+ * store was under this directory's key with a record HackMyAgent did not
+ * write, or one naming a directory created at another time, so it is kept
+ * whole under a new name and a new store is started. It can hold another
+ * directory's pre-fix copies, credentials among them, so the move is said,
+ * with the path the store went to and the command that lists it.
+ *
+ * The path is rendered escaped and stands in no command: the store root comes
+ * from HOME or `HMA_BACKUP_HOME`, and its spelling is not ours.
+ *
+ * `mover` is what the person ran that took the backup: `--fix`, or the name
+ * of a command that takes one without that flag (`fix-all`, `harden-soul`).
+ */
+function setAsideStoreLine(setAside: string, mover = '--fix'): string {
+  return `${colors.yellow}Backup store set aside:${RESET()} the store found under this directory's device, inode `
+    + `number and creation time was not recorded for this directory, so ${mover} moved it to `
+    + `${escapePathForDisplay(setAside)}, deleted nothing in it, and started a new one. `
+    + `\`${CLI_PREFIX} backups\` lists it.`;
+}
+
+/**
+ * #1035 — prints `setAsideStoreLine` when the backup `scanner` last started
+ * moved a store, and nothing when it moved none.
+ *
+ * A store is moved in one place, as a backup is started, and a backup is
+ * started by `secure --fix`, `secure-openclaw --fix`, `fix-all` and
+ * `harden-soul`. Each says it on stdout in its text report. A report whose
+ * format is a document with no field for the path (`sarif`, `html`, `asff`,
+ * `asp`) says it on stderr, from the one place every such report of `secure`
+ * passes, with or without `-b`. A `--json` document and its stderr are what
+ * they were.
+ *
+ * Once for a scanner: a run that ends with an error says it on stderr before
+ * the error when no report had said it, and does not repeat one that had.
+ */
+function printStoreSetAside(
+  scanner: { backupStoreSetAside(): string | undefined },
+  write: (line: string) => void,
+  mover?: string,
+): void {
+  if (storeSetAsideSaid.has(scanner)) return;
+  const setAside = scanner.backupStoreSetAside();
+  if (!setAside) return;
+  storeSetAsideSaid.add(scanner);
+  write(setAsideStoreLine(setAside, mover));
+}
+const storeSetAsideSaid = new WeakSet<object>();
 
 /**
  * #376 — what a `--fix` backup holds, said wherever one is created. The
@@ -4748,7 +4868,13 @@ function generateScanSarif(
       },
     }] : undefined,
     // #536 — the path of a history finding is read at this commit, not HEAD.
-    ...(f.commit ? { properties: { commit: f.commit } } : {}),
+    // `alsoReportedBy`: the other checks whose findings this one took in.
+    ...(f.commit || f.alsoReportedBy?.length ? {
+      properties: {
+        ...(f.commit ? { commit: f.commit } : {}),
+        ...(f.alsoReportedBy?.length ? { alsoReportedBy: f.alsoReportedBy } : {}),
+      },
+    } : {}),
   }));
 
   // #926 — every cap that stopped the scan short of the whole tree, on the key
@@ -4780,11 +4906,14 @@ function generateScanSarif(
 
 // HTML report for non-benchmark secure scans
 function generateScanHtmlReport(
-  scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string } & SuppressionDisclosure,
+  scanResult: { findings: SecurityFinding[]; score: number; maxScore: number; projectType: string; coverage?: ScanResult['coverage'] } & SuppressionDisclosure,
   targetDir: string,
   truncations: readonly CoverageTruncationRecord[] = [],
 ): string {
   assertRedactionProvenance(scanResult.findings, 'html-scan');
+  // #358 — the dot-directories this scan did not analyze.
+  const dotDirs = scanResult.coverage?.skippedDotDirectories ?? [];
+  const dotDirClause = dotDirectoryClause(dotDirs);
   const issues = scanResult.findings.filter(isMeasured).filter(f => countsAgainstScore(f));
   // Verified fixes only, so "Auto-Fixed" and "issues" stay disjoint and the
   // header arithmetic adds up. A fix the verification pass could not confirm
@@ -4805,7 +4934,7 @@ function generateScanHtmlReport(
     .map(f => `
       <tr>
         <td><span class="severity-badge" style="background: ${severityColors[f.severity]}20; color: ${severityColors[f.severity]}; border: 1px solid ${severityColors[f.severity]}40;">${escapeHtml(f.severity.toUpperCase())}</span></td>
-        <td><code>${escapeHtml(f.checkId)}</code></td>
+        <td><code>${escapeHtml(f.checkId)}</code>${f.alsoReportedBy?.length ? ` ${alsoReportedByPhrase(f.alsoReportedBy, escapeHtml)}` : ''}</td>
         <td>${escapeHtml(f.description)}</td>
         <td>${f.file ? (f.commit ? escapeHtml(shortCommit(f.commit)) + ':' : '') + escapeHtml(f.file) + (f.line ? ':' + f.line : '') : ''}</td>
         <td>${f.fix ? escapeHtml(f.fix) : ''}</td>
@@ -4814,7 +4943,7 @@ function generateScanHtmlReport(
   const fixedRows = fixedFindings.map(f => `
       <tr>
         <td><span class="severity-badge" style="background: #22c55e20; color: #22c55e; border: 1px solid #22c55e40;">FIXED</span></td>
-        <td><code>${escapeHtml(f.checkId)}</code></td>
+        <td><code>${escapeHtml(f.checkId)}</code>${f.alsoReportedBy?.length ? ` ${alsoReportedByPhrase(f.alsoReportedBy, escapeHtml)}` : ''}</td>
         <td>${escapeHtml(f.description)}</td>
         <td>${f.file ? escapeHtml(f.file) : ''}</td>
         <td>${f.fixMessage ? escapeHtml(f.fixMessage) : ''}</td>
@@ -4890,6 +5019,20 @@ function generateScanHtmlReport(
       </table>
     </div>` : ''}
 
+    ${dotDirs.length > 0 ? `
+    <div class="section">
+      <h2>Not fully analyzed</h2>
+      <p>This report is not a verdict on the dot-directories below. Scan each on its own.</p>
+      <table>
+        <thead><tr><th>Directory</th><th>Files</th></tr></thead>
+        <tbody>${dotDirs.map((d) => `
+          <tr>
+            <td><code>${escapeHtml(escapePathForDisplay(`${d.path}/`))}</code></td>
+            <td>${d.files}${d.countCapped ? '+' : ''}</td>
+          </tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
+
     ${issues.length > 0 ? `
     <div class="section">
       <h2>Issues (${issues.length})</h2>
@@ -4897,7 +5040,7 @@ function generateScanHtmlReport(
         <thead><tr><th>Severity</th><th>Check</th><th>Description</th><th>Location</th><th>Remediation</th></tr></thead>
         <tbody>${issueRows}</tbody>
       </table>
-    </div>` : '<div class="section"><h2>No issues found</h2></div>'}
+    </div>` : `<div class="section"><h2>No issues found${dotDirClause ? `, ${escapeHtml(escapePathForDisplay(dotDirClause))}` : ''}</h2></div>`}
 
     ${fixedFindings.length > 0 ? `
     <div class="section">
@@ -5734,6 +5877,9 @@ Backups (--fix):
   .option('--range <base..head>', 'Report only what the commits in this git range introduce (<base>..<head>, or <base>...<head> to measure from the merge base). A finding already present at <base> is not reported and does not set the exit code')
   .option('--staged', 'Report only what the staged changes introduce, measured against HEAD (for a pre-commit hook)')
   .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; ignore?: string; json?: boolean; format?: string; output?: string; failBelow?: string; verbose?: boolean; benchmark?: string; level?: string; category?: string; deep?: boolean; nanomind?: boolean; analm?: boolean; scanDepth?: string; scanHistory?: boolean; since?: string; ciPublish?: boolean; publish?: boolean; registryReport?: boolean; registry?: boolean; versionId?: string; registryUrl?: string; registryKey?: string; contribute?: boolean; ci?: boolean; machinePosture?: boolean; range?: string; staged?: boolean; includeDist?: boolean; triageNotes?: string; llmProvider?: string; llmBaseUrl?: string; llmModel?: string; llmKeyVariable?: string }, cmd: Command) => {
+    // #1035 — set once the scanner exists: a run that ends with an error
+    // names the store it moved, on stderr before the error.
+    let nameStoreSetAside: (() => void) | undefined;
     try {
       const originalTarget = require("path").resolve(directory);
       let targetDir = originalTarget;
@@ -6152,6 +6298,7 @@ Backups (--fix):
       }
 
       const scanner = new HardeningScanner();
+      nameStoreSetAside = () => { if (format !== 'json') printStoreSetAside(scanner, console.error); };
       const scanStartMs = Date.now();
 
       // NanoMind Semantic Compiler: AST-based analysis runs alongside static checks
@@ -6205,6 +6352,13 @@ Backups (--fix):
       const scanDurationMs = Date.now() - scanStartMs;
       // The end of the scan: what a report of this run is dated with.
       const scanEndedAt = new Date(scanStartMs + scanDurationMs);
+      // #1035 — `--fix` runs under every format, so a store it moved aside is
+      // named under every format. A document with no field for the path
+      // (`sarif`, `html`, `asff`, `asp`) has the line on stderr, printed here
+      // once for all of them, with `-b` and without: a line printed by each
+      // report left it out of the three plain ones. The text reports print it
+      // on stdout beside `Backup created:` (`printFixBackupDisclosure`).
+      if (format !== 'text' && format !== 'json') printStoreSetAside(scanner, console.error);
       // A single-file target withheld before the scan joins the scan's own
       // withheld links, so every channel below discloses it the same way.
       if (singleFileWithheld) {
@@ -6713,7 +6867,7 @@ Backups (--fix):
             }
             process.stdout.write('\n');
           }
-          printFixBackupDisclosure(result, directory);
+          printFixBackupDisclosure(result, directory, console.log, scanner);
           // #376 — the benchmark text reports say what the store holds for
           // this directory too: the line is owed on every `secure` text run,
           // and `-b` is the same scan read against a control list.
@@ -6865,7 +7019,7 @@ Backups (--fix):
           default: // text
             printBenchmarkReport(benchmarkResult, options.verbose ?? false, targetDir, benchmarkRunFlags);
             printBenchmarkUnreadDisclosure(result);
-            printFixBackupDisclosure(result, directory);
+            printFixBackupDisclosure(result, directory, console.log, scanner);
             await printArchiveStoreNotice(targetDir);
             output = '';
         }
@@ -7426,7 +7580,7 @@ Backups (--fix):
 
       // #610 — not nested under `fixedFindings.length > 0`, where a run that
       // attempted nothing added a backup run directory without a word.
-      printFixBackupDisclosure(result, directory);
+      printFixBackupDisclosure(result, directory, console.log, scanner);
       // #376 — and every run, fixing or not, says what the store holds for
       // this directory and how to delete it.
       await printArchiveStoreNotice(targetDir);
@@ -7629,6 +7783,7 @@ Backups (--fix):
         return finishWithFindings(2);
       }
     } catch (error) {
+      nameStoreSetAside?.();
       if (error instanceof UsageError) {
         error.message.split('\n').forEach((line, i) =>
           console.error(i === 0 ? `Error: ${escapeForDisplay(line)}` : escapeForDisplay(line)));
@@ -7942,6 +8097,9 @@ Examples:
   .option('--json', 'Output as JSON (for scripting/CI)')
   .option('-v, --verbose', 'Show all checks including passed ones')
   .action(async (directory: string, options: { fix?: boolean; dryRun?: boolean; json?: boolean; verbose?: boolean }) => {
+    // #1035 — set once the scanner exists: a run that ends with an error
+    // names the store it moved, on stderr before the error.
+    let nameStoreSetAside: (() => void) | undefined;
     try {
       const targetDir = detectOpenClawDirectory(directory);
 
@@ -7964,6 +8122,7 @@ Examples:
       }
 
       const scanner = new HardeningScanner();
+      nameStoreSetAside = () => { if (!options.json) printStoreSetAside(scanner, console.error); };
       const result = await scanner.scan({
         targetDir,
         autoFix: options.fix ?? false,
@@ -8075,6 +8234,8 @@ Examples:
       // (a GIT-001 `.gitignore`) before this command's filter runs, so an arm
       // with no OpenClaw check to evaluate can still have rewritten the tree.
       const printBackupDisclosure = (): void => {
+        // #1035 — a store this run moved aside is named, backup or no backup.
+        printStoreSetAside(scanner, console.log);
         if (!result.backupPath) return;
         console.log(`${colors.yellow}Backup created:${RESET()} ${escapePathForDisplay(result.backupPath)}`);
         console.log(`  ${backupContentsNotice()}`);
@@ -8159,6 +8320,12 @@ Examples:
         console.log();
         console.log(`${colors.cyan}Note:${RESET()} If you replaced tokens with env vars, set OPENCLAW_AUTH_TOKEN`);
         console.log(`      in your environment before starting OpenClaw.\n`);
+      } else if (scanner.backupStoreSetAside()) {
+        // #1035 — the store is moved before the run's backup directory is
+        // made, so a run whose backup then failed has moved it too and took no
+        // backup: the line is owed here as it is on the unmeasured arm.
+        printBackupDisclosure();
+        console.log();
       }
 
       // Show passed checks in verbose mode
@@ -8175,6 +8342,7 @@ Examples:
 
       // Exit code settled above, before the `--json` branch.
     } catch (error) {
+      nameStoreSetAside?.();
       if (error instanceof UsageError) {
         error.message.split('\n').forEach((line, i) =>
           console.error(i === 0 ? `Error: ${escapeForDisplay(line)}` : escapeForDisplay(line)));
@@ -8733,7 +8901,8 @@ A moved or renamed project still finds its backups. A .hackmyagent-backup/
 that an earlier version wrote inside the project is used only when rollback
 finds no backup for the project in the store. A store kept under the
 project's device and inode number and another creation time is named and
-never restored from.
+never restored from. ${CLI_PREFIX} backups lists every backup store, the
+directory each was last used for, and whether rollback restores from it.
 
 A file it cannot restore is named, with the reason. The backup is then kept
 rather than deleted, since it holds the only remaining copy, and the command
@@ -10745,6 +10914,9 @@ Examples:
           if (fixBackup === undefined) {
             const backupScanner = new HardeningScanner();
             const dir = await backupScanner.beginExternalBackup(targetDir);
+            // #1035 — said where the backup is started, the one place this
+            // command can move a store, whether or not a backup came of it.
+            if (!options.json) printStoreSetAside(backupScanner, console.log, 'fix-all');
             fixBackup = dir === null ? null : { scanner: backupScanner, dir };
           }
           if (fixBackup === null) {
@@ -11645,6 +11817,8 @@ Maturity levels (--json: level), printed beside the conformance level:
 
 Conformance levels (--json: conformance):
   HARDENED, STANDARD, ESSENTIAL, NONE
+  The applicable controls the next level up requires that were not
+  detected are listed under --verbose (--json: missingForNextLevel).
 
 Exit codes (#390) — the same on the text and --json channels:
   ${EXIT_PASS}  conformance essential or better
@@ -11674,7 +11848,7 @@ Examples:
   .argument('[directory]', 'Directory to scan (defaults to current directory)', '.')
   .option('-f, --format <format>', 'Output format: text, json', 'text')
   .option('--json', 'Output as JSON (shorthand for --format json)')
-  .option('-v, --verbose', 'Show individual control results')
+  .option('-v, --verbose', 'Show individual control results, and the controls the next conformance level requires')
   .option('--tier <tier>', 'Override agent tier detection (BASIC, TOOL-USING, AGENTIC, MULTI-AGENT)')
   .option('--profile <profile>', 'Override agent profile (conversational, code-assistant, tool-agent, autonomous, orchestrator, custom)')
   .option('--fail-below <score>', 'Exit 1 if score below threshold (0-100)')
@@ -12393,6 +12567,14 @@ Examples:
         ];
         console.log(`  ${colors.dim}Scope     ${evaluatedDomains}/${totalDomains} domains evaluated (${scopeParts.join('; ')})${RESET()}`);
       }
+      // The controls the level above this one requires that were not
+      // detected: the same record `--json` carries as `missingForNextLevel`.
+      // Under --verbose, where the per-control results are printed too.
+      if (options.verbose) {
+        soulNextLevelLines(result).forEach((line, i) => {
+          console.log(i === 0 ? `  ${line}` : `  ${colors.dim}${line}${RESET()}`);
+        });
+      }
       if (result.criticalMissing.length > 0) {
         // #390 — a bare ID list is a dead end: it names the control without
         // saying what it is, what it wants, or why the command failed. One
@@ -12751,6 +12933,9 @@ Examples:
         const { HardeningScanner } = await import('./hardening/scanner.js');
         hardening = new HardeningScanner();
         hardenBackup = await hardening.beginExternalBackup(targetDir);
+        // #1035 — said where the backup is started, the one place this
+        // command can move a store, whether or not a backup came of it.
+        if (!options.json) printStoreSetAside(hardening, console.log, 'harden-soul');
         hardenBackupWithheld = withheldLinkRecords(hardening.backupWithheldLinks(), prefix);
         if (hardenBackup === null) {
           // Fail closed, like `scan()` does when its backup cannot be taken.
@@ -15951,7 +16136,7 @@ async function checkGitHubRepo(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the clone actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16324,7 +16509,7 @@ async function checkPyPiPackage(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the download actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16626,7 +16811,7 @@ async function checkRawUrl(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the fetch actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, displayName, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 
@@ -16923,7 +17108,7 @@ async function checkNpmPackage(
 
     // #373 — settle before the channel branch, not after the renderer.
     // #416 — over the files the download actually had read.
-    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name);
+    const verdict = scanResultVerdict(result, { critical: critical.length, high: high.length }, name, scanner.lastUnreadInputs);
     await settleCheckVerdict(verdict);
     settled = verdict;
 

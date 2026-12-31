@@ -15,8 +15,9 @@
  * option prefix or the end-of-options separator, not a dash. A table delimiter
  * row and a line of hyphens alone are markup, not prose.
  *
- * Out of scope, by path: CHANGELOG.md and the fragments in changelog.d/
- * (released history is not rewritten; changelog.d/README.md is in scope),
+ * Out of scope, by path: CHANGELOG.md, the fragments in changelog.d/ and the
+ * same files once a release has moved them to changelog/X.Y.Z/ (released
+ * history is not rewritten; changelog.d/README.md is in scope),
  * LICENSE files, dependency and build output, and every test, fixture, corpus,
  * golden, snapshot or example directory, whose text is data a test compares
  * against.
@@ -47,6 +48,7 @@ export function inScope(relPath) {
   if (parts.slice(0, -1).some((dir) => EXCLUDED_DIR.test(dir))) return false;
   const changelogDir = parts.indexOf('changelog.d');
   if (changelogDir !== -1 && !(changelogDir === parts.length - 2 && base === 'README.md')) return false;
+  if (/^changelog\/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\/[a-z0-9-]+-[0-9a-f]{6}\.md$/.test(relPath)) return false;
   return true;
 }
 

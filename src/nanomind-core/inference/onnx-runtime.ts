@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { escapeForDisplay } from '../../ui/display-safe';
 
 /**
  * The one place this package loads onnxruntime-node, with the runtime's own
@@ -26,7 +27,65 @@ import { spawnSync } from 'node:child_process';
  */
 export function loadOnnxRuntime(): any {
   process.env.ORT_DISABLE_TELEMETRY = '1';
-  return require('onnxruntime-node');
+  try {
+    return require('onnxruntime-node');
+  } catch (err) {
+    sayOnnxRuntimeUnavailable(err);
+    throw err;
+  }
+}
+
+/** The runtime package, as `package.json` names it. */
+const ONNX_RUNTIME_PACKAGE = 'onnxruntime-node';
+
+/** Where the steps to get the runtime back are written. */
+export const ONNX_RUNTIME_INSTALL_GUIDE = 'https://github.com/opena2a-org/hackmyagent/blob/main/docs/install.md';
+
+/**
+ * The line a scan prints when the runtime cannot be loaded: what is missing,
+ * what the scan does without it and how to get it.
+ *
+ * `onnxruntime-node` is an optional dependency, so that a failure of its
+ * install script does not fail the install of this tool: on Linux x64 that
+ * script downloads GPU provider libraries this tool never asks for (no
+ * session here names an execution provider, so the CPU provider is the only
+ * one that runs), and npm fails the whole install of a required dependency
+ * whose script exits 1. npm removes an optional dependency whose script
+ * failed, and `--omit=optional` leaves it out, so the package can be absent.
+ * It can also be present with a native library that does not load. The two
+ * are told apart here, because the remedy is read from the reason.
+ *
+ * The reason is the error's code, or the first line of its message. Both come
+ * from Node and name this installation, never the scanned tree; they are
+ * escaped for display all the same.
+ */
+export function onnxRuntimeUnavailableNotice(err: unknown): string {
+  const e = (err ?? {}) as { code?: unknown; message?: unknown };
+  const message = typeof e.message === 'string' ? e.message : String(err);
+  const absent = e.code === 'MODULE_NOT_FOUND' && message.includes(`'${ONNX_RUNTIME_PACKAGE}'`);
+  const detail = typeof e.code === 'string' && e.code !== '' ? e.code : (message.split('\n')[0] ?? '').slice(0, 160);
+  const why = absent
+    ? `the ${ONNX_RUNTIME_PACKAGE} package is not installed`
+    : `the ${ONNX_RUNTIME_PACKAGE} package is installed but did not load (${escapeForDisplay(detail)})`;
+  return (
+    `NanoMind: local model inference is off: ${why}. ` +
+    'This scan runs without the neural classifier and its results can differ. ' +
+    `To get it, install hackmyagent again with ONNXRUNTIME_NODE_INSTALL=skip set: ${ONNX_RUNTIME_INSTALL_GUIDE}`
+  );
+}
+
+let unavailableSaid = false;
+
+/**
+ * Writes the notice to stderr, once per process and in every output mode: a
+ * `--json` or `--ci` run is the run where a classifier that silently did not
+ * start goes unnoticed. Every later failed load in the same process is the
+ * same fact and adds no line.
+ */
+function sayOnnxRuntimeUnavailable(err: unknown): void {
+  if (unavailableSaid) return;
+  unavailableSaid = true;
+  process.stderr.write(`${onnxRuntimeUnavailableNotice(err)}\n`);
 }
 
 /**
@@ -85,7 +144,12 @@ export function onnxRuntimeLoadsQuietly(): boolean {
 export function moduleLoadsQuietly(modulePath: string): boolean {
   const env: NodeJS.ProcessEnv = { ...process.env, ORT_DISABLE_TELEMETRY: '1' };
   delete env.NODE_OPTIONS;
-  const run = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(modulePath)})`], {
+  // A load that throws is caught in the child, so Node prints no stack trace
+  // there: a trace names the module's path, which reads as output naming
+  // onnxruntime. What is left is what the library itself wrote. A module that
+  // cannot be loaded and wrote nothing is quiet, so the caller goes on to load
+  // it, that load fails in this process, and `loadOnnxRuntime` says why.
+  const run = spawnSync(process.execPath, ['-e', `try { require(${JSON.stringify(modulePath)}) } catch { process.exitCode = 1 }`], {
     env,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],

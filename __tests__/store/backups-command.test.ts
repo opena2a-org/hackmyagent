@@ -84,7 +84,7 @@ describe('#1035 listBackupStores: one state per store, from its name, its record
 
   it('in-use: the store --fix wrote for a directory that is still where it was', async () => {
     const proj = project();
-    const dir = await prepareArchiveStore(proj);
+    const { dir } = await prepareArchiveStore(proj);
     mkdirSync(path.join(dir, '2026-11-25-000000000-000-abcdef01'));
     const e = await only();
     expect(e).toMatchObject({ dir, state: 'in-use', lastKnownPath: proj, runs: 1, deletable: true });
@@ -295,7 +295,7 @@ describe('#1035 hackmyagent backups, spawned', () => {
 
   it('exits 0 when every store is in use, 1 when one is not, and changes nothing', async () => {
     const proj = project();
-    const dir = await prepareArchiveStore(proj);
+    const { dir } = await prepareArchiveStore(proj);
     mkdirSync(path.join(dir, '2026-11-25-000000000-000-abcdef01'));
     writeFileSync(path.join(dir, '2026-11-25-000000000-000-abcdef01', 'config.json'), '{}\n');
 

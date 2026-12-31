@@ -153,7 +153,9 @@ function collectExpressionSites(): Set<string> {
  * - payload-templates: ids are the `FAMILY-${counter}` templates of
  *   attack-engine/payload-generator.ts.
  * - pass-through: re-emits the checkId of an existing finding produced by
- *   one of the covered sites; introduces no new ids.
+ *   one of the covered sites; introduces no new ids. The two `alsoReportedBy`
+ *   sites (hardening/also-reported-by.ts, benchmarks/benchmark-report.ts)
+ *   copy the id of the semantic finding a static finding took in.
  * - user-input: a `.hmaignore` rule's check id, matched against findings,
  *   never emitted as one.
  * - text-payload-ids: the two exported id constants of
@@ -167,6 +169,8 @@ const EXPRESSION_SITES: Record<string, string> = {
   "cli.ts :: f.checkId || ''": 'pass-through',
   'cli.ts :: finding.checkId': 'pass-through',
   'cli.ts :: p.checkId': 'pass-through',
+  'benchmarks/benchmark-report.ts :: r.checkId': 'pass-through',
+  'hardening/also-reported-by.ts :: entry.checkId': 'pass-through',
   'hardening/text-payload-scan.ts :: INSTRUCTION_OVERRIDE_CHECK_ID': 'text-payload-ids',
   'hardening/text-payload-scan.ts :: AUTHORITY_CLAIM_CHECK_ID': 'text-payload-ids',
   'hardening/text-payload-scan.ts :: rule.checkId': 'pass-through',

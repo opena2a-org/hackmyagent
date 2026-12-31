@@ -20,6 +20,25 @@ jobs:
 
 SARIF output, a pre-commit hook, and the `.hmaignore` rules for suppressing a check or excluding a path: [`docs/use-cases/ci-pipeline.md`](use-cases/ci-pipeline.md). Suppressing a check changes what the report lists, not the score or the exit code; excluding a path is a scope statement, always disclosed on a `Scope` line.
 
+## Installing in a job without the GPU download
+
+On a Linux x64 runner, installing `hackmyagent` runs the install script of `onnxruntime-node`, which downloads about 236 MB of GPU provider libraries from nuget.org that no scan loads. Set `ONNXRUNTIME_NODE_INSTALL=skip` for the job and the script downloads nothing; the CPU runtime ships inside the npm package, so local inference runs as before:
+
+```yaml
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npx hackmyagent secure --json > security-report.json
+```
+
+Without the variable, a download that fails no longer fails the install: `onnxruntime-node` is an optional dependency, the scan runs, and stderr carries one line starting `NanoMind: local model inference is off`. A job that must run with the classifier can fail on that line. What each case leaves and how to get the runtime back: [install.md](install.md#when-that-download-fails-or-is-left-out).
+
 ## Gating a pull request on what it changes
 
 `--range` reports only what the commits in a range introduce: both trees are read from git and scanned, and a finding the base already has (same check, file and cited line) is left out of the report, the score and the exit code. `--staged` does the same for the index against `HEAD`, for a pre-commit hook.

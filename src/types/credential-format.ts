@@ -115,6 +115,7 @@ export type ShapeId =
   | 'jwt'
   | 'entropy-blob'
   | 'pem-private-key'
+  | 'pgp-private-key'
   | 'aws-secret-access-key'
   | 'connection-string';
 
@@ -211,7 +212,7 @@ const EVERY_SURFACE: ReadonlySet<Surface> = new Set(ALL_SURFACES);
  */
 const NOT_YET_RE_ADDED_TO_CANONICAL =
   'UNDECLARED GAP, not a measured exclusion: absent from CANONICAL_CREDENTIAL_PATTERNS ' +
-  '(semantic-compiler.ts:1793-1903) only because that list is being re-populated one shape at a ' +
+  '(semantic-compiler.ts:1801-1919) only because that list is being re-populated one shape at a ' +
   'time on fix/credential-fp-siblings (#352/#353) after a first draft of eight measured an FP ' +
   'class and a quadratic scan — see __tests__/nanomind-core/pinned-credential-shapes.test.ts:9-14. ' +
   'No FP measurement exists for this shape.';
@@ -450,7 +451,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['SG.', 'SG\\.'],
     surfaces: new Set<Surface>(['format-scan', 'vendor-alternation', 'nanomind-redaction']),
     rationale:
-      'Absent from CANONICAL_CREDENTIAL_PATTERNS: semantic-compiler.ts:1889-1893 carries the ' +
+      'Absent from CANONICAL_CREDENTIAL_PATTERNS: semantic-compiler.ts:1904-1908 carries the ' +
       'explanatory comment for this shape but no entry beneath it, so the comment reads as ' +
       'coverage that is not there.',
   },
@@ -479,10 +480,10 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     guards: ['[A-Za-z0-9+=_]{40,}'],
     surfaces: new Set<Surface>(['format-scan']),
     rationale:
-      'The anonymous fallback (credential-format.ts:978 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
-      'isCredibleEntropyBlob at credential-format.ts:1100. Deliberately confined to this module: ' +
+      'The anonymous fallback (credential-format.ts:994 ENTROPY_BLOB_ALTERNATIVE), gated by ' +
+      'isCredibleEntropyBlob at credential-format.ts:1116. Deliberately confined to this module: ' +
       'it has no vendor name to report, so promoting it to the redactor or to ' +
-      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1793-1903) is an FP question nobody ' +
+      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1801-1919) is an FP question nobody ' +
       'has measured.',
   },
   {
@@ -494,9 +495,23 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     surfaces: new Set<Surface>(['ast-canonical', 'nanomind-redaction']),
     rationale:
       'Not a vendor prefix and not part of this module: detected by ' +
-      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1900) and redacted by ' +
+      'CANONICAL_CREDENTIAL_PATTERNS (semantic-compiler.ts:1915) and redacted by ' +
       'defense-in-depth.ts:232. Listed here because a shape absent from the registry cannot be ' +
       'guarded against being copied a fourth time.',
+  },
+  {
+    kind: 'structural',
+    id: 'pgp-private-key',
+    label: 'PGP private key',
+    source: '-----BEGIN PGP PRIVATE KEY BLOCK-----',
+    guards: ['PGP PRIVATE KEY BLOCK'],
+    surfaces: new Set<Surface>([]),
+    rationale:
+      'Read by the CRED-002 file check and by none of these four surfaces: PGP_HEADER ' +
+      '(armored-private-key.ts:34) takes this source as the text it looks for in .asc and YAML ' +
+      'files. The header alone decides there; the placeholder, regex-context and body rules of ' +
+      'the canonical scan do not run on it, and neither does the credential-format gate of ' +
+      'AST-CRED-003. The finding cites the file and line and quotes none of the file.',
   },
   {
     kind: 'structural',
@@ -509,7 +524,7 @@ export const CREDENTIAL_SHAPES: readonly CredentialShape[] = [
     rationale:
       'Name-gated: a bare 40-character blob is a git SHA as often as a secret, so it fires only ' +
       'when the assignment target names it. Lives in NAME_GATED_CREDENTIAL_PATTERNS ' +
-      '(semantic-compiler.ts:2040-2067), not the canonical list, and has no vendor prefix, so it ' +
+      '(semantic-compiler.ts:2056-2083), not the canonical list, and has no vendor prefix, so it ' +
       'is on neither of this module`s surfaces.',
   },
   {
@@ -590,6 +605,7 @@ export const CREDENTIAL_REDACTION_MARKERS: Readonly<Record<ShapeId, string>> = {
   jwt: '[REDACTED_JWT]',
   'entropy-blob': '[REDACTED_SECRET]',
   'pem-private-key': '[REDACTED_PRIVATE_KEY]',
+  'pgp-private-key': '[REDACTED_PRIVATE_KEY]',
   'aws-secret-access-key': '[REDACTED_AWS_SECRET]',
   'connection-string': '[REDACTED_CONNECTION_STRING]',
 };

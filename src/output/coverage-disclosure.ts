@@ -55,3 +55,13 @@ export function truncationSentence(truncations: readonly CoverageTruncationRecor
     'so a clean result covers only the files read. The checks each cap limits are listed below.'
   );
 }
+
+/**
+ * What a clean headline adds when the scan left dot-directories out (#358):
+ * the directory by name when there is one, the count when there are more.
+ * Plain text built from a scanned path; the caller escapes it for its channel.
+ */
+export function dotDirectoryClause(dirs: readonly { path: string }[]): string | undefined {
+  if (dirs.length === 0) return undefined;
+  return `${dirs.length === 1 ? `${dirs[0].path}/` : `${dirs.length} dot-directories`} not fully analyzed`;
+}

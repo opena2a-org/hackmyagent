@@ -443,7 +443,7 @@ describe('what the option text and the pages say about the sizing requests', () 
     'src/cli.ts',
     'docs/commands.md',
     'docs/what-leaves-your-machine.md',
-    'changelog.d/deep-analysis-sends-to-a-provider-chosen-with-llm-provider-d1f31d.md',
+    'changelog/0.34.0/deep-analysis-sends-to-a-provider-chosen-with-llm-provider-d1f31d.md',
   ])('%s gives the numbers the code uses', (rel) => {
     const text = read(rel).replace(/\\'/g, "'");
     expect(text).toMatch(/[Ss]izing requests/);
