@@ -268,8 +268,19 @@ function testSources(): string[] {
   };
   walk(path.join(REPO_ROOT, '__tests__'), (f) => f.endsWith('.ts'));
   walk(path.join(REPO_ROOT, 'src'), (f) => f.endsWith('.test.ts'));
-  return out;
+  return out.filter((f) => !READ_AS_IT_RUNS.includes(path.relative(REPO_ROOT, f).split(path.sep).join('/')));
 }
+
+/**
+ * The one file the rules below do not read. They read how a spawn is written,
+ * and so see only the spellings they know. The guard vitest.setup.ts installs
+ * (__tests__/helpers/telemetry-spawn-guard.ts) reads each child process as it
+ * starts, however it is written, and this file is its proof: it starts the CLI
+ * on purpose with environments that leave telemetry on, each start refused
+ * before the process exists. That guard, not these rules, is what fails a
+ * test that spawns the CLI with telemetry on.
+ */
+const READ_AS_IT_RUNS: readonly string[] = ['__tests__/harness/telemetry-spawn-guard.test.ts'];
 
 function keyName(name: ts.PropertyName): string | undefined {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
