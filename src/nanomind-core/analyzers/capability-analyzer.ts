@@ -106,7 +106,42 @@ export interface ASTFinding {
    */
   redactionStatus?: 'applied';
   redactedShapes?: readonly ShapeId[];
+  /**
+   * #538: set on the AST-CRED-003 finding raised for a password in a
+   * connection-string URL, and on no other. Symbol-keyed, so it is set by the
+   * analyzer alone: no text of the scanned file can produce it and no JSON
+   * channel carries it. See `CONNECTION_STRING_PASSWORD_FINDING`.
+   */
+  readonly [CONNECTION_STRING_PASSWORD_FINDING]?: true;
+  /**
+   * #538: set beside `CONNECTION_STRING_PASSWORD_FINDING` when the URL is the
+   * only one written on its line. See `ONLY_URL_OF_ITS_LINE`.
+   */
+  readonly [ONLY_URL_OF_ITS_LINE]?: true;
 }
+
+/**
+ * Marks the finding the credential analyzer raises for a password in a
+ * connection-string URL (#538). That finding shares its check id and attack
+ * class with every other hardcoded secret, and the two places that group
+ * credential findings (the per-line rollup in `scanner-bridge.ts`, the vendor
+ * tier in `document-vendor-tier.ts`) must tell it apart from them, so that it
+ * is reported beside the others and never in the place of one. The merge
+ * writes the mark on the entry it adds for the finding, and the two stages
+ * that ration their reading choose without it
+ * (`without-connection-string-password.ts`).
+ */
+export const CONNECTION_STRING_PASSWORD_FINDING: unique symbol = Symbol('connectionStringPasswordFinding');
+
+/**
+ * Set on a connection-string password finding (#538) whose line holds exactly
+ * one `://`, so exactly one URL of any scheme. The merge in `scanner-bridge.ts`
+ * reads it: a static finding that reports a URL password at that file and line
+ * can then only be about this same URL, and the two are listed as one. A
+ * finding without the mark is never joined to another. Symbol-keyed, as the
+ * mark above is, and set by the analyzer alone.
+ */
+export const ONLY_URL_OF_ITS_LINE: unique symbol = Symbol('onlyUrlOfItsLine');
 
 /**
  * The fields a finding that interpolates `ast.declaredPurpose` spreads into

@@ -19,23 +19,24 @@ This runs all 255 static checks against your current directory. No config files 
 Scanning .../insecure-library...
 
 Discovering assembly components...
+NanoMind: 3 artifact(s) compiled, 0 semantic finding(s) added
 
   insecure-library-example  v1.0.0 · library · 3 files analyzed
-  1 critical issue found
+  2 critical issues found
 
-  Security  ━━━━━━━━━━━━━━━━━━━━ 58/100
+  Security  ━━━━━━━━━━━━━━━━━━━━ 55/100
 
   ── Observations ────────────────────────────────────────────
   Surfaces    library · 3 semantic artifacts · all 3 artifacts reached 2 of 7 analyzer families
   Checks      255 static declared · 63 of 63 check groups ran · 3 semantic (NanoMind AST, 2 of 7 analyzer families) · 4 files read by static checks
   Coverage    17 of 25 categories examined · 8 unexamined (read no file) · 36 checks reported an absent mitigation (not shown)
   Unexamined  A2A, capabilities, governance, heartbeat, lifecycle, MCP, prompt, skill
-  Categories  credentials (2 high) · sandbox (1 high) · supply-chain (1 medium) · git hygiene (1 critical, 1 low) · 13 others clear
+  Categories  credentials (1 critical, 1 high) · sandbox (1 high) · supply-chain (1 medium) · git hygiene (1 critical, 1 low) · 13 others clear
   Verdict     Not safe to ship. .env Not Ignored in .env + 5 more. Fix before using in production.
 
 
   ── Findings ────────────────────────────────────────────────
-  1 critical  3 high  1 medium  1 low
+  2 critical  2 high  1 medium  1 low
 
   │ CRITICAL  .env Not Ignored
   │ .env
@@ -43,7 +44,7 @@ Discovering assembly components...
   │ →  hackmyagent secure --fix
   │ Check: GIT-003
 
-  │ HIGH  Password embedded in URL
+  │ CRITICAL  Password embedded in URL
   │ .env:4
   │ URL-embedded credentials are logged by proxies, shell history, and process listings. They bypass .env file protections and are easily leaked in stack traces.
   │ Verify: sed -n '4p' .../insecure-library/.env
@@ -76,7 +77,7 @@ Discovering assembly components...
   │ Fix: npm install
   │ Check: DEP-001
 
-  Path forward: 58 -> 97 by fixing 1 critical + 3 high
+  Path forward: 55 -> 100 by fixing 2 critical + 2 high
 
   ── Next Steps ─────────────────────────────────────────────────
   Protect credentials:  npx opena2a-cli protect .
@@ -115,11 +116,12 @@ npx hackmyagent secure --fix --dry-run
 Scanning .../insecure-library (dry-run)...
 
 Discovering assembly components...
+NanoMind: 3 artifact(s) compiled, 0 semantic finding(s) added
 
   insecure-library-example  v1.0.0 · library · 3 files analyzed
-  1 critical issue found
+  2 critical issues found
 
-  Security  ━━━━━━━━━━━━━━━━━━━━ 58/100
+  Security  ━━━━━━━━━━━━━━━━━━━━ 55/100
 
   ...
 

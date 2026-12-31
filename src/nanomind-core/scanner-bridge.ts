@@ -57,7 +57,12 @@ import type { IntegrityStatus } from './security/integrity-verifier.js';
 
 import { SemanticCompiler, extractDeclaredConstraints } from './compiler/semantic-compiler.js';
 import type { Constraint } from './types.js';
-import { analyzeCapabilities, analyzeInjectionSurface } from './analyzers/capability-analyzer.js';
+import {
+  analyzeCapabilities,
+  analyzeInjectionSurface,
+  CONNECTION_STRING_PASSWORD_FINDING,
+  ONLY_URL_OF_ITS_LINE,
+} from './analyzers/capability-analyzer.js';
 import { analyzeCredentials } from './analyzers/credential-analyzer.js';
 import { analyzeGovernance } from './analyzers/governance-analyzer.js';
 import { analyzeScope } from './analyzers/scope-analyzer.js';
@@ -84,6 +89,11 @@ import { watchForModelFallback } from './inference/tme-classifier.js';
 import { queueClassificationStat } from '../telemetry/nanomind-telemetry.js';
 import { FIX_LINES } from '../hardening/fix-lines.js';
 import { withAlsoReportedBy } from '../hardening/also-reported-by.js';
+import {
+  markConnectionStringPasswordEntry,
+  recordedSeverityWithoutConnectionStringPassword,
+  withSeverityWithoutConnectionStringPassword,
+} from './without-connection-string-password.js';
 import { TriageModel, parseTriagePin, type TriageModelOptions, type TriageNote } from './inference/triage-model.js';
 
 // ============================================================================
@@ -279,6 +289,14 @@ export interface ModelRuleSignals {
 export interface NanoMindScanResult {
   mergedFindings: SecurityFindingDraft[];
   astFindings: ASTFinding[];
+  /**
+   * How many entries of `mergedFindings` the semantic pass added: the findings
+   * that stand in the result as entries of their own. A semantic finding that
+   * a static finding took in (it is named in that finding's `alsoReportedBy`),
+   * and a repeat that `deduplicateFindings` rolled into its representative,
+   * is no entry and is not counted.
+   */
+  findingsAdded: number;
   integrityStatus: IntegrityStatus;
   compiledArtifacts: number;
   artifactSummaries: ArtifactSummary[];
@@ -344,6 +362,7 @@ export async function runNanoMindScan(
     return {
       mergedFindings: [...existingFindings],
       astFindings: [],
+      findingsAdded: 0,
       integrityStatus: 'QUARANTINE',
       compiledArtifacts: 0,
       artifactSummaries: [],
@@ -610,6 +629,10 @@ export async function runNanoMindScan(
     }
   };
   const mergedFindings = mergeFindings(existingFindings, dedupedASTFindings, readArtifact);
+  // `mergeFindings` keeps every static finding and appends one entry for each
+  // semantic finding it adds, so the entries past the static ones are the ones
+  // the pass added.
+  const findingsAdded = mergedFindings.length - existingFindings.length;
 
   // Step 7: Attach the advisory NanoMind intent to every finding whose artifact
   // the classifier read.
@@ -618,6 +641,7 @@ export async function runNanoMindScan(
   return {
     mergedFindings: annotatedFindings,
     astFindings: allASTFindings,
+    findingsAdded,
     integrityStatus: integrity.status,
     compiledArtifacts: compiledCount,
     artifactSummaries,
@@ -1259,6 +1283,11 @@ function runCodeAnalyzers(
  */
 function rollupSuffix(f: ASTFinding): string {
   if (f.attackClass !== 'CRED-HARDCODED') return '';
+  // #538: a connection-string password is keyed apart from the other secrets of
+  // its line, so its finding is added to the report and never becomes the
+  // representative that another secret on that line is folded into. The key of
+  // every other finding is what it was.
+  if (f[CONNECTION_STRING_PASSWORD_FINDING]) return `\x00${f.line ?? ''}\x00connection-string`;
   return `\x00${f.line ?? ''}`;
 }
 
@@ -1364,6 +1393,41 @@ function findingMatchKey(file: string | undefined, attackClass: string | undefin
 }
 
 /**
+ * The static finding that reports a password in a URL: SEM-CRED-001 under the
+ * title it gives a password it reports at the file's severity
+ * (`detectUrlPasswords`, `src/semantic/structural/credential-context.ts`). The
+ * same check's finding for a placeholder or default password carries another
+ * title and is not one of these. Both strings are written by the tool.
+ */
+const STATIC_URL_PASSWORD_CHECK_ID = 'SEM-CRED-001';
+const STATIC_URL_PASSWORD_NAME = 'Password embedded in URL';
+
+/** Where a finding stands: its file and its line. */
+function fileLineKey(file: string, line: number): string {
+  return `${file}\x00${line}`;
+}
+
+/**
+ * Index, by file and line, of the static findings that report a URL password
+ * and stand in the report: failed, located, measured, and not set aside by
+ * the person who runs the scan. A finding that is set aside is left out, so
+ * the connection-string finding of its line is still listed.
+ */
+function indexStaticUrlPasswordFindings(findings: SecurityFindingDraft[]): Map<string, number[]> {
+  const index = new Map<string, number[]>();
+  findings.forEach((f, i) => {
+    if (f.checkId !== STATIC_URL_PASSWORD_CHECK_ID || f.name !== STATIC_URL_PASSWORD_NAME) return;
+    if (f.passed !== false || f.notApplicable || f.suppressed) return;
+    if (!f.file || typeof f.line !== 'number') return;
+    const key = fileLineKey(f.file, f.line);
+    const at = index.get(key) ?? [];
+    at.push(i);
+    index.set(key, at);
+  });
+  return index;
+}
+
+/**
  * Merge AST findings into the static findings list following defense-in-depth:
  *
  *   1. Start with ALL static findings (never remove any)
@@ -1377,6 +1441,17 @@ function findingMatchKey(file: string | undefined, attackClass: string | undefin
  *      b. If AST says passed but static says failed for the same issue,
  *         the static finding wins (suppression blocked via validateEnhancement).
  *      c. If no matching static finding, add the AST finding as a new finding.
+ *
+ * #538: one URL password is one finding. The finding for a password in a
+ * connection-string URL shares no attack class with the static URL check, so
+ * rule (a) never met it and a URL both checks read was listed twice. Such a
+ * finding, when its URL is the only one on its line (`ONLY_URL_OF_ITS_LINE`),
+ * is the same issue as a static URL-password finding at that file and line:
+ * the static finding stays, at the higher of the two severities, records the
+ * AST check in `alsoReportedBy` as rule (a) does, and the AST finding is not
+ * added. On a line that holds two or more URLs the two checks
+ * may be reading different ones, so nothing is joined and both are listed.
+ * Where no static finding reports the line, the AST finding is added by (c).
  *
  * `readArtifact` is optional and only reaches the conversion in 2c — see
  * `astFindingToSecurityFinding`. Callers that do not have the scanned tree in
@@ -1399,10 +1474,55 @@ export function mergeFindings(
     staticIndex.set(key, indices);
   }
 
+  const staticUrlPasswords = indexStaticUrlPasswordFindings(merged);
+
+  // #538: the severity each static finding has when the connection-string
+  // findings are left out of this merge, kept for the findings one of them
+  // raises. It starts at the severity the finding holds when the first one
+  // reaches it, and every other semantic finding that reaches it afterwards
+  // raises it as it raises the finding. The stages that ration their reading
+  // weigh the finding at it (`without-connection-string-password.ts`). A
+  // static finding that an earlier merge already recorded one for is carried
+  // on from that record.
+  const severityWithout = new Map<number, Severity | undefined>();
+  merged.forEach((f, idx) => {
+    const recorded = recordedSeverityWithoutConnectionStringPassword(f);
+    if (recorded !== undefined) severityWithout.set(idx, recorded);
+  });
+  const raisedByOther = (idx: number, astSeverity: Severity): void => {
+    const held = severityWithout.get(idx);
+    if (held === undefined) return;
+    severityWithout.set(idx, enforceSeverityFloor(held as SeverityLevel, astSeverity as SeverityLevel) as Severity);
+  };
+
   for (const astFinding of astFindings) {
     // Skip passed AST findings -- they don't add value in defense-in-depth
     // (they can't suppress static findings and don't represent new issues)
     if (astFinding.passed) continue;
+
+    // #538: the same URL password, already reported at this file and line.
+    if (
+      astFinding[CONNECTION_STRING_PASSWORD_FINDING] && astFinding[ONLY_URL_OF_ITS_LINE] &&
+      astFinding.file && typeof astFinding.line === 'number'
+    ) {
+      const same = staticUrlPasswords.get(fileLineKey(astFinding.file, astFinding.line));
+      if (same && same.length > 0) {
+        for (const idx of same) {
+          if (!severityWithout.has(idx)) severityWithout.set(idx, merged[idx].severity);
+          // As in rule (a): the finding that stays names the check whose
+          // finding it took in, by check id and count only.
+          merged[idx] = {
+            ...merged[idx],
+            severity: enforceSeverityFloor(
+              merged[idx].severity as SeverityLevel,
+              normalizeSeverity(astFinding.severity) as SeverityLevel,
+            ) as Severity,
+            alsoReportedBy: withAlsoReportedBy(merged[idx].alsoReportedBy, astFinding.checkId),
+          };
+        }
+        continue;
+      }
+    }
 
     const key = findingMatchKey(astFinding.file, astFinding.attackClass, astFinding.checkId);
     const matchIndices = staticIndex.get(key);
@@ -1429,6 +1549,11 @@ export function mergeFindings(
           staticFinding.severity as SeverityLevel,
           astSeverity as SeverityLevel,
         );
+        if (astFinding[CONNECTION_STRING_PASSWORD_FINDING]) {
+          if (!severityWithout.has(idx)) severityWithout.set(idx, staticFinding.severity);
+        } else {
+          raisedByOther(idx, astSeverity);
+        }
         // The semantic finding is not added beside the static one, so the
         // static one names its check and counts it: check id and count only.
         merged[idx] = {
@@ -1442,7 +1567,14 @@ export function mergeFindings(
       const named = astFinding.scanEvasion
         ? nameScanEvasionReporters(astFinding, staticFindings, staticIndex, astFindings)
         : astFinding;
-      merged.push(astFindingToSecurityFinding(named, readArtifact));
+      const added = astFindingToSecurityFinding(named, readArtifact);
+      merged.push(astFinding[CONNECTION_STRING_PASSWORD_FINDING] ? markConnectionStringPasswordEntry(added) : added);
+    }
+  }
+
+  for (const [idx, severity] of severityWithout) {
+    if (severity !== undefined) {
+      merged[idx] = withSeverityWithoutConnectionStringPassword(merged[idx], severity);
     }
   }
 

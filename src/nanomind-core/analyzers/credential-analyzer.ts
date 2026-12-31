@@ -14,12 +14,15 @@
 import { basename } from 'node:path';
 import type { SecurityAST, DataAccessPattern, DataAccessMatch, EvidenceSpan, ArtifactType } from '../types.js';
 import type { ASTFinding, FindingMatch } from './capability-analyzer.js';
+import { CONNECTION_STRING_PASSWORD_FINDING, ONLY_URL_OF_ITS_LINE } from './capability-analyzer.js';
 import { urlOrigin } from '../compiler/structured-colocation.js';
 import type { ProjectType } from '../../hardening/security-check.js';
 import { assertASTIntegrity } from '../security/defense-in-depth.js';
 import { lineFromOffset, findLineFromString } from '../../types/text-position.js';
 import { URL_IN_PURPOSE } from '../compiler/declared-purpose-urls.js';
 import {
+  connectionStringPasswordOf,
+  findConnectionStringPasswords,
   findCredentialFormatMatch,
   findJwtMatch,
   vendorAlternation,
@@ -30,6 +33,7 @@ import {
 } from '../../types/credential-format.js';
 import { isCorpusPath, isIntegrityManifestPath } from '../../hardening/path-context.js';
 import { credHarvestNounPattern } from '../compiler/semantic-compiler.js';
+import { isReportedUrlPassword } from '../../types/url-password.js';
 
 // ============================================================================
 // Public API
@@ -58,6 +62,7 @@ export function analyzeCredentials(
   findings.push(...checkCredentialsInNonEnvContext(ast, projectType, artifactContent));
   findings.push(...checkCredentialForwarding(ast, projectType, artifactContent));
   findings.push(...checkHardcodedSecrets(ast, artifactContent));
+  findings.push(...checkConnectionStringPasswords(ast, artifactContent));
 
   return findings;
 }
@@ -687,6 +692,116 @@ function checkHardcodedSecrets(ast: SecurityAST, artifactContent?: string): ASTF
   findings.push(emit(evidenceSummary, fallbackLine));
 
   return findings;
+}
+
+// ============================================================================
+// AST-CRED-003: a password in a connection-string URL (#538)
+// ============================================================================
+
+/** What the finding shows in place of the URL: the shape, and no byte of the value. */
+export const CONNECTION_STRING_PASSWORD_EVIDENCE = 'Connection string password: [REDACTED]';
+
+/**
+ * Confidence of a connection-string finding: the canonical value scan's own
+ * figure for a strict shape, since the URL's structure identifies the value as
+ * a password. At 0.8 and above AST-CRED-003 is critical.
+ */
+const CONNECTION_STRING_PASSWORD_CONFIDENCE = 0.9;
+
+/** A DNS name is at most 253 characters; the port and the first of the path fit beside it. */
+const MAX_URL_HOST_PART_CHARS = 512;
+
+/**
+ * One AST-CRED-003 finding for every connection-string URL in the artifact's
+ * bytes whose userinfo carries a literal password
+ * (`findConnectionStringPasswords`), at the line of the URL.
+ *
+ * Which passwords: the ones the static URL check reports as "Password embedded
+ * in URL" (`isReportedUrlPassword`, the value tests of SEM-CRED-001), so the
+ * two checks agree on what a URL password is. That check reads the files of
+ * its own walk and reports at the file's severity; this one reads every
+ * artifact the analyzers reach and reports the shape as a hardcoded secret.
+ *
+ * ADDITIVE, and kept apart from `checkHardcodedSecrets` for that reason. This
+ * check reads the content and nothing else: it produces no risk surface and no
+ * evidence span, so it cannot switch off the value route of
+ * `checkHardcodedSecrets`, cannot stand in for the signal its constraint gate
+ * asks for, and cannot change the severity or the count of what that check
+ * reports. Every finding a file had before it also held such a URL is still
+ * there, unchanged, and the URL's finding stands beside it
+ * (`connection-string-password.test.ts` compares the two scans).
+ *
+ * The finding carries the shape's name and `[REDACTED]`, never the URL.
+ *
+ * A finding whose URL is the only one on its line is marked
+ * `ONLY_URL_OF_ITS_LINE`. Where the static URL check reports that file and
+ * line too, the merge lists the URL once, as the static finding at the higher
+ * severity (`mergeFindings`, `scanner-bridge.ts`).
+ */
+function checkConnectionStringPasswords(ast: SecurityAST, artifactContent?: string): ASTFinding[] {
+  if (artifactContent === undefined) return [];
+  const reported = findConnectionStringPasswords(artifactContent).filter(hit => {
+    const password = connectionStringPasswordOf(hit.value);
+    if (password === undefined) return false;
+    // The URL text after the `@`, as the static check reads it: host, optional
+    // port, optional path. Bounded, so a long line is not copied per URL.
+    const after = artifactContent.slice(hit.index + hit.value.length, hit.index + hit.value.length + MAX_URL_HOST_PART_CHARS);
+    const hostPart = /^[^\s"',)]*/.exec(after)?.[0] ?? '';
+    return isReportedUrlPassword(password, hostPart);
+  });
+  const onlyUrlOfItsLine = onlyUrlOfLineTest(artifactContent);
+  return reported.map((hit): ASTFinding => ({
+    checkId: 'AST-CRED-003',
+    name: 'Hardcoded Secret Detected',
+    description:
+      'The artifact contains a connection-string URL with a password written into it. ' +
+      'Hardcoded credentials are exposed in version control, build artifacts, ' +
+      'and prompt injection attacks that extract artifact content.',
+    category: 'Credential Security',
+    severity: 'critical',
+    passed: false,
+    message: `Hardcoded secret: ${CONNECTION_STRING_PASSWORD_EVIDENCE}`,
+    fixable: false,
+    file: ast.artifactPath,
+    line: lineFromOffset(artifactContent, hit.index),
+    fix:
+      'opena2a protect .  — migrates hardcoded secrets into the Secretless vault (local, keychain, 1Password, or HashiCorp Vault). Keys are injected at runtime; source files reference them by name only. ' +
+      'Rotate any credentials that were committed to version control.',
+    guidance:
+      'After removing hardcoded credentials, rotate them immediately. ' +
+      'The old values may already be in git history or build caches.',
+    attackClass: 'CRED-HARDCODED',
+    confidence: CONNECTION_STRING_PASSWORD_CONFIDENCE,
+    evidence: CONNECTION_STRING_PASSWORD_EVIDENCE,
+    [CONNECTION_STRING_PASSWORD_FINDING]: true,
+    ...(onlyUrlOfItsLine(hit.index) ? { [ONLY_URL_OF_ITS_LINE]: true as const } : {}),
+  }));
+}
+
+/**
+ * A test, for offsets asked in ascending order, of whether the line holding
+ * the offset carries exactly one `://`: one URL of any scheme, whatever list
+ * of schemes a check reads. A line is measured once and remembered until an
+ * offset leaves it. The search back for the line's start ends at the newline
+ * that closed the line measured before, and the search for a second `://`
+ * ends at the next URL of the content, so the whole content is read a bounded
+ * number of times however many URLs one line holds.
+ */
+function onlyUrlOfLineTest(content: string): (offset: number) => boolean {
+  let lineStart = 0;
+  let lineEnd = 0;
+  let only = false;
+  return (offset: number): boolean => {
+    if (offset < lineStart || offset >= lineEnd) {
+      lineStart = offset > 0 ? content.lastIndexOf('\n', offset - 1) + 1 : 0;
+      const newline = content.indexOf('\n', offset);
+      lineEnd = newline < 0 ? content.length : newline + 1;
+      const first = content.indexOf('://', lineStart);
+      const second = first < 0 ? -1 : content.indexOf('://', first + 3);
+      only = first >= 0 && first < lineEnd && (second < 0 || second >= lineEnd);
+    }
+    return only;
+  };
 }
 
 // ============================================================================

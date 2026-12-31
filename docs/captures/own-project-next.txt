@@ -2,12 +2,13 @@
 Scanning .../insecure-library...
 
 Discovering assembly components...
+NanoMind: 3 artifact(s) compiled, 0 semantic finding(s) added
 Verifying applied fixes...
 
   insecure-library-example  v1.0.0 · library · 3 files analyzed
-  2 high-severity issues found
+  1 critical issue found
 
-  Security  ━━━━━━━━━━━━━━━━━━━━ 69/100  (score capped from 78 to 69 — verdict is fail-direction)
+  Security  ━━━━━━━━━━━━━━━━━━━━ 69/100  (score capped from 73 to 69 — verdict is fail-direction)
 
   ── Observations ────────────────────────────────────────────
   Surfaces    library · 3 semantic artifacts · all 3 artifacts reached 2 of 7 analyzer families
@@ -15,14 +16,14 @@ Verifying applied fixes...
   Coverage    17 of 25 categories examined · 8 unexamined (read no file) · 36 checks reported an absent mitigation (not shown)
   Unexamined  A2A, capabilities, governance, heartbeat, lifecycle, MCP, prompt, skill
   Unresolved  sandbox
-  Categories  credentials (2 high) · supply-chain (1 medium) · 14 others clear
-  Verdict     Not safe as-is. Password embedded in URL in .env:4 + 2 more. Fix, then rescan.
+  Categories  credentials (1 critical, 1 high) · supply-chain (1 medium) · 14 others clear
+  Verdict     Not safe to ship. Password embedded in URL in .env:4 + 2 more. Fix before using in production.
 
 
   ── Findings ────────────────────────────────────────────────
-  2 high  1 medium
+  1 critical  1 high  1 medium
 
-  │ HIGH  Password embedded in URL
+  │ CRITICAL  Password embedded in URL
   │ .env:4
   │ URL-embedded credentials are logged by proxies, shell history, and process listings. They bypass .env file protections and are easily leaked in stack traces.
   │ Verify: sed -n '4p' .../insecure-library/.env
@@ -39,7 +40,7 @@ Verifying applied fixes...
   │ `npx opena2a-cli protect` migrates `.env` and config files into the vault and
   │ replaces credential lines with vault references. Existing app code keeps
   │ working — credentials still resolve at runtime via the vault adapter.
-  │ Check: SEM-CRED-001
+  │ Check: SEM-CRED-001 · also reported by AST-CRED-003 (1 finding)
 
   │ HIGH  Hardcoded secret in config
   │ .env:5
@@ -55,7 +56,7 @@ Verifying applied fixes...
   │ Fix: npm install
   │ Check: DEP-001
 
-  Path forward: 69 -> 94 by fixing 2 high
+  Path forward: 69 -> 96 by fixing 1 critical + 1 high
 
   ── Next Steps ─────────────────────────────────────────────────
   Protect credentials:  npx opena2a-cli protect .
