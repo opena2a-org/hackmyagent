@@ -12,4 +12,7 @@ issue: 1283
   `classifyArtifactType` give such a file the kind of its content. The scan
   runs the A2A card's checks over such a file as before, and the checks of its
   own kind beside them; where a check of its kind gives a finding a higher
-  severity, the finding is reported at that severity.
+  severity, the finding is reported at that severity. The analyst sweep
+  places such a file as before: in the group it reads first, and by the
+  findings of the card's checks. Its findings carry the classifier's intent
+  as before.

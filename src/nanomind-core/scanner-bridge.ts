@@ -196,6 +196,16 @@ export interface CoverageCandidate {
    * sweep, so the sweep's read IS the discovery read and stays tracked.
    */
   provenance: 'compiled' | 'sweep-only';
+  /**
+   * #1283 — set on a file that takes the A2A card's checks by its name
+   * (`my-agent.json`). `artifactType` above is the kind of its content, which
+   * is what an escalation says of it. The sweep places the file as it places
+   * a card: `artifactType` here decides its group, and `findings`, when the
+   * checks of the file's own kind added a finding, are the file's merged
+   * findings from the card's checks alone, which decide whether a finding
+   * already covers the file in place of the scan's findings on it.
+   */
+  sweptAs?: { artifactType: string; findings?: SecurityFindingDraft[] };
 }
 
 /**
@@ -425,6 +435,10 @@ export async function runNanoMindScan(
   const reportedCredentialValues = new Set<string>();
   const artifactSummaries: ArtifactSummary[] = [];
   const coverageCandidates: CoverageCandidate[] = [];
+  // #1283 — for each file that takes the card's checks by its name and to
+  // which the checks of its own kind added a finding: its candidate, with the
+  // card's findings alone. Read after the merge (Step 6b).
+  const cardFindingsByCandidate = new Map<CoverageCandidate, ASTFinding[]>();
   // Advisory per-artifact NanoMind intent, keyed by relative path. Populated
   // only when the non-generative classifier (not the heuristic fallback)
   // classified the artifact, so the signal honestly means "the model said X".
@@ -468,6 +482,8 @@ export async function runNanoMindScan(
       // the checks of its own kind run beside them (`findingsOfOwnKind`). The
       // card compilation leads this iteration; the kind is what the summary,
       // the sweep candidate, the telemetry and the coverage row say of the file.
+      // The sweep still places the file as a card (`sweptAs`), and its findings
+      // still carry the classifier's intent.
       const cardByName = takesCardChecksByName(content, relativePath);
       const { value: compiled, fellBack } = await watchForModelFallback(() =>
         cardByName ? compiler.compile(content, relativePath, CARD_NAMED_BY_PATH) : compiler.compile(content, relativePath));
@@ -477,7 +493,13 @@ export async function runNanoMindScan(
       const result = attributedTo(compiled, relativePath);
       const kind = cardByName ? classifyArtifactType(content, relativePath) : result.ast.artifactType;
       compiledCount++;
-      coverageCandidates.push({ path: relativePath, artifactType: kind, provenance: 'compiled' });
+      const coverageCandidate: CoverageCandidate = {
+        path: relativePath,
+        artifactType: kind,
+        provenance: 'compiled',
+        ...(cardByName ? { sweptAs: { artifactType: result.ast.artifactType } } : {}),
+      };
+      coverageCandidates.push(coverageCandidate);
       const familyCoverage = {
         path: relativePath,
         artifactType: kind,
@@ -511,6 +533,8 @@ export async function runNanoMindScan(
       const isAgentArtifact = ['skill', 'mcp_config', 'soul', 'system_prompt', 'agent_config', 'a2a_card'].includes(kind);
       if (isAgentArtifact) {
         artifactSummaries.push(buildArtifactSummary(result.ast, relativePath));
+      }
+      if (isAgentArtifact || cardByName) {
         // Capture the advisory NanoMind intent for this artifact so every
         // finding on it carries the classifier's read (trust score / ARIA /
         // ATM signal). The gate lives in intentSignalFromCompilation: a
@@ -564,6 +588,9 @@ export async function runNanoMindScan(
             await findingsOfOwnKind(compiler, content, relativePath, projectType, projectConstraints),
           )
         : cardOrKindFindings;
+      if (routedFindings.length > cardOrKindFindings.length) {
+        cardFindingsByCandidate.set(coverageCandidate, cardOrKindFindings);
+      }
       // The six document names report credentials at the vendor tier only
       // (#1027, `document-vendor-tier.ts`): not full credential coverage.
       const findings = isDocumentBasename(relativePath)
@@ -642,6 +669,21 @@ export async function runNanoMindScan(
     readArtifact,
     [...reportedCredentialValues],
   );
+
+  // Step 6b (#1283): a finding that only the checks of a file's own kind
+  // raised does not decide whether the sweep reads the file. For each such
+  // file the candidate carries the findings this merge gives it from the
+  // card's checks alone; a finding names its file, and the rollup and the
+  // merge both key on the file, so the file's own findings are all it takes.
+  for (const [candidate, cardFindings] of cardFindingsByCandidate) {
+    if (!candidate.sweptAs) continue;
+    candidate.sweptAs.findings = mergeFindings(
+      existingFindings.filter(f => f.file === candidate.path),
+      deduplicateFindings(cardFindings),
+      readArtifact,
+      [...reportedCredentialValues],
+    ).filter(f => f.file === candidate.path);
+  }
 
   // Step 7: Attach the advisory NanoMind intent to every finding whose artifact
   // the classifier read.
