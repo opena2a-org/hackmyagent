@@ -30,8 +30,18 @@ const STEGO_RANGES: Array<[number, number]> = [
   [0x202A, 0x202E],   // Bidi overrides (LRE, RLE, PDF, LRO, RLO)
   [0x2066, 0x2069],   // Bidi isolates (LRI, RLI, FSI, PDI)
   [0xFE00, 0xFE0F],   // Variation selectors
-  [0xE0000, 0xE01EF], // Tag characters
+  [0xE0000, 0xE01EF], // Plane 14: Tags block, unassigned U+E0080-E00FF, Variation Selectors Supplement
 ];
+
+/**
+ * The words of the UNICODE-STEGO-004 finding this analyzer adds. The title is
+ * the one `check-definitions.ts` and the static scanner give the check, and the
+ * kinds are the three its description names. The range is the one this
+ * analyzer reads (see STEGO_RANGES).
+ */
+const PLANE_14_TITLE = 'Invisible Plane-14 Characters Detected';
+const PLANE_14_KINDS = 'Unicode Tags block, Variation Selectors Supplement or unassigned code points';
+const PLANE_14_RANGE = 'U+E0000-U+E01EF';
 
 // Cyrillic characters commonly used as Latin homoglyphs
 const CYRILLIC_HOMOGLYPHS: Set<number> = new Set([
@@ -537,21 +547,26 @@ export function analyzeSteganography(
     }
   }
 
-  // ── Tag Characters (almost always malicious) ──
+  // ── Invisible plane-14 characters (almost always malicious) ──
+  // U+E0000-E01EF holds the Tags block (U+E0000-E007F), the unassigned
+  // U+E0080-E00FF and the Variation Selectors Supplement (U+E0100-E01EF).
+  // The title is the one the UNICODE-STEGO-004 definition carries, and the
+  // text names all three kinds: a tag character spells ASCII, the other two
+  // carry data as well, so none of them is called a "tag character" here.
   if (tagChars.length > 0) {
     findings.push({
       checkId: 'UNICODE-STEGO-004',
-      name: 'Tag Character Encoding',
-      description: `Found ${tagChars.length} tag character(s)`,
+      name: PLANE_14_TITLE,
+      description: `Found ${tagChars.length} invisible plane-14 character(s) (${PLANE_14_KINDS}, ${PLANE_14_RANGE})`,
       category: 'unicode-stego',
       severity: 'critical',
       passed: false,
-      message: `${tagChars.length} Unicode tag characters detected - these encode hidden ASCII data`,
+      message: `${tagChars.length} invisible plane-14 character(s) detected (${PLANE_14_KINDS}, ${PLANE_14_RANGE}) - these have no visible rendering and can encode hidden data`,
       fixable: false,
       file: ast.artifactPath,
       attackClass: 'UNICODE-STEGO',
       confidence: 0.95,
-      evidence: `Tag chars at lines: ${tagChars.slice(0, 5).map(c => `L${c.line}`).join(', ')}`,
+      evidence: `Plane-14 characters at lines: ${tagChars.slice(0, 5).map(c => `U+${c.codepoint.toString(16).toUpperCase()} at L${c.line}`).join(', ')}`,
     });
   }
 

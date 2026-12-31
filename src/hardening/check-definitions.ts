@@ -517,7 +517,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'Private key or certificate files found in project directory',
     category: 'credentials',
     why: 'Private key files (.pem, .key) in a project directory are easily committed to git. Once pushed, the keys are compromised and must be rotated.',
-    fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, rotate it, then run: git rm --cached <file>',
+    fix: 'Move the key outside the repository or into a secrets manager. If it was ever committed, rotate it, then run: git --literal-pathspecs rm --cached -- <file>',
   },
   'CRED-003': {
     name: 'Secrets in package.json',
@@ -1346,6 +1346,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
     description: 'Applications should run in isolated containers',
     category: 'sandboxing',
     why: 'Without container isolation, a compromised application has direct access to the host filesystem, network, and other processes. Containers limit the blast radius of a breach.',
+    fix: 'Create a Dockerfile that runs the agent as a non-root user (a USER line that names an unprivileged account), and when you start the container mount only the paths the agent needs, read-only (:ro) where it does not write to them.',
   },
   'SANDBOX-002': {
     name: 'Non-Root Execution',

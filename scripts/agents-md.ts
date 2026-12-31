@@ -391,6 +391,7 @@ export const FIELD_FACTS: Record<string, string> = {
   guidance: 'Why it matters and how to remedy it.',
   attackClass: 'The attack family.',
   techniqueIds: 'Technique IDs, or an empty list.',
+  alsoReportedBy: 'The other checks that found the same issue, whose findings this one took in: each `checkId` with a `count` of its findings. Absent when there is none.',
   details: 'More from the check, such as the files it concerns. Its keys differ from check to check.',
   evidence: 'The lines the finding rests on, each with its number `n` and its `content`. `kind` is `positive`, `absence` or `mixed`.',
   rationale: 'The reason in plain words, under `plainEnglish`.',

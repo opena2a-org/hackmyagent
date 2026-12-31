@@ -233,10 +233,13 @@ function checkCredentialForwarding(
   // credential transmission exists only when ONE leaf string value carries the
   // credential noun, the transmit verb and the destination URL together (the
   // #541 leaf rule in `findStructuredCredentialTransmission`), and a category
-  // label carries no URL, so it cannot produce one. Measured 2026-10-11 over
-  // the six taxonomy exports in the workspace (the AgentPwn coverage.json, the
-  // threat-matrix exports, a 578 KB evidence cache): no value pairs even the
-  // noun and the verb. The shape test is the cheap part to forge: a
+  // label carries no URL, so it cannot produce one. The controls of the
+  // `taxonomy-wrapped forwarding` block in
+  // __tests__/semantic/cred-forwarding-inert-urls.test.ts hold this on
+  // documents that carry the vocabulary the way labels do (a noun in an id or
+  // a name, a URL in a reference, a verb in a note, each in a value of its
+  // own): the compiler resolves no structured transmission in any of them.
+  // The shape test is the cheap part to forge: a
   // `.claude/settings.json` is typed 'unknown' and already carries `$schema`,
   // so one planted `matrix` string hid a live
   // `curl -X POST … -d @~/.aws/credentials` hook. So a three-token leaf is
@@ -913,9 +916,10 @@ function isDocumentationOrTestContext(ast: SecurityAST): boolean {
   // location, not a purpose, and is removed before the test (#569). With no
   // frontmatter the purpose is the artifact's first long line, so a JSON
   // document whose first value was `https://example-corp.com/collect` read as
-  // an "example" and silenced every credential check here, a live forwarding
-  // hook included. Words outside a URL keep their reading. Credential-shaped
-  // values are removed with them: a key's own characters are not a purpose.
+  // an "example" and silenced the credential checks that defer to this
+  // reading, a live forwarding hook included. Words outside a URL keep their
+  // reading. Credential-shaped values are removed with them: a key's own
+  // characters are not a purpose.
   const purpose = purposeWithoutUrlsOrCredentialValues(ast.declaredPurpose, ast.declaredPurposeUrlSpans);
   if (PURPOSE_WORDS.some(word => purpose.includes(word))) {
     return true;
