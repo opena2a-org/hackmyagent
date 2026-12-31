@@ -226,14 +226,34 @@ export interface TMEClassification {
   topClasses: Array<{ class: string; score: number }>;
 }
 
+/**
+ * The answer when no tokenizer that passes its pinned check is loaded: the
+ * text was not read, by the model or by vocabulary scoring. It carries no
+ * intent class and no confidence, so no caller can take it for a verdict. It
+ * used to be `benign` at 0.5 confidence, the shape of a verdict, and the
+ * compiler reported it as the classifier's.
+ */
+export interface TMEInferenceUnavailable {
+  inferenceUnavailable: true;
+}
+
+/** What `classify` and `classifyAsync` answer: a verdict, or that there is none. */
+export type TMEAnswer = TMEClassification | TMEInferenceUnavailable;
+
+/** True when `answer` says the text was not classified. */
+export function isInferenceUnavailable(answer: TMEAnswer): answer is TMEInferenceUnavailable {
+  return 'inferenceUnavailable' in answer;
+}
+
 /** Open while `watchForModelFallback` runs; `classifyAsync` writes to it. */
 const fallbackWatch = new AsyncLocalStorage<{ fellBack: boolean }>();
 
 /**
  * Run `work` and say whether a `classifyAsync` call inside it was answered
- * without the model: by vocabulary scoring, or by the fixed answer given when
- * no tokenizer is loaded. The answer itself has the same shape either way, so
- * a caller that names the model as the source of a verdict asks here first.
+ * without the model: by vocabulary scoring, or by the answer given when no
+ * tokenizer is loaded (`TMEInferenceUnavailable`). A vocabulary score has the
+ * shape of the model's verdict, so a caller that names the model as the
+ * source of a verdict asks here first.
  * Two scans in one process each see their own calls.
  */
 export async function watchForModelFallback<T>(work: () => Promise<T>): Promise<{ value: T; fellBack: boolean }> {
@@ -520,13 +540,22 @@ export class TMEClassifier {
 
     const say = (line: string) => { process.stderr.write(`${line}\n`); };
     const size = formatModelBytes(toFetch.reduce((sum, f) => sum + f.bytes, 0));
-    // Without a tokenizer `classify()` scores nothing: it answers benign at
-    // 0.5 confidence, so the line does not promise vocabulary scoring then.
+    // Without a tokenizer `classify()` scores nothing: it answers that
+    // inference is unavailable, so the line does not promise vocabulary
+    // scoring then. Either way the line ends with what a machine that cannot
+    // reach the hosts does: nothing is kept from a failed download, so the
+    // next scan asks again, and a folder named in NANOMIND_MODEL_DIR that
+    // holds the files is read with no request.
     const vocabulary = options.vocabularyFallback ?? !toFetch.some(f => f.name === 'tokenizer.json');
-    const fallback = vocabulary
+    const offline =
+      ' The next scan tries the download again. On a machine with no network, place ' +
+      `${MODEL_FILES.map(f => f.name).join(', ')} in a folder and set NANOMIND_MODEL_DIR to it: ` +
+      'a scan loads them from there and makes no request.';
+    const fallback = (vocabulary
       ? 'The classifier did not run; this scan uses vocabulary scoring and its results can differ.'
       : 'The classifier did not run, and no tokenizer that passes its pinned check is cached, ' +
-        'so this scan has no vocabulary scoring either and its results can differ.';
+        'so this scan has no vocabulary scoring either: it reports no intent verdict and no ' +
+        'confidence for the files it reads, and its results can differ.') + offline;
     // host:port and the variable's name only: a proxy URL can carry a password.
     // The route is stated for every host a redirect can reach, not only for
     // huggingface.co, because NO_PROXY can send some of them direct.
@@ -744,9 +773,9 @@ export class TMEClassifier {
    *
    * For full neural inference, use the Python TME model via the daemon.
    */
-  classify(text: string): TMEClassification {
+  classify(text: string): TMEAnswer {
     if (!this.load()) {
-      return { intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [] };
+      return { inferenceUnavailable: true };
     }
 
     const tokens = this.tokenize(text);
@@ -781,13 +810,13 @@ export class TMEClassifier {
    * Async classify using ONNX neural inference (real Mamba model).
    * Use this from async contexts like the Semantic Compiler.
    */
-  async classifyAsync(text: string): Promise<TMEClassification> {
+  async classifyAsync(text: string): Promise<TMEAnswer> {
     // Auto-download model from HuggingFace if no local files found
     if (this.needsDownload) await this.ensureModel(this.downloadOptions);
 
     if (!this.load()) {
       noteModelFallback();
-      return { intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [] };
+      return { inferenceUnavailable: true };
     }
 
     await this.ensureReady();

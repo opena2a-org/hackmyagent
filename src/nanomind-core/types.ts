@@ -372,8 +372,22 @@ export interface CompilationResult {
   ast: SecurityAST;
   /** Compilation metadata */
   durationMs: number;
-  /** Whether NanoMind was used (false = heuristic fallback) */
+  /**
+   * Whether NanoMind was used (false = heuristic fallback, or no reader at
+   * all when `inferenceUnavailable` is set)
+   */
   nanomindUsed: boolean;
+  /**
+   * Present, and true, when nothing classified the artifact's intent: the
+   * classifier had no model and no tokenizer to load (a first run whose model
+   * download failed, for one) and the daemon gave no answer. `nanomindUsed` is
+   * then false and `ast.modelVersion` names no classifier.
+   * `ast.intentClassification` and `ast.intentConfidence` then hold the rung
+   * the compiler starts every artifact on, which the analyzers read; they are
+   * not a verdict and not a measured confidence, and a consumer reports the
+   * intent as not classified. Absent on every other result.
+   */
+  inferenceUnavailable?: true;
   /** Warnings during compilation */
   warnings: string[];
   /**
