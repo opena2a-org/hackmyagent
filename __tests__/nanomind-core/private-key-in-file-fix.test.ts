@@ -203,13 +203,13 @@ describe('#1045: git rm --cached is named only for a file that holds nothing but
     const findings = await fixesFor(rsaPem(), 'config/signing-key.yaml');
     expect(findings).toHaveLength(1);
     expectKeyFix(findings[0].fix);
-    expect(findings[0].fix).toContain('stop tracking it: git rm --cached config/signing-key.yaml');
+    expect(findings[0].fix).toContain('stop tracking it: git --literal-pathspecs rm --cached -- config/signing-key.yaml');
   });
 
   it('two key blocks and nothing else still count as key-only; a key beside other text does not', async () => {
     const twoKeys = await fixesFor(`${rsaPem()}\n${ed25519Pem('keys.yaml')}`, 'keys.yaml');
     expect(twoKeys).toHaveLength(2);
-    for (const f of twoKeys) expect(f.fix).toContain('git rm --cached keys.yaml');
+    for (const f of twoKeys) expect(f.fix).toContain('git --literal-pathspecs rm --cached -- keys.yaml');
 
     const withNote = await fixesFor(`# signing key\n${rsaPem()}`, 'README.md');
     expect(withNote).toHaveLength(1);
@@ -220,7 +220,7 @@ describe('#1045: git rm --cached is named only for a file that holds nothing but
   it('a hostile file name is quoted in the command, and one that cannot be shown truthfully falls back to prose', async () => {
     const quoted = await fixesFor(rsaPem(), 'keys/my key$(id).yaml');
     expect(quoted).toHaveLength(1);
-    expect(quoted[0].fix).toContain("git rm --cached 'keys/my key$(id).yaml'");
+    expect(quoted[0].fix).toContain("git --literal-pathspecs rm --cached -- 'keys/my key$(id).yaml'");
 
     const unshowable = await fixesFor(rsaPem(), 'keys/a\nrm -rf ~.yaml');
     expect(unshowable).toHaveLength(1);

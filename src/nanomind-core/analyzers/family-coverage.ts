@@ -47,6 +47,79 @@ export type AnalyzerFamily = (typeof ANALYZER_FAMILIES)[number];
 export const ANALYZER_FAMILY_COUNT = ANALYZER_FAMILIES.length;
 
 /**
+ * How each family is named in prose. The internal keys are plural and terse
+ * (`capabilities`, `stego`); a user-facing sentence needs the analysis's name.
+ * One map for the text report and the `--json` shortfall, so the two cannot
+ * name a family differently.
+ */
+export const FAMILY_PROSE: Record<AnalyzerFamily, string> = {
+  capabilities: 'capability',
+  credentials: 'credential',
+  governance: 'governance',
+  scope: 'scope',
+  prompt: 'prompt',
+  code: 'code',
+  stego: 'steganography',
+};
+
+/** `a, b and c` — an Oxford-comma-free list, matching the CLI's existing prose. */
+export function joinProse(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/**
+ * The clause for checks a route ran on their own, out of a family named as not
+ * run. Without it the sentence says capability analysis did not run on a file
+ * whose AST-INJECT-001 finding prints below it. Empty when there is none.
+ */
+export function singleChecksProse(checkIds: readonly string[] | undefined): string {
+  if (!checkIds || checkIds.length === 0) return '';
+  const noun = checkIds.length === 1 ? 'check' : 'checks';
+  return `, apart from the ${noun} ${joinProse([...checkIds])}`;
+}
+
+/**
+ * The shortfall sentence one coverage class carries on `--json` (#589), so a
+ * `familiesExamined` list never stands without it.
+ *
+ * The first sentence is the analyzer-family line's own wording: how many of
+ * the seven families examined the class, which did not run, and the checks a
+ * route ran on their own. The second is there because `credentials` in that
+ * list is easy to read as "the credentials were checked": it names the
+ * semantic credential family and nothing more. The scan's credential coverage
+ * is the static credential checks' to report, not this list's.
+ *
+ * Only ever called for a class short of the full suite; a class every family
+ * examined has no shortfall and is counted in `fullyExamined` instead.
+ *
+ * Disclosure only: no finding, severity or score reads it.
+ */
+export function familyCoverageShortfall(
+  familiesExamined: readonly AnalyzerFamily[],
+  artifacts: number,
+  singleChecksExamined?: readonly string[],
+): string {
+  // The distinct set, for the reason `rollUpFamilyCoverage` gives: a repeated
+  // family is one family.
+  const examined = new Set<AnalyzerFamily>(familiesExamined);
+  const subject = artifacts === 1 ? 'this artifact' : 'each of these artifacts';
+  const missing = ANALYZER_FAMILIES.filter((f) => !examined.has(f));
+  const head =
+    examined.size === 0
+      ? `no analyzer family examined ${subject}${singleChecksProse(singleChecksExamined)}`
+      : `${examined.size} of ${ANALYZER_FAMILY_COUNT} analyzer families examined ${subject} — ` +
+        `${joinProse(missing.map((f) => FAMILY_PROSE[f]))} analysis did not run` +
+        singleChecksProse(singleChecksExamined);
+  if (!examined.has('credentials')) return `${head}.`;
+  return (
+    `${head}. The credential family listed here is the semantic credential analysis only, ` +
+    `not the scan's credential coverage, which the static credential checks report separately.`
+  );
+}
+
+/**
  * Which orchestration route `runNanoMindScan` sent the artifact down.
  *
  * `not_routed` is the case neither #456 nor its brief anticipated: the bridge

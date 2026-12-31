@@ -6,7 +6,7 @@
  * tool never loads. docs/install.md (the README's Install detail since the
  * README was cut to its reading-load limits) says so and carries the two
  * switches that skip it. CHANGELOG.md corrects, exactly once and under
- * [Unreleased], the [0.27.0] claim that the script "exits before requiring
+ * [0.34.0], the [0.27.0] claim that the script "exits before requiring
  * adm-zip on a default install", without rewriting the released entry. Both
  * texts keep the wording rules the release notes are held to.
  *
@@ -143,9 +143,9 @@ describe('HMA-72: docs/install.md and the CHANGELOG say what a default install d
     expect(withScripts).toEqual(['node_modules/onnxruntime-node']);
   });
 
-  it('HMA-72.AC2 CHANGELOG.md carries exactly one retraction of the [0.27.0] postinstall claim, under [Unreleased], quoting the claim and stating that the path runs', () => {
+  it('HMA-72.AC2 CHANGELOG.md carries exactly one retraction of the [0.27.0] postinstall claim, under [0.34.0], quoting the claim and stating that the path runs', () => {
     expect(count(CHANGELOG, RETRACTION_MARKER)).toBe(1);
-    expect(section(CHANGELOG, '\n## [Unreleased]\n')).toContain(RETRACTION_MARKER);
+    expect(section(CHANGELOG, '\n## [0.34.0] - 2026-12-30\n')).toContain(RETRACTION_MARKER);
 
     const text = collapse(retraction());
     expect(text).toContain('`[0.27.0]`');

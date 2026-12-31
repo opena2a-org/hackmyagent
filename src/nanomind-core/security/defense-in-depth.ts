@@ -2,13 +2,13 @@
  * NanoMind Defense-in-Depth
  *
  * Core security principle: NanoMind is ADVISORY, never AUTHORITATIVE.
- * Even a fully compromised NanoMind gains the attacker nothing.
+ * Static findings stand whatever NanoMind answers.
  *
  * Rules:
  * 1. NanoMind can UPGRADE findings (add, increase severity) but NEVER SUPPRESS
  * 2. Static checks always run regardless of NanoMind's opinion
  * 3. Simulation validates independently -- two systems must agree
- * 4. NanoMind has zero access to credentials, secrets, or sensitive data
+ * 4. Credential redaction runs on text shown or sent to a provider; the daemon post is sent as written
  * 5. NanoMind daemon is sandboxed: localhost only, no filesystem beyond model
  * 6. AST signatures verified at every consumer
  * 7. Training data provenance tracked and Claude-reviewed
@@ -134,7 +134,7 @@ export function requireBenignConsensus(
 }
 
 // ============================================================================
-// Rule 4: NanoMind Has Zero Access to Secrets
+// Rule 4: Credential Redaction (which function runs where: the note above `redactCredentialShapes`)
 // ============================================================================
 
 /**
@@ -304,19 +304,44 @@ export function redactCredentialShapesReporting(content: string): {
   return { text, shapes: [...shapes].sort() };
 }
 
+// Which function runs at which boundary.
+//
+// Report boundary: `redactSecretsForReport`, with its `Reporting` and
+// `WithOrigins` forms, runs on text that is shown to the user or carried in a
+// finding (findings, fix text, the declared purpose, a skill's permission
+// entries).
+//
+// Provider boundary: text sent to a model provider is redacted by
+// `redactTargetArtifact` (`attack-engine/target-reader.ts`), which calls
+// `redactSecretsForReportReporting`; `redactForEgress` (`semantic/egress.ts`)
+// and the simulation's prompt go through it.
+//
+// Daemon post: no function of this file runs on it. When its two local tiers
+// have no confident answer, `SemanticCompiler` posts the first 4,096
+// characters of the artifact's text, as the input sanitizer leaves it, to
+// `${daemonUrl}/v1/infer`, credential values included. The daemon is a program
+// on the same machine as the files, at the loopback address unless a library
+// caller passes another `daemonUrl`, and the model reads the text as written,
+// a sentence inside or beside a credential-shaped value included.
+// `__tests__/nanomind-core/daemon-post-pinned.test.ts` pins the posted body
+// and the intent class that follows from it.
+//
+// `redactSecretsForNanoMind` has no caller under src. It stays exported for a
+// program that sends text to a model elsewhere.
+
 /**
- * Strip ALL credential-like content before sending to NanoMind.
- * This goes beyond the input sanitizer (which strips meta-instructions).
- * This strips actual secrets so NanoMind never sees real credentials.
- *
- * Even if the daemon is compromised, it cannot exfiltrate credentials
- * because it never received them.
+ * The shape rules alone, without the list of shapes they resolved.
  *
  * Redacts only values that carry a recognizable CREDENTIAL SHAPE — a vendor
  * prefix, a key block, a connection string. Every rule is anchored to a shape,
  * so it cannot destroy ordinary prose.
  *
- * Shared by both boundaries below so the shape list cannot drift between them.
+ * It does not run on what the semantic compiler posts to the daemon: that post
+ * carries the text as written (see the note above). Its one
+ * caller under src is `redactSecretsForNanoMind` below; the report boundary
+ * runs the same rule table through `redactCredentialShapesReporting`.
+ *
+ * Shared by both functions below so the shape list cannot drift between them.
  * A shape the compiler's detectors can report MUST appear here; see
  * `pinned-credential-shapes.test.ts`, which iterates BOTH detector lists.
  */
@@ -326,13 +351,22 @@ export function redactCredentialShapes(content: string): string {
 
 
 /**
- * Daemon boundary. Shapes, plus an aggressive name-gated rule that redacts ANY
- * sufficiently long quoted value assigned to a password/secret/token/key
- * identifier, whether or not it looks like a credential.
+ * For text a program sends to a model elsewhere. Shapes, plus a wide
+ * name-gated rule that redacts ANY quoted value of 8 or more characters
+ * assigned to a password/secret/token/key identifier, whether or not it looks
+ * like a credential.
  *
- * The over-breadth is deliberate HERE and only here: the output is an advisory
- * prompt, so a false positive costs a mangled token while a false negative
- * hands NanoMind a live secret.
+ * It has no caller under src. The semantic compiler's post to the local
+ * daemon does not pass through it: that post carries the text as written, so
+ * that the model reads a sentence inside or beside a credential-shaped value
+ * with the rest (`__tests__/nanomind-core/daemon-post-pinned.test.ts`). The
+ * function stays exported, from `nanomind-core/index.ts` too, for a program
+ * that uses this package as a library and sends text to a model on another
+ * machine.
+ *
+ * The breadth is deliberate HERE and only here: the output is a prompt that
+ * leaves the machine, where a value redacted by its name costs a few words of
+ * the prompt.
  */
 export function redactSecretsForNanoMind(content: string): string {
   return redactCredentialShapes(content).replace(
@@ -347,9 +381,9 @@ export function redactSecretsForNanoMind(content: string): string {
  *
  * Same shapes, but the name-gated rule only fires on a value that could
  * plausibly BE a secret: no whitespace. That single condition is what
- * separates the two boundaries.
+ * separates this function from `redactSecretsForNanoMind`.
  *
- * Applying the daemon rule here was a measured regression. `key = "example
+ * Applying that function's wider rule here was a measured regression. `key = "example
  * fixture value for tests only"` became `key=[REDACTED]`, destroying the
  * words `isTestOrDocContext` reads and flipping a scan from 98/exit-0 to
  * 69/exit-1; `token: "finance reporting analytics pipeline summaries"`

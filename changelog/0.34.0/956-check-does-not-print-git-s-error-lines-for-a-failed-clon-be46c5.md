@@ -12,7 +12,7 @@ issue: 956
   `@` on when two come before the host, as in
   `check https://<name>@<domain>:<token>@bitbucket.org/<org>/<repo>.git`,
   which printed
-  `fatal: unable to access 'https://<domain>:<token>@bitbucket.org/<org>/<repo>.git/'`,
+  `fatal: unable to access`, then in quotes `https://` and the URL from `<domain>` on, token included,
   or `<scheme>://<user>@<host>` when it cannot ask for a password. Earlier
   releases printed the same lines. When the clone of a URL that `check`
   shows without a user name, a password or an `@` that was typed, or with

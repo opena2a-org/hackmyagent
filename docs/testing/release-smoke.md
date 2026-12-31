@@ -2,6 +2,9 @@
 
 **Run before every tag push to `v*`. ~25 minutes by hand.**
 
+Two steps run after the tag, once npm serves the version: the walkthrough
+renders of §6.7 and the formula bump of §8.
+
 Every item came from a real bug, a regression, or a detection gap that shipped.
 Don't skip without writing down why in the release notes.
 
@@ -91,6 +94,38 @@ prose and SOUL-IH-003 is not detected, the state pinned in
 
 Do not set `OPENA2A_CORPUS_UPDATE_GOLDEN=1` on a release branch to make this pass: a golden
 moves only in the PR that moved the score, with the cause named in the commit.
+
+### Labelled baseline over the same corpus (not a release step)
+
+`scripts/corpus-baseline.ts` runs the built CLI over the same fixtures and writes what each
+check reports today, labelled from the fixtures' manifests. It passes or fails nothing and
+leaves `golden/hma/` alone:
+
+```bash
+npx tsx scripts/corpus-baseline.ts --corpus $HOME/.opena2a/corpus \
+  --out /tmp/corpus-baseline.json --date 2026-12-29
+```
+
+- `checks` has one row per check id. `expectedFound` counts findings on fixtures whose
+  manifest expects the check, `notExpected` counts findings on fixtures whose manifest does
+  not, and `expectedNotReported` counts fixtures that expect the check and got no such
+  finding, out of `fixturesExpecting`.
+- `evaluationSet` has one record per reported finding: check id, fixture id, class, kind of
+  file, location, and the label `expected` or `not expected`. A finding is matched to the
+  manifest by check id within its fixture. No fixture text is written.
+- `header` states the scanner version, the corpus commit and the date, repeats the lines at
+  the corpus root that name training use, and lists the fixtures left out of the counts and
+  the scans that exited 2.
+
+The same build, corpus commit and `--date` give the same file. Without `--date` the file
+states today's date (UTC). The command exits 2 and writes nothing when the corpus is not a
+clean git clone (a modified, untracked or ignored file is named), when a scan gives no
+result, or when the classifier model is neither cached nor downloadable.
+
+The file is for evaluation only and is not training material. The corpus is private: keep
+the file, and any number from it, out of this repository and out of release notes.
+
+### When to fail the release
 
 Fail the release if:
 - Any test is red
@@ -715,6 +750,61 @@ unset OPENA2A_TELEMETRY
 # Restore your real telemetry config if the telemetry tests overwrote it:
 # rm ~/.config/opena2a/telemetry.json  (or restore from backup)
 ```
+
+---
+
+## 8. After the publish: bump the Homebrew formula (5 min)
+
+`brew install opena2a-org/tap/hackmyagent` installs the version named in
+`Formula/hackmyagent.rb` of
+[opena2a-org/homebrew-tap](https://github.com/opena2a-org/homebrew-tap). The
+release workflow does not write to that repository, so each release bumps the
+formula here (#984).
+
+Run this from the checkout of the tag, once the release workflow's `verify` job
+is green. It needs `npm`, `git`, `curl`, `openssl` and access to
+registry.npmjs.org and github.com. It writes the published version's tarball URL
+and SHA-256 into the formula in a fresh clone of the tap, then runs the tap's own
+test:
+
+```bash
+VERSION=$(node -p 'require("./package.json").version')
+TAP=$(mktemp -d)/homebrew-tap
+(
+  set -eu
+  LATEST=$(npm view hackmyagent version)
+  [ "$LATEST" = "$VERSION" ] || { echo "STOP: npm serves $LATEST, this checkout is $VERSION"; exit 1; }
+  git clone --quiet https://github.com/opena2a-org/homebrew-tap.git "$TAP"
+  URL="https://registry.npmjs.org/hackmyagent/-/hackmyagent-$VERSION.tgz"
+  curl -fsSL -o "$TAP.tgz" "$URL"
+  SHA256=$(openssl dgst -sha256 -r "$TAP.tgz" | cut -d' ' -f1)
+  sed -i.bak -E \
+    -e "s|^( *url )\"[^\"]*\"|\1\"$URL\"|" \
+    -e "s|^( *sha256 )\"[^\"]*\"|\1\"$SHA256\"|" \
+    "$TAP/Formula/hackmyagent.rb"
+  rm "$TAP/Formula/hackmyagent.rb.bak"
+  git -C "$TAP" --no-pager diff
+  bash "$TAP/test/formula_test.sh"
+)
+# Expected: a diff of two lines, `url` and `sha256`, in Formula/hackmyagent.rb, then
+# PASS: each formula installs the version npm view prints for its package, and its sha256 is that tarball's
+# An empty diff followed by PASS means the tap already installs this version: nothing to commit.
+```
+
+The test compares every formula in the tap with npm, so a `FAIL:` line can name
+another package. That formula is behind its own release: bump it in the tap too,
+and run the test again until it prints `PASS:`.
+
+Then send the change to the tap as a pull request:
+
+```bash
+git -C "$TAP" switch -c "hackmyagent-$VERSION"
+git -C "$TAP" commit -m "hackmyagent formula installs $VERSION" Formula/hackmyagent.rb
+git -C "$TAP" push -u origin "hackmyagent-$VERSION"
+```
+
+The release is finished when that pull request is merged and the test passes on
+the tap's `main`. Do not merge it while the test prints a `FAIL:` line.
 
 ---
 

@@ -6,13 +6,13 @@ issue: 949,954
 
 - `secure --ci-publish` sends the origin remote URL to the registry in the
   request's `repoUrl` field. A remote such as
-  `https://<user>:<token>@gitlab.com/org/repo.git`, the form a CI checkout
+  `https://gitlab.com/org/repo.git` with a user name and a token before the host, the form a CI checkout
   often writes, was sent as it was, token included. It is now sent as
   `https://gitlab.com/org/repo.git`. The same holds for every remote that
   starts with `scheme://`, including a scheme that starts with a digit, which
   git accepts for remote helpers, and for the address of a remote written
   with git's `<transport>::<address>` syntax:
-  `https::https://<user>:<token>@gitlab.com/org/repo.git` is sent as
+  an `https::https://` remote with a user name and a token before `gitlab.com/org/repo.git` is sent as
   `https::https://gitlab.com/org/repo.git`. If you ran `--ci-publish` with a
   password or a long-lived token in the origin URL, rotate that password or
   token.

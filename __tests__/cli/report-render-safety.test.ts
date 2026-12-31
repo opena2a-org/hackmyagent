@@ -223,7 +223,7 @@ describe('#328 every report that renders a tree-derived path renders it safely',
     process.env.HMA_BACKUP_HOME = storeRoot;
     let storeDir: string;
     try {
-      storeDir = await prepareArchiveStore(hostileDir);
+      storeDir = (await prepareArchiveStore(hostileDir)).dir;
     } finally {
       if (saved === undefined) delete process.env.HMA_BACKUP_HOME; else process.env.HMA_BACKUP_HOME = saved;
     }

@@ -2,9 +2,11 @@
 
 Each user-visible change to HackMyAgent is recorded as a fragment: one file in
 this directory. New entries go in a fragment, never in `CHANGELOG.md`. When a
-release is cut, the fragments are moved into [`CHANGELOG.md`](../CHANGELOG.md)
-under the new version heading. Until then a merged fragment stays here, and
-only the release process removes it. A change a user of the tool cannot
+release is cut, each fragment is moved, unchanged and under the same file
+name, to `changelog/X.Y.Z/`, the folder of that version, and
+[`CHANGELOG.md`](../CHANGELOG.md) lists it by title under the new version
+heading. Until then a merged fragment stays here, and only the release process
+moves it. A change a user of the tool cannot
 observe, such as a test, CI or refactoring change, needs no fragment.
 
 ## Write a fragment
@@ -69,13 +71,26 @@ Commit that file with the change. The entry can also come from a file:
   issue numbers are those of `--issue`, or without it the `#<number>`
   references in its first line. `--name <slug>` sets the first part.
 
-The entry text is copied into `CHANGELOG.md` as written. Its headings are
-level 4 (`####`) or lower, because the release places it under a level 3 type
-heading. A long entry starts with `#### <title> (#<number>)`; a short one is a
-`- ` bullet or a paragraph.
+The entry text is kept as written. Its headings are level 4 (`####`) or lower,
+because a release printed in full places it under a level 3 type heading. A
+long entry starts with `#### <title> (#<number>)`; a short one is a `- ` bullet
+or a paragraph. `CHANGELOG.md` lists an entry by the text of its `####` line.
+An entry without one is listed by its first line of text, cut at the end of a
+word to at most 120 characters, so that line says what changed. A breaking
+entry is listed with `Breaking:` before its title, unless the title starts
+with that word.
 
 ## Check and preview
 
 `node scripts/changelog.mjs check` validates every fragment in this directory,
 and `node scripts/changelog.mjs preview --virtual` prints `CHANGELOG.md` with
-the pending fragments in place.
+the pending fragments in place and every release printed in full.
+
+## Read a release
+
+The section of a release in `CHANGELOG.md` has one line for each entry, under
+the heading of its type. The line links to the entry's file in
+`changelog/X.Y.Z/`, which holds the whole text. To read all entries of a
+release in one text, run
+`node scripts/changelog.mjs preview --version X.Y.Z`. The sections of 0.33.2
+and older hold their text in `CHANGELOG.md` itself.
