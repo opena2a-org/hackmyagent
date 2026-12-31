@@ -31,7 +31,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { sha256Hex, stripExactSigncryptBlock, stripSigncryptBlock } from './signcrypt-block';
 import { exactGuardPinSpans } from '../hardening/guard-pin';
-import { declaredPurposeText } from '../nanomind-core/compiler/semantic-compiler';
+import { declaredPurposeText, frontmatterText } from '../nanomind-core/compiler/semantic-compiler';
 import { parseArtifact } from '../nanomind-core/ingestion/artifact-parser';
 
 /** The same frontmatter match the SUPPLY-* checks use. */
@@ -176,9 +176,10 @@ function frontmatterStaysAsLoaded(content: string, written: string): boolean {
   const before = parseArtifact(content).frontmatter ?? {};
   const after = parseArtifact(written).frontmatter;
   if (after === undefined || Object.prototype.hasOwnProperty.call(before, 'installed_hash')) return false;
-  const { installed_hash: value, ...others } = after;
+  const { installed_hash: loaded, ...others } = after;
+  const value = frontmatterText(loaded);
   const line = FRONTMATTER.exec(written)?.[1].split('\n').find((l) => FIELD_LINE.test(l));
-  return typeof value === 'string'
+  return value !== undefined
     && line === `installed_hash: ${value}`
     && isDeepStrictEqual(others, before);
 }

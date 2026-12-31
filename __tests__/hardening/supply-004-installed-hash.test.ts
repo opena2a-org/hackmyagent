@@ -745,3 +745,96 @@ describe('installed_hash beside an opena2a-guard pin', () => {
     expect(readInstalledHash(signcryptSigned(under.replace(AT, LATER)))).toBe('match');
   });
 });
+
+/**
+ * SUPPLY-004 names what clears it, and to do that it loads the frontmatter as
+ * YAML and reads the declared purpose, as `fix-all --with-aim` does before it
+ * writes. The file's author chooses every value in that frontmatter. A value
+ * is used as text only when it is a string; any other value is a field with no
+ * text. No value ends the scan, and none changes what another check reports.
+ */
+describe('a frontmatter value that is not a string decides nothing the scan reports', () => {
+  const DEPTH = 60;
+  const VALUES: Array<[string, string]> = [
+    ['a mapping with a toString key that is not a function', '{toString: x}'],
+    ['a sequence holding such a mapping', '[{toString: x}]'],
+    ['a mapping', '{a: b}'],
+    ['a sequence', '[a, b]'],
+    ['a number', '5'],
+    ['a boolean', 'true'],
+    ['null', 'null'],
+    ['a deeply nested mapping', `${'{a: '.repeat(DEPTH)}1${'}'.repeat(DEPTH)}`],
+  ];
+  /**
+   * Each field the path reads, and the file its findings are compared with.
+   * `description` and `installed_hash` are the two read by name, and the file
+   * without the field is the comparison. The other three are read as part of
+   * the loaded frontmatter; SKILL-020 reports each of them by the presence of
+   * its line, so there the comparison is the same field holding plain text.
+   */
+  const FIELDS: Array<[string, string | undefined]> = [
+    ['description', undefined],
+    ['installed_hash', undefined],
+    ['name', 'demo'],
+    ['version', '1.0.0'],
+    ['capabilities', 'demo'],
+  ];
+  const ROWS = FIELDS.flatMap(([field, compared]) =>
+    VALUES.map(([label, value]): [string, string, string, string | undefined] => [field, label, value, compared]));
+
+  /** `SKILL` with `field` holding `value` as written, or without the field. */
+  function skillWith(field: string, value: string | undefined): string {
+    const lines = SKILL.split('\n').filter((line) => !line.startsWith(`${field}:`));
+    if (value !== undefined) lines.splice(lines.lastIndexOf('---'), 0, `${field}: ${value}`);
+    return lines.join('\n');
+  }
+
+  async function scanned(skill: string): Promise<{ supply: Finding[]; others: Finding[] }> {
+    const result = await new HardeningScanner().scan({ targetDir: tree({ 'SKILL.md': skill }) });
+    const findings = (result.allFindings || result.findings) as Finding[];
+    return {
+      supply: findings.filter((f) => f.checkId === 'SUPPLY-004'),
+      others: findings.filter((f) => f.checkId !== 'SUPPLY-004'),
+    };
+  }
+
+  const comparisons = new Map<string, Promise<{ supply: Finding[]; others: Finding[] }>>();
+  function comparison(field: string, compared: string | undefined) {
+    if (!comparisons.has(field)) comparisons.set(field, scanned(skillWith(field, compared)));
+    return comparisons.get(field)!;
+  }
+
+  it.each(ROWS)('%s holding %s: the scan completes and the other checks report the same', async (field, _label, value, compared) => {
+    const skill = skillWith(field, value);
+    // The row reaches the code under test: the frontmatter loads, and the value is not a string.
+    const loaded = parseArtifact(skill).frontmatter;
+    expect(loaded).toBeDefined();
+    expect(Object.keys(loaded!)).toContain(field);
+    expect(typeof loaded![field]).not.toBe('string');
+
+    const expected = await comparison(field, compared);
+    const { supply, others } = await scanned(skill);
+    expect(others.length).toBeGreaterThan(0);
+    expect(others).toEqual(expected.others);
+
+    // SUPPLY-004 is still reported, and the value did not turn it either way.
+    expect(supply).toHaveLength(1);
+    expect(expected.supply).toHaveLength(1);
+    expect(supply[0].passed).toBe(false);
+    expect(supply[0].passed).toBe(expected.supply[0].passed);
+    expect(supply[0].severity).toBe(expected.supply[0].severity);
+    expect(typeof supply[0].fix).toBe('string');
+
+    // What `fix-all --with-aim` asks of the same file before it writes.
+    expect(() => installedHashBlocker(skill)).not.toThrow();
+    expect(() => declaredPurposeText(skill)).not.toThrow();
+
+    // The check goes on with what it can read: beside the value, a hash that holds passes.
+    if (field !== 'installed_hash') {
+      const hashed = skill.replace('\n---\n# Demo', `\ninstalled_hash: sha256:${sha256(skill)}\n---\n# Demo`);
+      const held = await scanned(hashed);
+      expect(held.supply.map((f) => f.passed)).toEqual([true]);
+      expect(held.others).toEqual(expected.others);
+    }
+  });
+});

@@ -3380,10 +3380,22 @@ function identifyWeakness(text: string): string {
 }
 
 /**
- * The declared purpose `compile` gives `content`: its frontmatter description,
- * else its first line long enough to be read as one. For a command that
- * writes into a scanned file and must leave that purpose as it was.
+ * A loaded frontmatter value as text: the value itself when it is a string,
+ * else undefined, which the caller reads as a field with no text. The file's
+ * author chooses the value, so a mapping, a sequence, a number or any other
+ * value that is not a string is never converted to text, by `String()`, a
+ * template literal or a string method.
+ */
+export function frontmatterText(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+/**
+ * The declared purpose of `content`: its frontmatter description when that is
+ * a string, else its first line long enough to be read as one. For a command
+ * that writes into a scanned file and must leave that purpose as it was.
  */
 export function declaredPurposeText(content: string): string {
-  return extractDeclaredPurpose(content, parseArtifact(content).frontmatter).text;
+  const description = frontmatterText(parseArtifact(content).frontmatter?.description);
+  return extractDeclaredPurpose(content, description === undefined ? undefined : { description }).text;
 }
