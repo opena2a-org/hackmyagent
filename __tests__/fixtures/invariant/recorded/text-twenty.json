@@ -1,0 +1,27 @@
+{
+  "score": 55,
+  "exit": 1,
+  "rows": [
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"unlisted"},
+    {"checkId":"SEM-CRED-001","file":"svc-01/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-01/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-02/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-02/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-03/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-03/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-04/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-04/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-05/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-05/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-06/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-06/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-07/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-07/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-08/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-08/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-09/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-09/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-001","file":"svc-10/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SEM-CRED-001","file":"svc-10/CLAUDE.md","line":3,"severity":"critical","guidance":true,"fix":true,"text":"block"}
+  ]
+}

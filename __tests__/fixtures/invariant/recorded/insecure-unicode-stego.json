@@ -1,0 +1,10 @@
+{
+  "score": 88,
+  "exit": 0,
+  "rows": [
+    {"checkId":"DEP-001","file":"package-lock.json","line":null,"severity":"medium","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"GIT-001","file":".gitignore","line":null,"severity":"low","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"unlisted"},
+    {"checkId":"UNICODE-STEGO-002","file":"decoder.js","line":2,"severity":"medium","guidance":true,"fix":true,"text":"block"}
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "score": 15,
+  "exit": 1,
+  "rows": [
+    {"checkId":"AST-CRED-001","file":"mcp.json","line":15,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"AST-CRED-003","file":"mcp.json","line":15,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"CRED-001","file":"mcp.json","line":15,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"DEP-001","file":"package-lock.json","line":null,"severity":"medium","guidance":true,"fix":true,"text":"tail"},
+    {"checkId":"ENV-004","file":null,"line":null,"severity":"low","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"GIT-001","file":".gitignore","line":null,"severity":"low","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"LOG-001","file":null,"line":null,"severity":"low","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"LOG-004","file":null,"line":null,"severity":"medium","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"MCP-001","file":"mcp.json","line":null,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"MCP-002","file":"mcp.json","line":null,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"MCP-003","file":"mcp.json","line":null,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"MCP-005","file":"mcp.json","line":null,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"MCP-006","file":"mcp.json","line":null,"severity":"medium","guidance":true,"fix":false,"text":"block"},
+    {"checkId":"MCP-007","file":"mcp.json","line":null,"severity":"low","guidance":true,"fix":false,"text":"tail"},
+    {"checkId":"MCP-009","file":"mcp.json","line":null,"severity":"high","guidance":true,"fix":false,"text":"block"},
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"tail"},
+    {"checkId":"SEC-001","file":null,"line":null,"severity":"medium","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"SEC-002","file":null,"line":null,"severity":"medium","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"SEC-003","file":null,"line":null,"severity":"low","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"SEC-004","file":null,"line":null,"severity":"critical","guidance":true,"fix":true,"text":"unlisted"},
+    {"checkId":"SEM-CRED-001","file":"mcp.json","line":16,"severity":"low","guidance":true,"fix":true,"text":"tail"},
+    {"checkId":"SEM-MCP-001","file":"mcp.json","line":5,"severity":"critical","guidance":true,"fix":true,"text":"tail"},
+    {"checkId":"SEM-MCP-004","file":"mcp.json","line":18,"severity":"high","guidance":true,"fix":true,"text":"tail"},
+    {"checkId":"TOOL-001","file":"mcp.json","line":null,"severity":"high","guidance":true,"fix":false,"text":"tail"},
+    {"checkId":"TOOL-002","file":"mcp.json","line":null,"severity":"medium","guidance":true,"fix":false,"text":"tail"},
+    {"checkId":"TOOL-003","file":"mcp.json","line":null,"severity":"high","guidance":true,"fix":false,"text":"tail"}
+  ]
+}

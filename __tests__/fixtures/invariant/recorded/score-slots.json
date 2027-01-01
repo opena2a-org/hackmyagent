@@ -1,0 +1,10 @@
+{
+  "score": 61,
+  "exit": 1,
+  "rows": [
+    {"checkId":"NEMO-009","file":"app/run.js","line":1,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"NEMO-009","file":"app/run.js","line":2,"severity":"critical","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"NEMO-009","file":"app/run.js","line":3,"severity":"critical","guidance":true,"fix":true,"text":"folded"},
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"unlisted"}
+  ]
+}
