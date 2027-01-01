@@ -296,25 +296,108 @@ function unwrap(expr: ts.Expression): ts.Expression {
   return e;
 }
 
-/** The initializer of the variable `name` declared in a block enclosing `from`, or undefined. */
-function declaredValue(name: string, from: ts.Node): ts.Expression | undefined {
+/** Each name a binding declares: its own, or every element of the pattern it is taken apart by, nested ones too. */
+function bindingNames(name: ts.BindingName): string[] {
+  if (ts.isIdentifier(name)) return [name.text];
+  return name.elements.flatMap((el) => (ts.isBindingElement(el) ? bindingNames(el.name) : []));
+}
+
+type Declaration = ts.VariableDeclaration | ts.ParameterDeclaration | ts.FunctionDeclaration | ts.ClassDeclaration;
+
+/**
+ * The declaration of `name` that `scope` itself holds, or undefined: a
+ * variable or an element of a binding pattern in one of its statements, a
+ * function or a class declared there, a parameter of the function `scope` is,
+ * the variable of the `for` or the `catch` it is.
+ */
+function declarationIn(scope: ts.Node, name: string): Declaration | undefined {
+  if (ts.isFunctionLike(scope)) return scope.parameters.find((p) => bindingNames(p.name).includes(name));
+  if (ts.isCatchClause(scope)) {
+    return scope.variableDeclaration && bindingNames(scope.variableDeclaration.name).includes(name)
+      ? scope.variableDeclaration : undefined;
+  }
+  if (ts.isForStatement(scope) || ts.isForOfStatement(scope) || ts.isForInStatement(scope)) {
+    const list = scope.initializer && ts.isVariableDeclarationList(scope.initializer) ? scope.initializer.declarations : [];
+    return list.find((d) => bindingNames(d.name).includes(name));
+  }
+  let signature: ts.FunctionDeclaration | undefined;
+  for (const st of statementsOf(scope)) {
+    if (ts.isVariableStatement(st)) {
+      const d = st.declarationList.declarations.find((x) => bindingNames(x.name).includes(name));
+      if (d) return d;
+    } else if (ts.isFunctionDeclaration(st) && st.name?.text === name) {
+      if (st.body) return st;
+      signature ??= st;
+    } else if (ts.isClassDeclaration(st) && st.name?.text === name) return st;
+  }
+  return signature;
+}
+
+/**
+ * The declaration the name `name` stands for where `from` is written, and the
+ * scope that holds it: walking outward, the first scope that declares the
+ * name decides, whatever it declares it as. A variable of the same name
+ * further out is another variable.
+ */
+function nearestDeclaration(name: string, from: ts.Node): { declaration: Declaration; scope: ts.Node } | undefined {
   for (let scope: ts.Node | undefined = from.parent; scope; scope = scope.parent) {
-    if (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope)
-      && !ts.isCaseClause(scope) && !ts.isDefaultClause(scope)) continue;
-    for (const st of scope.statements) {
+    const declaration = declarationIn(scope, name);
+    if (declaration) return { declaration, scope };
+  }
+  return undefined;
+}
+
+/**
+ * Calls `visit` on each node under `scope` where the variable `name` that
+ * `scope` declares can be written to. A function, a block or a loop inside it
+ * that declares the name again holds another variable, and is left out.
+ */
+function withinDeclaration(scope: ts.Node, name: string, visit: (node: ts.Node) => void): void {
+  const walk = (node: ts.Node): void => {
+    if (node !== scope && declarationIn(node, name)) return;
+    visit(node);
+    ts.forEachChild(node, walk);
+  };
+  walk(scope);
+}
+
+/**
+ * The initializer of the variable `name` where `from` is written, and the
+ * scope that declares it. There are two readings. By declaration: the nearest
+ * declaration of the name decides, and one that is not a plain variable (a
+ * parameter, an element of a binding pattern, a loop variable) has no value
+ * this file spells out. By name (`byName`), as this file read it before: the
+ * first enclosing block with a variable statement of that name, a nearer
+ * parameter of the same name notwithstanding. `scan` and `scanScript` report
+ * under either reading, so a finding the reading by name gives is kept.
+ */
+function declaredAt(name: string, from: ts.Node, byName: boolean): { value?: ts.Expression; scope: ts.Node } | undefined {
+  if (!byName) {
+    const found = nearestDeclaration(name, from);
+    if (!found) return undefined;
+    const d = found.declaration;
+    return { value: ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer ? unwrap(d.initializer) : undefined, scope: found.scope };
+  }
+  for (let scope: ts.Node | undefined = from.parent; scope; scope = scope.parent) {
+    for (const st of statementsOf(scope)) {
       if (!ts.isVariableStatement(st)) continue;
       for (const d of st.declarationList.declarations) {
-        if (ts.isIdentifier(d.name) && d.name.text === name) return d.initializer && unwrap(d.initializer);
+        if (ts.isIdentifier(d.name) && d.name.text === name) return { value: d.initializer && unwrap(d.initializer), scope };
       }
     }
   }
   return undefined;
 }
 
+/** The initializer of the variable `name` where `from` is written, or undefined; the two readings are those of `declaredAt`. */
+function declaredValue(name: string, from: ts.Node, byName: boolean): ts.Expression | undefined {
+  return declaredAt(name, from, byName)?.value;
+}
+
 /** An object literal, given inline or as a variable declared around `from`. */
-function objectAt(expr: ts.Expression, from: ts.Node): ts.ObjectLiteralExpression | undefined {
+function objectAt(expr: ts.Expression, from: ts.Node, byName: boolean): ts.ObjectLiteralExpression | undefined {
   const e = unwrap(expr);
-  const value = ts.isIdentifier(e) ? declaredValue(e.text, from) : e;
+  const value = ts.isIdentifier(e) ? declaredValue(e.text, from, byName) : e;
   return value && ts.isObjectLiteralExpression(value) ? value : undefined;
 }
 
@@ -328,18 +411,22 @@ interface EnvShape { inherits: boolean; values: Map<string, ts.Expression | unde
  * a spread of another literal is merged in, and a property assigned to the
  * variable later (`env.CI = 'true'`) counts. A spread of anything else, such
  * as `process.env`, carries the worker's environment and its marker.
+ *
+ * A variable is read at the declaration the name stands for here, and the
+ * assignments that count are those in the scope of that declaration. With
+ * `byName` it is read as `declaredAt` reads by name, with assignments to the
+ * name anywhere in the file, which is how this file read it before.
  */
-function envShape(expr: ts.Expression, from: ts.Node, depth = 0): EnvShape | undefined {
+function envShape(expr: ts.Expression, from: ts.Node, depth = 0, byName = false): EnvShape | undefined {
   const e = unwrap(expr);
-  if (ts.isIdentifier(e) && restOfProcessEnv(e.text, from)) {
-    return withAssignments({ inherits: true, values: new Map() }, e.text, from);
-  }
-  const obj = objectAt(e, from);
+  const rest = ts.isIdentifier(e) ? restOfProcessEnv(e.text, from) : undefined;
+  if (ts.isIdentifier(e) && rest) return withAssignments({ inherits: true, values: new Map() }, e.text, rest);
+  const obj = objectAt(e, from, byName);
   if (!obj || depth > 3) return undefined;
   const shape: EnvShape = { inherits: false, values: new Map() };
   for (const p of obj.properties) {
     if (ts.isSpreadAssignment(p)) {
-      const inner = envShape(p.expression, from, depth + 1);
+      const inner = envShape(p.expression, from, depth + 1, byName);
       if (!inner) shape.inherits = true;
       else {
         shape.inherits ||= inner.inherits;
@@ -352,11 +439,21 @@ function envShape(expr: ts.Expression, from: ts.Node, depth = 0): EnvShape | und
       shape.values.set(p.name.text, undefined);
     }
   }
-  return ts.isIdentifier(e) ? withAssignments(shape, e.text, from) : shape;
+  return ts.isIdentifier(e) ? withAssignments(shape, e.text, assignmentScope(e.text, from, byName), byName) : shape;
 }
 
-/** `shape` with the properties this file assigns to the variable later (`env.CI = 'true'`). */
-function withAssignments(shape: EnvShape, variable: string, from: ts.Node): EnvShape {
+/** Where the assignments to a variable are read: the scope that declares it, or with `byName` the whole file. */
+function assignmentScope(variable: string, from: ts.Node, byName: boolean): ts.Node | undefined {
+  return byName ? from.getSourceFile() : declaredAt(variable, from, false)?.scope;
+}
+
+/**
+ * `shape` with the properties assigned later (`env.CI = 'true'`) to the
+ * variable that `scope` declares: those written in that scope, less any
+ * function or block inside it that declares the name again. With `everyName`
+ * each assignment to the name under `scope` counts, whatever variable it is.
+ */
+function withAssignments(shape: EnvShape, variable: string, scope: ts.Node | undefined, everyName = false): EnvShape {
   const assigned = (node: ts.Node): void => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const left = node.left;
@@ -367,48 +464,48 @@ function withAssignments(shape: EnvShape, variable: string, from: ts.Node): EnvS
         shape.values.set(left.argumentExpression.text, node.right);
       }
     }
-    ts.forEachChild(node, assigned);
   };
-  assigned(from.getSourceFile());
+  const everywhere = (node: ts.Node): void => {
+    assigned(node);
+    ts.forEachChild(node, everywhere);
+  };
+  if (scope && everyName) everywhere(scope);
+  else if (scope) withinDeclaration(scope, variable, assigned);
   return shape;
 }
 
 /**
- * Whether `name` is declared around `from` as the rest of a destructuring of
- * `process.env` (`const { KEY, ...env } = process.env`): the worker's
- * environment less some names, and its test-runner marker with it.
+ * The scope that declares `name` as the rest of a destructuring of
+ * `process.env` (`const { KEY, ...env } = process.env`), when that is what
+ * the name stands for where `from` is written: the worker's environment less
+ * some names, and its test-runner marker with it. The nearest declaration of
+ * the name decides; when it is anything else (a variable of a function's own,
+ * a parameter), the answer is undefined, whatever an outer scope declares.
  */
-function restOfProcessEnv(name: string, from: ts.Node): boolean {
-  for (let scope: ts.Node | undefined = from.parent; scope; scope = scope.parent) {
-    if (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope)) continue;
-    for (const st of scope.statements) {
-      if (!ts.isVariableStatement(st)) continue;
-      for (const d of st.declarationList.declarations) {
-        if (ts.isObjectBindingPattern(d.name) && d.initializer && unwrap(d.initializer).getText() === 'process.env'
-          && d.name.elements.some((el) => el.dotDotDotToken && ts.isIdentifier(el.name) && el.name.text === name)) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
+function restOfProcessEnv(name: string, from: ts.Node): ts.Node | undefined {
+  const found = nearestDeclaration(name, from);
+  const d = found?.declaration;
+  return found && d && ts.isVariableDeclaration(d) && ts.isObjectBindingPattern(d.name)
+    && d.initializer && unwrap(d.initializer).getText() === 'process.env'
+    && d.name.elements.some((el) => el.dotDotDotToken && ts.isIdentifier(el.name) && el.name.text === name)
+    ? found.scope : undefined;
 }
 
-/** The function a call names, when this file declares it around `from`: `function f() {}` or `const f = () => {}`. */
+/** `d` as a function a call can reach: `function f() {}` with a body, or `const f = () => {}`. */
+function functionOf(d: Declaration): ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression | undefined {
+  if (ts.isFunctionDeclaration(d)) return d.body ? d : undefined;
+  const init = ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.initializer ? unwrap(d.initializer) : undefined;
+  return init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) ? init : undefined;
+}
+
+/**
+ * The function a call names, when the nearest declaration of the name around
+ * `from` is one: `function f() {}` or `const f = () => {}`. A parameter or
+ * another variable of that name stands for no function this file spells out.
+ */
 function declaredFunction(name: string, from: ts.Node): ts.FunctionLikeDeclaration | undefined {
-  for (let scope: ts.Node | undefined = from.parent; scope; scope = scope.parent) {
-    if (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope)) continue;
-    for (const st of scope.statements) {
-      if (ts.isFunctionDeclaration(st) && st.name?.text === name && st.body) return st;
-      if (!ts.isVariableStatement(st)) continue;
-      for (const d of st.declarationList.declarations) {
-        const init = d.initializer && unwrap(d.initializer);
-        if (ts.isIdentifier(d.name) && d.name.text === name && init
-          && (ts.isArrowFunction(init) || ts.isFunctionExpression(init))) return init;
-      }
-    }
-  }
-  return undefined;
+  const found = nearestDeclaration(name, from);
+  return found && functionOf(found.declaration);
 }
 
 /** Each expression a function returns, without entering the functions inside it. */
@@ -431,18 +528,18 @@ function returnedExpressions(fn: ts.FunctionLikeDeclaration): Array<{ expr: ts.E
  * function (#963: a helper's return value was not read, so a spawn through it
  * passed whatever it built). Empty when the file does not say.
  */
-function envShapes(expr: ts.Expression, from: ts.Node, depth = 0): EnvShape[] {
+function envShapes(expr: ts.Expression, from: ts.Node, depth = 0, byName = false): EnvShape[] {
   const e = unwrap(expr);
   const variable = ts.isIdentifier(e) ? e.text : undefined;
-  const value = variable ? declaredValue(variable, from) : e;
+  const value = variable ? declaredValue(variable, from, byName) : e;
   const call = value && unwrap(value);
   if (call && ts.isCallExpression(call) && ts.isIdentifier(call.expression) && depth <= 3) {
     const fn = declaredFunction(call.expression.text, call);
     if (!fn) return [];
-    return returnedExpressions(fn).flatMap((r) => envShapes(r.expr, r.at, depth + 1))
-      .map((shape) => (variable ? withAssignments(shape, variable, from) : shape));
+    return returnedExpressions(fn).flatMap((r) => envShapes(r.expr, r.at, depth + 1, byName))
+      .map((shape) => (variable ? withAssignments(shape, variable, assignmentScope(variable, from, byName), byName) : shape));
   }
-  const shape = envShape(e, from);
+  const shape = envShape(e, from, 0, byName);
   return shape ? [shape] : [];
 }
 
@@ -452,7 +549,9 @@ function namesCli(args: readonly ts.Expression[], from: ts.Node): boolean {
   const visit = (n: ts.Node): void => {
     if (hit) return;
     if (ts.isIdentifier(n)) {
-      const value = CLI_NAME.test(n.text) ? undefined : declaredValue(n.text, from);
+      // Read by name: whatever the reading by declaration finds this finds
+      // too, so no spawn this rule read before goes unread.
+      const value = CLI_NAME.test(n.text) ? undefined : declaredValue(n.text, from, true);
       if (CLI_NAME.test(n.text) || (value && CLI_FILE.test(value.getText()))) hit = true;
     } else if ((ts.isStringLiteralLike(n) || ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n))
       && CLI_FILE.test(n.text)) {
@@ -527,13 +626,19 @@ function scan(file: string): Finding[] {
       const isExec = !isSpawn && EXEC_CALL.test(callee);
       if ((isSpawn || isExec) && namesCli(node.arguments.slice(0, isExec ? 1 : 2), node)
         && !(isSpawn && versionOnly(node.arguments[1], node))) {
-        const options = node.arguments.slice(1).map((a) => objectAt(a, node)).find((o) => o !== undefined);
-        const env = options?.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
-          && keyName(p.name) === 'env');
-        const given = env && (ts.isPropertyAssignment(env) ? env.initializer : env.name);
-        const bare = given && envShapes(given, node).find((shape) => !shape.inherits
-          && ![...shape.values].some(([k, v]) => keepsOff(k, v)));
-        if (given && bare) {
+        // Each name is read by declaration and by name (`declaredAt`): a
+        // bare environment under either reading is reported.
+        const bareUnder = (byName: boolean): ts.Expression | undefined => {
+          const options = node.arguments.slice(1).map((a) => objectAt(a, node, byName)).find((o) => o !== undefined);
+          const env = options?.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
+            && keyName(p.name) === 'env');
+          const handed = env && (ts.isPropertyAssignment(env) ? env.initializer : env.name);
+          const bare = handed && envShapes(handed, node, 0, byName).find((shape) => !shape.inherits
+            && ![...shape.values].some(([k, v]) => keepsOff(k, v)));
+          return bare ? handed : undefined;
+        };
+        const given = bareUnder(false) ?? bareUnder(true);
+        if (given) {
           findings.push({
             file: rel,
             line: at(given),
@@ -681,11 +786,48 @@ describe('a test that turns telemetry on keeps it on this machine (#963)', () =>
       "const marked = bare(); marked.CI = 'true';",
       "spawnSync(process.execPath, [CLI, 'secure', '.'], { env: marked });",
       "spawnSync(process.execPath, [CLI, 'secure', '.'], { env: imported() });",
+      // Line 21 declares `env` at the top as the rest of process.env. Line 22
+      // is a problem: the function hands the spawn its own `env`, which
+      // replaces the worker's. Line 23 is not: it hands the one of line 21.
+      "const { KEY: _k, ...env } = process.env;",
+      "function own() { const env = { PATH: '' }; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env }); }",
+      "spawnSync(process.execPath, [CLI, 'secure', '.'], { env });",
       '',
     ].join('\n'));
     const found = scan(bad);
     expect(found.every((f) => /^spawns the CLI with an environment that replaces/.test(f.problem))).toBe(true);
-    expect(found.map((f) => f.line).sort((a, b) => a - b)).toEqual([2, 6, 9, 11]);
+    expect(found.map((f) => f.line).sort((a, b) => a - b)).toEqual([2, 6, 9, 11, 22]);
+  });
+
+  // A marker counts for the variable the spawn is handed. One assigned to
+  // another variable of the same name, in another function or in a function
+  // inside that declares the name again, does not.
+  it('the scan reads a marker assigned to the variable a spawn is handed, not to another of its name (non-vacuity)', () => {
+    const dir = tempDir('hma-963-declaration-');
+    const bad = path.join(dir, 'bad.test.ts');
+    writeFileSync(bad, [
+      // Line 1 is a problem: its `env` gets no marker. Line 2 is not.
+      "function a() { const env = { PATH: '' }; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env }); }",
+      "function b() { const env = { PATH: '' }; env.CI = 'true'; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env }); }",
+      // Line 5 is a problem: the marker of line 4 goes to the `top` that the
+      // function declares for itself.
+      "const top = { PATH: '' };",
+      "function again() { const top = { PATH: '', HOME: '' }; top.CI = 'true'; return top; }",
+      "spawnSync(process.execPath, [CLI, 'secure', '.'], { env: top });",
+      // Line 8 is not a problem: the marker is assigned to the variable of
+      // line 6, in a function that does not declare the name again.
+      "const marked = { PATH: '' };",
+      "function mark() { marked.CI = 'true'; }",
+      "spawnSync(process.execPath, [CLI, 'secure', '.'], { env: marked });",
+      // Line 10 stays a problem, as it was: the spawn is handed a parameter,
+      // and the variable of that name further out carries no marker.
+      "const handed = { PATH: '' };",
+      "function through(handed) { return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: handed }); }",
+      '',
+    ].join('\n'));
+    const found = scan(bad);
+    expect(found.every((f) => /^spawns the CLI with an environment that replaces/.test(f.problem))).toBe(true);
+    expect(found.map((f) => f.line).sort((a, b) => a - b)).toEqual([1, 5, 10]);
   });
 });
 
@@ -757,33 +899,22 @@ function statementsOf(scope: ts.Node): readonly ts.Statement[] {
     || ts.isCaseClause(scope) || ts.isDefaultClause(scope) ? scope.statements : [];
 }
 
-/** The names a parameter declares: its own, or those of the object pattern it is taken apart by. */
-function parameterNames(p: ts.ParameterDeclaration): string[] {
-  if (ts.isIdentifier(p.name)) return [p.name.text];
-  return p.name.elements.flatMap((el) => (ts.isBindingElement(el) && ts.isIdentifier(el.name) ? [el.name.text] : []));
-}
-
 /**
  * What the name `id` stands for where it is written, and the scope that
  * declares it: a variable's initializer, or, for a parameter of the helper
  * `call` reaches, the argument that call gives it. A parameter of any other
- * function stands for nothing this file spells out.
+ * function stands for nothing this file spells out. The nearest declaration
+ * of the name decides (`nearestDeclaration`).
  */
 function declared(id: ts.Identifier, call?: Call): { read?: Read; scope: ts.Node } {
-  for (let scope: ts.Node | undefined = id.parent; scope; scope = scope.parent) {
-    if (ts.isFunctionLike(scope) && scope.parameters.some((p) => parameterNames(p).includes(id.text))) {
-      return { read: call && scope === call.fn ? call.args.get(id.text) : undefined, scope };
-    }
-    for (const st of statementsOf(scope)) {
-      if (!ts.isVariableStatement(st)) continue;
-      for (const d of st.declarationList.declarations) {
-        if (ts.isIdentifier(d.name) && d.name.text === id.text) {
-          return { read: d.initializer && { expr: d.initializer, call }, scope };
-        }
-      }
-    }
-  }
-  return { scope: id.getSourceFile() };
+  const found = nearestDeclaration(id.text, id);
+  if (!found) return { scope: id.getSourceFile() };
+  const { declaration: d, scope } = found;
+  if (ts.isParameter(d)) return { read: call && scope === call.fn ? call.args.get(id.text) : undefined, scope };
+  // An element of a binding pattern, a loop variable, a function or a class
+  // of that name: the nearest declaration, and nothing this file spells out.
+  if (!ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name)) return { scope };
+  return { read: d.initializer && { expr: d.initializer, call }, scope };
 }
 
 /** The object literal `read` stands for, followed through variables, parameters and properties. */
@@ -851,17 +982,11 @@ function moduleSource(sf: ts.SourceFile, specifier: string): ts.SourceFile | und
 function helperOf(node: ts.CallExpression): Helper | undefined {
   const callee = unwrap(node.expression);
   if (!ts.isIdentifier(callee)) return undefined;
-  for (let scope: ts.Node | undefined = node.parent; scope; scope = scope.parent) {
-    for (const st of statementsOf(scope)) {
-      if (ts.isFunctionDeclaration(st) && st.name?.text === callee.text && st.body) return st;
-      if (!ts.isVariableStatement(st)) continue;
-      for (const d of st.declarationList.declarations) {
-        if (!ts.isIdentifier(d.name) || d.name.text !== callee.text) continue;
-        const value = d.initializer && unwrap(d.initializer);
-        return value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) ? value : undefined;
-      }
-    }
-  }
+  // The nearest declaration of the name decides: a parameter or another
+  // variable of that name is no function this file spells out, whatever a
+  // scope further out or an import declares under the same name.
+  const found = nearestDeclaration(callee.text, node);
+  if (found) return functionOf(found.declaration);
   const sf = node.getSourceFile();
   for (const st of sf.statements) {
     if (!ts.isImportDeclaration(st) || !ts.isStringLiteral(st.moduleSpecifier)) continue;
@@ -944,7 +1069,9 @@ function spelled(read: Read, depth = 0): (string | undefined)[] {
  * property of an object literal replaces what a spread or an earlier property
  * gave, as it does when the object is built. An assignment to the variable
  * (`env.NAME = value`) is added to the values instead, wherever it stands in
- * the variable's scope, because it may sit under a condition; so is what
+ * the variable's scope (a function or a block inside it that declares the
+ * name again holds another variable, and is left out), because it may sit
+ * under a condition; so is what
  * either arm of a conditional, or either side of `??` or `||`, gives.
  *
  * The environment is followed where it leaves the spawn's own function: a
@@ -984,14 +1111,12 @@ function built(read: Read, out: Built = { variables: [], values: new Map() }, de
     const { read: value, scope } = declared(e, call);
     out.variables.push({ name: variable, scope });
     if (value) built(value, out, depth + 1, either);
-    const assigned = (node: ts.Node): void => {
+    withinDeclaration(scope, variable, (node) => {
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
         const name = memberOf(node.left, variable);
         if (name) put(name, { expr: node.right, call }, true);
       }
-      ts.forEachChild(node, assigned);
-    };
-    assigned(scope);
+    });
   } else if (ts.isPropertyAccessExpression(e)) {
     const value = propertyOf({ expr: e.expression, call }, e.name.text);
     if (value) built(value, out, depth + 1, either);
@@ -1012,7 +1137,9 @@ function built(read: Read, out: Built = { variables: [], values: new Map() }, de
 function removesWorkerMarker(scope: ts.Node, owner: string): boolean {
   const named = new RegExp(`\\bTEST_RUNNER_MARKERS\\b|(['"\`])${WORKER_MARKER}\\1`);
   let hit = false;
-  const visit = (node: ts.Node): void => {
+  // `scope` declares `owner`; a function or a block inside it that declares
+  // the name again deletes from another variable.
+  withinDeclaration(scope, owner, (node) => {
     if (ts.isDeleteExpression(node)) {
       const target = unwrap(node.expression);
       if (memberOf(target, owner) === WORKER_MARKER) hit = true;
@@ -1022,9 +1149,7 @@ function removesWorkerMarker(scope: ts.Node, owner: string): boolean {
         }
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(scope);
+  });
   return hit;
 }
 
@@ -1208,15 +1333,17 @@ function short(node: ts.Node): string {
 }
 
 /**
- * What the file does to the variable `variable` after it is declared:
- * properties set, and properties deleted. One that is not a statement of the
+ * What the file does to the variable `variable` that `scope` declares, after
+ * it is declared: properties set, and properties deleted. Only `scope` is
+ * read, less any function or block inside it that declares the name again,
+ * which holds another variable. One that is not a statement of the
  * declaring block itself may or may not run (it stands under a condition, in
  * a loop or in a function), and is marked `maybe`: it can take a proof away,
  * and it cannot give one.
  */
 function laterSteps(variable: string, scope: ts.Node): Step[] {
   const steps: Step[] = [];
-  const visit = (node: ts.Node): void => {
+  withinDeclaration(scope, variable, (node) => {
     const maybe = !(node.parent && ts.isExpressionStatement(node.parent) && node.parent.parent === scope);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
       const name = memberOf(node.left, variable);
@@ -1237,9 +1364,7 @@ function laterSteps(variable: string, scope: ts.Node): Step[] {
       && node.arguments[0]?.getText() === variable) {
       steps.push({ kind: 'unread', what: short(node) });
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(scope);
+  });
   return steps;
 }
 
@@ -1280,7 +1405,7 @@ function envRoutes(expr: ts.Expression, depth = 0): Step[][] {
     const rest = restOfProcessEnv(e.text, e);
     const { read, scope } = declared(e);
     const base: Step[][] = rest ? [[{ kind: 'worker' }]] : read ? envRoutes(read.expr, depth + 1) : unread();
-    const later = laterSteps(e.text, rest ? e.getSourceFile() : scope);
+    const later = laterSteps(e.text, rest ?? scope);
     return base.map((r) => [...r, ...later]);
   }
   if (ts.isCallExpression(e) && ts.isIdentifier(e.expression)) {
@@ -1530,6 +1655,11 @@ const TELEMETRY_NOT_OFF: readonly { file: string; line: string; why: string }[] 
     why: 'It reads the reason the CLI prints when a marker alone keeps telemetry off, so it sets CI and takes OPENA2A_TELEMETRY out of the environment.',
   },
   {
+    file: '__tests__/cli/fresh-install-walkthrough-1111.test.ts',
+    line: 'const r = spawnSync(process.execPath, [CLI, ...args], { encoding: \'utf8\', timeout: 120_000, env });',
+    why: 'The walkthrough runs the CLI as a fresh install has it, with OPENA2A_TELEMETRY taken out of the environment; the worker\'s test-runner marker stays in it.',
+  },
+  {
     file: '__tests__/nanomind-core/onnx-runtime-telemetry-off.test.ts',
     line: 'const res = spawnSync(process.execPath, [CLI, \'secure\', target, \'--json\'], {',
     why: 'It measures the model runtime\'s own telemetry with the CI markers removed, and leaves the environment of that measurement as it is; the worker\'s test-runner marker stays in it.',
@@ -1564,6 +1694,7 @@ describe('each spawn of the CLI is shown to have usage telemetry off, or is list
       ['-', "function bare() { return { PATH: '', HOME: '' }; }"],
       ['-', "function either(flag) { if (flag) return { ...process.env }; return opts.env; }"],
       ['-', "const { KEY: _k, ...restEnv } = process.env;"],
+      ['-', "const offEnv = { PATH: '', OPENA2A_TELEMETRY: 'off' };"],
       // OFF: the worker's environment (no env, no options, the options read to
       // the end, process.env itself, a spread of it, the rest of it, a helper
       // of this file that returns it), a marker the CLI reads, and a spelled
@@ -1582,6 +1713,11 @@ describe('each spawn of the CLI is shown to have usage telemetry off, or is list
       ['OFF', "function byDefault(args, given = {}) { return spawnSync(process.execPath, [CLI, ...args], { env: { ...process.env, ...given, OPENA2A_TELEMETRY: given.OPENA2A_TELEMETRY ?? 'off' } }); }"],
       ['OFF', "new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp-serve'], env: { PATH: '', OPENA2A_TELEMETRY: 'off' } });"],
       ['OFF', "new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp-serve'], env: { ...process.env, HOME: '' } });"],
+      // OFF: the rest of process.env with the opt-out assigned in the scope
+      // that declares it, and a variable whose name a function inside
+      // declares again for a variable of its own.
+      ['OFF', "function restOff() { const { A: _a, ...mine } = process.env; mine.OPENA2A_TELEMETRY = 'off'; return spawnSync(process.execPath, [CLI, 'secure'], { env: mine }); }"],
+      ['OFF', "const kept = { ...process.env, OPENA2A_TELEMETRY: 'off' }; function again() { const kept = {}; kept.OPENA2A_TELEMETRY = 'on'; return kept; } spawnSync(process.execPath, [CLI, 'secure'], { env: kept });"],
       // UNKNOWN: part of the environment comes from somewhere this file does
       // not spell out. A parameter spread in after the worker's environment,
       // a property of a parameter, a function the file does not declare, the
@@ -1600,6 +1736,11 @@ describe('each spawn of the CLI is shown to have usage telemetry off, or is list
       ['UNKNOWN', "spawnSync(process.execPath, [CLI, 'secure'], { env: either(mode) });"],
       ['UNKNOWN', "function marked(value) { return spawnSync(process.execPath, [CLI, 'secure'], { env: { PATH: '', CI: value } }); }"],
       ['UNKNOWN', "execFile(process.execPath, [CLI, 'secure'], { env: given }, () => {});"],
+      // UNKNOWN: the nearest declaration of the name is not one this file
+      // spells out, whatever the top of the file declares under that name: a
+      // parameter called as a function, and an element of a binding pattern.
+      ['UNKNOWN', "function called(cliEnv) { return spawnSync(process.execPath, [CLI, 'secure'], { env: cliEnv() }); }"],
+      ['UNKNOWN', "function element(opts) { const { offEnv } = opts; return spawnSync(process.execPath, [CLI, 'secure'], { env: offEnv }); }"],
       // UNKNOWN: the CLI handed to a transport that starts it. With no env the
       // transport builds its own; with one, the same proof is asked for.
       ['UNKNOWN', "new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp-serve'], env: { PATH: '' } });"],
@@ -1618,6 +1759,12 @@ describe('each spawn of the CLI is shown to have usage telemetry off, or is list
       ['ON', "const perhaps = { PATH: '' }; if (mode) perhaps.OPENA2A_TELEMETRY = 'off'; spawnSync(process.execPath, [CLI, 'secure'], { env: perhaps });"],
       ['ON', "spawnSync(process.execPath, [CLI, 'secure'], { env: { PATH: '', HOME: '' } });"],
       ['ON', "spawnSync(process.execPath, [CLI, 'secure'], { env: bare() });"],
+      // ON: a function's own variable, named as the rest of process.env is
+      // at the top of the file. The line under it takes the marker out of
+      // another variable of that name, and the spawn handed the one at the
+      // top stays OFF.
+      ['ON', "function own() { const restEnv = { PATH: '' }; return spawnSync(process.execPath, [CLI, 'secure'], { env: restEnv }); }"],
+      ['-', "function less() { const restEnv = { ...process.env }; delete restEnv.VITEST; return restEnv; }"],
       ['ON', "new StdioClientTransport({ command: process.execPath, args: [CLI, 'mcp-serve'], env: { PATH: '', OPENA2A_TELEMETRY: 'true', OPENA2A_TELEMETRY_URL: DEAD } });"],
       // No spawn of the CLI: another child, and another server.
       ['-', "spawnSync(process.execPath, ['-e', 'fetch(url)'], { env: opts.env });"],
@@ -1747,6 +1894,36 @@ describe('no test spawns the CLI with usage telemetry on, but the files that mea
       `13 ${NOT_LOCAL}`,
       `14 ${NOT_LOCAL}`,
       ...[15, 16, 17].map((line) => `${line} ${WORKER_ON}`),
+    ]);
+  });
+
+  // The rule answers for the declaration a name stands for where the spawn
+  // is written, and reads what is assigned to that variable only.
+  it('the rule reads the declaration a spawn is handed, not another of its name (non-vacuity)', () => {
+    const dir = tempDir('hma-963-on-declaration-');
+    const file = path.join(dir, 'named.test.ts');
+    writeFileSync(file, [
+      "function quiet() { return { ...process.env, OPENA2A_TELEMETRY: 'off' }; }",
+      // Line 2 is a problem: `quiet` is the function's parameter, not the
+      // helper of line 1, so nothing shows the opt-out beside the marker
+      // that is taken out.
+      "function viaParameter(quiet) { const env = { ...quiet() }; delete env.VITEST; return spawnSync(process.execPath, [CLI, 'secure'], { env }); }",
+      // Line 3 is not: the helper of line 1 is what the name stands for.
+      "function viaHelper() { const env = { ...quiet() }; delete env.VITEST; return spawnSync(process.execPath, [CLI, 'secure'], { env }); }",
+      // Lines 4 and 5 are not: telemetry is turned on, and the marker taken
+      // out, for the variable a function inside declares under the same name.
+      "const mine = { ...process.env }; function on() { const mine = {}; mine.OPENA2A_TELEMETRY = 'on'; return mine; } spawnSync(process.execPath, [CLI, 'secure'], { env: mine });",
+      "const whole = { ...process.env }; function less() { const whole = {}; delete whole.VITEST; return whole; } spawnSync(process.execPath, [CLI, 'secure'], { env: whole });",
+      // Lines 6 and 7 are problems: the same two, done to the variable the
+      // spawn is handed, in a function that does not declare the name again.
+      "const shared = { ...process.env }; function turnOn() { shared.OPENA2A_TELEMETRY = 'on'; } spawnSync(process.execPath, [CLI, 'secure'], { env: shared });",
+      "const stripped = { ...process.env }; function strip() { delete stripped.VITEST; } spawnSync(process.execPath, [CLI, 'secure'], { env: stripped });",
+      '',
+    ].join('\n'));
+    expect(turnsTelemetryOn(file).map((f) => `${f.line} ${f.problem}`)).toEqual([
+      `2 ${NOT_LOCAL}`,
+      `6 ${NOT_LOCAL}`,
+      `7 ${NOT_LOCAL}`,
     ]);
   });
 
@@ -1977,10 +2154,10 @@ function cliScripts(dir = path.join(REPO_ROOT, 'scripts')): string[] {
 }
 
 /** Whether `expr` is an OPENA2A_TELEMETRY value the SDK reads as off, spelled out in the file. */
-function offValue(expr: ts.Expression | undefined, from: ts.Node): boolean {
+function offValue(expr: ts.Expression | undefined, from: ts.Node, byName: boolean): boolean {
   if (!expr) return false;
   let e = unwrap(expr);
-  if (ts.isIdentifier(e)) e = declaredValue(e.text, from) ?? e;
+  if (ts.isIdentifier(e)) e = declaredValue(e.text, from, byName) ?? e;
   return ts.isStringLiteralLike(e) && OPT_OUT.has(e.text.trim().toLowerCase());
 }
 
@@ -2009,8 +2186,11 @@ function scanScript(file: string): Finding[] {
   const at = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const findings: Finding[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(node) && childEnvironment(node)
-      && !offValue(envShape(node, node)?.values.get('OPENA2A_TELEMETRY'), node)) {
+    // Each name is read by declaration and by name (`declaredAt`): off has to
+    // hold under both readings, and so does the `env` option further down.
+    const off = (byName: boolean): boolean => ts.isObjectLiteralExpression(node)
+      && offValue(envShape(node, node, 0, byName)?.values.get('OPENA2A_TELEMETRY'), node, byName);
+    if (ts.isObjectLiteralExpression(node) && childEnvironment(node) && !(off(false) && off(true))) {
       findings.push({ file: rel, line: at(node), problem: 'builds a child environment without OPENA2A_TELEMETRY set to off' });
     }
     if (ts.isCallExpression(node)) {
@@ -2019,10 +2199,10 @@ function scanScript(file: string): Finding[] {
       const isExec = !isSpawn && EXEC_CALL.test(callee);
       if ((isSpawn || isExec) && namesCli(node.arguments.slice(0, isExec ? 1 : 2), node)
         && !(isSpawn && versionOnly(node.arguments[1], node))) {
-        const options = node.arguments.slice(1).map((a) => objectAt(a, node)).find((o) => o !== undefined);
-        const hasEnv = options?.properties.some((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
-          && keyName(p.name) === 'env');
-        if (!hasEnv) {
+        const hasEnv = (byName: boolean): boolean => node.arguments.slice(1).map((a) => objectAt(a, node, byName))
+          .find((o) => o !== undefined)?.properties.some((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
+            && keyName(p.name) === 'env') ?? false;
+        if (!(hasEnv(false) && hasEnv(true))) {
           findings.push({ file: rel, line: at(node), problem: 'runs the CLI with the caller\'s environment and no telemetry choice' });
         }
       }
@@ -2061,6 +2241,16 @@ describe('a script that runs the CLI turns usage telemetry off for it (#963)', (
       "execFileSync(process.execPath, [CLI, 'secure', '.'], { env: { PATH: '', OPENA2A_TELEMETRY: OFF } });",
       "spawnSync(process.execPath, [CLI, '--version']);",
       "const options = { encoding: 'utf8', timeout: 5 };",
+      // Line 12 is a problem: it spreads the rest of process.env, and the
+      // opt-out of line 13 is assigned to another variable of that name, in
+      // another function. Line 14 is not: the opt-out is assigned to the
+      // rest variable in the scope that declares it.
+      "function restBare() { const { A: _a, ...rest } = process.env; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { ...rest, HOME: '' } }); }",
+      "function elsewhere(rest) { rest.OPENA2A_TELEMETRY = 'off'; }",
+      "function restOff() { const { B: _b, ...rest } = process.env; rest.OPENA2A_TELEMETRY = 'off'; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { ...rest, HOME: '' } }); }",
+      // Line 15 is a problem: `off` is the function's parameter, not the
+      // literal of line 6.
+      "function viaParameter(off) { return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { ...off, HOME: '' } }); }",
       '',
     ].join('\n'));
     writeFileSync(path.join(dir, 'git-only.mjs'),
@@ -2068,6 +2258,8 @@ describe('a script that runs the CLI turns usage telemetry off for it (#963)', (
     const scripts = cliScripts(dir);
     expect(scripts.map((f) => path.basename(f))).toEqual(['runs-cli.mjs']);
     expect(scanScript(scripts[0]).map((f) => `${f.line} ${f.problem}`).sort()).toEqual([
+      '12 builds a child environment without OPENA2A_TELEMETRY set to off',
+      '15 builds a child environment without OPENA2A_TELEMETRY set to off',
       '2 builds a child environment without OPENA2A_TELEMETRY set to off',
       '3 builds a child environment without OPENA2A_TELEMETRY set to off',
       '4 runs the CLI with the caller\'s environment and no telemetry choice',

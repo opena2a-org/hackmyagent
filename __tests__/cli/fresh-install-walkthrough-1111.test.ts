@@ -27,7 +27,7 @@ function cli(args: string[], extraEnv: NodeJS.ProcessEnv = {}): { stdout: string
     ...extraEnv,
   };
   delete env.OPENA2A_TELEMETRY;
-  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 120_000, env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' } });
+  const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', timeout: 120_000, env });
   return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', status: r.status };
 }
 
