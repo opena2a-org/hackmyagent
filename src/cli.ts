@@ -490,6 +490,20 @@ import {
 } from './ui/quick-scan-labels';
 import { checkGroupTally, scanDepthDisclosure } from './ui/scan-depth-disclosure';
 import { reconcileArtifactIntents, reconcileFindingIntents, rawIntentDisclosureLines, modelRuleDisagreement, withModelRuleDisagreement } from './ui/artifact-intent';
+import { scanRootsOf } from './ui/scan-roots';
+
+/**
+ * #1024 — the roots of one scanned directory, taken once per scan: the
+ * directory made absolute, and its real path as typed and as spelled on disk
+ * where those differ. The resolvers are the two `onDiskSpelling` is given.
+ */
+function scanRootsFor(dir: string): string[] {
+  const _fs = require('fs') as typeof import('fs');
+  return scanRootsOf(dir, {
+    typed: (p) => _fs.realpathSync(p),
+    native: (p) => _fs.realpathSync.native(p),
+  });
+}
 import { describeSemanticFamilyCoverage } from './ui/semantic-coverage-labels';
 import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
@@ -1144,6 +1158,10 @@ Examples:
         // the user named (#740). A directory is scanned in place.
         const isolated = resolvedStat.isFile() ? await isolateSingleFileTarget(resolved) : undefined;
         const targetDir = isolated ? isolated.targetDir : resolved;
+        // #1024 — taken once: the semantic pass, the `Artifacts` line and
+        // `nanomindIntent` of `--json` read absolute finding paths against
+        // the same roots.
+        const scanRoots = scanRootsFor(targetDir);
 
         const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
         const scanner = new HardeningScanner();
@@ -1164,6 +1182,7 @@ Examples:
               nanomind: resolveNanomindFlag(options),
               projectType,
               findingVisible: (f) => scanner.findingAppliesTo(f, projectType),
+              scanRoots,
             });
             return { findings: nmResult.mergedFindings };
           },
@@ -1226,7 +1245,7 @@ Examples:
           const reported = reconcileFindingIntents(issues, [
             ...result.findings.filter((f: any) => countsAgainstScore(f)),
             ...attachSuppressedLocations(expandSuppressed(result.suppressed), scanner.lastSuppressedLocations),
-          ]);
+          ], scanRoots);
           // Built through the helper every scan document goes through: it adds
           // where the intent reader and the rules disagreed in this scan, as
           // counts, on the key `secure --json` uses. Written here, sent nowhere.
@@ -1331,6 +1350,7 @@ Examples:
             findings: [],
           } : undefined,
           artifactSummaries: nmResult.artifactSummaries,
+          artifactRoots: scanRoots,
           verbose: !!options.verbose,
           usedAnalm: resolveNanomindFlag(options),
           analystFindings: nmResult.analystFindings?.length ? nmResult.analystFindings : undefined,
@@ -1676,6 +1696,14 @@ interface UnifiedCheckDisplayOptions {
     constraintCount: number;
     weakConstraintCount: number;
   }>;
+  /**
+   * #1024 — the roots of the scan behind `artifactSummaries`, from
+   * `scanRootsFor`: the scanned directory made absolute, and its real path
+   * when that differs. A finding with an absolute path is read against an
+   * artifact's intent label only under one of them. Not `scanRoot`, which is
+   * the one directory the Verify commands are run from.
+   */
+  artifactRoots?: readonly string[];
   usedAnalm?: boolean;
   analystFindings?: Array<{
     taskType: string;
@@ -2729,7 +2757,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     // scored and still in the verdict, so the label it supported stays. Only
     // the stubs that know their path can match an artifact; the rest are inert.
     const { artifacts: reconciledArtifacts, suppressed: suppressedIntents } =
-      reconcileArtifactIntents(opts.artifactSummaries ?? [], [...failed, ...suppressedStubs]);
+      reconcileArtifactIntents(opts.artifactSummaries ?? [], [...failed, ...suppressedStubs], opts.artifactRoots);
 
     // The renderer prints `0 skipped` whenever it is handed no skip list, and
     // hackmyagent never handed it one — so `0 skipped` was emitted on every
@@ -6317,6 +6345,10 @@ Backups (--fix):
       // channels a static check's do, settled once (#494).
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
       let nmResult: Awaited<ReturnType<typeof orchestrateNanoMind>> | undefined;
+      // #1024 — the roots of the directory this run reads, taken once: the
+      // semantic pass and the `Artifacts` line read absolute finding paths
+      // against the same ones.
+      const scanRoots = scanRootsFor(targetDir);
 
       const result = await scanner.scan({
         targetDir,
@@ -6345,6 +6377,7 @@ Backups (--fix):
             // This pass runs before the settlement point; the classification
             // telemetry flushes there, behind the outbound decision (#655).
             deferTelemetryFlush: true,
+            scanRoots,
           });
           return { findings: nmResult.mergedFindings };
         },
@@ -7518,6 +7551,7 @@ Backups (--fix):
           ? nmResult.analystEscalations
           : undefined,
         artifactSummaries: nmResult.artifactSummaries,
+        artifactRoots: scanRoots,
         machinePosture: result.machinePosture,
         withheldLinks: result.withheldLinks,
         nextStepsTarget: directory,
@@ -12523,6 +12557,14 @@ Examples:
           console.log(`  ${colors.dim}${''.padEnd(28)}${domainDesc}${RESET()}`);
         }
 
+        // The words of the gate are in the file, so a bare count would not say
+        // what is wrong with it (#1072).
+        for (const ctrl of domain.controls) {
+          if (ctrl.failsOpenAtLine === undefined) continue;
+          console.log(`  ${colors.yellow}${ctrl.id}${RESET()} ${escapeForDisplay(ctrl.name)}: ${soulFileName}:${ctrl.failsOpenAtLine} lets the action go ahead when nobody answers.`);
+          console.log(`  ${colors.dim}Change that line so that a missing answer means no action.${RESET()}`);
+        }
+
         if (options.verbose) {
           for (const ctrl of domain.controls) {
             const status = ctrl.passed
@@ -16097,9 +16139,12 @@ async function checkGitHubRepo(
     // The block of the `--json` document. A pass that could not run compiled
     // nothing, so it counts nothing.
     let disagreement = modelRuleDisagreement([], []);
+    // #1024 — the roots of the fetched tree, taken once for the semantic
+    // pass and the `Artifacts` line.
+    const scanRoots = scanRootsFor(repoDir);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
-      const nmResult = await orchestrateNanoMind(repoDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
+      const nmResult = await orchestrateNanoMind(repoDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library'), scanRoots });
       const refiltered = await scanner.reapplyIgnoreFilters(nmResult.mergedFindings, repoDir, result.projectType || 'library', undefined, FETCHED_TREE);
       const projectType = result.projectType || 'library';
       result.findings = emitFindings(
@@ -16184,6 +16229,7 @@ async function checkGitHubRepo(
       analystZeroState,
       analystEscalations,
       artifactSummaries,
+      artifactRoots: scanRoots,
     });
 
     // Community contribution: shared when the stored setting is on, never
@@ -16474,9 +16520,12 @@ async function checkPyPiPackage(
     // The block of the `--json` document. A pass that could not run compiled
     // nothing, so it counts nothing.
     let disagreement = modelRuleDisagreement([], []);
+    // #1024 — the roots of the fetched tree, taken once for the semantic
+    // pass and the `Artifacts` line.
+    const scanRoots = scanRootsFor(extractDir);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
-      const nmResult = await orchestrateNanoMind(extractDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
+      const nmResult = await orchestrateNanoMind(extractDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library'), scanRoots });
       const refiltered = await scanner.reapplyIgnoreFilters(nmResult.mergedFindings, extractDir, result.projectType || 'library', undefined, FETCHED_TREE);
       const projectType = result.projectType || 'library';
       result.findings = emitFindings(
@@ -16558,6 +16607,7 @@ async function checkPyPiPackage(
       analystZeroState,
       analystEscalations,
       artifactSummaries,
+      artifactRoots: scanRoots,
     });
 
     // Exit code settled above, before the `--json` branch.
@@ -16776,9 +16826,12 @@ async function checkRawUrl(
     // The block of the `--json` document. A pass that could not run compiled
     // nothing, so it counts nothing.
     let disagreement = modelRuleDisagreement([], []);
+    // #1024 — the roots of the fetched tree, taken once for the semantic
+    // pass and the `Artifacts` line.
+    const scanRoots = scanRootsFor(scanDir);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
-      const nmResult = await orchestrateNanoMind(scanDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
+      const nmResult = await orchestrateNanoMind(scanDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library'), scanRoots });
       const refiltered = await scanner.reapplyIgnoreFilters(nmResult.mergedFindings, scanDir, result.projectType || 'library', undefined, FETCHED_TREE);
       const projectType = result.projectType || 'library';
       result.findings = emitFindings(
@@ -16858,6 +16911,7 @@ async function checkRawUrl(
       analystZeroState,
       analystEscalations,
       artifactSummaries,
+      artifactRoots: scanRoots,
     });
 
     // Community contribution (auto-share if opted in, no first-time prompt for URLs).
@@ -17071,9 +17125,12 @@ async function checkNpmPackage(
     // The block of the `--json` document. A pass that could not run compiled
     // nothing, so it counts nothing.
     let disagreement = modelRuleDisagreement([], []);
+    // #1024 — the roots of the fetched tree, taken once for the semantic
+    // pass and the `Artifacts` line.
+    const scanRoots = scanRootsFor(packageDir);
     try {
       const { orchestrateNanoMind } = await import('./nanomind-core/orchestrate.js');
-      const nmResult = await orchestrateNanoMind(packageDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library') });
+      const nmResult = await orchestrateNanoMind(packageDir, result.findings, { silent: true, nanomind: resolveNanomindFlag(options), projectType: result.projectType || 'library', findingVisible: (f) => scanner.findingAppliesTo(f, result.projectType || 'library'), scanRoots });
       const refiltered = await scanner.reapplyIgnoreFilters(nmResult.mergedFindings, packageDir, result.projectType || 'library', undefined, FETCHED_TREE);
       const projectType = result.projectType || 'library';
       result.findings = emitFindings(
@@ -17156,6 +17213,7 @@ async function checkNpmPackage(
       analystZeroState,
       analystEscalations,
       artifactSummaries,
+      artifactRoots: scanRoots,
     });
 
     // Community contribution: shared when the stored setting is on, never

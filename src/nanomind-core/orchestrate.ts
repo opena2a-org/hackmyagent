@@ -61,6 +61,13 @@ export interface OrchestrationOptions {
    * such flag.
    */
   modelDownloadOptOut?: string;
+  /**
+   * The roots of the scanned directory, from `scanRootsOf`, taken by the
+   * caller (#1024): the `modelRuleDisagreement` block then reads absolute
+   * finding paths against the roots the caller's report reads them against.
+   * Absent = the block is read without roots, as before #1024.
+   */
+  scanRoots?: readonly string[];
 }
 
 export interface OrchestrationResult {
@@ -282,6 +289,7 @@ export async function orchestrateNanoMind(
         nmResult.mergedFindings.filter(f =>
           countsAgainstScore(f) && (!options.findingVisible || options.findingVisible(f))),
         nmResult.modelRuleSignals,
+        options.scanRoots,
       ),
       newSemanticFindings: newFindings,
       integrityStatus: nmResult.integrityStatus,
