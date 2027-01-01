@@ -198,7 +198,7 @@ describe('security-analyst — installed, stopped', () => {
   function stoppedSocket(): string {
     // socketDir, not tempDir: past sun_path (104 bytes on macOS) connect()
     // fails with EINVAL rather than ENOENT, and a long TMPDIR gets there.
-    const socketPath = join(socketDir('analyst-stopped-sock-'), 'daemon.sock');
+    const socketPath = join(socketDir('analyst-stop-'), 'daemon.sock');
     process.env.NANOMIND_GUARD_SOCK = socketPath;
     return socketPath;
   }

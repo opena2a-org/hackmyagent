@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { SOCKET_NAME, SOCKET_PATH_MAX_BYTES, socketDir, tempDir } from '../helpers/temp-dir';
+import { SOCKET_NAME, SOCKET_PATH_MAX_BYTES, socketDir, socketDirParent, tempDir } from '../helpers/temp-dir';
 import {
   sendClassify,
   sendHealthz,
@@ -31,8 +31,10 @@ const activeMockDaemons: MockDaemon[] = [];
 
 // A Unix socket path longer than sun_path (104 bytes on macOS, 108 on Linux)
 // makes listen() fail with EINVAL, so a long TMPDIR would break every daemon
-// test here. socketDir keeps the socket under TMPDIR up to
-// SOCKET_PATH_MAX_BYTES and puts it under /tmp past that.
+// test here, and a host may allow writes only under TMPDIR. socketDir puts
+// the socket under the first parent its path fits in SOCKET_PATH_MAX_BYTES:
+// the current TMPDIR, the TMPDIR the process started with, then /tmp. The
+// prefixes here are short because each is part of that path.
 function tempSocketPath(prefix: string, name: string): string {
   // socketDir sizes its directory for SOCKET_NAME; a longer name would not fit.
   expect(Buffer.byteLength(name)).toBeLessThanOrEqual(Buffer.byteLength(SOCKET_NAME));
@@ -40,7 +42,7 @@ function tempSocketPath(prefix: string, name: string): string {
   return join(socketDir(prefix), name);
 }
 
-const MOCK_SOCKET_PREFIX = 'nanomind-guard-test-';
+const MOCK_SOCKET_PREFIX = 'ng-';
 const MOCK_SOCKET_NAME = SOCKET_NAME;
 
 async function startMockDaemon(handler: MockHandler): Promise<MockDaemon> {
@@ -403,7 +405,7 @@ describe('nanomind-guard-client', () => {
       conn.write(JSON.stringify(bypassResponse) + '\n');
       conn.end();
     });
-    const symlinkPath = tempSocketPath('nanomind-guard-link-', 'evil.sock');
+    const symlinkPath = tempSocketPath('ng-link-', 'evil.sock');
     symlinkSync(daemon.socketPath, symlinkPath);
 
     const result = await sendClassify('some text', {
@@ -516,11 +518,10 @@ describe('nanomind-guard-client', () => {
   // A TMPDIR whose mock daemon socket path would be exactly socketPathBytes
   // long. `pad` is the padding character; one 'x' evens out an odd remainder.
   function tmpdirForSocketPathOf(socketPathBytes: number, pad = 'x'): string {
-    // Under TMPDIR when that leaves room for the padding below (the separator
-    // and two bytes at the limit), and under /tmp when it does not.
-    const room = (parent: string): boolean =>
-      Buffer.byteLength(join(parent, 'ng-XXXXXX') + SOCKET_SUFFIX) + 3 <= SOCKET_PATH_MAX_BYTES;
-    const root = room(tmpdir()) ? tempDir('ng-') : tempDir('nanomind-guard-', '/tmp');
+    // Under the parent socketDirParent names for everything that will sit
+    // below it: this root, at least two bytes of padding at the limit, and
+    // the mock daemon's socket directory.
+    const root = tempDir('r-', socketDirParent(join('r-XXXXXX', 'xx', MOCK_SOCKET_PREFIX)));
     const padBytes = socketPathBytes - Buffer.byteLength(SOCKET_SUFFIX) - Buffer.byteLength(root) - 1;
     const padCharBytes = Buffer.byteLength(pad);
     const padding = pad.repeat(Math.floor(padBytes / padCharBytes)) + 'x'.repeat(padBytes % padCharBytes);
@@ -530,6 +531,8 @@ describe('nanomind-guard-client', () => {
     return dir;
   }
 
+  // The parent of the mock daemon's socket directory in a process whose
+  // TMPDIR is `dir`.
   async function socketDirUnderTmpdir(dir: string): Promise<string> {
     const savedTmpdir = process.env.TMPDIR;
     process.env.TMPDIR = dir;
@@ -549,20 +552,24 @@ describe('nanomind-guard-client', () => {
   });
 
   it.each([1, 2, 3, 4])(
-    'moves the socket to /tmp when its path under TMPDIR would be SOCKET_PATH_MAX_BYTES + %i',
+    'moves the socket out of TMPDIR, to the parent socketDirParent names, when its path under TMPDIR would be SOCKET_PATH_MAX_BYTES + %i',
     async (overBy) => {
       const dir = tmpdirForSocketPathOf(SOCKET_PATH_MAX_BYTES + overBy);
-      expect(await socketDirUnderTmpdir(dir)).toBe('/tmp');
+      const parent = socketDirParent(MOCK_SOCKET_PREFIX, dir);
+      expect(parent).not.toBe(dir);
+      expect(await socketDirUnderTmpdir(dir)).toBe(parent);
     },
   );
 
   // sun_path is a byte limit. With two-byte padding the path is over it in
   // bytes and well under it in characters, so a check that counted characters
   // would keep the socket under TMPDIR.
-  it('moves the socket to /tmp when its path is over SOCKET_PATH_MAX_BYTES in bytes but not in characters', async () => {
+  it('moves the socket out of TMPDIR, to the parent socketDirParent names, when its path is over SOCKET_PATH_MAX_BYTES in bytes but not in characters', async () => {
     const dir = tmpdirForSocketPathOf(SOCKET_PATH_MAX_BYTES + 2, 'é');
     expect((dir + SOCKET_SUFFIX).length).toBeLessThanOrEqual(SOCKET_PATH_MAX_BYTES);
-    expect(await socketDirUnderTmpdir(dir)).toBe('/tmp');
+    const parent = socketDirParent(MOCK_SOCKET_PREFIX, dir);
+    expect(parent).not.toBe(dir);
+    expect(await socketDirUnderTmpdir(dir)).toBe(parent);
   });
 
   it('does not leak the temp socket file after the test', async () => {
@@ -582,13 +589,13 @@ describe('nanomind-guard-client', () => {
 // `nanomind-analyst start` only when starting is what the daemon needs.
 describe('nanomind-guard-client — isDaemonStopped', () => {
   it('is true when the socket file is absent', async () => {
-    const socketPath = tempSocketPath('nanomind-guard-absent-', 'daemon.sock');
+    const socketPath = tempSocketPath('ng-absent-', 'daemon.sock');
     expect(await isDaemonStopped({ socketPath, timeoutMs: 500 })).toBe(true);
   });
 
   it('is true when the socket file is there and nothing listens on it', async () => {
     // A daemon killed without a chance to clean up leaves its socket file.
-    const socketPath = tempSocketPath('nanomind-guard-stale-', 'daemon.sock');
+    const socketPath = tempSocketPath('ng-stale-', 'daemon.sock');
     spawnSync(process.execPath, [
       '-e',
       "require('node:net').createServer().listen(process.argv[1], () => process.kill(process.pid, 'SIGKILL'))",

@@ -73,16 +73,40 @@ export const SOCKET_PATH_MAX_BYTES = 100;
 export const SOCKET_NAME = 'daemon.sock';
 
 /**
- * A `tempDir` for a Unix socket named `daemon.sock` (or any shorter name):
- * under the temporary directory TMPDIR names when the socket's path there is
- * at most SOCKET_PATH_MAX_BYTES bytes, and under `/tmp` only when it would be
- * longer. TMPDIR is read at each call. Removed as `tempDir` removes its own.
+ * The temporary directory this process started with: read once, when this
+ * module loads, before any test changes TMPDIR. vitest.setup.ts imports this
+ * module ahead of every test file and does not change TMPDIR itself.
+ */
+const STARTING_TMPDIR = os.tmpdir();
+
+/**
+ * The parent `socketDir(prefix)` makes its directory under; no directory is
+ * made. It is the first of these three under which the socket's path is at
+ * most SOCKET_PATH_MAX_BYTES bytes:
+ *
+ *   1. `current`, the temporary directory TMPDIR names now;
+ *   2. `starting`, the temporary directory the process started with;
+ *   3. `/tmp`, the last resort, when the path fits under neither.
+ *
+ * A host may allow writes only under TMPDIR, so a test that sets a long
+ * TMPDIR on purpose still gets its socket under the one the run began with.
+ */
+export function socketDirParent(prefix: string, current: string = os.tmpdir(), starting: string = STARTING_TMPDIR): string {
+  // mkdtemp appends six characters to the prefix.
+  const fits = (parent: string): boolean =>
+    Buffer.byteLength(path.join(parent, `${prefix}XXXXXX`, SOCKET_NAME)) <= SOCKET_PATH_MAX_BYTES;
+  if (fits(current)) return current;
+  if (fits(starting)) return starting;
+  return '/tmp';
+}
+
+/**
+ * A `tempDir` for a Unix socket named `daemon.sock` (or any shorter name),
+ * under the parent `socketDirParent` names for the prefix. TMPDIR is read at
+ * each call. Removed as `tempDir` removes its own.
  */
 export function socketDir(prefix: string): string {
-  const tmp = os.tmpdir();
-  // mkdtemp appends six characters to the prefix.
-  const socketPath = path.join(tmp, `${prefix}XXXXXX`, SOCKET_NAME);
-  return tempDir(prefix, Buffer.byteLength(socketPath) <= SOCKET_PATH_MAX_BYTES ? tmp : '/tmp');
+  return tempDir(prefix, socketDirParent(prefix));
 }
 
 /** Removes every directory still pending. Called from vitest.setup.ts. */
