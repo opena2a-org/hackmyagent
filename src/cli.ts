@@ -287,6 +287,49 @@ function notFoundCoverage(target: string, ecosystem: string) {
 }
 
 /**
+ * The verdict of a target `check` could not fetch: nothing was scanned, and
+ * the run does not know whether the target exists.
+ */
+function fetchFailedVerdict(target: string, ecosystem: FetchedEcosystem) {
+  return unmeasured(
+    'target-unreachable',
+    `${escapeForDisplay(target)} could not be fetched from ${FETCH_SOURCES[ecosystem].label}, so nothing was scanned.`,
+  );
+}
+
+/**
+ * The `--json` document of a target `check` could not fetch: an `npm pack`
+ * that failed for a reason other than "not found", a clone that did not
+ * happen, a PyPI answer that was not a success, a PyPI request that threw.
+ *
+ * Those branches wrote to stderr alone, so stdout was empty and a consumer
+ * that parses it failed on the empty text. This is the one builder of what
+ * they write now, in the form the PyPI request that throws already had
+ * (`hackmyagentVersion`, `target`, `type`, `coverage`) with `name`,
+ * `ecosystem` and `error` beside it.
+ *
+ * It has no `found` member and is not built by `buildNotFoundOutput`: the run
+ * did not learn whether the target exists. A consumer tells "does not exist"
+ * (`coverage.reason` `target-not-found`) from "could not be reached"
+ * (`target-unreachable`) by `coverage.reason`.
+ *
+ * `cause` comes from `fetchFailureCause`, never from the error's message: the
+ * message holds the temporary folder's path and stays on stderr.
+ */
+function fetchFailedOutput(name: string, ecosystem: FetchedEcosystem, cause: string) {
+  const source = FETCH_SOURCES[ecosystem];
+  return {
+    hackmyagentVersion: VERSION,
+    target: name,
+    type: source.type,
+    name,
+    ecosystem,
+    error: `${source.noun} "${escapeForDisplay(name)}" could not be fetched from ${source.label}: ${cause}.`,
+    coverage: coverageJson(fetchFailedVerdict(name, ecosystem)),
+  };
+}
+
+/**
  * The verdict for a tree the scanner read — a downloaded remote target (npm,
  * PyPI, GitHub, raw URL) or a local directory (#740).
  *
@@ -414,6 +457,7 @@ import {
   type CheckVerdict,
   type ReadFailureRecord,
 } from './check/verdict';
+import { FETCH_SOURCES, fetchFailureCause, npmErrorCode, type FetchedEcosystem } from './check/fetch-failure';
 import { rewriteRemoteUnreadRemedy, UNREAD_INPUT_CHECK_ID } from './check/remote-unread-remedy';
 import { scannedPackageVersion } from './check/scanned-version';
 import { withoutUrlUserinfo } from './check/url-userinfo';
@@ -16167,7 +16211,7 @@ async function checkGitHubRepo(
     // Shallow clone — fast, minimal disk
     await execAsync(
       'git', ['clone', '--depth', '1', '--single-branch', cloneUrl, join(tempDir, repo)],
-      { timeout: 120_000 },
+      { timeout: FETCH_SOURCES.github.timeoutSeconds! * 1000 },
     );
     cloned = true;
 
@@ -16335,8 +16379,16 @@ async function checkGitHubRepo(
       console.error(`\nTry cloning manually and scanning the local path:`);
       console.error(`  git clone --depth 1 ${cloneUrl}`);
       console.error(`  ${getCheckCommand()} ./${repo}/`);
+      if (options.json) {
+        writeJsonStdout(fetchFailedOutput(displayName, 'github', fetchFailureCause(err, { ...FETCH_SOURCES.github, connectionTimedOut: true })));
+      }
     } else {
       console.error(`Error: ${escapeForDisplay(String(message))}`);
+      // Only an error of the clone itself says that the repository could not
+      // be fetched; an error after the clone finished is not a fetch failure.
+      if (options.json && !cloned) {
+        writeJsonStdout(fetchFailedOutput(displayName, 'github', fetchFailureCause(err, FETCH_SOURCES.github)));
+      }
     }
     // Every branch of this catch is a clone that did not happen: not found,
     // timed out, or failed some other way. None of them scanned the repo, so
@@ -16483,6 +16535,9 @@ async function checkPyPiPackage(
         }
       } else {
         console.error(`Error: PyPI API returned ${metaRes.status} for "${escapeForDisplay(String(name))}".`);
+        if (options.json) {
+          writeJsonStdout(fetchFailedOutput(name, 'pypi', fetchFailureCause({ status: metaRes.status }, FETCH_SOURCES.pypi)));
+        }
       }
       // Set exit code and return so `finally` can clean up tempDir (was already
       // allocated above). process.exit() would skip the cleanup and orphan the
@@ -16526,7 +16581,9 @@ async function checkPyPiPackage(
     // Download the archive
     const archiveRes = await fetch(dist.url);
     if (!archiveRes.ok) {
-      throw new Error(`Failed to download ${dist.filename}: HTTP ${archiveRes.status}`);
+      // The status rides on the error for the `--json` document's cause; the
+      // message, which is what stderr prints, is unchanged.
+      throw Object.assign(new Error(`Failed to download ${dist.filename}: HTTP ${archiveRes.status}`), { status: archiveRes.status });
     }
     const archiveBuffer = Buffer.from(await archiveRes.arrayBuffer());
     fetched = true;
@@ -16679,15 +16736,14 @@ async function checkPyPiPackage(
     // still holds its floor. `fetched` decides which claim is true (the
     // catch spans the whole arm); the raw message stays on stderr and out
     // of the wire detail (it embeds local temp paths).
-    const verdict = unmeasured(
-      fetched ? 'no-response' : 'target-unreachable',
-      fetched
-        ? `${escapeForDisplay(name)} was fetched from PyPI but could not be analyzed, so no verdict was measured.`
-        : `${escapeForDisplay(name)} could not be fetched from PyPI, so nothing was scanned.`,
-    );
+    const verdict = fetched
+      ? unmeasured('no-response', `${escapeForDisplay(name)} was fetched from PyPI but could not be analyzed, so no verdict was measured.`)
+      : fetchFailedVerdict(name, 'pypi');
     await settleCheckVerdict(verdict);
     if (options.json) {
-      writeJsonStdout({ hackmyagentVersion: VERSION, target: name, type: 'pypi-package', coverage: coverageJson(verdict) });
+      writeJsonStdout(fetched
+        ? { hackmyagentVersion: VERSION, target: name, type: 'pypi-package', coverage: coverageJson(verdict) }
+        : fetchFailedOutput(name, 'pypi', fetchFailureCause(err, FETCH_SOURCES.pypi)));
     } else {
       console.error(unmeasuredBanner(verdict));
     }
@@ -17119,13 +17175,17 @@ async function checkNpmPackage(
   // The verdict this run settled, if any: a throw after it is a late error,
   // not a fetch failure, and must not re-settle the run (#658).
   let settled: CheckVerdict | undefined;
+  // Set once `npm pack` has finished: only an error of the download itself
+  // says whether npm has the package, or that it could not be fetched.
+  let packed = false;
 
   try {
     // Download and extract
     const { stdout } = await execAsync(
       'npm', ['pack', name, '--pack-destination', tempDir],
-      { timeout: 60_000 },
+      { timeout: FETCH_SOURCES.npm.timeoutSeconds! * 1000 },
     );
+    packed = true;
     const tarball = stdout.trim().split('\n').pop()!;
     // `npm pack` hands back a tarball the package's publisher wrote, so its
     // entries go through the same fenced unpacker as the other two arms.
@@ -17284,8 +17344,14 @@ async function checkNpmPackage(
       return;
     }
     const message = err instanceof Error ? err.message : String(err);
-    // Clean npm error messages
-    if (message.includes('404') || message.includes('Not Found')) {
+    // Whether npm does not have the package is read from npm's own code line
+    // in what the failed `npm pack` wrote to stderr (`npm error code E404`),
+    // not from `404` or `Not Found` anywhere in the message: the message
+    // starts with the command line, so a package name or a temporary folder
+    // that holds `404` made a registry that could not be reached read as
+    // "not found".
+    const packStderr = packed ? undefined : (err as { stderr?: unknown } | null | undefined)?.stderr;
+    if (npmErrorCode(packStderr) === 'E404') {
       // Throw a typed error so the router can fall through to skill check
       const notFound = new Error(`NPM_NOT_FOUND:${name}`);
       notFound.name = 'NpmNotFoundError';
@@ -17317,6 +17383,11 @@ async function checkNpmPackage(
         }
       } else {
         console.error(`Error: ${escapeForDisplay(String(message))}`);
+        // Only an error of the download itself says that the package could
+        // not be fetched; an error after it finished is not a fetch failure.
+        if (options.json && !packed) {
+          writeJsonStdout(fetchFailedOutput(name, 'npm', fetchFailureCause(err, FETCH_SOURCES.npm)));
+        }
       }
     }
     // The download failed, so the package was never scanned. 2, not 1 — 1
