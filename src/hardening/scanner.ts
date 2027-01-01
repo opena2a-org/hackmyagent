@@ -67,7 +67,9 @@ import { backupStoreRootVariable } from '../store/archive-store';
 import { vendorAlternation, findJwtMatch, anchoredVendorAlternation } from '../types/credential-format';
 import { scanGitHistory, shortCommit, type HistoryCredentialHit, type HistoryScanPlan } from './git-history-scan';
 import { verifySigncryptSignature, describeUnsigned, trustedSignersFor } from '../plugins/signcrypt-block';
-import { parseGuardPin, guardPinHash, repinGuard } from './guard-pin';
+import { readInstalledHash, describeInstalledHash, installedHashFix, INSTALLED_HASH_GUIDANCE } from '../plugins/installed-hash';
+import { SKILL_WALK_DOT_DIRS } from './skill-walk-dirs';
+import { parseGuardPin, guardPinHash, repinGuard, ONE_LINE_PIN_RE } from './guard-pin';
 import {
   decodeArtifact,
   MAX_DECODE_DEPTH,
@@ -1986,29 +1988,6 @@ const PERSISTENT_RECEIVER_PARTS = new Set([
   'cache', 'caches',
   'persist', 'persistence',
   'db', 'database', 'databases',
-]);
-
-/**
- * Dot-directories `findSkillFiles` enters BY NAME. Every other dot-directory —
- * `.git`, `.venv`, `.cache`, `.hackmyagent-backup` — stays skipped, and so does
- * `node_modules`.
- *
- * `.claude` is here because that is where skills actually live on disk:
- * `.claude/skills/<name>/SKILL.md`. Until HMA-07 the walk skipped every
- * dot-directory except the three OpenClaw ones, so a reverse-shell SKILL.md at
- * `.claude/skills/x/SKILL.md` received NO SKILL-* check while the byte-identical
- * twin at `skills/x/SKILL.md` was reported CRITICAL. That is a false clean on
- * the most common layout, not a coverage gap at the margin.
- *
- * Named entries, not "every dot-directory": widening the walk to all of them
- * puts the scanner inside `.git` objects and `.venv` site-packages, which is
- * cost with no skill in it.
- */
-const SKILL_WALK_DOT_DIRS: ReadonlySet<string> = new Set([
-  '.openclaw',
-  '.moltbot',
-  '.clawdbot',
-  '.claude',
 ]);
 
 /**
@@ -14820,9 +14799,7 @@ dist/
       findings.push(...capFindings);
 
       // SKILL-019: Stale Skill Signature
-      const signatureMatch = content.match(
-        /<!-- opena2a-guard hash="sha256:([a-f0-9]+)" signed="([^"]+)"(?: expires_at="([^"]+)")? -->/
-      );
+      const signatureMatch = content.match(ONE_LINE_PIN_RE);
       if (signatureMatch) {
         const storedHash = signatureMatch[1];
         const signatureBlock = signatureMatch[0];
@@ -16741,7 +16718,12 @@ dist/
 
       // SUPPLY-004: Version Drift Detection
       // Issue #135: shares the same malice-upgrade gate as SUPPLY-001.
-      const hasInstalledHash = /^installed_hash:\s*.+$/m.test(frontmatter);
+      // The field passes only when its value is the hash of the bytes it
+      // covers, computed by the code `fix-all --with-aim` writes it with.
+      // The reading is string work on the file's text and nothing else, and
+      // the message and the fix follow from the state it gives.
+      const installedHash = readInstalledHash(content);
+      const hasInstalledHash = installedHash === 'match';
 
       findings.push({
         checkId: 'SUPPLY-004',
@@ -16750,13 +16732,11 @@ dist/
         category: 'supply',
         severity: supplySeverity,
         passed: hasInstalledHash,
-        message: hasInstalledHash
-          ? 'Skill has installed_hash for integrity verification'
-          : 'Skill lacks installed_hash - cannot detect version drift or tampering',
+        message: describeInstalledHash(installedHash),
         file: relativePath,
         fixable: false,
-        fix: 'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.',
-        guidance: 'Without an installed_hash, modifications to the skill cannot be detected. The hash enables tamper detection on every scan.',
+        fix: installedHashFix(installedHash),
+        guidance: INSTALLED_HASH_GUIDANCE,
       });
 
       // SUPPLY-005: ClawHavoc C2 IP

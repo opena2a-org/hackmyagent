@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { SignCryptPlugin } from '../../../src/plugins/signcrypt';
+import { stripSigncryptBlock, verifySigncryptSignature } from '../../../src/plugins/signcrypt-block';
 import { signingPlugin } from '../../helpers/signcrypt-signed';
 
 describe('SignCryptPlugin (deep)', () => {
@@ -22,15 +23,28 @@ describe('SignCryptPlugin (deep)', () => {
   // ─── Signature idempotency (critical: no double-signing) ─────────
 
   describe('signature idempotency', () => {
-    it('fix then scan returns zero findings', async () => {
+    it('fix then scan leaves nothing to sign, and lists the installed_hash the fix did not write', async () => {
       fs.writeFileSync(path.join(tmpDir, 'SKILL.md'), '# My Skill\nDoes stuff\n', 'utf-8');
 
       // Signed with an identity: a hash pin alone still reads unsigned (#269).
       const signer = await signingPlugin();
       try {
-        await signer.plugin.fix(tmpDir);
+        const told: Array<[string, string, string | undefined]> = [];
+        await signer.plugin.fix(tmpDir, { onNotWritten: (file, reason, written) => told.push([file, reason, written]) });
         const findings = await signer.plugin.scan(tmpDir);
-        expect(findings.length).toBe(0);
+        // Signed, so nothing is left to sign. The skill has no installed_hash,
+        // so it is still listed; it declares no description, so the fix named
+        // it and did not write the field.
+        expect(findings.map((f) => f.id)).toEqual(['SUPPLY-004']);
+        expect(fs.readFileSync(path.join(tmpDir, 'SKILL.md'), 'utf-8')).not.toMatch(/installed_hash/);
+        expect(fs.readFileSync(path.join(tmpDir, 'SKILL.md'), 'utf-8')).toMatch(/^# My Skill\nDoes stuff\n/);
+        // What the fix said of the file is what the file holds: its text, then
+        // a signature that verifies, and no field.
+        expect(told.map(([file, , written]) => [file, written])).toEqual([['SKILL.md', 'signed']]);
+        expect(told[0][1]).toMatch(/^Add a description field to the skill's frontmatter/);
+        const held = fs.readFileSync(path.join(tmpDir, 'SKILL.md'), 'utf-8');
+        expect(stripSigncryptBlock(held)).toBe('# My Skill\nDoes stuff\n');
+        expect(verifySigncryptSignature(held, [signer.publicKey]).signed).toBe(true);
       } finally {
         fs.rmSync(signer.dataDir, { recursive: true, force: true });
       }

@@ -33,6 +33,8 @@ export interface SkillGuardConfig {
 
 const GUARD_DIR = '.opena2a/skillguard';
 const PINS_FILE = 'pins.json';
+/** The pins file, relative to the agent directory. */
+export const SKILL_PINS_FILE = path.join(GUARD_DIR, PINS_FILE);
 const MAX_SCAN_DEPTH = 5;
 
 // --- Dangerous patterns (aligned with hackmyagent-core SKILL-002 through SKILL-006) ---
@@ -163,6 +165,18 @@ function savePins(agentDir: string, pins: SkillPin[]): void {
     JSON.stringify(pins, null, 2),
     'utf-8'
   );
+}
+
+/**
+ * True when the pins file holds a pin of `relativePath`. For a step of the
+ * same run that would write into the file: a pin is moved by no write but
+ * the Skill Safety Scanner's own, so a write into a pinned skill is reported
+ * as SKILL-TAMPER by the next scan.
+ */
+export function skillIsPinned(agentDir: string, relativePath: string): boolean {
+  const pins: unknown = loadPins(agentDir);
+  return Array.isArray(pins)
+    && pins.some((pin) => pin !== null && typeof pin === 'object' && (pin as { filePath?: unknown }).filePath === relativePath);
 }
 
 function scanForDangerousPatterns(filePath: string, agentDir: string): Finding[] {

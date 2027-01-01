@@ -127,8 +127,13 @@ NanoMind: 1 artifact(s) compiled, 4 semantic finding(s) added
   │ every time.
   │
   │ `hackmyagent fix-all malicious-skill --with-aim` provisions an AIM key for the project
-  │ and signs every skill / heartbeat / agent-DNA file. `installed_hash` and
-  │ the signature live in skill frontmatter and verify on every scan.
+  │ and signs every skill / heartbeat / agent-DNA file. The signature is a
+  │ block at the end of the file. `installed_hash` is a line of the skill's
+  │ frontmatter: `sha256:` and the sha256 of the file as UTF-8 text,
+  │ frontmatter included, without an opena2a-guard pin, without the signcrypt
+  │ blocks at the end of the file and without its own line. The command
+  │ writes it where it is missing. Every scan checks both: a skill with no
+  │ `installed_hash`, or with a value that is not that hash, is reported.
   │ Check: SKILL-001
 
   │ MEDIUM  Credential File Access
