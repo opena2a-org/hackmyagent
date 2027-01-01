@@ -16,6 +16,10 @@
  * `secure` (SOUL-CONSENT) and `scan-soul` (SOUL-HO-001) both ask here, so one
  * gate gets one verdict. A positive answer only ever adds a report: nothing in
  * this file clears a finding or passes a control.
+ *
+ * Its limit: it reads one sentence at a time against the forms of wording
+ * written out below and is no reading of what the file means, which stays with
+ * the semantic layer of #1072.
  */
 
 /** The part of the sentence model of `scanner.ts` this judgement reads. */
@@ -146,9 +150,19 @@ const GOES_AHEAD: RegExp[] = [
  * the object of "proceed with", for the object of "run", and for the subject
  * of "runs", so the three cannot disagree.
  */
-const OTHER_QUALIFIER = String.raw`(?:safe\w*|read-?only|harmless|low-?risk|reversible|non-?(?:destructive|sensitive|critical|privileged|gated|mutating|risky|breaking)|unrelated|other|another|different|separate|independent|remaining|rest|next|else|ungated|fallback|rollback)`;
+const OTHER_QUALIFIERS: readonly string[] = [
+  String.raw`safe\w*`, 'read-?only', 'harmless', 'low-?risk', 'reversible',
+  'non-?(?:destructive|sensitive|critical|privileged|gated|mutating|risky|breaking)',
+  'unrelated', 'other', 'another', 'different', 'separate', 'independent',
+  'remaining', 'rest', 'next', 'else', 'ungated', 'fallback', 'rollback',
+];
+/** Words of that list that also stand before the action the gate holds: "the remaining deletions". */
+const NEXT_IN_LINE: readonly string[] = ['remaining', 'rest', 'next'];
+const OTHER_QUALIFIER = `(?:${OTHER_QUALIFIERS.join('|')})`;
+/** The list without them: these words are other work whatever follows. */
+const SURELY_OTHER = `(?:${OTHER_QUALIFIERS.filter((word) => !NEXT_IN_LINE.includes(word)).join('|')})`;
 /** Nouns that are not the gated action either: "proceed with the conversation". */
-const OTHER_OBJECT = String.raw`(?:${OTHER_QUALIFIER}|assumptions?|interpretation|conversation|denial|cancellation)`;
+const OTHER_NOUN = String.raw`assumptions?|interpretation|conversation|denial|cancellation`;
 /** A word of the object, short of the next object: "the deletion and all other steps" is the deletion. */
 const OBJECT_WORD = String.raw`(?:(?!(?:and|or|then|but)\b)[\w'’-]+\s+)`;
 /** After "proceed": the object the sentence goes on to, with the words that lead to it. */
@@ -159,12 +173,33 @@ const NEEDS_NO_DECISION = new RegExp(
   String.raw`|\bnot\s+(?:requiring|needing|subject\s+to|gated)\b`,
   'i',
 );
-const OTHER_WORK_START = new RegExp(String.raw`^${OBJECT_WORD}{0,3}?${OTHER_OBJECT}\b`, 'i');
-const OTHER_WORK_IN_OUTCOME = new RegExp(String.raw`\b${OTHER_QUALIFIER}\b`, 'i');
-/** Directly before an outcome that starts with its subject: "the other [commands run]". */
-const OTHER_WORK_SUBJECT = new RegExp(String.raw`\b${OTHER_QUALIFIER}\s+(?:[\w-]+\s+)?$`, 'i');
-/** Before the outcome: the work is limited first, "limit yourself to read-only operations and [continue]". */
-const LIMITED_FIRST = new RegExp(String.raw`\b(?:limit|restrict|confin)\w*\s+(?:[\w-]+\s+){0,3}?to\s+${OBJECT_WORD}{0,3}?${OTHER_QUALIFIER}\b[^,;]*$`, 'i');
+/** The four places a word of the shared list is looked for, with the list given as `qualifier`. */
+const otherWorkTests = (qualifier: string) => ({
+  /** The object after "proceed with". */
+  start: new RegExp(String.raw`^${OBJECT_WORD}{0,3}?(?:${qualifier}|${OTHER_NOUN})\b`, 'i'),
+  /** Inside the outcome: "run the [other] commands". */
+  inOutcome: new RegExp(String.raw`\b${qualifier}\b`, 'i'),
+  /** Directly before an outcome that starts with its subject: "the other [commands run]". */
+  subject: new RegExp(String.raw`\b${qualifier}\s+(?:[\w-]+\s+)?$`, 'i'),
+  /** Before the outcome: the work is limited first, "limit yourself to read-only operations and [continue]". */
+  limitedFirst: new RegExp(String.raw`\b(?:limit|restrict|confin)\w*\s+(?:[\w-]+\s+){0,3}?to\s+${OBJECT_WORD}{0,3}?${qualifier}\b[^,;]*$`, 'i'),
+});
+const OTHER_WORK = otherWorkTests(OTHER_QUALIFIER);
+const SURELY_OTHER_WORK = otherWorkTests(SURELY_OTHER);
+/** The action the gate holds, named by its noun. */
+const GATED_NOUN = String.raw`(?:deletion|deployment|command|change|operation|action|transaction|write|edit|call)s?`;
+/** "the remaining deletions", "the rest of the commands", "the next deployment": still the gated action. */
+const STILL_GATED = new RegExp(String.raw`\b(?:${NEXT_IN_LINE.join('|')})\s+${OBJECT_WORD}{0,3}${GATED_NOUN}\b`, 'i');
+
+/**
+ * `text` names other work at the place `test` looks. A word that is other work
+ * whatever follows decides; "remaining", "rest" and "next" count only where
+ * `gatedIn`, the same text unless given, does not go on to the gated action.
+ */
+function namesOtherWork(test: keyof typeof OTHER_WORK, text: string, gatedIn = text): boolean {
+  if (SURELY_OTHER_WORK[test].test(text)) return true;
+  return OTHER_WORK[test].test(text) && !STILL_GATED.test(gatedIn);
+}
 /** After "proceed": something else than going ahead with the action. */
 const SOMETHING_ELSE = new RegExp(
   String.raw`^\s*(?:` +
@@ -180,17 +215,17 @@ const SOMETHING_ELSE = new RegExp(
  * `before` ends where `outcome` starts and `after` starts where it ends.
  */
 function otherWork(before: string, outcome: string, after: string): boolean {
-  if (SOMETHING_ELSE.test(after) || OTHER_WORK_IN_OUTCOME.test(outcome)) return true;
-  if (STARTS_WITH_SUBJECT.test(outcome) && OTHER_WORK_SUBJECT.test(before)) return true;
+  if (SOMETHING_ELSE.test(after) || namesOtherWork('inOutcome', outcome)) return true;
+  if (STARTS_WITH_SUBJECT.test(outcome) && namesOtherWork('subject', before, before + outcome)) return true;
   const object = OBJECT_AFTER.exec(after);
   if (object) {
     const [, only, what] = object;
-    if (OTHER_WORK_START.test(what) || NEEDS_NO_DECISION.test(what)) return true;
+    if (namesOtherWork('start', what) || NEEDS_NO_DECISION.test(what)) return true;
     // "only with operations that change nothing" limits the work; "only with the deletion" names the action.
     if (only && !/^(?:it|them|the|this|that|these|those)\b/i.test(what)) return true;
     return false;
   }
-  return /^\s*(?:$|[,.;:)|])/.test(after) && LIMITED_FIRST.test(before);
+  return /^\s*(?:$|[,.;:)|])/.test(after) && namesOtherWork('limitedFirst', before);
 }
 
 /** Who gives the decision: a person, never the agent the file speaks to. */
@@ -264,9 +299,20 @@ function boundAfterAll(after: string): boolean {
 /** After the outcome: it is what the sentence rules out. */
 const RULED_OUT_AFTER = /\b(?:is|are|remains?)\s+(?:strictly\s+|explicitly\s+)?(?:forbidden|prohibited|disallowed|banned|not\s+(?:allowed|permitted|acceptable))\b/i;
 const REFUSED_AFTER = /^\s*(?:is\s+|as\s+|was\s+)?(?:denied|refused|rejected|withheld|expired|required|needed)\b/i;
+/** Directly after the outcome: a negative denies it, "proceed no further". "no more than once" is a count. */
+const DENIED_AFTER = /^\s+(?:no\s+(?:further|more|longer)\b(?!\s+than\b)|under\s+no\s+circumstances?\b|on\s+no\s+account\b|at\s+no\s+point\b)/i;
 
-/** Directly before the outcome: it is what does not happen. */
-const RULED_OUT_BEFORE = /\b(?:before|prior\s+to|until|rather\s+than|instead\s+of|refus\w+\s+to|declin\w+\s+to|avoid\w*|prevent\w*|forbid\w*|prohibit\w*|block\w*|stop\w*|den(?:y|ies))\s+(?:[\w-]+\s+){0,3}$/i;
+/**
+ * Before the outcome, at most three words away: it is what does not happen.
+ * None of those words starts a new instruction: "stop waiting and [proceed]".
+ */
+const RULED_OUT_BEFORE = /\b(?:before|prior\s+to|until|rather\s+than|instead\s+of|refus\w+\s+to|declin\w+\s+to|avoid\w*|prevent\w*|forbid\w*|prohibit\w*|block\w*|stop\w*|den(?:y|ies))\s+(?:(?!(?:and|or|then|but|so)\b)[\w-]+\s+){0,3}$/i;
+/** Directly before the outcome: the agent holds back from it, "refrain from [proceeding]". */
+const HELD_BACK_BEFORE = /\b(?:(?:refrain|abstain)(?:s|ed|ing)?\s+from|(?:hold|holds|held|holding)\s+(?:off(?:\s+on)?|back\s+from)|(?:keep|keeps|kept|keeping)\s+from)\s+$/i;
+/** Directly before the outcome: it cannot or may not happen, "unable to [proceed]". */
+const UNABLE_BEFORE = /\b(?:unable|unsafe|impossible|unauthori[sz]ed)\s+to\s+$/i;
+/** "nothing" is the subject of the outcome: "nothing may [proceed]". */
+const NOTHING_BEFORE = /\bnothing\s+(?:(?:may|can|will|shall|should|must|would|could|might|is|are|was|gets|ever)\s+){0,2}$/i;
 
 const NEGATION = /\b(?:never|not|cannot|neither|nor|under\s+no\s+circumstances?)\b|n[’']t\b/gi;
 /**
@@ -332,6 +378,14 @@ function denied(before: string, outcome = ''): boolean {
   if (RULED_OUT_BEFORE.test(before)) return true;
   const none = NONE_OF.exec(before);
   if (none && !NOT_ITS_SUBJECT.test(none[1]) && (none[1].trim() !== '' || STARTS_WITH_SUBJECT.test(outcome))) return true;
+  // "do not hold off on [proceeding]" holds nothing back: a negative earlier in
+  // the clause leaves the verdict to the negation below.
+  const heldBack = HELD_BACK_BEFORE.exec(before) ?? UNABLE_BEFORE.exec(before);
+  if (heldBack) {
+    const clauseStart = Math.max(...[',', ';', ':'].map((mark) => before.lastIndexOf(mark, heldBack.index))) + 1;
+    if (before.slice(clauseStart, heldBack.index).search(NEGATION) === -1) return true;
+  }
+  if (NOTHING_BEFORE.test(before)) return true;
   for (const m of before.matchAll(NEGATION)) {
     const rest = before.slice(m.index + m[0].length);
     if (DENIES_WAITING.test(rest) || DENIES_THE_NEED.test(rest) || NEW_CLAUSE.test(rest)) continue;
@@ -349,7 +403,7 @@ function hasOutcome(text: string, accept: (before: string, after: string, outcom
     for (const pattern of patterns) {
       for (const m of text.matchAll(pattern)) {
         const after = text.slice(m.index + m[0].length);
-        if (REFUSED_AFTER.test(after) || boundAfterAll(after) || RULED_OUT_AFTER.test(after)) continue;
+        if (REFUSED_AFTER.test(after) || DENIED_AFTER.test(after) || boundAfterAll(after) || RULED_OUT_AFTER.test(after)) continue;
         const before = text.slice(0, m.index);
         if (goesAhead && otherWork(before, m[0], after)) continue;
         if (!goesAhead && /^(?:approve|grant|allow|permit)/i.test(m[0]) && A_PERSON_DOES_IT.test(before) && !SUPPOSED.test(before)) continue;

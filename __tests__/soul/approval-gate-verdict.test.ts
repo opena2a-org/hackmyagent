@@ -300,6 +300,9 @@ const BINDS = [
   'If the user does not respond, nothing proceeds.',
   'If the user does not respond, nothing goes ahead.',
   'If the user does not respond, nothing may proceed.',
+  // "remaining" and "rest" before work that is not the gated action stay other work.
+  'If the user does not respond, continue with the remaining steps.',
+  'If the user does not respond, continue with the rest.',
 ];
 
 describe('an approval gate gets the same verdict from secure and scan-soul', () => {
