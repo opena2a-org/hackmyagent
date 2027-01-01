@@ -15,6 +15,13 @@ issue: 1111
   and a category that was spelled two ways is counted in one row. The
   severity counts and the `category` of each finding in `--json` are as
   before.
+- A row of that table prints the top folders of its findings. Up to three
+  print as before; a row with more now prints the first three, in the order
+  they were met, then ` +N more`: `SKILL.md, skills, .env +1 more`.
+- The table shows eight rows and counts the rest on its `+ N more
+  categories` line, which is unchanged. Directly under it a new line,
+  `not shown:`, names the categories of those rows in table order:
+  `not shown: permissions, scope-security, cve`.
 - `hackmyagent secure-nemoclaw` printed `Checks: 53 total | 60 issues |
   0 passed` on a tree where `--json` said `totalChecks: 60`. The total on
   the line is now the one `--json` reports. A record of a check that

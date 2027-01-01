@@ -724,7 +724,7 @@ import { CLI_PREFIX, RAW_CLI_PREFIX, rebrandCommandCitations, rebrandOpena2aCita
 import { PREFIX_DESCRIPTIONS, REMOVED_CHECKS, explainBody, isKnownExplainId, suggestExplainIds } from './explain-registry';
 import { getCheckDefinition } from './hardening/check-definitions';
 import { verdictNamesFile } from './ui/verdict-lead-location';
-import { categoryTableLabel } from './ui/category-label';
+import { findingsTableLines, groupFindingsTable } from './ui/findings-table';
 import { checksLine, partitionChecks } from './ui/check-counts';
 
 let nanomindDeprecationWarned = false;
@@ -3215,34 +3215,15 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
 
     // High-count mode: group by category when > 20 findings
     if (totalFindings > 20 && !verbose) {
-      const groups = new Map<string, { critical: number; high: number; medium: number; low: number; files: Set<string> }>();
-      for (const f of failed) {
-        // #1111 — one spelling per category: `Prompt Security` and
-        // `prompt-security` are one row, printed `prompt-security`.
-        const key = categoryTableLabel(f.category || '') || f.name || 'other';
-        if (!groups.has(key)) groups.set(key, { critical: 0, high: 0, medium: 0, low: 0, files: new Set() });
-        const g = groups.get(key)!;
-        g[f.severity]++;
-        if (f.file) g.files.add(f.file.split('/')[0] || f.file);
-      }
-      const sorted = [...groups.entries()].sort((a, b) => {
-        const wa = a[1].critical * 4 + a[1].high * 3 + a[1].medium * 2 + a[1].low;
-        const wb = b[1].critical * 4 + b[1].high * 3 + b[1].medium * 2 + b[1].low;
-        return wb - wa;
-      });
+      // #1111 — one row for one label, the first eight rows shown and the
+      // rest named on the `not shown:` line (src/ui/findings-table.ts).
       console.log();
-      for (const [cat, g] of sorted.slice(0, 8)) {
-        const counts: string[] = [];
-        if (g.critical > 0) counts.push(`${colors.brightRed}${g.critical} crit${RESET()}`);
-        if (g.high > 0) counts.push(`${colors.red}${g.high} high${RESET()}`);
-        if (g.medium > 0) counts.push(`${colors.dim}${g.medium} med${RESET()}`);
-        if (g.low > 0) counts.push(`${colors.dim}${g.low} low${RESET()}`);
-        const fileHint = g.files.size <= 3 ? `  ${colors.dim}${[...g.files].join(', ')}${RESET()}` : '';
-        console.log(`  ${colors.dim}│${RESET()} ${cat.padEnd(26)} ${counts.join(', ')}${fileHint}`);
-      }
-      if (sorted.length > 8) {
-        console.log(`  ${colors.dim}│ + ${sorted.length - 8} more categories${RESET()}`);
-      }
+      const tableLines = findingsTableLines(groupFindingsTable(failed), {
+        dim: (s) => `${colors.dim}${s}${RESET()}`,
+        critical: (s) => `${colors.brightRed}${s}${RESET()}`,
+        high: (s) => `${colors.red}${s}${RESET()}`,
+      });
+      for (const line of tableLines) console.log(line);
 
       // Top 3 issues with full detail
       divider('Top Issues');

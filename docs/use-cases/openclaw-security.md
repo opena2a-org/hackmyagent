@@ -55,6 +55,7 @@ NanoMind: 6 artifact(s) compiled, 11 semantic finding(s) added
   │ credential-protection      3 high  .env
   │ git                        1 crit, 1 low  .gitignore, .env
   │ + 3 more categories
+  │   not shown: permissions, scope-security, cve
 
   ── Top Issues ──────────────────────────────────────────────
 

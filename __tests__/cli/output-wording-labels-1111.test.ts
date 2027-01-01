@@ -13,6 +13,12 @@
  * Each test also holds what the correction leaves as it was: the GIT-001
  * finding with its file and severity, the per-severity counts of the table,
  * and the issue count of `secure-nemoclaw`.
+ *
+ * One label is one row of the table, so two spellings of a category share a
+ * row. The table tests hold what that row and the rows around it print: the
+ * first three names of a row and ` +N more` from a fourth on, and under
+ * `+ N more categories` a `not shown:` line with the label of every row past
+ * the eighth.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -21,6 +27,12 @@ import { join, resolve } from 'node:path';
 import { assertDistFresh, BUILT_CLI as CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
 import { categoryTableLabel } from '../../src/ui/category-label';
+import {
+  findingsTableLines,
+  findingsTableNames,
+  groupFindingsTable,
+  type FindingsTableInput,
+} from '../../src/ui/findings-table';
 import { verdictNamesFile } from '../../src/ui/verdict-lead-location';
 import { checksLine, partitionChecks } from '../../src/ui/check-counts';
 
@@ -73,6 +85,140 @@ describe('#1111 the Findings table label of a category', () => {
 
   it('gives two spellings of one category the same label', () => {
     expect(categoryTableLabel('Prompt Security')).toBe(categoryTableLabel('prompt-security'));
+  });
+});
+
+describe('#1111 the rows of the Findings table', () => {
+  const finding = (category: string, severity: FindingsTableInput['severity'], file?: string): FindingsTableInput =>
+    ({ category, severity, file, name: `a finding of ${category}` });
+
+  /** Eight categories, `cat-1` the heaviest and `cat-8` the lightest with one high. */
+  const eight = (): FindingsTableInput[] => {
+    const out: FindingsTableInput[] = [];
+    for (let i = 1; i <= 8; i++) {
+      for (let n = 0; n < 9 - i; n++) out.push(finding(`cat-${i}`, 'high', `dir-${i}/file-${n}.md`));
+    }
+    return out;
+  };
+
+  it('two spellings with one and three top folders are one row: counts summed, three names and "+1 more"', () => {
+    const table = groupFindingsTable([
+      finding('Prompt Security', 'high', 'alpha/SKILL.md'),
+      finding('prompt-security', 'high', 'beta/one.md'),
+      finding('prompt-security', 'medium', 'gamma/two.md'),
+      finding('prompt-security', 'low', 'delta/three.md'),
+      finding('prompt-security', 'low', 'beta/four.md'),
+    ]);
+    expect(table.hidden).toEqual([]);
+    expect(table.shown).toEqual([
+      { label: 'prompt-security', critical: 0, high: 2, medium: 1, low: 2, names: ['alpha', 'beta', 'gamma', 'delta'] },
+    ]);
+    expect(findingsTableLines(table)).toEqual([
+      '  │ prompt-security            2 high, 1 med, 2 low  alpha, beta, gamma +1 more',
+    ]);
+  });
+
+  it('a row of many folders prints the first three in the order met and counts the rest', () => {
+    expect(findingsTableNames(['z', 'a', 'm', 'b', 'c', 'd'])).toBe('z, a, m +3 more');
+    const six = ['z', 'a', 'm', 'b', 'c', 'd'].map((dir) => finding('skill', 'medium', `${dir}/SKILL.md`));
+    expect(findingsTableLines(groupFindingsTable(six))).toEqual([
+      '  │ skill                      6 med  z, a, m +3 more',
+    ]);
+  });
+
+  it('control: a single spelling with three names or fewer prints as before', () => {
+    expect(findingsTableNames([])).toBe('');
+    expect(findingsTableNames(['SKILL.md'])).toBe('SKILL.md');
+    expect(findingsTableNames(['SKILL.md', 'skills', '.env'])).toBe('SKILL.md, skills, .env');
+    const table = groupFindingsTable([
+      finding('prompt-security', 'high', 'SKILL.md'),
+      finding('prompt-security', 'high', 'skills/a/SKILL.md'),
+      finding('prompt-security', 'high', 'skills/b/SKILL.md'),
+      finding('prompt-security', 'critical', '.env'),
+      finding('gateway', 'critical'),
+    ]);
+    expect(findingsTableLines(table)).toEqual([
+      '  │ prompt-security            1 crit, 3 high  SKILL.md, skills, .env',
+      '  │ gateway                    1 crit  ',
+    ]);
+  });
+
+  it('two spellings ranked ninth and tenth apart are shown as one row, and the former eighth is named as not shown', () => {
+    const two = [
+      finding('Prompt Security', 'medium', 'SKILL.md'),
+      finding('prompt-security', 'medium', 'skills/a/SKILL.md'),
+    ];
+    // Apart, each spelling weighs less than `cat-8`: ninth and tenth of ten rows.
+    const apart = groupFindingsTable([
+      ...eight(),
+      { ...two[0], category: 'spelling-one' },
+      { ...two[1], category: 'spelling-two' },
+    ]);
+    expect(apart.shown.map((r) => r.label)).toEqual(['cat-1', 'cat-2', 'cat-3', 'cat-4', 'cat-5', 'cat-6', 'cat-7', 'cat-8']);
+    expect(apart.hidden).toEqual(['spelling-one', 'spelling-two']);
+
+    // Together they weigh more than `cat-8`, which becomes the ninth of nine.
+    const table = groupFindingsTable([...eight(), ...two]);
+    expect(table.shown.map((r) => r.label)).toEqual([
+      'cat-1', 'cat-2', 'cat-3', 'cat-4', 'cat-5', 'cat-6', 'cat-7', 'prompt-security',
+    ]);
+    expect(table.shown[7]).toEqual({
+      label: 'prompt-security', critical: 0, high: 0, medium: 2, low: 0, names: ['SKILL.md', 'skills'],
+    });
+    expect(table.hidden).toEqual(['cat-8']);
+    const lines = findingsTableLines(table);
+    expect(lines).toHaveLength(10);
+    expect(lines.slice(7)).toEqual([
+      '  │ prompt-security            2 med  SKILL.md, skills',
+      '  │ + 1 more categories',
+      '  │   not shown: cat-8',
+    ]);
+    // Every label of the table is printed once, in a row or on the last line.
+    const printed = lines.join('\n');
+    for (let i = 1; i <= 8; i++) expect(printed.split(`cat-${i}`).length - 1, `cat-${i}`).toBe(1);
+    expect(printed.split('prompt-security').length - 1).toBe(1);
+  });
+
+  it('the not shown line names every row past the eighth, in table order', () => {
+    const table = groupFindingsTable([
+      ...eight(),
+      finding('low-one', 'low', 'a.md'),
+      finding('Medium One', 'medium', 'b.md'),
+      finding('low-two', 'low', 'c.md'),
+    ]);
+    expect(table.shown).toHaveLength(8);
+    expect(table.hidden).toEqual(['medium-one', 'low-one', 'low-two']);
+    expect(findingsTableLines(table).slice(8)).toEqual([
+      '  │ + 3 more categories',
+      '  │   not shown: medium-one, low-one, low-two',
+    ]);
+  });
+
+  it('control: eight rows or fewer print neither the "more categories" line nor the "not shown" line', () => {
+    for (const findings of [eight(), eight().filter((f) => f.category !== 'cat-3'), [finding('git', 'low', '.gitignore')]]) {
+      const table = groupFindingsTable(findings);
+      expect(table.hidden).toEqual([]);
+      const lines = findingsTableLines(table);
+      expect(lines).toHaveLength(table.shown.length);
+      expect(lines.join('\n')).not.toContain('more categories');
+      expect(lines.join('\n')).not.toContain('not shown');
+    }
+    expect(groupFindingsTable(eight()).shown).toHaveLength(8);
+  });
+
+  it('colour wraps the text and changes none of it', () => {
+    const table = groupFindingsTable([
+      ...eight(),
+      finding('cat-1', 'critical', 'dir-1/file-0.md'),
+      finding('Prompt Security', 'medium', 'SKILL.md'),
+      finding('last', 'low', 'z.md'),
+    ]);
+    const tag = (name: string) => (s: string) => `<${name}>${s}</${name}>`;
+    const painted = findingsTableLines(table, { dim: tag('d'), critical: tag('c'), high: tag('h') });
+    expect(painted.map((l) => l.replace(/<\/?[dch]>/g, ''))).toEqual(findingsTableLines(table));
+    expect(painted[0]).toBe('  <d>│</d> cat-1                      <c>1 crit</c>, <h>8 high</h>  <d>dir-1</d>');
+    expect(painted[painted.length - 2]).toBe('  <d>│ + 2 more categories</d>');
+    expect(painted[painted.length - 1]).toBe('  <d>│   not shown: prompt-security, last</d>');
   });
 });
 
@@ -150,6 +296,37 @@ describe('#1111 output wording on the built CLI', { timeout: 600_000 }, () => {
     expect(r.stdout).toMatch(/22 critical\s+16 high\s+21 medium\s+1 low/);
     // GIT-003 names a file that exists, so the Verdict still gives its location.
     expect(lineOf(r.stdout, 'Verdict')).toContain('.env Not Ignored in .env');
+  });
+
+  it('under "+ N more categories" a "not shown:" line names the N labels the eight rows do not', () => {
+    const r = cli(['secure', OPENCLAW_FIXTURE]);
+    const shown = tableRows(r.stdout).map((row) => row.label);
+    expect(shown, r.stdout).toHaveLength(8);
+    const lines = r.stdout.split('\n');
+    const at = lines.findIndex((l) => /^ {2}│ \+ \d+ more categories$/.test(l));
+    expect(at, r.stdout).toBeGreaterThan(-1);
+    const n = Number(/\+ (\d+) more/.exec(lines[at])![1]);
+    expect(n).toBeGreaterThan(0);
+    const next = /^ {2}│(.*)$/.exec(lines[at + 1]);
+    expect(next, lines[at + 1]).not.toBeNull();
+    expect(next![1].trim().startsWith('not shown: ')).toBe(true);
+    const hidden = next![1].trim().slice('not shown: '.length).split(', ');
+    expect(hidden).toHaveLength(n);
+    expect(new Set(hidden).size).toBe(n);
+    for (const label of hidden) {
+      expect(label, label).toBe(label.toLowerCase());
+      expect(shown, label).not.toContain(label);
+    }
+    // The table ends there: the line after it is not a bordered one.
+    expect(lines[at + 2]).toBe('');
+    // Every category of a failed finding in `--json` is a row or is named as not shown.
+    const json = JSON.parse(cli(['secure', OPENCLAW_FIXTURE, '--json']).stdout);
+    const labels = new Set<string>(
+      json.findings
+        .filter((f: { passed: boolean; severity?: string }) => !f.passed && f.severity !== undefined)
+        .map((f: { category: string }) => categoryTableLabel(f.category)),
+    );
+    expect([...labels].sort()).toEqual([...shown, ...hidden].sort());
   });
 
   it('the secure-nemoclaw Checks line gives the total --json reports, and the counts sum to it', () => {
