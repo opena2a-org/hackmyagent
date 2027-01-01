@@ -505,7 +505,7 @@ import { shouldShowDeepProgress } from './ui/progress-gate';
 import { generateVerifyCommand, rebaseOwnFileCitation } from './ui/verify-command';
 import { commandSucceeded, type ExitReason } from './telemetry/command-success';
 import { automationOffReason, automationOptOut, DO_NOT_TRACK, initWithAutomationOptOut } from './telemetry/automation';
-import { withholdClassificationStatsForRun } from './telemetry/nanomind-telemetry';
+import { getTelemetryQueueSize, withholdClassificationStatsForRun } from './telemetry/nanomind-telemetry';
 import {
   getPendingScansPath,
   readPendingScans,
@@ -7253,6 +7253,9 @@ Backups (--fix):
         ) {
           withheldOutbound.push('contribution');
         }
+        // The classification statistics the flush above kept in its queue:
+        // named last, and only when the queue holds one.
+        if (!sendOutbound && getTelemetryQueueSize() > 0) withheldOutbound.push('classification telemetry');
         const withheldRecord = outboundWithheld(settled, withheldOutbound);
         const jsonWithPublish = publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase;
         const jsonOutput = withModelRuleDisagreement(
@@ -7783,6 +7786,8 @@ Backups (--fix):
         if (options.contribute !== false && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)) {
           withheldOutbound.push('contribution');
         }
+        // The classification statistics the flush kept in its queue, last.
+        if (getTelemetryQueueSize() > 0) withheldOutbound.push('classification telemetry');
         printWithheldLine();
       } else {
         await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);

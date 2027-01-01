@@ -12,6 +12,10 @@
  *   - the Registry publish (`--publish`): an empty directory sends nothing, a
  *     directory with one file the checks read does send;
  *   - the contribution (`--contribute`, and the stored setting): the same pair;
+ *   - the version report (`--version-id`): the same pair;
+ *   - the classification statistics of a run under the stored setting: a tree
+ *     with an input the run could not read holds them back and names them
+ *     last, the same tree with every file readable sends them;
  *   - `check --json` over a tree whose every file is unreadable: no verdict,
  *     exit 2, the unread inputs named and counted.
  * A run that sends nothing because it could not read an input prints the same
@@ -59,6 +63,8 @@ describe('the record of what a run held back', () => {
 
 const PUBLISH_ROUTE = 'POST /api/v1/trust/publish';
 const CONTRIBUTE_ROUTE = 'POST /api/v1/contribute';
+const VERSION_ROUTE = 'POST /internal/scan-result';
+const STATS_ROUTE = 'POST /api/v1/nanomind/telemetry';
 const NOTHING_SENT = 'Registry: nothing sent — no check read a file the target holds, so the run reaches no verdict.';
 
 let scratch = '';
@@ -199,6 +205,30 @@ describe('the contribution of a secure run over a directory its checks read no f
   });
 });
 
+describe('secure --version-id over a directory its checks read no file in', { timeout: 600_000 }, () => {
+  const SECURE = ['--no-machine-posture', '--static-only', '--version-id', 'version-from-the-test', '--registry-key', 'FAKE-registry-key'];
+
+  it('sends no request, names the version report with both numbers, and exits 2', () => {
+    // The number of findings, from the same run with no channel asked for.
+    const findings = counted(document(run(['secure', empty, '--no-machine-posture', '--static-only', '--json'])));
+    expect(findings).toBeGreaterThan(0);
+    const r = run(['secure', empty, ...SECURE]);
+    expect(r.requests).toEqual([]);
+    expect(withheldLines(r)).toEqual([
+      `${NOTHING_SENT} Withheld: --version-id (1 channel). Findings not sent: ${findings}. Scan the directory that holds the project files to publish.`,
+    ]);
+    expect(r.status).toBe(2);
+  });
+
+  it('control: the same run over a directory with one read file sends the one version report', () => {
+    const r = run(['secure', oneFile, ...SECURE]);
+    expect(bodies(r, VERSION_ROUTE)).toHaveLength(1);
+    expect(r.requests.map((q) => `${q.method} ${q.url.split('?')[0]}`)).toEqual([VERSION_ROUTE]);
+    expect(r.stderr).not.toContain('nothing sent');
+    expect(r.status).toBe(0);
+  });
+});
+
 describe('secure over a tree with an input it could not read', { timeout: 600_000 }, () => {
   let partial = '';
   const lockedFile = () => path.join(partial, 'locked.js');
@@ -231,6 +261,66 @@ describe('secure over a tree with an input it could not read', { timeout: 600_00
     ]);
     expect(r.requests).toEqual([]);
     expect(r.status).toBe(2);
+  });
+
+  // The stored setting is on and the semantic layer runs, so a run that reads
+  // a file holds classification statistics it sends when it settles.
+  describe('under the stored contribution setting, with the semantic layer', () => {
+    const SECURE = ['--no-machine-posture'];
+    const UNREAD = 'Registry: nothing sent — 1 input was discovered and not read (SCAN-UNREAD-001 above), so the score is an upper bound, not a measurement.';
+
+    it('an empty directory held no statistics: the contribution alone is named, and nothing is sent', () => {
+      const text = run(['secure', empty, ...SECURE], seedContributionQueue);
+      const json = run(['secure', empty, ...SECURE, '--json'], seedContributionQueue);
+      const doc = document(json);
+      const findings = counted(doc);
+      expect(doc.outboundWithheld).toEqual({ channels: ['contribution'], channelCount: 1, findingsNotSent: findings });
+      for (const r of [text, json]) {
+        expect(withheldLines(r)).toEqual([
+          `${NOTHING_SENT} Withheld: contribution (1 channel). Findings not sent: ${findings}. Scan the directory that holds the project files to publish.`,
+        ]);
+        expect(r.requests).toEqual([]);
+        expect(r.status).toBe(2);
+      }
+    });
+
+    it('the tree with the unread input names the statistics it held, last, and sends nothing', () => {
+      expect(() => fs.readFileSync(lockedFile())).toThrow(/EACCES/);
+      const text = run(['secure', partial, ...SECURE], seedContributionQueue);
+      const json = run(['secure', partial, ...SECURE, '--json'], seedContributionQueue);
+      const doc = document(json);
+      const findings = counted(doc);
+      expect(doc.outboundWithheld).toEqual({
+        channels: ['contribution', 'classification telemetry'],
+        channelCount: 2,
+        findingsNotSent: findings,
+      });
+      for (const r of [text, json]) {
+        expect(withheldLines(r)).toEqual([
+          `${UNREAD} Withheld: contribution, classification telemetry (2 channels). Findings not sent: ${findings}. Make those inputs readable and re-run to publish.`,
+        ]);
+        expect(r.requests).toEqual([]);
+        expect(r.status).toBe(2);
+      }
+      // Nothing was put aside for a later run to send either.
+      expect(queuedEvents(text)).toHaveLength(9);
+      expect(queuedEvents(json)).toHaveLength(9);
+    });
+
+    it('control: the same tree with every file readable sends the statistics, and prints no such line', () => {
+      const readable = path.join(scratch, 'all-read-target');
+      fs.mkdirSync(readable);
+      fs.writeFileSync(path.join(readable, 'package.json'), fs.readFileSync(path.join(partial, 'package.json')));
+      fs.writeFileSync(path.join(readable, 'locked.js'), 'module.exports = 1;\n');
+      const text = run(['secure', readable, ...SECURE], seedContributionQueue);
+      const json = run(['secure', readable, ...SECURE, '--json'], seedContributionQueue);
+      expect(document(json)).not.toHaveProperty('outboundWithheld');
+      for (const r of [text, json]) {
+        expect(bodies(r, STATS_ROUTE).length).toBeGreaterThanOrEqual(1);
+        expect(r.stderr).not.toContain('nothing sent');
+        expect(r.status).toBe(0);
+      }
+    });
   });
 });
 

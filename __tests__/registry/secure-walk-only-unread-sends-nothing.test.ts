@@ -57,19 +57,19 @@ const CASES: Case[] = [
     name: 'text output at the default depth',
     flags: TEXT_FLAGS,
     sent: [TOKEN, PUBLISH, NARRATIVE, COMMUNITY, CI, CONTRIBUTE, STATS],
-    withheld: '--registry-report, --publish, --ci-publish, contribution',
+    withheld: '--registry-report, --publish, --ci-publish, contribution, classification telemetry',
   },
   {
     name: 'text output at quick depth',
     flags: [...TEXT_FLAGS, '--scan-depth', 'quick'],
     sent: [TOKEN, PUBLISH, NARRATIVE, COMMUNITY, CI, CONTRIBUTE, STATS],
-    withheld: '--registry-report, --publish, --ci-publish, contribution',
+    withheld: '--registry-report, --publish, --ci-publish, contribution, classification telemetry',
   },
   {
     name: '--json at the default depth',
     flags: ['--json', '--publish', '--contribute'],
     sent: [TOKEN, PUBLISH, NARRATIVE, CONTRIBUTE, STATS],
-    withheld: '--publish, contribution',
+    withheld: '--publish, contribution, classification telemetry',
   },
   {
     name: '--version-id at the default depth',
@@ -156,7 +156,9 @@ describe.each(CASES)('#588 secure beside a critical finding, $name', ({ name, fl
     const lines = r.stderr.split('\n').filter((l) => l.startsWith('Registry: nothing sent'));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('1 input was discovered and not read');
-    expect(lines[0]).toContain(`Withheld: ${withheld}. `);
+    // The names, their number, and the number of findings not sent (#1151).
+    const n = withheld.split(', ').length;
+    expect(lines[0]).toMatch(new RegExp(`Withheld: ${withheld} \\(${n} channel${n === 1 ? '' : 's'}\\)\\. Findings not sent: \\d+\\. `));
     // Nothing is queued for a later run to send either.
     expect(queueOf(r.opena2aHome)).toBe(seeded.get(`${name}|locked`));
   });

@@ -23,6 +23,9 @@ breaking: true
   `channels`, `channelCount` and `findingsNotSent`. The key is present only
   when the run withheld a send. A run that sends nothing because it could not
   read an input prints the same counts.
+- The same line and record name a fifth channel, `classification telemetry`,
+  last in the list, when the run held classification statistics it would have
+  sent, as in `Withheld: contribution, classification telemetry (2 channels).`
 - A critical or high finding keeps its verdict and exit 1. A run in which a
   static check or the semantic layer read a file is unchanged.
 - When every file of the target was unreadable, `secure` already exited 2. Its

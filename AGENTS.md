@@ -18,7 +18,7 @@ Run `npx hackmyagent secure` in the project's directory. It needs no configurati
 | --- | --- |
 | 0 | The project was scanned, and no critical or high finding was found. |
 | 1 | The project was scanned, and there is a critical or high finding. A score below `--fail-below`, a benchmark that is not met and an option value that is refused also exit 1; the last has a message on stderr. |
-| 2 | Not everything was examined: the target does not exist, or something in it could not be read. This is not a pass. |
+| 2 | Not everything was examined: the target does not exist, something in it could not be read, or no check read a file of the target. This is not a pass. |
 | 3 | The tool's own integrity check failed, and nothing ran. |
 | 64 | The command line could not be parsed, and nothing ran. |
 
