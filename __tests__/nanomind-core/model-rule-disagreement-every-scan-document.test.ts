@@ -119,6 +119,7 @@ function runJson(label: string, args: string[], extra: NodeJS.ProcessEnv = {}): 
       OPENA2A_HOME: opena2aHome,
       NODE_OPTIONS: [env.NODE_OPTIONS, `--require "${LOOPBACK_ONLY}"`].filter(Boolean).join(' '),
       ...extra,
+      OPENA2A_TELEMETRY: extra.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   let doc: Record<string, any> = {};

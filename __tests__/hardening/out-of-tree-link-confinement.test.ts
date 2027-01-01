@@ -89,7 +89,7 @@ function runCli(args: string[], opts: { roots?: string[]; env?: NodeJS.ProcessEn
   const rec = opts.roots ? withRecorder(opts.roots) : undefined;
   const env = { ...(rec?.env ?? baseEnv()), ...(opts.env ?? {}) };
   const r = spawnSync(process.execPath, [...(rec ? ['--require', RECORDER] : []), BUILT_CLI, ...args], {
-    encoding: 'utf8', env, timeout: SPAWN_TIMEOUT, maxBuffer: 64 * 1024 * 1024,
+    encoding: 'utf8', env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, timeout: SPAWN_TIMEOUT, maxBuffer: 64 * 1024 * 1024,
   });
   return {
     status: r.status,

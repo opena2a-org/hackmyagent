@@ -196,7 +196,7 @@ describe('the arp CLI follows the same rule', () => {
     writeFileSync(file, JSON.stringify(config(home)));
     return new Promise<{ out: string; status?: number }>((resolve, reject) => {
       const child = spawn(process.execPath, ['-r', standIn, ARP_CLI, command, '--config', file], {
-        cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000,
+        cwd: home, env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000,
       });
       let out = '';
       let status: number | undefined;
@@ -256,7 +256,7 @@ describe('the arp CLI follows the same rule', () => {
 
   it('help: L2 is described by what the config names', async () => {
     const { home, env } = sandbox();
-    const help = execFileSync(process.execPath, [ARP_CLI, '--help'], { cwd: home, env, encoding: 'utf8' });
+    const help = execFileSync(process.execPath, [ARP_CLI, '--help'], { cwd: home, env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, encoding: 'utf8' });
     expect(help).toContain('L2 makes no call unless the config names intelligence.adapter.');
     expect(help).not.toContain('Auto-detects');
   });

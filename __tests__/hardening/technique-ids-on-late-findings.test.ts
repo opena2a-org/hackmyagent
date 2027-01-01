@@ -75,6 +75,7 @@ function run(args: string[], cwd: string, env: Record<string, string> = {}): { s
       OPENA2A_TELEMETRY: 'off',
       HOME: tempDir('hma-home-'),
       ...env,
+      OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', status: r.status };

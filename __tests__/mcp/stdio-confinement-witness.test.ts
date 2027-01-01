@@ -113,6 +113,10 @@ async function startSession(cliPath: string, rootArgs: string[], home: string): 
       // The suite-wide hermeticity contract (vitest.setup.ts): without it the
       // scan merges whatever AI-infra directories exist in the developer HOME.
       OPENA2A_CORPUS_DETERMINISTIC: '1',
+      // A host hands the server no telemetry choice, and neither does this:
+      // telemetry stays as shipped, and anything the session did send goes to
+      // the discard port of this machine (#963, vitest.setup.ts).
+      OPENA2A_TELEMETRY_URL: 'http://127.0.0.1:9',
     },
   });
   const c = new Client({ name: 'hma-39-witness', version: '0.0.0' });

@@ -27,7 +27,7 @@ function run(args: string[], extraEnv: Record<string, string> = {}) {
     encoding: 'utf8',
     timeout: 60_000,
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, NO_COLOR: '1', ...extraEnv },
+    env: { ...process.env, NO_COLOR: '1', ...extraEnv, OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off' },
   });
   return { stderr: String(r.stderr ?? ''), status: r.status };
 }

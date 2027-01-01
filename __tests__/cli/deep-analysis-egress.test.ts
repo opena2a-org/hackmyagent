@@ -255,6 +255,7 @@ function runCell(args: string[], extraEnv: Record<string, string> = {}, because:
       NODE_OPTIONS: `--require ${JSON.stringify(PRELOAD)}`,
       HMA_TEST_PROVIDER_LOG: log,
       ...extraEnv,
+      OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   const lines = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];

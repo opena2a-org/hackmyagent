@@ -129,7 +129,7 @@ async function scan(home: string, modelDir: string | undefined): Promise<Scan> {
   connections = 0;
   requests = [];
   const r = await new Promise<{ status: number | null; stderr: string }>((resolve) => {
-    const child = spawn(process.execPath, [CLI, 'scan-soul', target, '--deep'], { cwd: target, env, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, 'scan-soul', target, '--deep'], { cwd: target, env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (d) => { stderr += d; });
     const kill = setTimeout(() => child.kill('SIGKILL'), 150_000);

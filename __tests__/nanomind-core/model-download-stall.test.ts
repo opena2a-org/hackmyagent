@@ -180,7 +180,7 @@ describe('secure finishes its report when the model download stalls', () => {
       const started = Date.now();
       const r = await new Promise<{ status: number | null; signal: NodeJS.Signals | null; stdout: string }>((resolve) => {
         const child = spawn(process.execPath, [CLI, 'secure', target, '--ci', '--json'], {
-          env,
+          env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' },
           stdio: ['ignore', 'pipe', 'ignore'],
         });
         let stdout = '';

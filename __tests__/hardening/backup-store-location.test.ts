@@ -68,7 +68,7 @@ function hma(args: string[], cwd: string, storeEnv: Record<string, string>): Spa
     encoding: 'utf8',
     timeout: 120_000,
     cwd,
-    env: { ...env, ...storeEnv },
+    env: { ...env, ...storeEnv, OPENA2A_TELEMETRY: storeEnv.OPENA2A_TELEMETRY ?? 'off' },
   });
   // eslint-disable-next-line no-control-regex
   const strip = (s: string | null): string => (s ?? '').replace(/\x1b\[[0-9;]*m/g, '');

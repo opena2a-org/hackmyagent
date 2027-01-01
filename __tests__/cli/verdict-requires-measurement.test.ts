@@ -47,6 +47,7 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}) {
       OPENA2A_TELEMETRY: 'off',
       HOME: tempDir('hma-home-'),
       ...env,
+      OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   // `stdout` is the machine channel: every JSON parse reads it alone, so a

@@ -41,7 +41,7 @@ function cli(home: string, args: string[], extraEnv: Record<string, string> = {}
   };
   // The store is the one under this fixture's home unless a test names another.
   if (!('HMA_BACKUP_HOME' in extraEnv)) delete env.HMA_BACKUP_HOME;
-  return spawnSync('node', [CLI, ...args], { encoding: 'utf8', timeout: 180_000, env });
+  return spawnSync('node', [CLI, ...args], { encoding: 'utf8', timeout: 180_000, env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' } });
 }
 
 /** The run directories the backup store under `home` holds, over every project. */

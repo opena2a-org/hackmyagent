@@ -231,6 +231,7 @@ function runCli(args: string[], overlay: NodeJS.ProcessEnv = {}): Promise<CliRun
         NO_PROXY: 'localhost,127.0.0.1,::1',
         HMA_TEST_NET_MARKER: netMarker!,
         ...overlay,
+        OPENA2A_TELEMETRY: overlay.OPENA2A_TELEMETRY ?? 'off',
       },
     });
     let stdout = '';
