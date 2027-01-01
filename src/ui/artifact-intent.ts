@@ -45,6 +45,8 @@
  * tracked separately (#129).
  */
 
+import * as path from 'node:path';
+
 /** The intent vocabulary the cli-ui Artifacts renderer accepts. */
 export type ArtifactIntent = 'benign' | 'suspicious' | 'malicious' | 'unknown';
 
@@ -82,20 +84,64 @@ function normalizePath(p: string): string {
 }
 
 /**
+ * Whether a finding path is absolute: on this platform, or once Windows
+ * separators are collapsed, which is the reading the trailing-segment match
+ * has always used.
+ */
+function isAbsoluteFindingPath(findingFile: string): boolean {
+  return path.isAbsolute(findingFile) || normalizePath(findingFile).startsWith('/');
+}
+
+/**
+ * The absolute spellings of one artifact under the scan roots. An artifact
+ * path is relative to the scan root, so it is each root joined with it. A
+ * labelled finding can carry an absolute path instead: that path itself and,
+ * when it sits under one root, the same file under every other root.
+ * `path.join` normalizes, so a root with a trailing slash or `..` segments
+ * gives the same spelling as the plain root.
+ */
+function artifactSpellings(artifactPath: string, roots: readonly string[]): string[] {
+  if (!path.isAbsolute(artifactPath)) return roots.map(root => path.join(root, artifactPath));
+  const absolute = path.normalize(artifactPath);
+  const spellings = [absolute];
+  for (const root of roots) {
+    const relative = path.relative(root, absolute);
+    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) continue;
+    for (const other of roots) spellings.push(path.join(other, relative));
+  }
+  return spellings;
+}
+
+/**
  * Whether `findingFile` refers to the same artifact as `artifactPath`.
  *
  * Findings from the semantic pipeline carry the scan-relative path, which
  * matches the artifact path exactly. A few static checks emit an absolute
- * path instead; those are matched on a full trailing path segment so
- * `/tmp/scan/SOUL.md` matches `SOUL.md` while `nested/SOUL.md` (a different
- * artifact, which would have its own summary line) does not match a relative
- * `SOUL.md`.
+ * path instead.
+ *
+ * Without `roots`, an absolute path is matched on a full trailing path
+ * segment so `/tmp/scan/SOUL.md` matches `SOUL.md` while `nested/SOUL.md` (a
+ * different artifact, which would have its own summary line) does not match a
+ * relative `SOUL.md`. That match cannot tell this scan's `SOUL.md` from the
+ * `SOUL.md` of another folder.
+ *
+ * With `roots` (the scan roots, absolute paths; #1024) an absolute finding
+ * path is the artifact's only when, after `path.normalize`, it equals a root
+ * joined with the artifact's relative path. A relative finding path is read
+ * as it is without roots, and an absolute one under no root belongs to no
+ * artifact of the scan. A labelled finding that itself carries an absolute
+ * path stays its own artifact, whatever the roots. An entry of `roots` that
+ * is not absolute is not a root; a list with no root in it is read as no
+ * list. No disk is read either way.
  */
-function isSameArtifact(findingFile: string, artifactPath: string): boolean {
+function isSameArtifact(findingFile: string, artifactPath: string, roots?: readonly string[]): boolean {
   const file = normalizePath(findingFile);
   const artifact = normalizePath(artifactPath);
   if (file === artifact) return true;
-  return file.startsWith('/') && file.endsWith(`/${artifact}`);
+  const absoluteRoots = (roots ?? []).filter(root => path.isAbsolute(root));
+  if (absoluteRoots.length === 0) return file.startsWith('/') && file.endsWith(`/${artifact}`);
+  if (!isAbsoluteFindingPath(findingFile)) return false;
+  return artifactSpellings(artifactPath, absoluteRoots).includes(path.normalize(findingFile));
 }
 
 export interface ReconcileResult<T> {
@@ -107,12 +153,15 @@ export interface ReconcileResult<T> {
 
 /**
  * Rewrite uncorroborated concerning intent labels, and benign labels this
- * scan contradicts, to `unknown`, and report what was withheld. Pure; returns
- * copies and never mutates its input.
+ * scan contradicts, to `unknown`, and report what was withheld. `roots` are
+ * the scan roots as absolute paths: given, a finding with an absolute path is
+ * read against an artifact only under one of them (see `isSameArtifact`).
+ * Pure; returns copies, never mutates its input and reads no disk.
  */
 export function reconcileArtifactIntents<T extends { path: string; intent: ArtifactIntent }>(
   artifacts: readonly T[],
   findings: readonly { file?: string; severity?: string }[],
+  roots?: readonly string[],
 ): ReconcileResult<T> {
   const suppressed: SuppressedIntent[] = [];
 
@@ -122,7 +171,7 @@ export function reconcileArtifactIntents<T extends { path: string; intent: Artif
     .map(f => f.file as string);
 
   const reconciled = artifacts.map(a => {
-    const onArtifact = highOrCriticalFiles.filter(file => isSameArtifact(file, a.path)).length;
+    const onArtifact = highOrCriticalFiles.filter(file => isSameArtifact(file, a.path, roots)).length;
     if (a.intent === 'benign') {
       if (onArtifact === 0) return a;
       suppressed.push({ path: a.path, rawIntent: a.intent, contradictedBy: onArtifact });
@@ -163,14 +212,16 @@ export interface ModelRuleDisagreement {
  * semantic pass calls this once, with every failing finding it holds for the
  * tree, and each document writes that result: a caller that narrows its
  * report afterwards does not build a block of its own. A count that is not a
- * whole number of zero or more reads 0. Pure.
+ * whole number of zero or more reads 0. `roots` are the scan roots, read as
+ * `reconcileArtifactIntents` reads them. Pure.
  */
 export function modelRuleDisagreement(
   artifacts: readonly { path: string; intent: ArtifactIntent }[],
   corroborating: readonly { file?: string; severity?: string }[],
   signals?: { downgradesGranted?: number; downgradesRefused?: number; modelVersion?: string | null },
+  roots?: readonly string[],
 ): ModelRuleDisagreement {
-  const { suppressed } = reconcileArtifactIntents(artifacts, corroborating);
+  const { suppressed } = reconcileArtifactIntents(artifacts, corroborating, roots);
   const count = (n: unknown): number => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0);
   return {
     benignContradictedByRules: suppressed.filter(s => s.rawIntent === 'benign').length,
@@ -219,13 +270,15 @@ export interface ReconciledIntentSignal {
  * the text output labelled `unknown`, so the two channels of one scan
  * disagreed about the same file. `corroborating` must be the set the text
  * reconciliation reads: the reported findings plus the suppressed stubs that
- * know their path (#1000). Pure; returns copies and never mutates its input.
+ * know their path (#1000), and `roots` the scan roots it is given. Pure;
+ * returns copies, never mutates its input and reads no disk.
  */
 export function reconcileFindingIntents<
   T extends { file?: string; nanomindIntent?: { classification: string; confidence: number; modelVersion: string } },
 >(
   findings: readonly T[],
   corroborating: readonly { file?: string; severity?: string }[],
+  roots?: readonly string[],
 ): Array<Omit<T, 'nanomindIntent'> & { nanomindIntent?: ReconciledIntentSignal }> {
   const highOrCriticalFiles = corroborating
     .filter(f => typeof f.file === 'string' && f.file.length > 0)
@@ -238,7 +291,7 @@ export function reconcileFindingIntents<
       return f as Omit<T, 'nanomindIntent'> & { nanomindIntent?: ReconciledIntentSignal };
     }
     const artifactPath = f.file;
-    const onArtifact = highOrCriticalFiles.filter(file => isSameArtifact(file, artifactPath)).length;
+    const onArtifact = highOrCriticalFiles.filter(file => isSameArtifact(file, artifactPath, roots)).length;
     if (onArtifact === 0) {
       return f as Omit<T, 'nanomindIntent'> & { nanomindIntent?: ReconciledIntentSignal };
     }
