@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { HardeningScanner } from '../../src/hardening/scanner';
+import { HardeningScanner, stringLiteralVerdict } from '../../src/hardening/scanner';
 import type { SecurityFinding } from '../../src/hardening/security-check';
 import { tempDir } from '../helpers/temp-dir';
 
@@ -58,6 +58,20 @@ interface Case {
 }
 
 const src = (...lines: string[]): string => lines.join('\n') + '\n';
+
+/**
+ * The cases of `casesFor` whose statement follows a slash that divides or
+ * starts a regular expression depending on what stands before it.
+ */
+const AFTER_SLASH = [
+  'after-brace-regex.ts',
+  'after-plus-regex.ts',
+  'after-minus-regex.ts',
+  'after-paren-from-above-regex.ts',
+  'after-brace-division.ts',
+  'after-eight-regexes.ts',
+  'after-eight-regexes-quote.ts',
+];
 
 /** The cases that hold for either pattern, built once for each statement. */
 function casesFor(dir: string, what: string, stmt: string): Record<string, Case> {
@@ -628,6 +642,47 @@ function casesFor(dir: string, what: string, stmt: string): Record<string, Case>
       expected: two,
     },
 
+    // ---- After a slash that follows a closing brace, a sign or a closing parenthesis ----
+    'after-brace-regex.ts': {
+      title: 'after a closing brace and a regular expression that holds one double quote',
+      source: src(`function f() {} /"/.test(v); ${stmt}`),
+      expected: one,
+    },
+    'after-plus-regex.ts': {
+      title: 'after a plus sign and a regular expression that holds one double quote',
+      source: src(`const s = a + /"/.source; ${stmt}`),
+      expected: one,
+    },
+    'after-minus-regex.ts': {
+      title: 'after a minus sign and a regular expression that holds one double quote',
+      source: src(`const n = a - /"/.source.length; ${stmt}`),
+      expected: one,
+    },
+    'after-paren-from-above-regex.ts': {
+      title: 'after a parenthesis opened on the line above and a regular expression that holds one double quote',
+      source: src('if (ready(', `  a)) /"/.test(v) && run(); ${stmt}`),
+      expected: two,
+    },
+    'after-brace-division.ts': {
+      title: 'after a closing brace, a division and a string that holds one slash',
+      source: src(`const r = {a: 1} / 2 + "/"; ${stmt}`),
+      expected: one,
+    },
+    'after-eight-regexes.ts': {
+      title: 'after eight regular expressions, each after a plus sign',
+      source: src(
+        `const s = a + /b/.source + /c/.source + /d/.source + /e/.source + /f/.source + /g/.source + /h/.source + /i/.source; ${stmt}`,
+      ),
+      expected: one,
+    },
+    'after-eight-regexes-quote.ts': {
+      title: 'after eight regular expressions, each after a plus sign, the last of which holds one double quote',
+      source: src(
+        `const s = a + /b/.source + /c/.source + /d/.source + /e/.source + /f/.source + /g/.source + /h/.source + /"/.source; ${stmt}`,
+      ),
+      expected: one,
+    },
+
     // ---- After a line comment that ends without a line feed ----
     'after-line-comment-cr.ts': {
       title: 'after a line comment that a carriage return ends',
@@ -850,4 +905,21 @@ describe('NEMO-002: a digest check that is skipped when the digest is falsy, wri
       expect(reported).toEqual(expected);
     },
   );
+
+  it('a statement after a brace, a sign or a parenthesis and a slash is never read as text', () => {
+    const verdicts = [
+      ['guard', GUARD],
+      ['negation', NEGATION],
+    ].flatMap(([folder, stmt]) =>
+      AFTER_SLASH.map((name) => {
+        const { source, expected } = CASES[`${folder}/${name}`];
+        const line = source.split('\n')[expected[0][0] - 1];
+        const at = line.indexOf(stmt);
+        expect(at, `${folder}/${name}`).toBeGreaterThan(0);
+        return { file: `${folder}/${name}`, verdict: stringLiteralVerdict(line, at) };
+      }),
+    );
+    expect(verdicts).toHaveLength(2 * AFTER_SLASH.length);
+    expect(verdicts.filter(({ verdict }) => verdict !== 'code' && verdict !== 'unknown')).toEqual([]);
+  });
 });
