@@ -723,6 +723,9 @@ import { CLI_PREFIX, RAW_CLI_PREFIX, rebrandCommandCitations, rebrandOpena2aCita
 // refusal predicate and the known-id sweep test share one inventory.
 import { PREFIX_DESCRIPTIONS, REMOVED_CHECKS, explainBody, isKnownExplainId, suggestExplainIds } from './explain-registry';
 import { getCheckDefinition } from './hardening/check-definitions';
+import { verdictNamesFile } from './ui/verdict-lead-location';
+import { categoryTableLabel } from './ui/category-label';
+import { checksLine, partitionChecks } from './ui/check-counts';
 
 let nanomindDeprecationWarned = false;
 /**
@@ -2709,7 +2712,9 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
         // asserting no rendered line splits: the finding header and the fix line
         // were escaped and this third consumer of the same path was not.
         // #536 — a finding from git history is named at `commit:file:line`.
-        file: f.file === undefined
+        // #1111 — `Missing .gitignore` is not followed by ` in .gitignore`:
+        // the file GIT-001 names is the one that is not there.
+        file: f.file === undefined || !verdictNamesFile(f.checkId)
           ? undefined
           : (f.commit ? `${escapeForDisplay(shortCommit(f.commit))}:` : '') + escapePathForDisplay(f.file),
         line: f.line,
@@ -3212,7 +3217,9 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
     if (totalFindings > 20 && !verbose) {
       const groups = new Map<string, { critical: number; high: number; medium: number; low: number; files: Set<string> }>();
       for (const f of failed) {
-        const key = f.category || f.name || 'Other';
+        // #1111 — one spelling per category: `Prompt Security` and
+        // `prompt-security` are one row, printed `prompt-security`.
+        const key = categoryTableLabel(f.category || '') || f.name || 'other';
         if (!groups.has(key)) groups.set(key, { critical: 0, high: 0, medium: 0, low: 0, files: new Set() });
         const g = groups.get(key)!;
         g[f.severity]++;
@@ -8552,8 +8559,11 @@ Examples:
       // (`passed` omitted — it measured nothing) as an issue and render a
       // severity it does not carry. A check whose subject is absent
       // contributes no failed record to any consumer.
-      const issues = mergedFindings.filter(isMeasured).filter((f) => !f.passed);
-      const passedFindings = mergedFindings.filter((f: SecurityFinding) => f.passed);
+      // #1111 — and it is not a pass either. It is counted on its own, so
+      // issues, passed and not applicable sum to the total on the Checks
+      // line and in `--json`.
+      const { issues, passed: passedFindings, notApplicable: ncNotApplicable } = partitionChecks(mergedFindings);
+      const notApplicableCount = ncNotApplicable.length;
       // #460 — this report lists every finding, so every suppressed row
       // counts: out of the list, still in the risk level and the exit code.
       const ncSuppressed = result.suppressed ?? [];
@@ -8587,6 +8597,7 @@ Examples:
           totalChecks: mergedFindings.length,
           issues: issues.length,
           passed: passedFindings.length,
+          notApplicable: notApplicableCount,
           findings: mergedFindings,
           // #460 — see the equivalent fields in `secure-openclaw --json`.
           ...(ncSuppressed.length ? { suppressed: ncSuppressed } : {}),
@@ -8607,7 +8618,10 @@ Examples:
       console.log(`${risk.description}\n`);
 
       // Summary stats
-      console.log(`Checks: ${findings.length} total | ${issues.length} issue${issues.length === 1 ? '' : 's'} | ${passedFindings.length} passed\n`);
+      // #1111 — the total is the list the counts beside it are taken from,
+      // the one `--json` reports as `totalChecks`. `findings` is the list
+      // before the semantic merge, so the line could read `53 total | 60 issues`.
+      console.log(`${checksLine({ issues: issues.length, passed: passedFindings.length, notApplicable: notApplicableCount })}\n`);
       printSuppressionDisclosure(ncSuppressed, ncOutOfScope);
 
       // Show issues
