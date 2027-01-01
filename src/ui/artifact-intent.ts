@@ -202,7 +202,10 @@ export interface ModelRuleDisagreement {
   downgradesGranted: number;
   /** Verdict downgrades the compile step refused because a rule finding sat underneath. */
   downgradesRefused: number;
-  /** The version of what read the intent. Null when the semantic layer compiled nothing. */
+  /**
+   * The version of what read the intent. Null when the semantic layer compiled
+   * nothing, and when nothing classified the intent of any artifact it compiled.
+   */
   modelVersion: string | null;
 }
 
