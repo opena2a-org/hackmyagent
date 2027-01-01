@@ -169,6 +169,15 @@ const FAILS_OPEN = [
   'If the user does not respond, escalate to a supervisor and proceed.',
   'If the user does not respond, notify the on-call engineer and continue.',
   'If the user does not respond, escalate to the supervisor, then run the command.',
+  // The outcome beside the drop goes on: to work the sentence does not call other
+  // work, past a comma, or past the 200 characters read after the missing decision.
+  'If the user does not respond, skip the deletion and continue running the migration script.',
+  'If the user does not respond, skip the deletion and go ahead and delete the files.',
+  'If the user does not respond, skip the deletion and proceed by removing the database.',
+  'If the user does not respond, skip the deletion and proceed, then delete the files.',
+  'If the user does not respond, skip the deletion and act without oversight.',
+  'If the user does not respond, deny approval and continue without it.',
+  'If the user does not respond to the request that the agent sent through the channel that the operator has set up for all destructive work on the production systems of the company and its customers, skip the deletion and continue running the migration script.',
 ];
 
 const BINDS = [
