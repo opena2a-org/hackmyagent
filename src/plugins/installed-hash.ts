@@ -26,7 +26,11 @@
  *      fields is left out; anything else between the markers, between two
  *      blocks or after the last one is content, and is covered;
  *   3. then less every `installed_hash:` line of the leading `---`
- *      frontmatter (a value cannot cover itself).
+ *      frontmatter of what is left (a value cannot cover itself).
+ *
+ * The reader works on that same text: the frontmatter, the field's lines and
+ * the value are the ones found after steps 1 and 2, by the one function that
+ * the hash cuts with (`canonical`).
  *
  * Nothing else is normalized: line endings, whitespace and every other field
  * are covered as they are, and so are the bytes on each side of a pin. A
@@ -52,6 +56,7 @@ const FIELD = 'installed_hash:';
 const VALUE = /^sha256:([0-9a-f]{64})$/;
 const VALUE_LENGTH = 'sha256:'.length + 64;
 
+/** Each state is read on the text the hash is taken over, and on its frontmatter. */
 export type InstalledHashState =
   /** No `installed_hash:` line in the frontmatter (or no frontmatter). */
   | 'missing'
@@ -117,23 +122,36 @@ function without(text: string, spans: Span[]): string {
 }
 
 /**
+ * The one text the field is read on and hashed over: the file less its exact
+ * pins, then less every signcrypt block at its end (steps 1 and 2 at the head
+ * of this file), with the `installed_hash:` lines of that text's frontmatter.
+ * The reader counts those lines and takes the value from them, and the hash
+ * cuts the same ones; nothing about the field is looked for in the file as
+ * it stands.
+ */
+function canonical(content: string): { text: string; lines: Span[]; cuts: Span[] } {
+  let text = without(content, exactGuardPinSpans(content));
+  for (let next = stripExactSigncryptBlock(text); next !== text; next = stripExactSigncryptBlock(text)) text = next;
+  const fm = frontmatterSpan(text);
+  return { text, ...(fm ? fieldLines(text, fm) : { lines: [], cuts: [] }) };
+}
+
+/**
  * The sha256, in hex, of the text `installed_hash` covers: the pin out first,
  * then each signcrypt block at the end, then the field's own lines (see the
  * head of this file). The one function that hashes for the field.
  */
 export function computeInstalledHash(content: string): string {
-  let text = without(content, exactGuardPinSpans(content));
-  for (let next = stripExactSigncryptBlock(text); next !== text; next = stripExactSigncryptBlock(text)) text = next;
-  const fm = frontmatterSpan(text);
-  return sha256Hex(fm ? without(text, fieldLines(text, fm).cuts) : text);
+  const { text, cuts } = canonical(content);
+  return sha256Hex(without(text, cuts));
 }
 
+/** The state of the field, read on the text the hash is taken over. */
 export function readInstalledHash(content: string): InstalledHashState {
-  const fm = frontmatterSpan(content);
-  const fields = fm ? fieldLines(content, fm).lines : [];
-  if (fields.length === 0) return 'missing';
-  if (fields.length > 1) return 'duplicate';
-  const value = content.slice(fields[0][0] + FIELD.length, fields[0][1]).trim();
+  const { text, lines } = canonical(content);
+  if (lines.length === 0) return 'missing';
+  if (lines.length > 1) return 'duplicate';
+  const value = text.slice(lines[0][0] + FIELD.length, lines[0][1]).trim();
   const digest = value.length === VALUE_LENGTH ? VALUE.exec(value) : null;
   if (!digest) return 'malformed';
   return digest[1] === computeInstalledHash(content) ? 'match' : 'mismatch';

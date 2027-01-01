@@ -27,7 +27,10 @@ breaking: true
   form, so a skill pinned again by `secure --fix` (SKILL-019) or by
   `opena2a guard sign` keeps a value that holds. Only a pin made of exactly
   what its writer puts there is left out; a comment that carries anything
-  else is covered like the rest of the file.
+  else is covered like the rest of the file. The field is read on the same
+  text the value is computed over: the frontmatter, the `installed_hash`
+  line and its value are the ones of the file without such a pin and
+  without the signcrypt blocks at its end.
 - SUPPLY-004 reads the field from the file's text by string search alone, in
   `secure` and in the listing of `fix-all --with-aim`: its message says which
   of the five states the field is in (held, missing, given twice, malformed,

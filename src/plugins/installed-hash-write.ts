@@ -50,6 +50,9 @@ function frontmatterLines(content: string): string[] | undefined {
  * Null when the file opens like frontmatter the scanner does not read (CRLF
  * line endings, a byte order mark, no closing `---`, nothing between the two
  * `---` lines): a second frontmatter above it would hide the fields it has.
+ * Null, too, when the reader does not read the result as holding: the reader
+ * finds the field on the text the hash is taken over, and a body is given
+ * only where it reads `match` there.
  */
 export function withInstalledHash(content: string): string | null {
   let body = stripSigncryptBlock(content);
@@ -63,7 +66,8 @@ export function withInstalledHash(content: string): string | null {
   const before = `---\n${kept.map((line) => `${line}\n`).join('')}installed_hash: sha256:`;
   const after = fm ? `\n---${body.slice(fm[1] + '\n---'.length)}` : `\n---\n${body}`;
   // The field's own line is not covered, so any value gives the same hash.
-  return `${before}${computeInstalledHash(`${before}${after}`)}${after}`;
+  const written = `${before}${computeInstalledHash(`${before}${after}`)}${after}`;
+  return readInstalledHash(written) === 'match' ? written : null;
 }
 
 /**
@@ -128,9 +132,8 @@ function frontmatterStaysAsLoaded(content: string, written: string, filePath: st
  */
 export function installedHashBlocker(content: string, filePath: string): string | undefined {
   const written = withInstalledHash(content);
+  // Null also where the scan would not read the written value back as holding.
   if (written === null) return REPAIR_FRONTMATTER;
-  // The value written must be the one the scan reads back as holding.
-  if (readInstalledHash(written) !== 'match') return PLAIN_FRONTMATTER;
   if (!frontmatterStaysAsLoaded(content, written, filePath)) return PLAIN_FRONTMATTER;
   // A description that is there and is not a string is no text this command
   // can compare, before the write with after it.

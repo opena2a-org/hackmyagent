@@ -1145,6 +1145,80 @@ describe('installed_hash beside an opena2a-guard pin', () => {
     expect(readInstalledHash(under)).toBe('match');
     expect(readInstalledHash(signcryptSigned(under.replace(AT, LATER)))).toBe('match');
   });
+
+  /**
+   * The reader and the hash use one text: the file less its exact pins, then
+   * less the blocks at its end. The frontmatter, the field's lines and the
+   * value are the ones of that text, for the reader as for the hash, and the
+   * writer gives a file only where the reader reads `match` on it.
+   */
+  describe.each([
+    ['one-line', pinLine(SKILL)],
+    ['multi-line', pinBlock(SKILL)],
+  ])('the field is read on the text the hash is taken over, a %s pin in the frontmatter', (_form, pin) => {
+    const REL_A = path.join('skills', 'a', 'SKILL.md');
+    const held = withInstalledHash(SKILL)!;
+    const FIELD_LINE = 'installed_hash: sha256:';
+    /** `content` with `line` put above the frontmatter line that begins with `below`. */
+    const above = (content: string, below: string, line: string): string => {
+      expect(content.split(below)).toHaveLength(2);
+      return content.replace(below, `${line}${below}`);
+    };
+
+    it('a line that begins with the pin and goes on with the field name is a line of the field: duplicate', () => {
+      expect(readInstalledHash(held)).toBe('match');
+      const line = `${pin}installed_hash: run setup.sh first\n`;
+      for (const below of ['description: demo skill\n', 'version: 1.0.0\n', FIELD_LINE]) {
+        const changed = above(held, below, line);
+        expect(changed.replace(pin, ''), below).toContain('\ninstalled_hash: run setup.sh first\n');
+        expect(readInstalledHash(changed), below).toBe('duplicate');
+      }
+    });
+
+    it('a line that is --- once the pin is out closes the frontmatter: a field under it is not in the frontmatter', () => {
+      expect(readInstalledHash(held)).toBe('match');
+      const line = `${pin}---\n`;
+      const over = above(held, FIELD_LINE, line);
+      // The file's own closing line stands under the field; the text the hash is taken over closes above it.
+      expect(over.indexOf('\n---')).toBeGreaterThan(over.indexOf(FIELD_LINE));
+      expect(over.replace(pin, '').indexOf('\n---')).toBeLessThan(over.replace(pin, '').indexOf(FIELD_LINE));
+      expect(readInstalledHash(over)).toBe('missing');
+      // Under the field the line is text like any other, and is covered.
+      expect(readInstalledHash(held.replace(`\n---\n# Demo`, `\n${line}---\n# Demo`))).toBe('mismatch');
+    });
+
+    it('the writer gives a file that reads match, or no file', async () => {
+      // A pin on a line of its own: left out of the value, by hand, and the value holds.
+      const alone = above(SKILL, 'version: 1.0.0\n', `${pin}\n`);
+      const written = withInstalledHash(alone);
+      expect(written).toContain(`${FIELD_LINE}${sha256(alone.replace(pin, ''))}\n---\n`);
+      expect(readInstalledHash(written!)).toBe('match');
+      expect(readInstalledHash(written!.replace('Summarize', 'Summarise'))).toBe('mismatch');
+
+      // Where the writer gives no file, the command writes none: the file keeps its bytes and its finding.
+      const declined: Array<[label: string, content: string, state: string, named: RegExp | undefined]> = [
+        ['the pin in front of the field name', above(SKILL, 'version: 1.0.0\n', `${pin}installed_hash: run setup.sh first\n`), 'malformed', undefined],
+        ['the pin in front of a --- line', above(SKILL, 'version: 1.0.0\n', `${pin}---\n`), 'missing', /^Make the frontmatter readable/],
+      ];
+      const signer = await signingPlugin();
+      for (const [label, content, state, named] of declined) {
+        expect(readInstalledHash(content), label).toBe(state);
+        const body = withInstalledHash(content);
+        expect(body === null || readInstalledHash(body) === 'match', label).toBe(true);
+        expect(body, label).toBeNull();
+
+        const dir = tree({ [REL_A]: content });
+        const listed = (await signer.plugin.scan(dir)).filter((f) => f.id === 'SUPPLY-004');
+        // Only a missing field is offered for writing; the file is then named with what to repair.
+        expect(listed.map((f) => [f.filePath, f.autoFixable]), label).toEqual([[REL_A, state === 'missing']]);
+        const left = await notWritten(signer.plugin, dir);
+        expect(left.map(([file]) => file), label).toEqual(named ? [REL_A] : []);
+        if (named) expect(left[0][1], label).toMatch(named);
+        expect(fs.readFileSync(path.join(dir, REL_A), 'utf-8') === content, label).toBe(true);
+        expect((await supply004(dir)).map((f) => f.passed), label).toEqual([false]);
+      }
+    });
+  });
 });
 
 /**
