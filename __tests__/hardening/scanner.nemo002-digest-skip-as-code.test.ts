@@ -30,6 +30,7 @@ import { tempDir } from '../helpers/temp-dir';
  *   - a line above holds a backtick or a comment opener as text;
  *   - a slash on the line is a division, or the slashes are a regular
  *     expression that holds a quote;
+ *   - the statement follows a division sign that starts its line;
  *   - a closing brace sits in a string or a comment inside template braces;
  *   - a carriage return or a Unicode line separator ends a line comment;
  *   - the statement is in the braces of a JSX element whose text or attribute
@@ -603,6 +604,28 @@ function casesFor(dir: string, what: string, stmt: string): Record<string, Case>
       title: 'between a for await loop over a regular expression that holds an apostrophe and an apostrophe in a comment',
       source: src(`for await (const s of names) /'/.test(s) && log(s); ${stmt} // can't`),
       expected: one,
+    },
+
+    // ---- After a division sign that starts the line ----
+    'after-leading-division.ts': {
+      title: 'after a division that starts its line, continuing the line above',
+      source: src('const half = total', ` / 2; ${stmt}`),
+      expected: two,
+    },
+    'after-leading-division-no-indent.ts': {
+      title: 'after a division that starts its line in the first column',
+      source: src('const half = total', `/ 2; ${stmt}`),
+      expected: two,
+    },
+    'after-leading-division-closed.ts': {
+      title: 'after two divisions, the first of which starts its line',
+      source: src('const half = total', ` / 2 / 1; ${stmt}`),
+      expected: two,
+    },
+    'after-leading-division-then-string.ts': {
+      title: 'after a division that starts its line and a string',
+      source: src('const half = total', ` / 2; const s = "x"; ${stmt}`),
+      expected: two,
     },
 
     // ---- After a line comment that ends without a line feed ----
