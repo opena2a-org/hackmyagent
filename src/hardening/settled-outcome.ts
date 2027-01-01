@@ -262,6 +262,39 @@ export function outboundAllowed(settled: SettledOutcome): boolean {
   return settled.measured && settled.exitCode !== 2;
 }
 
+/**
+ * What a run that sent nothing held back, counted (#1151): the outbound
+ * channels the run would have used, how many they are, and how many findings
+ * were not sent. The findings are the ones the run's settled record counts
+ * (`counts`, over `gateSet`), the figure every outbound record reads. It holds
+ * channel names and two numbers: no path, file name or finding text.
+ */
+export interface OutboundWithheld {
+  channels: string[];
+  channelCount: number;
+  findingsNotSent: number;
+}
+
+/** The record for the channels a run withheld; `undefined` when it withheld none. */
+export function outboundWithheld(
+  settled: Pick<SettledOutcome, 'counts'>,
+  channels: readonly string[],
+): OutboundWithheld | undefined {
+  if (channels.length === 0) return undefined;
+  const { critical, high, medium, low } = settled.counts;
+  return {
+    channels: [...channels],
+    channelCount: channels.length,
+    findingsNotSent: critical + high + medium + low,
+  };
+}
+
+/** That record as the clause of the `Registry: nothing sent` line. */
+export function outboundWithheldClause(withheld: OutboundWithheld): string {
+  const n = withheld.channelCount;
+  return `Withheld: ${withheld.channels.join(', ')} (${n} channel${n === 1 ? '' : 's'}). Findings not sent: ${withheld.findingsNotSent}.`;
+}
+
 // The `--json` document spreads `...result` and then the record's flat keys.
 // If `ScanResult` ever grows a field named like a record key, spread order
 // would silently overwrite it — this assertion turns that day into a compile

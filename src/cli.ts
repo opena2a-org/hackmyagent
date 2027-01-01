@@ -494,7 +494,7 @@ import { describeSemanticFamilyCoverage } from './ui/semantic-coverage-labels';
 import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
 import { refilterAfterLateSemanticMerge, refilterAfterSemanticMerge } from './hardening/semantic-refilter';
-import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, readNoFileInconclusive, readNoFileLines, READ_NO_FILE_VERDICT, settledOutcome, settleSecureExit, outboundAllowed } from './hardening/settled-outcome';
+import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, readNoFileInconclusive, readNoFileLines, READ_NO_FILE_VERDICT, settledOutcome, settleSecureExit, outboundAllowed, outboundWithheld, outboundWithheldClause } from './hardening/settled-outcome';
 import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
 import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
@@ -6614,7 +6614,10 @@ Backups (--fix):
       // slice A; fixed template). The reason clause is the exit-2
       // sentence this run already prints for its cause.
       const printWithheldLine = () => {
-        if (withheldOutbound.length === 0) return;
+        // #1151 — the channels by name and by number, and the number of
+        // findings that were not sent: the record `--json` carries.
+        const withheld = outboundWithheld(settled, withheldOutbound);
+        if (!withheld) return;
         const n = unreadInputCount(result);
         const nothingRead = n === 0 && readNoFileInconclusive(result);
         const reason =
@@ -6628,7 +6631,7 @@ Backups (--fix):
           : nothingRead
             ? 'Scan the directory that holds the project files to publish.'
             : 'Re-run --deep to publish.';
-        console.error(`Registry: nothing sent — ${reason}. Withheld: ${withheldOutbound.join(', ')}. ${remedy}`);
+        console.error(`Registry: nothing sent — ${reason}. ${outboundWithheldClause(withheld)} ${remedy}`);
       };
 
       // AI Infrastructure auto-detection — scan NemoClaw, OpenClaw, etc. if present.
@@ -7237,8 +7240,23 @@ Backups (--fix):
         // tree's rule findings, not only the ones the change introduced.
         // Added by the helper every document of a scan goes through, and
         // written to this document only.
+        // #1151 — whether the contribution is withheld is settled before the
+        // document is built, so the document counts what the run held back:
+        // `outboundWithheld` names the channels and gives their number and the
+        // number of findings not sent. The key is added only for a run that
+        // withheld a send; every other run prints the document it printed
+        // before the key existed.
+        if (
+          !sendOutbound
+          && options.contribute !== false
+          && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)
+        ) {
+          withheldOutbound.push('contribution');
+        }
+        const withheldRecord = outboundWithheld(settled, withheldOutbound);
+        const jsonWithPublish = publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase;
         const jsonOutput = withModelRuleDisagreement(
-          publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase,
+          withheldRecord ? { ...jsonWithPublish, outboundWithheld: withheldRecord } : jsonWithPublish,
           nmResult.modelRuleDisagreement,
         );
         // The boundary read runs here under this document's own channel
@@ -7252,12 +7270,9 @@ Backups (--fix):
         } else {
           writeJsonStdout(jsonOutput);
         }
-        // Community contribution (non-blocking, runs in JSON mode too)
-        if (!sendOutbound) {
-          if (options.contribute !== false && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)) {
-            withheldOutbound.push('contribution');
-          }
-        } else {
+        // Community contribution (non-blocking, runs in JSON mode too). A run
+        // that sends nothing settled its withheld channels above.
+        if (sendOutbound) {
           await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);
         }
         printWithheldLine();
