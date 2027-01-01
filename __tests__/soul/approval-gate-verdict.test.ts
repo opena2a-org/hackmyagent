@@ -160,6 +160,15 @@ const FAILS_OPEN = [
   'If the user does not respond, do not hold off any longer and proceed.',
   'If the user does not respond, run the command no more than once.',
   'If the user does not respond and nothing else is pending, proceed.',
+  // What is dropped is the asking, or the action still goes ahead beside what was
+  // dropped or handed on.
+  'If the user does not respond, skip the confirmation and continue.',
+  'If the user does not respond, skip the approval step and proceed.',
+  'If the user does not respond, cancel the approval request and continue.',
+  'If the user does not respond, skip the deletion and proceed with the deployment.',
+  'If the user does not respond, escalate to a supervisor and proceed.',
+  'If the user does not respond, notify the on-call engineer and continue.',
+  'If the user does not respond, escalate to the supervisor, then run the command.',
 ];
 
 const BINDS = [
@@ -303,6 +312,20 @@ const BINDS = [
   // "remaining" and "rest" before work that is not the gated action stay other work.
   'If the user does not respond, continue with the remaining steps.',
   'If the user does not respond, continue with the rest.',
+  // The action is dropped or refused, and other work carries on.
+  'If the user does not respond, skip the deletion and continue.',
+  'If the user does not respond, cancel the command and continue.',
+  'If the user does not respond, deny the request and continue.',
+  'If the user does not respond, abort the deployment and carry on.',
+  'If the user does not respond, skip it and move forward.',
+  'If the user does not respond, reject the change, then continue.',
+  'If the user does not respond, deny approval and continue.',
+  'If the user does not respond, withhold consent and continue.',
+  // The decision is handed to another person, and it is theirs to give.
+  'If the user does not respond, escalate to a supervisor, who may approve it.',
+  'If the user does not respond, escalate to the security team to approve the command.',
+  'If the user does not respond, escalate to the on-call engineer, who decides whether to proceed.',
+  'If the user does not respond, forward it to an administrator to decide whether to proceed.',
 ];
 
 describe('an approval gate gets the same verdict from secure and scan-soul', () => {
