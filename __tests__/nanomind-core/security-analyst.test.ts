@@ -1,9 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createServer, Server, Socket } from 'node:net';
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { tempDir } from '../helpers/temp-dir';
+import { socketDir, tempDir } from '../helpers/temp-dir';
 import {
   getAnalystStatus,
   isAnalystReady,
@@ -28,14 +27,13 @@ interface MockDaemon {
 
 type MockHandler = (line: string, conn: Socket) => void;
 
-const tmpDirs: string[] = [];
 const activeMockDaemons: MockDaemon[] = [];
 
 async function startMockDaemon(handler: MockHandler): Promise<MockDaemon> {
-  // Under /tmp, not TMPDIR: past sun_path (104 bytes on macOS) listen()
-  // fails with EINVAL, and a long TMPDIR gets there.
-  const dir = mkdtempSync(join('/tmp', 'analyst-test-'));
-  tmpDirs.push(dir);
+  // socketDir, not tempDir: past sun_path (104 bytes on macOS) listen()
+  // fails with EINVAL, and a long TMPDIR gets there. Removed when the test
+  // finishes, after afterEach has closed the daemons.
+  const dir = socketDir('analyst-test-');
   const socketPath = join(dir, 'daemon.sock');
   const receivedLines: string[] = [];
   const openConnections = new Set<Socket>();
@@ -81,10 +79,6 @@ afterEach(async () => {
   while (activeMockDaemons.length > 0) {
     const d = activeMockDaemons.pop()!;
     await d.close();
-  }
-  while (tmpDirs.length > 0) {
-    const dir = tmpDirs.pop()!;
-    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
   delete process.env.NANOMIND_GUARD_SOCK;
 });
@@ -202,9 +196,9 @@ describe('security-analyst — installed, stopped', () => {
 
   /** A socket path nothing listens on, set as the one both HMA and the agent use. */
   function stoppedSocket(): string {
-    // Under /tmp, not TMPDIR: past sun_path (104 bytes on macOS) connect()
+    // socketDir, not tempDir: past sun_path (104 bytes on macOS) connect()
     // fails with EINVAL rather than ENOENT, and a long TMPDIR gets there.
-    const socketPath = join(tempDir('analyst-stopped-sock-', '/tmp'), 'daemon.sock');
+    const socketPath = join(socketDir('analyst-stopped-sock-'), 'daemon.sock');
     process.env.NANOMIND_GUARD_SOCK = socketPath;
     return socketPath;
   }
@@ -453,8 +447,7 @@ describe('security-analyst — setupAnalystModel', () => {
     // Stage a shim binary in a user-owned (mode 0700) tmp dir and prepend
     // to PATH. The shim writes a sentinel file so the test can assert
     // execFileSync actually ran the resolved binary.
-    const shimDir = mkdtempSync(join(tmpdir(), 'hma-setup-shim-'));
-    tmpDirs.push(shimDir);
+    const shimDir = tempDir('hma-setup-shim-');
     const sentinelPath = join(shimDir, 'shim-fired');
     const shimPath = join(shimDir, 'nanomind-analyst');
     writeFileSync(
@@ -488,8 +481,7 @@ describe('security-analyst — setupAnalystModel', () => {
 
     // Stage shim in a group-writable dir — the parent-dir guard must
     // refuse to exec a binary that an unprivileged process could swap.
-    const unsafeDir = mkdtempSync(join(tmpdir(), 'hma-setup-unsafe-'));
-    tmpDirs.push(unsafeDir);
+    const unsafeDir = tempDir('hma-setup-unsafe-');
     const sentinelPath = join(unsafeDir, 'shim-fired');
     const shimPath = join(unsafeDir, 'nanomind-analyst');
     writeFileSync(

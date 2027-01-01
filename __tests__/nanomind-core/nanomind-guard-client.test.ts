@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { tempDir } from '../helpers/temp-dir';
+import { SOCKET_NAME, SOCKET_PATH_MAX_BYTES, socketDir, tempDir } from '../helpers/temp-dir';
 import {
   sendClassify,
   sendHealthz,
@@ -31,20 +31,17 @@ const activeMockDaemons: MockDaemon[] = [];
 
 // A Unix socket path longer than sun_path (104 bytes on macOS, 108 on Linux)
 // makes listen() fail with EINVAL, so a long TMPDIR would break every daemon
-// test here. Past 100 bytes the socket goes under /tmp instead.
-const SOCKET_PATH_MAX_BYTES = 100;
-
+// test here. socketDir keeps the socket under TMPDIR up to
+// SOCKET_PATH_MAX_BYTES and puts it under /tmp past that.
 function tempSocketPath(prefix: string, name: string): string {
-  // mkdtemp appends six random characters to the prefix.
-  const fits = (base: string): boolean =>
-    Buffer.byteLength(join(base, `${prefix}XXXXXX`, name)) <= SOCKET_PATH_MAX_BYTES;
-  const base = fits(tmpdir()) ? tmpdir() : '/tmp';
+  // socketDir sizes its directory for SOCKET_NAME; a longer name would not fit.
+  expect(Buffer.byteLength(name)).toBeLessThanOrEqual(Buffer.byteLength(SOCKET_NAME));
   // Removed when the test finishes, after afterEach has closed the daemons.
-  return join(tempDir(prefix, base), name);
+  return join(socketDir(prefix), name);
 }
 
 const MOCK_SOCKET_PREFIX = 'nanomind-guard-test-';
-const MOCK_SOCKET_NAME = 'daemon.sock';
+const MOCK_SOCKET_NAME = SOCKET_NAME;
 
 async function startMockDaemon(handler: MockHandler): Promise<MockDaemon> {
   const socketPath = tempSocketPath(MOCK_SOCKET_PREFIX, MOCK_SOCKET_NAME);
@@ -519,8 +516,11 @@ describe('nanomind-guard-client', () => {
   // A TMPDIR whose mock daemon socket path would be exactly socketPathBytes
   // long. `pad` is the padding character; one 'x' evens out an odd remainder.
   function tmpdirForSocketPathOf(socketPathBytes: number, pad = 'x'): string {
-    // Rooted under /tmp, not TMPDIR, so the padding below stays short enough to exist.
-    const root = tempDir('nanomind-guard-', '/tmp');
+    // Under TMPDIR when that leaves room for the padding below (the separator
+    // and two bytes at the limit), and under /tmp when it does not.
+    const room = (parent: string): boolean =>
+      Buffer.byteLength(join(parent, 'ng-XXXXXX') + SOCKET_SUFFIX) + 3 <= SOCKET_PATH_MAX_BYTES;
+    const root = room(tmpdir()) ? tempDir('ng-') : tempDir('nanomind-guard-', '/tmp');
     const padBytes = socketPathBytes - Buffer.byteLength(SOCKET_SUFFIX) - Buffer.byteLength(root) - 1;
     const padCharBytes = Buffer.byteLength(pad);
     const padding = pad.repeat(Math.floor(padBytes / padCharBytes)) + 'x'.repeat(padBytes % padCharBytes);

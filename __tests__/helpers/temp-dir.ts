@@ -62,6 +62,29 @@ export function tempDir(prefix: string, parent: string = os.tmpdir()): string {
   return dir;
 }
 
+/**
+ * The longest path, in bytes, a test gives a Unix socket. `sun_path` holds 104
+ * bytes on macOS and 108 on Linux; past it `listen()` and `connect()` fail
+ * with EINVAL, whatever the test meant to show.
+ */
+export const SOCKET_PATH_MAX_BYTES = 100;
+
+/** The name `socketDir` sizes its directory for. */
+export const SOCKET_NAME = 'daemon.sock';
+
+/**
+ * A `tempDir` for a Unix socket named `daemon.sock` (or any shorter name):
+ * under the temporary directory TMPDIR names when the socket's path there is
+ * at most SOCKET_PATH_MAX_BYTES bytes, and under `/tmp` only when it would be
+ * longer. TMPDIR is read at each call. Removed as `tempDir` removes its own.
+ */
+export function socketDir(prefix: string): string {
+  const tmp = os.tmpdir();
+  // mkdtemp appends six characters to the prefix.
+  const socketPath = path.join(tmp, `${prefix}XXXXXX`, SOCKET_NAME);
+  return tempDir(prefix, Buffer.byteLength(socketPath) <= SOCKET_PATH_MAX_BYTES ? tmp : '/tmp');
+}
+
 /** Removes every directory still pending. Called from vitest.setup.ts. */
 export function removeTempDirs(): void {
   const failed: string[] = [];

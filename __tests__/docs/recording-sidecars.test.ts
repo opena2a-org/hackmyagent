@@ -639,3 +639,90 @@ describe('docs/vhs/record-detect.sh', () => {
     expect(treeState('docs/vhs')).toEqual(before);
   });
 });
+
+/**
+ * Where the scripts make their temporary files. A `mktemp` with no template
+ * writes where the platform chooses, which on macOS is the per-user folder and
+ * not the one TMPDIR names; a host that lets a run write only under TMPDIR
+ * refuses it. So every call names a template under "${TMPDIR:-/tmp}", which
+ * macOS and Linux both honour.
+ */
+const TMPDIR_TEMPLATE = '"${TMPDIR:-/tmp}/';
+
+/** Each `mktemp` call in a text, with its line and whether its template is under "${TMPDIR:-/tmp}". */
+function mktempCalls(source: string): { line: number; call: string; underTmpdir: boolean }[] {
+  const out: { line: number; call: string; underTmpdir: boolean }[] = [];
+  source.split('\n').forEach((raw, index) => {
+    if (raw.trim().startsWith('#')) return;
+    for (const found of raw.matchAll(/(?<![A-Za-z0-9_./-])mktemp(?![A-Za-z0-9_-])([^)|;&]*)/g)) {
+      const operands = found[1].trim().split(/\s+/).filter((word) => word !== '' && !word.startsWith('-'));
+      const underTmpdir = operands.length === 1 && operands[0].startsWith(TMPDIR_TEMPLATE) && /\.X{6,}"$/.test(operands[0]);
+      out.push({ line: index + 1, call: found[0].trim(), underTmpdir });
+    }
+  });
+  return out;
+}
+
+/** Every text file under `rel`, at any depth. */
+function textFilesUnder(rel: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(at(rel)).sort()) {
+    const child = `${rel}/${name}`;
+    if (statSync(at(child)).isDirectory()) out.push(...textFilesUnder(child));
+    else if (!readFileSync(at(child)).subarray(0, 8192).includes(0)) out.push(child);
+  }
+  return out;
+}
+
+describe('temporary files of the recording scripts', () => {
+  const SHELL_SCRIPTS = readdirSync(at('docs/vhs')).filter((name) => name.endsWith('.sh')).sort().map((name) => `docs/vhs/${name}`);
+  /** The scripts that call mktemp and have a dry mode; one with no dry mode is held by the source cell alone. */
+  const DRY_MODE = SHELL_SCRIPTS.filter((rel) => mktempCalls(text(rel)).length > 0 && /"\$\{1:-\}" = "--dry-run"/.test(text(rel)));
+
+  it('the matcher tells a call with a template under "${TMPDIR:-/tmp}" from one with none', () => {
+    const sample = [
+      'a="$(mktemp)"',
+      'b="$(mktemp -d)"',
+      'c=$(mktemp -d -t hma)',
+      'd="$(mktemp /tmp/hma.XXXXXX)"',
+      'e="$(mktemp "${TMPDIR:-/tmp}/hma")"',
+      'f="$(mktemp "${TMPDIR:-/tmp}/hma.XXXXXX")"',
+      'g="$(mktemp -d "${TMPDIR:-/tmp}/hma.XXXXXX")" && h=`mktemp`',
+      '# a comment naming mktemp is not a call',
+      'const i = mkdtempSync(prefix); my-mktemp-wrapper',
+    ].join('\n');
+    expect(mktempCalls(sample).map((c) => `${c.line} ${c.underTmpdir}`)).toEqual([
+      '1 false', '2 false', '3 false', '4 false', '5 false', '6 true', '7 true', '7 false',
+    ]);
+  });
+
+  it('no file under docs/vhs or scripts calls mktemp without a template under "${TMPDIR:-/tmp}"', () => {
+    const files = [...textFilesUnder('docs/vhs'), ...textFilesUnder('scripts')];
+    for (const script of SHELL_SCRIPTS) expect(files).toContain(script);
+    expect(files.filter((rel) => rel.startsWith('scripts/')).length).toBeGreaterThan(0);
+    const bare = files.flatMap((rel) => mktempCalls(text(rel)).filter((c) => !c.underTmpdir).map((c) => `${rel}:${c.line}: ${c.call}`));
+    expect(bare).toEqual([]);
+  });
+
+  it('both render scripts call mktemp and have a dry mode', () => {
+    for (const entry of RENDER_SCRIPTS) expect(DRY_MODE).toContain(entry.script);
+  });
+
+  it.each(DRY_MODE)('%s --dry-run gives every mktemp call a template under TMPDIR, and leaves TMPDIR empty', (script) => {
+    const { dir, env } = stubs();
+    const tmp = tempDir('hma-render-tmp-');
+    const calls = path.join(dir, 'mktemp.log');
+    const real = ['/usr/bin/mktemp', '/bin/mktemp'].find((candidate) => existsSync(candidate));
+    expect(real, 'no mktemp in /usr/bin or /bin').toBeDefined();
+    // First on PATH: records the call, then makes the file as the real one does.
+    writeFileSync(path.join(dir, 'bin', 'mktemp'), `#!/bin/sh\necho "mktemp $*" >> "$MKTEMP_LOG"\nexec ${real} "$@"\n`);
+    chmodSync(path.join(dir, 'bin', 'mktemp'), 0o755);
+    writeFileSync(calls, '');
+    const run = spawnSync('/bin/bash', [at(script), '--dry-run'], { env: { ...env, TMPDIR: tmp, MKTEMP_LOG: calls }, encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    const recorded = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+    expect(recorded.length).toBeGreaterThan(0);
+    expect(recorded.filter((call) => !call.split(' ').at(-1)!.startsWith(`${tmp}/`))).toEqual([]);
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+});

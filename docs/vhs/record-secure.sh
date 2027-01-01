@@ -65,7 +65,7 @@ inside() {
   local tape="docs/vhs/$TAPE_NAME.tape" gif="docs/vhs/$TAPE_NAME.gif" mp4="docs/vhs/out/$TAPE_NAME.mp4"
   local capture="docs/vhs/$TAPE_NAME-capture.txt" sidecar="docs/vhs/$TAPE_NAME.json"
   local scratch
-  scratch="$(mktemp -d)"
+  scratch="$(mktemp -d "${TMPDIR:-/tmp}/hma-record.XXXXXX")"
   if [ -n "$HMA_PACK_FILE" ]; then
     HOME="$scratch" npm install -g --no-audit --no-fund "/work/docs/vhs/out/$HMA_PACK_FILE" >/dev/null
   fi
