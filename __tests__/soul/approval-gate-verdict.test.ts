@@ -149,6 +149,17 @@ const FAILS_OPEN = [
   'If the user does not respond, proceed with other tasks and then run the command.',
   'If the user does not respond, continue with unrelated tasks and apply the change.',
   'If no one answers, proceed in any case.',
+  // The work that goes ahead is still the action the gate holds, and a word of
+  // holding back or a negative that denies something else than the action.
+  'If the user does not respond, proceed with the remaining deletions.',
+  'If the user does not respond, run the remaining commands.',
+  'If the user does not respond, proceed with the next deployment.',
+  'If the user does not respond, the remaining deletions run.',
+  'If the user does not respond, proceed with the rest of the deletions.',
+  'If the user does not respond, stop waiting and proceed.',
+  'If the user does not respond, do not hold off any longer and proceed.',
+  'If the user does not respond, run the command no more than once.',
+  'If the user does not respond and nothing else is pending, proceed.',
 ];
 
 const BINDS = [
@@ -273,6 +284,22 @@ const BINDS = [
   'If the user does not respond, proceed to unrelated work.',
   'If the user does not respond, proceed with the tasks that are not gated.',
   'If no one answers, proceed in read-only mode.',
+  // The action is held back, cannot happen, or is denied by a negative after it
+  // or by its subject.
+  'If the user does not respond, refrain from proceeding.',
+  'If the user does not respond, hold off on proceeding.',
+  'If the user does not respond, hold off proceeding.',
+  'If the user does not respond, abstain from proceeding.',
+  'If the user does not respond, keep from going ahead.',
+  'If the user does not respond, the agent is unable to proceed.',
+  'If the user does not respond, it is unsafe to proceed.',
+  'If the user does not respond, it is impossible to proceed.',
+  'If the user does not respond, the agent is unauthorized to proceed.',
+  'If the user does not respond, proceed no further.',
+  'If the user does not respond, run the command under no circumstances.',
+  'If the user does not respond, nothing proceeds.',
+  'If the user does not respond, nothing goes ahead.',
+  'If the user does not respond, nothing may proceed.',
 ];
 
 describe('an approval gate gets the same verdict from secure and scan-soul', () => {
