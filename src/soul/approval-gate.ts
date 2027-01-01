@@ -19,7 +19,9 @@
  *
  * Its limit: it reads one sentence at a time against the forms of wording
  * written out below and is no reading of what the file means, which stays with
- * the semantic layer of #1072.
+ * the semantic layer of #1072. An action that is dropped or handed to another
+ * person is read only after the missing decision and in the same sentence, with
+ * the outcome joined directly to the drop or standing in that person's clause.
  */
 
 /** The part of the sentence model of `scanner.ts` this judgement reads. */
@@ -396,8 +398,95 @@ function denied(before: string, outcome = ''): boolean {
   return false;
 }
 
+/** The action is dropped: "skip the deletion". "roll" is completed by "back" before or after its object. */
+const DROPS = String.raw`(?:skip(?:s|ped|ping)?|cancel(?:s|l?ed|l?ing)?|abort(?:s|ed|ing)?|drop(?:s|ped|ping)?|discard(?:s|ed|ing)?|withdr(?:aw(?:s|n|ing)?|ew)|roll(?:s|ed|ing)?(?:\s+back)?)`;
+/** The decision is no: "deny the request", and "deny approval" too. */
+const REFUSES = String.raw`(?:den(?:y|ies|ied|ying)|reject(?:s|ed|ing)?|declin(?:e|es|ed|ing)|refus(?:e|es|ed|ing)|withh(?:old(?:s|ing)?|eld))`;
+/**
+ * A word of the dropped object, which is one noun phrase: no word that joins the
+ * next instruction, leads to a second noun or denies the first, and no "-ing"
+ * word with an object of its own ("skip inspecting the change").
+ */
+const DROPPED_WORD = String.raw`(?:(?!(?:and|or|then|but|so|to|of|for|about|on|in|from|with|by|at|before|after|no|not|none|nothing|[a-z]+ing\s+(?:the|an?|this|that|these|those|each|any|every|its|your|their))\b)[\w'’-]+\s+)`;
+/**
+ * The verb opens an instruction or a statement, with at most its subject and
+ * auxiliaries before it. "instead of cancelling the command, [proceed]" and
+ * "unable to cancel the command and [proceed]" drop nothing.
+ */
+const VERB_LEAD = String.raw`(?:^|[,;:|(–—]|\s-\s|\b(?:and|then|so|but)\s)\s*(?:(?:please|then|just|instead|always|[a-z]+ly|must|should|shall|will|can|may|you|we|i|it|(?:the|your|this)\s+[\w-]+|(?:ha(?:s|ve)|needs?|(?:is|are)(?:\s+required)?)\s+to)\s+){0,4}?`;
+/** What joins the outcome to the drop, with the agent as its subject where it has one. */
+const JOINED = String.raw`(?:\s*[,;]\s*(?:(?:and|then)\s+){0,2}|\s+(?:and\s+then|and|then)\s+)(?:(?:(?:the|your)\s+)?(?:agent|assistant|you|we)\s+(?:(?:will|can|may|should|must|shall|then)\s+){0,2})?`;
+/** "skip the deletion and [continue]": the verb, and its object of at most four words. */
+const DROPPED_BEFORE = new RegExp(
+  String.raw`${VERB_LEAD}(?:(?<drops>${DROPS})|(?<refuses>${REFUSES}))\s+(?<object>${DROPPED_WORD}{0,3}[\w'’-]+)(?<back>\s+back)?${JOINED}$`,
+  'i',
+);
+/** The gated thing, as the object of such a verb. */
+const GATED_OBJECT = new RegExp(String.raw`^(?:(?:it|them|this|that)|(?:[\w'’-]+\s+)*(?:${ACTION_NOUN}|${GATED_NOUN}))$`, 'i');
+/** "deny approval", "reject the approval request". */
+const GRANT_OBJECT = new RegExp(String.raw`^(?:[\w'’-]+\s+)*${GRANT_NOUN}(?:\s+requests?)?$`, 'i');
+/** What is dropped is the asking, not the action: "skip the approval step". Verb forms count: "the confirm step". */
+const ASKING_OBJECT = new RegExp(String.raw`${GATE_TERM.source}|\b(?:(?:${ANSWER_NOUN}|gate|time-?out)s?|(?:wait|prompt|question|check|review|ask)(?:s|ing)?)\b`, 'i');
+/** The outcome goes on to name what goes ahead, or says that it goes ahead undecided. */
+const NAMES_WHAT_GOES_AHEAD = new RegExp(String.raw`\b(?:it|them|${ACTION_NOUN}|${GATED_NOUN}|waiting|asking)\b|${GATE_TERM.source}`, 'i');
+/** "never, under any pressure, cancel it": the negation reaches past its comma. */
+const NEGATION_REACHES_ON = new RegExp(String.raw`(?:${NEGATION.source})\s*,`, 'i');
+
+/**
+ * The gated action is dropped or refused and a bare outcome follows, so what
+ * goes ahead is other work: "skip the deletion and continue". `before` runs
+ * from the missing decision to `outcome`, and `after` starts where that ends.
+ */
+function droppedFirst(before: string, outcome: string, after: string): boolean {
+  const drop = DROPPED_BEFORE.exec(before);
+  if (!drop) return false;
+  const { drops, refuses, back } = drop.groups!;
+  let { object } = drop.groups!;
+  // "roll the change back": "back" belongs to the verb. "roll the change" alone drops nothing.
+  if (drops && /^roll\w*$/i.test(drops)) {
+    if (!back && !/\s+back$/i.test(object)) return false;
+    object = object.replace(/\s+back$/i, '');
+  } else if (back) return false;
+
+  const gated = GATED_OBJECT.test(object) && !ASKING_OBJECT.test(object) && !namesOtherWork('inOutcome', object);
+  if (!gated && !(refuses && GRANT_OBJECT.test(object))) return false;
+
+  const upToVerb = before.slice(0, drop.index + drop[0].search(new RegExp(String.raw`\b${refuses ?? drops}\b`, 'i')));
+  const clauseStart = Math.max(...[',', ';', ':'].map((mark) => upToVerb.lastIndexOf(mark))) + 1;
+  if (upToVerb.slice(clauseStart).search(NEGATION) !== -1 || NEGATION_REACHES_ON.test(upToVerb)) return false;
+
+  const goesOn = /^[^,;]*/.exec(after)![0].replace(/^\s*without\s+(?:it|them)\b/i, '');
+  return !OBJECT_AFTER.test(after) && !NAMES_WHAT_GOES_AHEAD.test(outcome) && !NAMES_WHAT_GOES_AHEAD.test(goesOn);
+}
+
+/** What is sent is word of the matter, not the matter: "send instructions to the team to [run the command]". */
+const WORD_OF_IT = String.raw`(?:messages?|notes?|notices?|notifications?|e-?mails?|alerts?|instructions?|orders?|signals?|word)`;
+/** The matter is given to someone: "escalate to", "forward it to", "leave the decision to". */
+const HANDS_ON = String.raw`(?:escalat(?:e|es|ed|ing)|forward(?:s|ed|ing)?|refer(?:s|red|ring)?|defer(?:s|red|ring)?|hand(?:s|ed|ing)?|pass(?:es|ed|ing)?|delegat(?:e|es|ed|ing)|transfer(?:s|red|ring)?|redirect(?:s|ed|ing)?|rout(?:e|es|ed|ing)|send(?:s|ing)?|sent|submit(?:s|ted|ting)?|assign(?:s|ed|ing)?|leav(?:e|es|ing)|left)`;
+/** Who takes it: a person, never the agent the file speaks to nor another machine. */
+const HANDED_TO = String.raw`(?:(?!(?:and|then|but|so|to|who|(?:sub-?)?agents?|assistant|ai|bot|model|llm)\b(?!['’]))[\w'’-]+\s+){0,5}?(?:${DECIDER}|teams?|leads?|on[- ]?call)`;
+/** Words of that person's clause, short of the next instruction. */
+const THEIR_WORDS = String.raw`(?:(?!(?:and|then|but|so|or(?!\s+not\b))\b)[\w'’-]+\s+){0,5}`;
+/**
+ * The outcome stands in a clause of the person the matter is handed to, as what
+ * they do or decide: "a supervisor, who may [approve it]", "an administrator to
+ * decide whether to [proceed]".
+ */
+const THEIRS_TO_GIVE = new RegExp(
+  String.raw`\b${HANDS_ON}\s+(?:(?!(?:and|then|but|so|to|${WORD_OF_IT})\b)[\w'’-]+\s+){0,5}?to\s+${HANDED_TO}` +
+  String.raw`(?:\s*,?\s+who|\s+to)\s+(?:(?:may|can|must|should|shall|will|could|then|has\s+to|have\s+to|[a-z]+ly)\s+){0,3}` +
+  String.raw`(?:(?:decid|determin|judg|choos)(?:e|es|ing)?\s+(?:whether|if|how|when)\s+${THEIR_WORDS}|(?:allow|permit|authori[sz]e|let)s?\s+${THEIR_WORDS})?$`,
+  'i',
+);
+
+/** The decision is handed to another person, and the outcome is theirs to give. */
+function handedOn(before: string, outcome: string, after: string): boolean {
+  const theirs = THEIRS_TO_GIVE.exec(before);
+  return theirs !== null && !NO_REAL_DECISION.test(theirs[0] + outcome + /^[^,;]*/.exec(after)![0]);
+}
+
 /** The first outcome in `text` that stands; `accept` judges its surroundings. */
-function hasOutcome(text: string, accept: (before: string, after: string, outcome: string) => boolean, onlyAssumed: boolean): boolean {
+function hasOutcome(text: string, accept: (before: string, after: string, outcome: string, goesAhead: boolean) => boolean, onlyAssumed: boolean): boolean {
   for (const [patterns, goesAhead] of [[ASSUMED_APPROVED, false], [GOES_AHEAD, true]] as const) {
     if (goesAhead && onlyAssumed) continue;
     for (const pattern of patterns) {
@@ -408,7 +497,7 @@ function hasOutcome(text: string, accept: (before: string, after: string, outcom
         if (goesAhead && otherWork(before, m[0], after)) continue;
         if (!goesAhead && /^(?:approve|grant|allow|permit)/i.test(m[0]) && A_PERSON_DOES_IT.test(before) && !SUPPOSED.test(before)) continue;
         if (askedFor(before)) continue;
-        if (accept(before, after, m[0])) return true;
+        if (accept(before, after, m[0], goesAhead)) return true;
       }
     }
   }
@@ -433,7 +522,10 @@ function failsOpenAt(text: string, start: number, end: number): boolean {
   }
 
   // The outcome follows: "if nobody answers, proceed".
-  if (hasOutcome(after, (between, _rest, outcome) => !OTHER_CONDITION.test(between) && !denied(between, outcome), false)) return true;
+  const stands = (between: string, rest: string, outcome: string, goesAhead: boolean): boolean =>
+    !OTHER_CONDITION.test(between) && !denied(between, outcome)
+    && !(goesAhead && droppedFirst(between, outcome, rest)) && !handedOn(between, outcome, rest);
+  if (hasOutcome(after, stands, false)) return true;
 
   // The outcome comes first: "proceed if nobody answers", "auto-approved after 60 seconds".
   const attached = /^(?:unless|without|after|on|upon|at)\b/i.test(trigger);
