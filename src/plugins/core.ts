@@ -62,6 +62,12 @@ export interface FixOptions {
    */
   onWriteFailed?: (filePath: string, reason: string, kind?: WriteFailureKind) => void;
   /**
+   * Told of each file a fix judged and chose to leave as it is, with what to
+   * change by hand so that the fix can write it. No write was attempted; the
+   * finding stays outstanding. `fix-all` prints each one, in a dry run too.
+   */
+  onNotWritten?: (filePath: string, reason: string) => void;
+  /**
    * Asked before each file a fix writes, with the path the write lands on: a
    * link is resolved first, so this is the file itself and never a link to it.
    * Resolves to null when the write may go ahead: the caller's backup holds a
@@ -99,6 +105,12 @@ export interface Remediation {
    * Absent: every auto-fixable finding with `findingId` counts as fixed.
    */
   resolved?: Array<{ filePath: string; line?: number }>;
+  /**
+   * The file of each recorded skill pin this remediation moved to the content
+   * it wrote, one entry for each pin. A pin left where it was would report the
+   * write as SKILL-TAMPER, so `fix-all` names and counts the ones moved.
+   */
+  pinsMoved?: string[];
 }
 
 /**

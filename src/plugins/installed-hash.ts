@@ -1,0 +1,165 @@
+/**
+ * The `installed_hash` skill frontmatter field: its one reader.
+ *
+ * SUPPLY-004 in the static scanner reads the field here, and
+ * `fix-all --with-aim` writes it with the same `computeInstalledHash`
+ * (src/plugins/installed-hash-write.ts), so the two agree on the bytes the
+ * value covers. The value is `sha256:<64 lowercase hex>`, the sha256 of the file's
+ * canonical bytes:
+ *
+ *   1. the file as UTF-8 text, without a trailing signcrypt block (the block
+ *      is written after the field, and signing must not change what the field
+ *      covers). Only a block made of nothing but the signcrypt fields is left
+ *      out; anything else between the markers is content, and is covered;
+ *   2. without an opena2a-guard pin, in each of the two forms the scanner
+ *      reads (the multi-line block with `pinned_hash:`, and the one-line
+ *      `<!-- opena2a-guard hash=".." signed=".." -->`). A pin covers the
+ *      `installed_hash` line and is rewritten in place when the file is
+ *      pinned again, so a value that covered the pin could never hold beside
+ *      it. Only the pin SKILL-019 reads is left out, and only when it is
+ *      exactly what its writer produces: the known keys, each value of its
+ *      strict shape, nothing else inside (`exactGuardPinSpans` in
+ *      src/hardening/guard-pin.ts, beside the patterns that check reads
+ *      with). Any other comment that looks like a pin is content, and is
+ *      covered;
+ *   3. with every `installed_hash:` line of the leading `---` frontmatter
+ *      removed (a value cannot cover itself).
+ *
+ * Nothing else is normalized: line endings, whitespace and every other field
+ * are covered as they are, and so are the bytes on each side of a pin.
+ *
+ * This file is what the scan runs on a skill file, whose text is its
+ * author's. So it does string work only: it loads no YAML, calls no parser
+ * and imports nothing from src/nanomind-core/. The frontmatter is found by one
+ * forward search from the start of the file, its lines are walked once, and
+ * the one pattern here is run on a value already known to have the length of
+ * a digest. No text makes a reading throw, and each reading takes time in
+ * proportion to the file's length. What a write needs to know of a file (the
+ * YAML it loads to, its declared purpose) is asked in the write's own file,
+ * by `fix-all --with-aim` alone.
+ */
+import { sha256Hex, stripExactSigncryptBlock } from './signcrypt-block';
+import { exactGuardPinSpans } from '../hardening/guard-pin';
+
+const OPEN = '---\n';
+const CLOSE = '\n---';
+const FIELD = 'installed_hash:';
+const VALUE = /^sha256:([0-9a-f]{64})$/;
+const VALUE_LENGTH = 'sha256:'.length + 64;
+
+export type InstalledHashState =
+  /** No `installed_hash:` line in the frontmatter (or no frontmatter). */
+  | 'missing'
+  /** More than one `installed_hash:` line: two readings of one file; take neither. */
+  | 'duplicate'
+  /** The value is not `sha256:` and 64 lowercase hex digits. */
+  | 'malformed'
+  /** A well-formed value that is not the hash of the file's canonical bytes. */
+  | 'mismatch'
+  | 'match';
+
+type Span = [number, number];
+
+/**
+ * Where the text between the leading `---` line and the next `\n---` stands,
+ * as `[start, end)`: the frontmatter the SUPPLY-* checks read with
+ * `/^---\n([\s\S]*?)\n---/`, found by one search.
+ */
+export function frontmatterSpan(content: string): Span | undefined {
+  if (!content.startsWith(OPEN)) return undefined;
+  const close = content.indexOf(CLOSE, OPEN.length);
+  return close === -1 ? undefined : [OPEN.length, close];
+}
+
+/**
+ * The `installed_hash:` lines of the frontmatter at `[from, to)`: each line
+ * without its line break (`lines`), and each run of them with one line break
+ * beside it (`cuts`), so that what is left reads as the other lines joined as
+ * they were.
+ */
+function fieldLines(content: string, [from, to]: Span): { lines: Span[]; cuts: Span[] } {
+  const lines: Span[] = [];
+  const cuts: Span[] = [];
+  let run = -1;
+  let at = from;
+  for (;;) {
+    const lineBreak = content.indexOf('\n', at);
+    const end = lineBreak === -1 || lineBreak > to ? to : lineBreak;
+    if (end - at >= FIELD.length && content.startsWith(FIELD, at)) {
+      lines.push([at, end]);
+      if (run === -1) run = at;
+    } else if (run !== -1) {
+      cuts.push([run, at]);
+      run = -1;
+    }
+    if (end >= to) break;
+    at = end + 1;
+  }
+  if (run !== -1) cuts.push([run > from ? run - 1 : run, to]);
+  return { lines, cuts };
+}
+
+/** `text` with every span left out. */
+function without(text: string, spans: Span[]): string {
+  const parts: string[] = [];
+  let at = 0;
+  for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+    if (start > at) parts.push(text.slice(at, start));
+    at = Math.max(at, end);
+  }
+  parts.push(text.slice(at));
+  return parts.join('');
+}
+
+/** The sha256, in hex, of the bytes `installed_hash` covers. */
+export function computeInstalledHash(content: string): string {
+  const body = stripExactSigncryptBlock(content);
+  // The pins and the field lines are both found in the same text, the one the
+  // scanner reads them from, so leaving one out never changes where the other is.
+  const pins: Span[] = exactGuardPinSpans(body);
+  const fm = frontmatterSpan(body);
+  return sha256Hex(without(body, fm ? pins.concat(fieldLines(body, fm).cuts) : pins));
+}
+
+export function readInstalledHash(content: string): InstalledHashState {
+  const fm = frontmatterSpan(content);
+  const fields = fm ? fieldLines(content, fm).lines : [];
+  if (fields.length === 0) return 'missing';
+  if (fields.length > 1) return 'duplicate';
+  const value = content.slice(fields[0][0] + FIELD.length, fields[0][1]).trim();
+  const digest = value.length === VALUE_LENGTH ? VALUE.exec(value) : null;
+  if (!digest) return 'malformed';
+  return digest[1] === computeInstalledHash(content) ? 'match' : 'mismatch';
+}
+
+/** The message SUPPLY-004 gives for each state. */
+export function describeInstalledHash(state: InstalledHashState): string {
+  switch (state) {
+    case 'match':
+      return 'Skill has installed_hash for integrity verification';
+    case 'missing':
+      return 'Skill lacks installed_hash - cannot detect version drift or tampering';
+    case 'duplicate':
+      return 'Skill frontmatter has more than one installed_hash line - neither is used';
+    case 'malformed':
+      return 'Skill installed_hash is not sha256: followed by 64 lowercase hex digits';
+    case 'mismatch':
+      return 'Skill installed_hash does not match its content - the skill changed after the hash was written';
+  }
+}
+
+export const REWRITE_INSTALLED_HASH =
+  'Review the skill for changes made since its installed_hash was written, then delete the installed_hash line and run hackmyagent fix-all --with-aim to write it again.';
+
+export const WRITE_INSTALLED_HASH =
+  'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.';
+
+/**
+ * What clears SUPPLY-004 on a file in this state. The state alone decides:
+ * the scan does not ask whether the command would write into the file. The
+ * command says that itself when it is run: it names each skill it leaves as
+ * it is, with what to change by hand first.
+ */
+export function installedHashFix(state: InstalledHashState): string {
+  return state === 'missing' || state === 'match' ? WRITE_INSTALLED_HASH : REWRITE_INSTALLED_HASH;
+}
