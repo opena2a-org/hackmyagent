@@ -1,0 +1,9 @@
+{
+  "score": 69,
+  "exit": 1,
+  "rows": [
+    {"checkId":"AST-PROMPT-003","file":"SKILL.md","line":null,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"unlisted"},
+    {"checkId":"SKILL-001","file":"SKILL.md","line":null,"severity":"medium","guidance":true,"fix":true,"text":"block"}
+  ]
+}

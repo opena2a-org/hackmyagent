@@ -1,0 +1,13 @@
+{
+  "score": 66,
+  "exit": 1,
+  "rows": [
+    {"checkId":"CLAUDE-002","file":".claude/settings.json","line":4,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"CLAUDE-003","file":".claude/settings.json","line":null,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"CLAUDE-004","file":null,"line":null,"severity":"medium","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"CLAUDE-007","file":null,"line":null,"severity":"low","guidance":true,"fix":false,"text":"unlisted"},
+    {"checkId":"DEP-001","file":"package-lock.json","line":null,"severity":"medium","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"unlisted"},
+    {"checkId":"SEM-PERM-002","file":".claude/settings.json","line":null,"severity":"high","guidance":true,"fix":true,"text":"block"}
+  ]
+}

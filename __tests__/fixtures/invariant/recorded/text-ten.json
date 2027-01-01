@@ -1,0 +1,17 @@
+{
+  "score": 63,
+  "exit": 1,
+  "rows": [
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"unlisted"},
+    {"checkId":"SEM-CRED-001","file":"svc-09/.env","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-01/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-02/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-03/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-04/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-05/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-06/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-07/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-08/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"UNICODE-STEGO-005","file":"svc-09/label.js","line":1,"severity":"high","guidance":true,"fix":true,"text":"block"}
+  ]
+}
