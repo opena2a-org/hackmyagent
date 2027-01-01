@@ -45,6 +45,12 @@ export interface Finding {
  */
 export type WriteFailureKind = 'filesystem' | 'refused' | 'uncontained';
 
+/**
+ * What a fix did to a file it declined one write into: signed it, or pinned
+ * its hash where there was no identity to sign with.
+ */
+export type OtherWrite = 'signed' | 'hash-pinned';
+
 export interface FixOptions {
   /** Run in dry-run mode (show what would change without applying) */
   dryRun?: boolean;
@@ -61,6 +67,15 @@ export interface FixOptions {
    * the directory being fixed.
    */
   onWriteFailed?: (filePath: string, reason: string, kind?: WriteFailureKind) => void;
+  /**
+   * Told of each file a fix judged and chose not to make a write into, with
+   * what to change by hand so that the fix can make it. That write was not
+   * attempted; its finding stays outstanding. Told when the fix ends, so
+   * `written` is what the run did to the file all the same, for another
+   * finding (in a dry run: what it would do): undefined where no step of the
+   * run writes the file. `fix-all` prints each one, in a dry run too.
+   */
+  onNotWritten?: (filePath: string, reason: string, written?: OtherWrite) => void;
   /**
    * Asked before each file a fix writes, with the path the write lands on: a
    * link is resolved first, so this is the file itself and never a link to it.

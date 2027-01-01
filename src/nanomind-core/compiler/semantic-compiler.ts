@@ -574,7 +574,7 @@ export class SemanticCompiler {
 /** `extractDeclaredPurpose`'s result: the purpose plus the redaction
  * provenance the AST carries so downstream finding construction can forward
  * it (see `DeclaredPurposeRedaction` in `../types.ts`). */
-interface ExtractedPurpose {
+export interface ExtractedPurpose {
   text: string;
   redaction: DeclaredPurposeRedaction;
   /** The stretches of `text` that come from a URL of the text as written (`declared-purpose-urls.ts`). */
@@ -594,7 +594,7 @@ function purposeUrlSpans(original: string, redacted: string, start: number, text
   return urlSpansFromOriginal(original, mapped.from, mapped.to, start, start + text.length);
 }
 
-function extractDeclaredPurpose(content: string, frontmatter?: Record<string, unknown>): ExtractedPurpose {
+export function extractDeclaredPurpose(content: string, frontmatter?: Record<string, unknown>): ExtractedPurpose {
   // Redaction happens on BOTH return paths below, and BEFORE the 200-char
   // slice. Order matters: slicing first can cut a secret that straddles the
   // boundary down to a fragment shorter than a pattern's minimum length, so

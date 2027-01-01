@@ -10734,7 +10734,8 @@ A write that fails is printed as FIX-WRITE-FAILED with the file and the
 reason, and that file's findings stay listed.
 
 Use --with-aim to create a cryptographic identity for your agent.
-This enables automatic file signing and audit logging.
+This enables automatic file signing and audit logging, and writes the
+installed_hash that secure checks (SUPPLY-004) into each skill without one.
 The private key never enters the project tree: it lives in your user
 store, $OPENA2A_HOME/projects/<key>/aim/ (default root ~/.opena2a); each
 run prints the exact path.
@@ -10877,7 +10878,15 @@ Examples:
         const plugins: Array<{ name: string; plugin: OpenA2APlugin }> = [];
         for (const factory of pluginFactories) {
           const plugin = factory.create();
-          await plugin.init({ ...(aimCore ? { aimCore } : {}), ...(store ? { store } : {}) });
+          await plugin.init({
+            ...(aimCore ? { aimCore } : {}),
+            ...(store ? { store } : {}),
+            // No identity is created when nothing is written, so File Signing
+            // is told to list what a run with one would write.
+            ...(options.withAim && !writes && factory.name === 'File Signing'
+              ? { config: { previewWithIdentity: true } }
+              : {}),
+          });
           plugins.push({ name: factory.name, plugin });
         }
 
@@ -10930,6 +10939,12 @@ Examples:
         // reason: printed as FIX-WRITE-FAILED, the way `secure --fix` reports
         // a refused write. The finding it would have fixed stays outstanding.
         const writeFailures: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
+        // Each file a plugin judged and declined a write into, with what to
+        // change by hand so that the fix can make it. Its finding stays
+        // outstanding. `fileChange` is what the run did to the file all the
+        // same, for another finding: 'none' where no step of it writes the file.
+        type NotWritten = { plugin: string; file: string; reason: string; fileChange: 'none' | 'signed' | 'hash-pinned' | 'would-sign' };
+        const notWritten: NotWritten[] = [];
 
         // A real write gets a real backup, as harden-soul's does. Credential
         // Protection rewrites config files, and with no backup `rollback` had
@@ -10977,6 +10992,7 @@ Examples:
 
             let remediations: Remediation[] = [];
             const failedHere: Array<{ plugin: string; file: string; reason: string; noBackup?: boolean; uncontained?: boolean }> = [];
+            const notWrittenHere: NotWritten[] = [];
             if (!options.scanOnly && findings.length > 0) {
               try {
                 remediations = await plugin.fix(targetDir, {
@@ -10991,6 +11007,16 @@ Examples:
                       // the backup, a link, or the file's own permissions.
                       ...(kind === 'refused' ? { noBackup: true } : {}),
                       ...(kind === 'uncontained' ? { uncontained: true } : {}),
+                    });
+                  },
+                  onNotWritten: (filePath, reason, written) => {
+                    const rel = path.relative(targetDir, path.resolve(targetDir, filePath)).split(path.sep).join('/');
+                    notWrittenHere.push({
+                      plugin: name,
+                      file: rel || path.basename(filePath),
+                      reason,
+                      // A dry run writes nothing: what it names is what the run would do.
+                      fileChange: !written ? 'none' : options.dryRun ? 'would-sign' : written,
                     });
                   },
                   // Every write is one the plugin names and makes itself, so a
@@ -11016,6 +11042,7 @@ Examples:
               }
             }
             writeFailures.push(...failedHere);
+            for (const left of notWrittenHere) notWritten.push(left);
 
             results.push({ name, findings, remediations });
             allFindings.push(...findings);
@@ -11036,6 +11063,22 @@ Examples:
                     : failure.noBackup
                       ? `       Not written; its finding stays below. fix-all writes a file only once a backup can put it back. Make the file readable and the backup store ($HMA_BACKUP_HOME, else $OPENA2A_HOME/backups, else ~/.opena2a/backups) writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
                       : `       Not written; its finding stays below. Make the file and its directory writable, then re-run: ${CLI_PREFIX} fix-all ${citationTarget(targetDir)}`
+                  );
+                }
+                for (const left of notWrittenHere) {
+                  console.log(`  ${colors.yellow}[!] NOT-WRITTEN ${escapePathForDisplay(left.file)}${RESET()}`);
+                  // Said of the file as the run leaves it: "left as it is"
+                  // only where no step of the run writes it.
+                  const change = {
+                    'none': '',
+                    'signed': 'The file was signed.',
+                    'hash-pinned': 'The hash of the file was pinned in it; it was not signed, no identity to sign with.',
+                    'would-sign': 'The file would be signed.',
+                  }[left.fileChange];
+                  console.log(
+                    change
+                      ? `       installed_hash was not written into it; its SUPPLY-004 finding stays below. ${escapeForDisplay(left.reason)} ${change}`
+                      : `       Left as it is; its finding stays below. ${escapeForDisplay(left.reason)}`
                   );
                 }
                 if (
@@ -11127,6 +11170,10 @@ Examples:
               file: w.file,
               reason: w.reason,
             })),
+            // Each file a fix judged and declined a write into, with what to
+            // change by hand first. Its finding is in remainingFindings.
+            // `fileChange` is 'none' where the run left the file as it is.
+            notWritten,
             // The backup this run kept, or null: the directory that holds a
             // copy of each file Credential Protection rewrote, as it was, so
             // with the credentials the fix took out of the tree. `rollback`

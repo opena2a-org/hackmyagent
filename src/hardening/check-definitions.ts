@@ -1784,10 +1784,10 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
   },
   'SUPPLY-004': {
     name: 'Version Drift Detection',
-    description: 'Skill lacks installed_hash for detecting unauthorized modifications',
+    description: 'Skill lacks an installed_hash for detecting unauthorized modifications, or its installed_hash is not the hash of the file',
     category: 'supply',
-    why: 'Without an installed_hash, modifications to the skill cannot be detected. The hash enables tamper detection on every scan.',
-    fix: `${CLI_PREFIX} fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.`,
+    why: 'installed_hash is the sha256 of the skill file as UTF-8 text, frontmatter included, without an opena2a-guard pin, without the signcrypt blocks at the end of the file (the signature is a block at the end of the file) and without its own line. A skill with no installed_hash has nothing to compare its content with, so a change to it cannot be detected; a value that is not that hash means the skill changed after the value was written, or the value was never the hash of this file.',
+    fix: `${CLI_PREFIX} fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan, and writes a missing installed_hash. Where the value is there and does not hold: review the skill for changes, delete the installed_hash line, then run the command.`,
   },
   'SUPPLY-005': {
     name: 'ClawHavoc C2 IP Detected',
