@@ -27,7 +27,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { assertDistFresh } from '../helpers/dist-freshness';
-import { tempDir } from '../helpers/temp-dir';
+import { socketDir, tempDir } from '../helpers/temp-dir';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const CLI = path.join(REPO_ROOT, 'dist', 'cli.js');
@@ -85,9 +85,9 @@ function run(
     HOME: home(installed),
     NO_COLOR: '1',
     NODE_OPTIONS: `--require ${JSON.stringify(PRELOAD)}`,
-    // Under /tmp, not TMPDIR: past sun_path (104 bytes on macOS) connect()
+    // socketDir, not tempDir: past sun_path (104 bytes on macOS) connect()
     // fails with EINVAL rather than ENOENT, and a long TMPDIR gets there.
-    NANOMIND_GUARD_SOCK: path.join(tempDir('hma-analyst-sock-', '/tmp'), 'daemon.sock'),
+    NANOMIND_GUARD_SOCK: path.join(socketDir('hma-sock-'), 'daemon.sock'),
   };
   delete env.HMA_CLI_PREFIX;
   delete env.OPENA2A_HOME;

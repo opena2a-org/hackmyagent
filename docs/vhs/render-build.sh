@@ -20,7 +20,7 @@
 # removes the tarball when it exits.
 resolve_build() {
   local name="$1" version="$2" view_err
-  view_err="$(mktemp)"
+  view_err="$(mktemp "${TMPDIR:-/tmp}/hma-render-build.XXXXXX")"
   # An npm that did not answer is not read as "not published".
   if INTEGRITY="$(npm view "hackmyagent@$version" dist.integrity 2>"$view_err")"; then
     :

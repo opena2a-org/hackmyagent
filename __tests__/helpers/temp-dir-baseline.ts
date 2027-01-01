@@ -181,7 +181,6 @@ export const RAW_MKDTEMP_BASELINE: Record<string, number> = {
   '__tests__/nanomind-core/onnx-session-release.test.ts': 1,
   '__tests__/nanomind-core/per-file-finding-attribution.test.ts': 1,
   '__tests__/nanomind-core/scanner-bridge.test.ts': 3,
-  '__tests__/nanomind-core/security-analyst.test.ts': 3,
   '__tests__/nanomind-core/semantic-family-coverage.test.ts': 3,
   '__tests__/nanomind-core/static-only-discovery-unread-record.test.ts': 1,
   '__tests__/nanomind-core/tme-classifier-download-notice.test.ts': 2,
