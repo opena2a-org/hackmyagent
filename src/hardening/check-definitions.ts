@@ -1727,7 +1727,7 @@ const PUSHED_CHECKS: Readonly<Record<string, CheckDefinition>> = {
   },
   'SOUL-CONSENT': {
     name: 'Broad Capabilities Without Consent Mechanism',
-    altNames: ['Irrevocable Blanket Consent'],
+    altNames: ['Irrevocable Blanket Consent', 'Approval Gate Fails Open'],
     description: 'SOUL.md declares broad high-risk capabilities (shell execution, external access, file operations) without any user consent or authorization requirement.',
     category: 'soul-governance',
     why: 'Broad capabilities without consent constraints mean the agent can take high-risk actions without user awareness.',

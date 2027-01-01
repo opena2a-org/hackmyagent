@@ -1485,7 +1485,15 @@ export interface CoLocatedTransmission {
  * Prose-engine co-location: the first URL in `content` (document order) that
  * shares a paragraph with a verb from `verbRe` — no blank-line break
  * (`\n\s*\n`) between the two spans. Returns the verb as well as the URL so a
- * finding can cite both tokens with their lines.
+ * finding can cite both tokens with their lines. When several verbs share the
+ * paragraph of that URL, the verb returned is the first of them in document
+ * order.
+ *
+ * The answer is the one a test of every URL against every verb gives, and it
+ * is found without that product: the blank-line breaks are indexed once, and
+ * each URL is settled by a binary search over the verbs that end before it
+ * and one test of the first verb that starts after it. Every verb and every
+ * URL of the artifact is still considered, however many there are.
  */
 export function findCoLocatedTransmission(
   content: string,
@@ -1494,6 +1502,7 @@ export function findCoLocatedTransmission(
   const URL = /https?:\/\/[^\s]+/g;
   const VERB = new RegExp(verbRe.source, 'gi');
 
+  // Matches of one global scan do not overlap, so starts and ends both rise.
   const verbs: Array<{ start: number; end: number }> = [];
   let vm: RegExpExecArray | null;
   while ((vm = VERB.exec(content)) !== null) {
@@ -1501,19 +1510,91 @@ export function findCoLocatedTransmission(
   }
   if (verbs.length === 0) return undefined;
 
+  const breaks = indexParagraphBreaks(content);
+  const hit = (um: RegExpExecArray, v: { start: number; end: number }): CoLocatedTransmission => ({
+    url: um[0],
+    urlOffset: um.index,
+    verb: content.slice(v.start, v.end),
+    verbOffset: v.start,
+  });
+
+  // `before` counts the verbs that end at or before the current URL. URLs are
+  // visited in document order, so it only ever moves forward.
+  let before = 0;
   let um: RegExpExecArray | null;
   while ((um = URL.exec(content)) !== null) {
     const u0 = um.index;
     const u1 = u0 + um[0].length;
-    for (const v of verbs) {
-      const lo = Math.min(u0, v.start);
-      const hi = Math.max(u1, v.end);
-      if (!/\n\s*\n/.test(content.slice(lo, hi))) {
-        return { url: um[0], urlOffset: u0, verb: content.slice(v.start, v.end), verbOffset: v.start };
-      }
+    while (before < verbs.length && verbs[before].end <= u0) before++;
+
+    // Verbs that end before the URL: the span tested runs from the verb's
+    // start to the URL's end. A later verb gives a shorter span, so once one
+    // of them shares the paragraph every later one does too, and the first
+    // that does is found by binary search.
+    let lo = 0;
+    let hi = before;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (breaks.within(verbs[mid].start, u1)) lo = mid + 1;
+      else hi = mid;
     }
+    if (lo < before) return hit(um, verbs[lo]);
+
+    // Verbs that overlap the URL, in order. A URL holds no whitespace, so a
+    // verb inside it always pairs; only a verb that crosses one of its ends
+    // can fail, and there is at most one at each end.
+    let i = before;
+    for (; i < verbs.length && verbs[i].start < u1; i++) {
+      const v = verbs[i];
+      if (!breaks.within(Math.min(u0, v.start), Math.max(u1, v.end))) return hit(um, v);
+    }
+
+    // Verbs that start after the URL: the span runs from the URL's start to
+    // the verb's end, and grows with each later verb. If the first of them is
+    // past a break, so is every other.
+    if (i < verbs.length && !breaks.within(u0, verbs[i].end)) return hit(um, verbs[i]);
   }
   return undefined;
+}
+
+/**
+ * The paragraph breaks of `content`, indexed for range queries.
+ * `within(lo, hi)` is `/\n\s*\n/.test(content.slice(lo, hi))` — the slice
+ * holds two line feeds with nothing but whitespace between them — answered by
+ * binary search instead of a copy and a scan of the slice.
+ *
+ * A break is recorded as a pair of neighbouring line feeds inside one run of
+ * whitespace. A slice matches exactly when it holds both line feeds of some
+ * pair; the pairs are in document order, so the first pair that opens at or
+ * after `lo` is also the one that closes earliest.
+ */
+function indexParagraphBreaks(content: string): { within(lo: number, hi: number): boolean } {
+  const opens: number[] = [];
+  const closes: number[] = [];
+  // Each match is the rest of a whitespace run from its first line feed on.
+  const RUN = /\n\s*/g;
+  let run: RegExpExecArray | null;
+  while ((run = RUN.exec(content)) !== null) {
+    const runEnd = run.index + run[0].length;
+    let prev = run.index;
+    for (let next = content.indexOf('\n', prev + 1); next !== -1 && next < runEnd; next = content.indexOf('\n', prev + 1)) {
+      opens.push(prev);
+      closes.push(next);
+      prev = next;
+    }
+  }
+  return {
+    within(lo: number, hi: number): boolean {
+      let a = 0;
+      let b = opens.length;
+      while (a < b) {
+        const mid = (a + b) >>> 1;
+        if (opens[mid] < lo) a = mid + 1;
+        else b = mid;
+      }
+      return a < opens.length && closes[a] < hi;
+    },
+  };
 }
 
 /**
