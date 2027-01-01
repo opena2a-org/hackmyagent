@@ -20,10 +20,12 @@
  * lines, PyPI's answer comes from a preload this file writes into its temp
  * folder, REGISTRY_URL and npm's own registry setting point at a closed
  * loopback port, and __tests__/helpers/loopback-only.cjs refuses every
- * connection that is not loopback.
+ * connection that is not loopback. The one table of npm's code line forms
+ * also runs the npm on PATH, against a registry this file starts on loopback
+ * that answers 404 to everything; REGISTRY_URL stays on the closed port.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import type { AddressInfo } from 'node:net';
@@ -31,7 +33,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { assertDistFresh, BUILT_CLI as CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
-import { FETCH_SOURCES, fetchFailureCause, npmErrorCode } from '../../src/check/fetch-failure';
+import { FETCH_SOURCES, fetchFailureCause, npmErrorCode, readNpmFailure } from '../../src/check/fetch-failure';
 
 // Every spawned case reads a run of the built CLI, so a checkout that has not
 // built fails here, naming the command to run, rather than skipping the suite.
@@ -179,7 +181,14 @@ let deadRegistry = '';
 let realNpm = '';
 let realGit = '';
 
-function run(label: string, args: string[], standIn?: { tool: 'npm' | 'git'; script: string }, preloads: string[] = []): Run {
+function prepareRun(
+  label: string,
+  args: string[],
+  standIn?: { tool: 'npm' | 'git'; script: string },
+  preloads: string[] = [],
+  // Set after everything below; a name given as `undefined` is left out of the child's environment.
+  extraEnv: NodeJS.ProcessEnv = {},
+): { argv: string[]; options: { encoding: 'utf8'; timeout: number; maxBuffer: number; env: NodeJS.ProcessEnv }; finish: (r: { status: number | null; stdout: string; stderr: string }) => Run } {
   const dir = path.join(scratch, label);
   const bin = path.join(dir, 'bin');
   const home = path.join(dir, 'home');
@@ -194,8 +203,8 @@ function run(label: string, args: string[], standIn?: { tool: 'npm' | 'git'; scr
   for (const name of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY']) {
     delete env[name];
   }
-  const r = spawnSync(process.execPath, [CLI, 'check', ...args], {
-    encoding: 'utf8',
+  const options = {
+    encoding: 'utf8' as const,
     timeout: 120_000,
     maxBuffer: 64 * 1024 * 1024,
     env: {
@@ -213,16 +222,55 @@ function run(label: string, args: string[], standIn?: { tool: 'npm' | 'git'; scr
       GIT_TERMINAL_PROMPT: '0',
       PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
       NODE_OPTIONS: [env.NODE_OPTIONS, ...[LOOPBACK_ONLY, ...preloads].map((file) => `--require "${file}"`)].filter(Boolean).join(' '),
+      ...extraEnv,
     },
-  });
-  const log = path.join(bin, 'invocations.log');
-  return {
-    status: r.status,
-    stdout: r.stdout ?? '',
-    stderr: r.stderr ?? '',
-    standInCalls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '',
-    folders: [dir, os.tmpdir(), fs.realpathSync(os.tmpdir())],
   };
+  const finish = (r: { status: number | null; stdout: string; stderr: string }): Run => {
+    const log = path.join(bin, 'invocations.log');
+    return {
+      status: r.status,
+      stdout: r.stdout ?? '',
+      stderr: r.stderr ?? '',
+      standInCalls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '',
+      folders: [dir, os.tmpdir(), fs.realpathSync(os.tmpdir())],
+    };
+  };
+  return { argv: [CLI, 'check', ...args], options, finish };
+}
+
+function run(
+  label: string,
+  args: string[],
+  standIn?: { tool: 'npm' | 'git'; script: string },
+  preloads: string[] = [],
+  // Set after everything else; a name given as `undefined` is left out of the child's environment.
+  extraEnv: NodeJS.ProcessEnv = {},
+): Run {
+  const { argv, options, finish } = prepareRun(label, args, standIn, preloads, extraEnv);
+  return finish(spawnSync(process.execPath, argv, options));
+}
+
+/**
+ * `run` without blocking this process, so that several runs can be under way
+ * at once: the same command, environment, time limit and result.
+ */
+function runAside(
+  label: string,
+  args: string[],
+  standIn?: { tool: 'npm' | 'git'; script: string },
+  extraEnv: NodeJS.ProcessEnv = {},
+): Promise<Run> {
+  const { argv, options, finish } = prepareRun(label, args, standIn, [], extraEnv);
+  return new Promise<Run>((resolve, reject) => {
+    const child = spawn(process.execPath, argv, { env: options.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout!.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr!.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    const limit = setTimeout(() => child.kill(), options.timeout);
+    child.on('error', (err) => { clearTimeout(limit); reject(err); });
+    child.on('close', (status) => { clearTimeout(limit); resolve(finish({ status, stdout, stderr })); });
+  });
 }
 
 /** stdout as ONE JSON document: the whole of it parses, not a part of it. */
@@ -425,11 +473,253 @@ describe('check pip:<package> --json when PyPI could not serve the package', { t
   });
 });
 
+// --- Every form npm prints its code line in -----------------------------------
+//
+// npm writes each of its lines as a heading, a level and a title (`#writeLog`
+// in its lib/utils/display.js; npmlog on npm 10.5 and older), and colours each
+// of the three when its `color` setting is `always`, on a pipe too. The
+// heading is its `heading` setting. So the code line of a package npm does not
+// have is printed in the forms of the table below, and `check` has to read
+// "not found" from every one of them: the not-found document, the not-found
+// block without `--json`, and, for the one scoped name the built-in list of
+// revoked skills holds, the CRITICAL report.
+//
+// The rows are not written by hand. A `live` row runs the npm on PATH against
+// a registry on loopback that answers 404 to everything, under the row's
+// settings. A `recorded` row holds what the named npm releases printed for the
+// same request under the same settings (`npm pack <name> --pack-destination
+// <folder>`, stderr as written to a pipe), with the registry's address, the
+// package name and the folder of npm's log file replaced and nothing else
+// changed; a stand-in prints it for `pack`. Each row's stand-in keeps what
+// `pack` printed, and the case fails on a code line the table does not list.
+
+const NOT_ON_NPM = 'zzz-nope-abc123-xyz-hma';
+/** The one name the built-in list of revoked skills holds (src/checker/check-skill.ts). */
+const REVOKED_SCOPED = '@malicious/bad-skill';
+const ESC = '\u001b';
+
+interface CodeLineForm {
+  from: 'live' | 'recorded';
+  /** Which npm printed the lines. */
+  printedBy: string;
+  /** npm's settings for the run; none means npm's defaults. */
+  settings: { color?: 'always'; heading?: string };
+  /** Where npm reads the settings from; the environment when not said. */
+  settingsIn?: 'npmrc';
+  /** A recorded row: the stderr of the failed `npm pack`. */
+  stderr?: string;
+}
+
+const CODE_LINE_FORMS: CodeLineForm[] = [
+  { from: 'live', printedBy: 'the npm on PATH', settings: {} },
+  { from: 'live', printedBy: 'the npm on PATH', settings: { color: 'always' } },
+  { from: 'live', printedBy: 'the npm on PATH', settings: { heading: 'corp tool' } },
+  { from: 'live', printedBy: 'the npm on PATH', settings: { color: 'always', heading: 'corp tool' } },
+  { from: 'live', printedBy: 'the npm on PATH', settings: { color: 'always', heading: 'corp tool' }, settingsIn: 'npmrc' },
+  { from: 'recorded', printedBy: "npm 10.9.2", settings: {}, stderr: "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/<NAME> - Not found\nnpm error 404\nnpm error 404  '<NAME>@*' is not in this registry.\nnpm error 404\nnpm error 404 Note that you can also install from a\nnpm error 404 tarball, folder, http url, or git url.\nnpm error A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n" },
+  { from: 'recorded', printedBy: "npm 10.9.2", settings: {color: 'always'}, stderr: "\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m \u001b[94mcode\u001b[39m E404\n\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m Not Found - GET https://registry.npmjs.org/<NAME> - Not found\n\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m\n\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m  '<NAME>@*' is not in this registry.\n\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m\n\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m Note that you can also install from a\n\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m tarball, folder, http url, or git url.\n\u001b[1mnpm\u001b[22m \u001b[31merror\u001b[39m A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n" },
+  { from: 'recorded', printedBy: "npm 10.9.2", settings: {heading: 'corp tool'}, stderr: "corp tool error code E404\ncorp tool error 404 Not Found - GET https://registry.npmjs.org/<NAME> - Not found\ncorp tool error 404\ncorp tool error 404  '<NAME>@*' is not in this registry.\ncorp tool error 404\ncorp tool error 404 Note that you can also install from a\ncorp tool error 404 tarball, folder, http url, or git url.\ncorp tool error A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n" },
+  { from: 'recorded', printedBy: "npm 10.9.2", settings: {color: 'always', heading: 'corp tool'}, stderr: "\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m \u001b[94mcode\u001b[39m E404\n\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m Not Found - GET https://registry.npmjs.org/<NAME> - Not found\n\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m\n\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m  '<NAME>@*' is not in this registry.\n\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m\n\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m Note that you can also install from a\n\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m \u001b[94m404\u001b[39m tarball, folder, http url, or git url.\n\u001b[1mcorp tool\u001b[22m \u001b[31merror\u001b[39m A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n" },
+  { from: 'recorded', printedBy: "npm 10.5.2, 9.9.4", settings: {}, stderr: "npm ERR! code E404\nnpm ERR! 404 Not Found - GET https://registry.npmjs.org/<NAME> - Not found\nnpm ERR! 404 \nnpm ERR! 404  '<NAME>@*' is not in this registry.\nnpm ERR! 404 \nnpm ERR! 404 Note that you can also install from a\nnpm ERR! 404 tarball, folder, http url, or git url.\n\nnpm ERR! A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n" },
+  { from: 'recorded', printedBy: "npm 10.5.2, 9.9.4", settings: {color: 'always'}, stderr: "\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35mcode\u001b[0m E404\n\u001b[0m\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m Not Found - GET https://registry.npmjs.org/<NAME> - Not found\n\u001b[0m\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m \n\u001b[0m\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m  '<NAME>@*' is not in this registry.\n\u001b[0m\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m \n\u001b[0m\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m Note that you can also install from a\n\u001b[0m\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m tarball, folder, http url, or git url.\n\u001b[0m\n\u001b[37;40mnpm\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m\u001b[35m\u001b[0m A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n\u001b[0m" },
+  { from: 'recorded', printedBy: "npm 10.5.2, 9.9.4", settings: {heading: 'corp tool'}, stderr: "corp tool ERR! code E404\ncorp tool ERR! 404 Not Found - GET https://registry.npmjs.org/<NAME> - Not found\ncorp tool ERR! 404 \ncorp tool ERR! 404  '<NAME>@*' is not in this registry.\ncorp tool ERR! 404 \ncorp tool ERR! 404 Note that you can also install from a\ncorp tool ERR! 404 tarball, folder, http url, or git url.\n\ncorp tool ERR! A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n" },
+  { from: 'recorded', printedBy: "npm 10.5.2, 9.9.4", settings: {color: 'always', heading: 'corp tool'}, stderr: "\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35mcode\u001b[0m E404\n\u001b[0m\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m Not Found - GET https://registry.npmjs.org/<NAME> - Not found\n\u001b[0m\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m \n\u001b[0m\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m  '<NAME>@*' is not in this registry.\n\u001b[0m\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m \n\u001b[0m\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m Note that you can also install from a\n\u001b[0m\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m \u001b[0m\u001b[35m404\u001b[0m tarball, folder, http url, or git url.\n\u001b[0m\n\u001b[37;40mcorp tool\u001b[0m \u001b[0m\u001b[31;40mERR!\u001b[0m\u001b[35m\u001b[0m A complete log of this run can be found in: <LOGS>/2027-01-01T00_00_00_000Z-debug-0.log\n\u001b[0m" },
+];
+
+/** Runs real `pack` and keeps what it printed on stderr beside the stand-in. */
+const npmPackKept = (realNpm: string) => `#!/bin/sh
+${RECORD_CALL}
+if [ "$1" = "pack" ]; then
+  ${realNpm} "$@" 2> "$(dirname "$0")/pack-stderr.raw"
+  status=$?
+  cat "$(dirname "$0")/pack-stderr.raw" >&2
+  exit $status
+fi
+exec ${realNpm} "$@"
+`;
+
+/** Prints for `pack` what a named npm release printed, put beside the stand-in. */
+const npmPackRecorded = (realNpm: string) => `#!/bin/sh
+${RECORD_CALL}
+if [ "$1" = "pack" ]; then
+  cat "$(dirname "$0")/pack-stderr.raw" >&2
+  exit 1
+fi
+exec ${realNpm} "$@"
+`;
+
+/** A registry on loopback that answers 404 to every request, as its own process: the runs below block this one. */
+const REGISTRY_WITHOUT_PACKAGES = `'use strict';
+const http = require('node:http');
+const server = http.createServer((req, res) => {
+  res.writeHead(404, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ error: 'Not found' }));
+});
+server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port) + '\\n'));
+`;
+
+describe('a package npm answers E404 for is "not found" in every form npm prints its code line in', { timeout: 180_000 }, () => {
+  let registry: ChildProcess | undefined;
+  let emptyRegistry = '';
+  /** What the plain form prints: the form this file's case (c) and the tests of the not-found route use. */
+  const plain: Record<string, Run> = {};
+
+  beforeAll(async () => {
+    const script = path.join(scratch, 'registry-without-packages.cjs');
+    fs.writeFileSync(script, REGISTRY_WITHOUT_PACKAGES);
+    registry = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const port = await new Promise<string>((resolve, reject) => {
+      let seen = '';
+      registry!.stdout!.on('data', (chunk: Buffer) => {
+        seen += chunk.toString('utf8');
+        if (seen.includes('\n')) resolve(seen.trim());
+      });
+      registry!.on('error', reject);
+      registry!.on('exit', (code) => reject(new Error(`the loopback registry ended with code ${code} before it listened`)));
+    });
+    emptyRegistry = `http://127.0.0.1:${port}/`;
+
+    const standIn = { tool: 'npm' as const, script: npmPackNotFound(realNpm) };
+    [plain.text, plain.revoked, plain.revokedJson] = await Promise.all([
+      runAside('forms-plain-text', [NOT_ON_NPM, '--ci'], standIn),
+      runAside('forms-plain-revoked', [REVOKED_SCOPED, '--offline', '--ci'], standIn),
+      runAside('forms-plain-revoked-json', [REVOKED_SCOPED, '--offline', '--json'], standIn),
+    ]);
+  });
+
+  afterAll(() => {
+    registry?.kill();
+  });
+
+  const formRows = CODE_LINE_FORMS.map((form, index) => ({
+    index,
+    form,
+    title: `${form.from}, ${form.printedBy}, ${JSON.stringify(form.settings)} from ${form.settingsIn ?? 'the environment'}`,
+  }));
+
+  // The four runs of a row go side by side, and so do the rows: a run of the
+  // revoked name stays up for ten seconds after it has printed.
+  it.concurrent.each(formRows)('form $index: $title', async ({ index, form }) => {
+    const heading = form.settings.heading ?? 'npm';
+
+    const runForm = async (what: string, name: string, args: string[]): Promise<Run> => {
+      const label = `forms-${index}-${what}`;
+      const bin = path.join(scratch, label, 'bin');
+      const home = path.join(scratch, label, 'home');
+      for (const d of [bin, home]) fs.mkdirSync(d, { recursive: true });
+      if (form.from === 'recorded') {
+        fs.writeFileSync(
+          path.join(bin, 'pack-stderr.raw'),
+          form.stderr!.split('<NAME>').join(name).split('<LOGS>').join(path.join(home, '.npm', '_logs')),
+        );
+      }
+      // The row's settings and no other: a `color` or `heading` of the
+      // machine that runs this suite is left out of the child's environment.
+      const settings: NodeJS.ProcessEnv = {
+        npm_config_color: undefined,
+        npm_config_heading: undefined,
+        npm_config_loglevel: undefined,
+        npm_config_userconfig: path.join(home, '.npmrc'),
+        npm_config_registry: emptyRegistry,
+      };
+      if (form.settingsIn === 'npmrc') {
+        fs.writeFileSync(
+          path.join(home, '.npmrc'),
+          Object.entries(form.settings).map(([key, value]) => `${key}=${value}\n`).join(''),
+        );
+      } else {
+        for (const [key, value] of Object.entries(form.settings)) settings[`npm_config_${key}`] = value;
+      }
+      const standIn = { tool: 'npm' as const, script: form.from === 'live' ? npmPackKept(realNpm) : npmPackRecorded(realNpm) };
+      const r = await runAside(label, [name, ...args], standIn, settings);
+
+      // The stand-in served the download, and npm printed its code line in
+      // the form of this row: the heading, the level, `code`, the code, with
+      // colour sequences exactly when the row asks for colour.
+      expect(r.standInCalls, r.stderr).toContain(`pack ${name}`);
+      const printed = fs.readFileSync(path.join(bin, 'pack-stderr.raw'), 'utf8');
+      const words = printed.split('\n').map((line) => line.split(ESC).map((part, i) => (i === 0 ? part : part.replace(/^\[[0-9;:]*m/, ''))).join('').trimEnd());
+      const codeLines = words.filter((line) => line === `${heading} error code E404` || line === `${heading} ERR! code E404`);
+      expect(codeLines, `npm printed its code line in a form this table does not list:\n${JSON.stringify(printed)}`).toHaveLength(1);
+      const rawCodeLine = printed.split('\n')[words.indexOf(codeLines[0])];
+      expect(rawCodeLine.includes(ESC), JSON.stringify(rawCodeLine)).toBe(form.settings.color === 'always');
+      return r;
+    };
+
+    const [json, text, revoked, revokedJson] = await Promise.all([
+      runForm('json', NOT_ON_NPM, ['--json']),
+      runForm('text', NOT_ON_NPM, ['--ci']),
+      runForm('revoked', REVOKED_SCOPED, ['--offline', '--ci']),
+      runForm('revoked-json', REVOKED_SCOPED, ['--offline', '--json']),
+    ]);
+
+    // `--json`: the not-found document, member for member.
+    expect(json.status, json.stderr).toBe(EXIT_UNMEASURED);
+    const doc = onlyDocument(json);
+    expect(Object.keys(doc).sort()).toEqual(['coverage', 'ecosystem', 'error', 'errorHint', 'found', 'hackmyagentVersion', 'name']);
+    expect(doc.name).toBe(NOT_ON_NPM);
+    expect(doc.found).toBe(false);
+    expect(doc.ecosystem).toBe('npm');
+    expect(doc.error).toBe(`Package "${NOT_ON_NPM}" not found on npm.`);
+    expect(doc.errorHint).toBe(`Verify the URL: https://www.npmjs.com/package/${NOT_ON_NPM}`);
+    expect(doc.coverage.measured).toBe(false);
+    expect(doc.coverage.examined).toBe(0);
+    expect(doc.coverage.reason).toBe('target-not-found');
+    expect(doc.coverage.detail).toBe(`${NOT_ON_NPM} was not found on npm, so nothing was scanned.`);
+
+    // Without `--json`: the not-found block, line for line what the plain form prints.
+    expect(text.status, text.stderr).toBe(EXIT_UNMEASURED);
+    expect(text.stderr).toContain(`Package not found: ${NOT_ON_NPM} (npm)`);
+    expect(text.stderr).toContain(`Verify the URL: https://www.npmjs.com/package/${NOT_ON_NPM}`);
+    expect(text.stderr).not.toContain('Command failed');
+    expect(text.stderr).toBe(plain.text.stderr);
+    expect(text.stdout).toBe(plain.text.stdout);
+
+    // The revoked scoped name: CRITICAL and exit 1, in text and in `--json`.
+    expect(revoked.status, revoked.stderr).toBe(1);
+    expect(revoked.stdout).toContain('CRITICAL RISK');
+    expect(revoked.stdout).toContain('Revoked: Skill has been revoked for security reasons');
+    expect(revoked.stdout).toBe(plain.revoked.stdout);
+    expect(revoked.stderr).toBe(plain.revoked.stderr);
+
+    expect(revokedJson.status, revokedJson.stderr).toBe(plain.revokedJson.status);
+    const revokedDoc = onlyDocument(revokedJson);
+    expect(revokedDoc.risk).toBe('critical');
+    expect(revokedDoc.revocation.revoked).toBe(true);
+    expect(revokedDoc.revocation.reason).toBe('Skill has been revoked for security reasons');
+    expect(revokedDoc).not.toHaveProperty('found');
+  });
+});
+
 describe("npm's own code line", () => {
   it('is read on current npm and on older npm', () => {
     expect(npmErrorCode('npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/x - Not found\n')).toBe('E404');
     expect(npmErrorCode('npm ERR! code E404\nnpm ERR! 404 Not Found - GET https://registry.npmjs.org/x - Not found\n')).toBe('E404');
     expect(npmErrorCode('npm warn something\r\nnpm error code ECONNREFUSED\r\n')).toBe('ECONNREFUSED');
+  });
+
+  it('under a heading other than the default, npm is asked for the heading only when a line ends as a code line does', async () => {
+    let asked = 0;
+    const ask = (heading: string) => async () => {
+      asked += 1;
+      return heading;
+    };
+    // The default heading reads: nothing is asked.
+    expect(await readNpmFailure('npm error code E404\n', ask('corp tool'))).toEqual({ code: 'E404', heading: 'npm' });
+    // No line ends as a code line does: nothing is asked.
+    expect(await readNpmFailure('corp tool error 404 Not Found\n', ask('corp tool'))).toEqual({ code: undefined, heading: 'npm' });
+    expect(await readNpmFailure(undefined, ask('corp tool'))).toEqual({ code: undefined, heading: 'npm' });
+    expect(asked).toBe(0);
+    // Another heading: asked once, and read under it.
+    expect(await readNpmFailure('corp tool error code E404\n', ask('corp tool'))).toEqual({ code: 'E404', heading: 'corp tool' });
+    expect(await readNpmFailure(' error code E404\n', ask(''))).toEqual({ code: 'E404', heading: '' });
+    expect(await readNpmFailure('ERR! code E404\n', ask(''))).toEqual({ code: 'E404', heading: '' });
+    expect(asked).toBe(3);
+    // A line npm quotes is not its code line under the heading npm names either.
+    expect(await readNpmFailure('npm error body: npm error code E404\n', ask('npm'))).toEqual({ code: undefined, heading: 'npm' });
+    expect(await readNpmFailure('corp tool error body: corp tool error code E404\n', ask('corp tool'))).toEqual({ code: undefined, heading: 'corp tool' });
+    // A heading that cannot be learned leaves the code unread.
+    expect(await readNpmFailure('corp tool error code E404\n', async () => { throw new Error('npm is gone'); })).toEqual({ code: undefined, heading: 'npm' });
   });
 
   it('is not read from 404 or Not Found elsewhere in what npm printed', () => {

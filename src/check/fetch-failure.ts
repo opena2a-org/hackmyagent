@@ -30,6 +30,8 @@ export interface FetchSource {
   timeoutSeconds?: number;
   /** Whose lines the child's stderr holds. */
   lines?: 'npm' | 'git';
+  /** The heading npm's lines start with, when it is not npm's default (read by the caller). */
+  npmHeading?: string;
   /** git's own lines said it gave up on the connection (read by the caller). */
   connectionTimedOut?: boolean;
 }
@@ -57,12 +59,31 @@ const CODE_FORM = /^[A-Z][A-Z0-9_]{1,63}$/;
 const SIGNAL_FORM = /^SIG[A-Z0-9]{2,12}$/;
 
 /**
- * npm's own code line: `npm error code E404`, on npm 9 and older
- * `npm ERR! code E404`. It is a whole line. npm puts its prefix before every
- * line it prints, so the same words inside a line it quotes (a response body,
- * a stack trace) follow a second prefix and do not match.
+ * The heading npm starts each of its lines with unless its `heading` setting
+ * names another.
  */
-const NPM_CODE_LINE = /^npm (?:error|ERR!) code ([A-Za-z0-9_]{1,64})[ \t]*\r?$/m;
+export const NPM_DEFAULT_HEADING = 'npm';
+
+/**
+ * The colour and style sequences npm puts around the heading, the level and
+ * the title of a line when its `color` setting is `always`: the child's
+ * stderr is a pipe, and that setting colours a pipe too.
+ */
+const SGR = /\x1b\[[0-9;:]*m/g;
+
+/**
+ * What follows the heading on npm's own code line: the level (`error`, on
+ * npm 10.5 and older `ERR!`), the title `code`, and the code.
+ */
+const NPM_CODE_AFTER_HEADING = /^(?:error|ERR!) code ([A-Za-z0-9_]{1,64})$/;
+
+/** A line that ends as npm's code line does, whatever it starts with. */
+const NPM_CODE_LINE_END = /(?:^| )(?:error|ERR!) code [A-Za-z0-9_]{1,64}$/;
+
+/** A line of npm as its words stand: no colour sequences, no trailing blanks. */
+function plainLine(raw: string): string {
+  return raw.replace(SGR, '').replace(/[ \t\r]+$/, '');
+}
 
 /**
  * git's line for a connection it could not make. Only a `fatal:` line is
@@ -78,14 +99,69 @@ function field(value: unknown, name: string): unknown {
  * The code npm gave for its own failure, read from the stderr of the failed
  * `npm` child; `undefined` when it printed no code line.
  *
+ * npm's code line is a whole line: its heading, the level, the title `code`
+ * and the code, each part between colour sequences when npm colours its
+ * lines (`npm error code E404`, on npm 10.5 and older `npm ERR! code E404`).
+ * The line is read with the colour sequences taken out, and it has to start
+ * with `heading`, so the same words inside a line npm quotes (a response
+ * body, a stack trace) follow a second prefix and are not read.
+ *
  * `E404` here is how `check` knows that npm does not have a package. It was
  * read from `404` or `Not Found` anywhere in the error message, which starts
  * with the command line: a package name or a folder holding `404` made a
  * registry that could not be reached read as "not found".
  */
-export function npmErrorCode(stderr: unknown): string | undefined {
+export function npmErrorCode(stderr: unknown, heading: string = NPM_DEFAULT_HEADING): string | undefined {
   if (typeof stderr !== 'string') return undefined;
-  return NPM_CODE_LINE.exec(stderr)?.[1];
+  const head = heading.replace(SGR, '');
+  for (const raw of stderr.split('\n')) {
+    const line = plainLine(raw);
+    let rest: string;
+    if (head === '') {
+      // With an empty heading npm 10.6 and newer still print the blank that
+      // follows it; older npm prints neither.
+      rest = line.startsWith(' ') ? line.slice(1) : line;
+    } else if (line.startsWith(`${head} `)) {
+      rest = line.slice(head.length + 1);
+    } else {
+      continue;
+    }
+    const code = NPM_CODE_AFTER_HEADING.exec(rest)?.[1];
+    if (code !== undefined) return code;
+  }
+  return undefined;
+}
+
+/** What a failed `npm` child said of itself. */
+export interface NpmFailureReading {
+  /** The code of npm's own code line; `undefined` when it printed none. */
+  code: string | undefined;
+  /** The heading the code line was read under. */
+  heading: string;
+}
+
+/**
+ * Reads npm's code line whatever heading npm was set to print.
+ *
+ * The line is read under npm's default heading first. When no line reads that
+ * way and some line still ends as a code line does, npm's `heading` setting
+ * names another heading: `askHeading` asks npm for it (the setting can come
+ * from the environment or from any of npm's own files, and only npm reads
+ * them all), and the line is read again under that heading. A heading that
+ * cannot be learned leaves the code unread, which `check` reports as a
+ * package that could not be fetched.
+ */
+export async function readNpmFailure(stderr: unknown, askHeading: () => Promise<string>): Promise<NpmFailureReading> {
+  const underDefault = npmErrorCode(stderr);
+  if (underDefault !== undefined || typeof stderr !== 'string') return { code: underDefault, heading: NPM_DEFAULT_HEADING };
+  if (!stderr.split('\n').some((raw) => NPM_CODE_LINE_END.test(plainLine(raw)))) return { code: undefined, heading: NPM_DEFAULT_HEADING };
+  let heading: string;
+  try {
+    heading = await askHeading();
+  } catch {
+    return { code: undefined, heading: NPM_DEFAULT_HEADING };
+  }
+  return { code: npmErrorCode(stderr, heading), heading };
 }
 
 /**
@@ -129,7 +205,7 @@ export function fetchFailureCause(err: unknown, source: Readonly<FetchSource>): 
 
   const stderr = field(err, 'stderr');
   if (source.lines === 'npm') {
-    const npmCode = npmErrorCode(stderr);
+    const npmCode = npmErrorCode(stderr, source.npmHeading);
     if (npmCode !== undefined) {
       if (UNREACHABLE_CODES.has(npmCode)) return `${source.host} could not be reached`;
       if (TIMEOUT_CODES.has(npmCode)) return `the request to ${source.host} timed out`;

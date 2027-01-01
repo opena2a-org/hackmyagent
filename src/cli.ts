@@ -457,7 +457,7 @@ import {
   type CheckVerdict,
   type ReadFailureRecord,
 } from './check/verdict';
-import { FETCH_SOURCES, fetchFailureCause, npmErrorCode, type FetchedEcosystem } from './check/fetch-failure';
+import { FETCH_SOURCES, fetchFailureCause, readNpmFailure, type FetchedEcosystem } from './check/fetch-failure';
 import { rewriteRemoteUnreadRemedy, UNREAD_INPUT_CHECK_ID } from './check/remote-unread-remedy';
 import { scannedPackageVersion } from './check/scanned-version';
 import { withoutUrlUserinfo } from './check/url-userinfo';
@@ -17350,8 +17350,16 @@ async function checkNpmPackage(
     // starts with the command line, so a package name or a temporary folder
     // that holds `404` made a registry that could not be reached read as
     // "not found".
+    // The line is read whatever colours and heading npm was set to print it
+    // with: a package npm answers E404 for is "not found" under every one.
     const packStderr = packed ? undefined : (err as { stderr?: unknown } | null | undefined)?.stderr;
-    if (npmErrorCode(packStderr) === 'E404') {
+    const npmFailure = await readNpmFailure(packStderr, async () => {
+      // Asked in the folder and with the environment `npm pack` ran in, so
+      // npm reads the same settings. Its answer is one line.
+      const asked = await execAsync('npm', ['config', 'get', 'heading'], { timeout: 15_000 });
+      return asked.stdout.replace(/\r?\n$/, '');
+    });
+    if (npmFailure.code === 'E404') {
       // Throw a typed error so the router can fall through to skill check
       const notFound = new Error(`NPM_NOT_FOUND:${name}`);
       notFound.name = 'NpmNotFoundError';
@@ -17386,7 +17394,7 @@ async function checkNpmPackage(
         // Only an error of the download itself says that the package could
         // not be fetched; an error after it finished is not a fetch failure.
         if (options.json && !packed) {
-          writeJsonStdout(fetchFailedOutput(name, 'npm', fetchFailureCause(err, FETCH_SOURCES.npm)));
+          writeJsonStdout(fetchFailedOutput(name, 'npm', fetchFailureCause(err, { ...FETCH_SOURCES.npm, npmHeading: npmFailure.heading })));
         }
       }
     }
