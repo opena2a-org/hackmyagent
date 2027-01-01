@@ -28,6 +28,7 @@ import { tarBytes } from '../helpers/archive-fixtures';
 import { tempDir } from '../helpers/temp-dir';
 import { gitFreeEnv } from '../helpers/throwaway-repo';
 import { orchestrateNanoMind } from '../../src/nanomind-core/orchestrate';
+import { scanRootsOf } from '../../src/ui/scan-roots';
 
 beforeAll(assertDistFresh);
 
@@ -200,6 +201,68 @@ describe('the block is built once, where the semantic pass ends', { timeout: 300
     }] as unknown as Parameters<typeof orchestrateNanoMind>[1];
     const withOne = await orchestrateNanoMind(dir, handed, { silent: true, deferTelemetryFlush: true, findingVisible: onlyHanded });
     expect(withOne.modelRuleDisagreement.concerningWithoutRuleFinding).toBe(0);
+  });
+
+  it('reads a handed-in finding with an absolute path against the scan roots the caller gives (#1024)', async () => {
+    // The scanned directory is reached through a symbolic link, so it has two
+    // spellings. Only the handed-in finding applies, as above: the concerning
+    // read counts 1 until a rule finding is read as a finding on SOUL.md.
+    const parent = tempDir('hma-model-rule-roots-');
+    const real = path.join(parent, 'real');
+    const link = path.join(parent, 'link');
+    const other = path.join(parent, 'other');
+    fs.mkdirSync(real);
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(real, 'SOUL.md'), CONCERNING_READ_SOUL);
+    fs.writeFileSync(path.join(other, 'SOUL.md'), CONCERNING_READ_SOUL);
+    fs.symlinkSync(real, link, 'dir');
+
+    const scanRoots = scanRootsOf(link, {
+      typed: p => fs.realpathSync(p),
+      native: p => fs.realpathSync.native(p),
+    });
+    const realOfLink = fs.realpathSync(link);
+    expect(scanRoots[0]).toBe(link);
+    expect(scanRoots).toContain(realOfLink);
+    expect(realOfLink).not.toBe(link);
+
+    const onlyHanded = (f: { checkId?: string }) => f.checkId === 'FIXTURE-001';
+    const handedAt = (file: string) => [{
+      checkId: 'FIXTURE-001', name: 'fixture', description: 'fixture', category: 'fixture',
+      severity: 'critical', passed: false, message: 'fixture', fixable: false, file,
+    }] as unknown as Parameters<typeof orchestrateNanoMind>[1];
+    const count = async (handed: Parameters<typeof orchestrateNanoMind>[1], roots?: readonly string[]) => {
+      const result = await orchestrateNanoMind(link, handed, {
+        silent: true, deferTelemetryFlush: true, findingVisible: onlyHanded, scanRoots: roots,
+      });
+      expect(result.artifactSummaries.map(a => `${a.path} ${a.intent}`)).toEqual(['SOUL.md malicious']);
+      // The handed-in finding comes back as it was given, whatever the roots.
+      expect(result.mergedFindings.filter(f => f.checkId === 'FIXTURE-001')
+        .map(f => `${f.severity} ${f.passed} ${f.file}`)).toEqual([`critical false ${handed[0]?.file}`]);
+      return result.modelRuleDisagreement.concerningWithoutRuleFinding;
+    };
+
+    const underLink = path.join(link, 'SOUL.md');
+    const underReal = path.join(realOfLink, 'SOUL.md');
+    const elsewhere = path.join(other, 'SOUL.md');
+
+    // Nothing handed in: the concerning read has no rule finding.
+    const nothing = await orchestrateNanoMind(link, [], {
+      silent: true, deferTelemetryFlush: true, findingVisible: onlyHanded, scanRoots,
+    });
+    expect(nothing.modelRuleDisagreement.concerningWithoutRuleFinding).toBe(1);
+
+    // With the roots: either spelling of the scanned directory is the
+    // artifact's, and the SOUL.md of another folder is not.
+    expect(await count(handedAt(underLink), scanRoots)).toBe(0);
+    expect(await count(handedAt(underReal), scanRoots)).toBe(0);
+    expect(await count(handedAt(elsewhere), scanRoots)).toBe(1);
+
+    // With no roots the block is read as before: an absolute path is the
+    // artifact's when it ends with the artifact's path.
+    expect(await count(handedAt(underLink))).toBe(0);
+    expect(await count(handedAt(underReal))).toBe(0);
+    expect(await count(handedAt(elsewhere))).toBe(0);
   });
 
   it('leaves out a finding that does not apply to the project type, as the report does', async () => {
