@@ -11,7 +11,9 @@ type: fixed
   while stderr said that neither the classifier nor vocabulary scoring ran.
   `TMEClassifier.classify` and `classifyAsync` now answer
   `{ inferenceUnavailable: true }` for it, with no intent class and no
-  confidence. The compile result carries `inferenceUnavailable: true`,
+  confidence. A library caller of either method must handle that answer
+  before it reads `intentClass` or `confidence`: they are absent from it.
+  The compile result carries `inferenceUnavailable: true`,
   `nanomindUsed: false`, `heuristic-v1` in `ast.modelVersion` and a warning
   that the intent of the artifact was not classified; a result served from the
   compiler's cache carries the same. `ast.intentClassification` and
@@ -24,16 +26,17 @@ type: fixed
   classification is queued for the opt-in classification telemetry. A
   `suspicious` or `malicious` that a rule of the scan set on such a file is
   shown as before. When no file of the scan was classified, `check --json`
-  carries `nanomindUsed: false` where it carried `true`, and
-  `modelRuleDisagreement` in `secure --json` and `check --json` counts no
-  `benign` reading and carries `modelVersion: null` where it carried
-  `heuristic-v1`.
+  on a local path carries `nanomindUsed: false` where it carried `true`; no
+  other document carries that key. For every target of `check --json`, and
+  for `secure --json`, `modelRuleDisagreement` counts no `benign` reading
+  and carries `modelVersion: null` where it carried `heuristic-v1`.
 - The stderr line for a failed model download now ends with what a machine
   with no network does: the next scan tries the download again, and a folder
   that holds `tokenizer.json`, `nanomind-tme.onnx` and
   `nanomind-tme.onnx.data`, named in `NANOMIND_MODEL_DIR`, is read with no
   request. When no tokenizer is cached the line also says what the scan
   prints for a file nothing classified: `unknown` on the `Artifacts` line,
-  and `nanomindUsed: false` in `check --json` when no file was classified.
-  `docs/commands.md` and the `modelVersion` row of
-  `docs/use-cases/ci-pipeline.md` say the same.
+  and, when no file was classified, `nanomindUsed: false` in `check --json`
+  on a local path and `modelRuleDisagreement.modelVersion: null` for every
+  target and for `secure --json`. `docs/commands.md` says the same, and the
+  `modelVersion` row of `docs/use-cases/ci-pipeline.md` names the `null`.

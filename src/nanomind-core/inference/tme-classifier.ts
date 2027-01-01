@@ -543,9 +543,10 @@ export class TMEClassifier {
     // Without a tokenizer `classify()` scores nothing: it answers that
     // inference is unavailable, so the line does not promise vocabulary
     // scoring then. Either way the line ends with what a machine that cannot
-    // reach the hosts does: nothing is kept from a failed download, so the
-    // next scan asks again, and a folder named in NANOMIND_MODEL_DIR that
-    // holds the files is read with no request.
+    // reach the hosts does: the file that failed is removed and a file that
+    // arrived whole before it stays, so the next scan asks again for what is
+    // missing, and a folder named in NANOMIND_MODEL_DIR that holds the files
+    // is read with no request.
     const vocabulary = options.vocabularyFallback ?? !toFetch.some(f => f.name === 'tokenizer.json');
     const offline =
       ' The next scan tries the download again. On a machine with no network, place ' +
@@ -555,8 +556,9 @@ export class TMEClassifier {
       ? 'The classifier did not run; this scan uses vocabulary scoring and its results can differ.'
       : 'The classifier did not run, and no tokenizer that passes its pinned check is cached, ' +
         'so this scan has no vocabulary scoring either and its results can differ. ' +
-        'A file whose intent nothing classified reads unknown on the Artifacts line, not benign, ' +
-        'and check --json carries nanomindUsed: false when no file was classified.') + offline;
+        'A file whose intent nothing classified reads unknown on the Artifacts line, not benign. ' +
+        'When no file was classified, check --json on a local path carries nanomindUsed: false; ' +
+        'for every target, and for secure --json, modelRuleDisagreement.modelVersion is null.') + offline;
     // host:port and the variable's name only: a proxy URL can carry a password.
     // The route is stated for every host a redirect can reach, not only for
     // huggingface.co, because NO_PROXY can send some of them direct.

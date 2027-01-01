@@ -159,8 +159,9 @@ describe('an empty model cache with no network', () => {
     expect(line).toContain('getaddrinfo ENOTFOUND huggingface.co');
     expect(line).toContain('no vocabulary scoring either');
     expect(line).toContain(
-      'A file whose intent nothing classified reads unknown on the Artifacts line, not benign, ' +
-      'and check --json carries nanomindUsed: false when no file was classified.',
+      'A file whose intent nothing classified reads unknown on the Artifacts line, not benign. ' +
+      'When no file was classified, check --json on a local path carries nanomindUsed: false; ' +
+      'for every target, and for secure --json, modelRuleDisagreement.modelVersion is null.',
     );
     expect(line).toContain('The next scan tries the download again.');
     expect(line).toContain(
