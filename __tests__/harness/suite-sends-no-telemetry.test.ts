@@ -66,6 +66,7 @@ import path from 'node:path';
 import ts from 'typescript';
 import { assertDistFresh, BUILT_CLI as CLI } from '../helpers/dist-freshness';
 import { tempDir } from '../helpers/temp-dir';
+import { MEASURES_THE_EVENT as GUARD_LETS_THROUGH } from '../helpers/telemetry-spawn-guard';
 import { automationMarker, CI_MARKERS, TEST_RUNNER_MARKERS } from '../../src/telemetry/automation';
 
 beforeAll(assertDistFresh);
@@ -268,19 +269,8 @@ function testSources(): string[] {
   };
   walk(path.join(REPO_ROOT, '__tests__'), (f) => f.endsWith('.ts'));
   walk(path.join(REPO_ROOT, 'src'), (f) => f.endsWith('.test.ts'));
-  return out.filter((f) => !READ_AS_IT_RUNS.includes(path.relative(REPO_ROOT, f).split(path.sep).join('/')));
+  return out;
 }
-
-/**
- * The one file the rules below do not read. They read how a spawn is written,
- * and so see only the spellings they know. The guard vitest.setup.ts installs
- * (__tests__/helpers/telemetry-spawn-guard.ts) reads each child process as it
- * starts, however it is written, and this file is its proof: it starts the CLI
- * on purpose with environments that leave telemetry on, each start refused
- * before the process exists. That guard, not these rules, is what fails a
- * test that spawns the CLI with telemetry on.
- */
-const READ_AS_IT_RUNS: readonly string[] = ['__tests__/harness/telemetry-spawn-guard.test.ts'];
 
 function keyName(name: ts.PropertyName): string | undefined {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
@@ -368,10 +358,12 @@ function withinDeclaration(scope: ts.Node, name: string, visit: (node: ts.Node) 
  * parameter, an element of a binding pattern, a loop variable) has no value
  * this file spells out. By name (`byName`), as this file read it before: the
  * first enclosing block with a variable statement of that name, a nearer
- * parameter of the same name notwithstanding. `scan` and `scanScript` report
- * under either reading, so a finding the reading by name gives is kept.
+ * parameter of the same name notwithstanding. The reading by name is the one
+ * a caller gets when it does not say. `scan` reports under either reading, so
+ * a finding the reading by name gives is kept; `scanScript` reads by name
+ * only, as it did before.
  */
-function declaredAt(name: string, from: ts.Node, byName: boolean): { value?: ts.Expression; scope: ts.Node } | undefined {
+function declaredAt(name: string, from: ts.Node, byName = true): { value?: ts.Expression; scope: ts.Node } | undefined {
   if (!byName) {
     const found = nearestDeclaration(name, from);
     if (!found) return undefined;
@@ -390,12 +382,12 @@ function declaredAt(name: string, from: ts.Node, byName: boolean): { value?: ts.
 }
 
 /** The initializer of the variable `name` where `from` is written, or undefined; the two readings are those of `declaredAt`. */
-function declaredValue(name: string, from: ts.Node, byName: boolean): ts.Expression | undefined {
+function declaredValue(name: string, from: ts.Node, byName = true): ts.Expression | undefined {
   return declaredAt(name, from, byName)?.value;
 }
 
 /** An object literal, given inline or as a variable declared around `from`. */
-function objectAt(expr: ts.Expression, from: ts.Node, byName: boolean): ts.ObjectLiteralExpression | undefined {
+function objectAt(expr: ts.Expression, from: ts.Node, byName = true): ts.ObjectLiteralExpression | undefined {
   const e = unwrap(expr);
   const value = ts.isIdentifier(e) ? declaredValue(e.text, from, byName) : e;
   return value && ts.isObjectLiteralExpression(value) ? value : undefined;
@@ -412,14 +404,17 @@ interface EnvShape { inherits: boolean; values: Map<string, ts.Expression | unde
  * variable later (`env.CI = 'true'`) counts. A spread of anything else, such
  * as `process.env`, carries the worker's environment and its marker.
  *
- * A variable is read at the declaration the name stands for here, and the
- * assignments that count are those in the scope of that declaration. With
- * `byName` it is read as `declaredAt` reads by name, with assignments to the
- * name anywhere in the file, which is how this file read it before.
+ * With `byName`, which is what a caller gets when it does not say, a variable
+ * is read as `declaredAt` reads by name, with assignments to the name anywhere
+ * in the file, which is how this file read it before; the rest of a
+ * destructuring of `process.env` is no object this reading follows. Without
+ * it a variable is read at the declaration the name stands for here, the
+ * assignments that count are those in the scope of that declaration, and the
+ * rest of `process.env` carries the worker's environment.
  */
-function envShape(expr: ts.Expression, from: ts.Node, depth = 0, byName = false): EnvShape | undefined {
+function envShape(expr: ts.Expression, from: ts.Node, depth = 0, byName = true): EnvShape | undefined {
   const e = unwrap(expr);
-  const rest = ts.isIdentifier(e) ? restOfProcessEnv(e.text, from) : undefined;
+  const rest = !byName && ts.isIdentifier(e) ? restOfProcessEnv(e.text, from) : undefined;
   if (ts.isIdentifier(e) && rest) return withAssignments({ inherits: true, values: new Map() }, e.text, rest);
   const obj = objectAt(e, from, byName);
   if (!obj || depth > 3) return undefined;
@@ -889,6 +884,31 @@ const MEASURES_THE_EVENT: readonly string[] = [
   '__tests__/docs/agents-md.test.ts',
   '__tests__/harness/suite-sends-no-telemetry.test.ts',
 ];
+
+/**
+ * The files the two rules below do not read, each with its reason. Those
+ * rules read how a spawn is written, and so see only the spellings they know.
+ * The guard vitest.setup.ts installs (__tests__/helpers/telemetry-spawn-guard.ts)
+ * reads each child process as it starts, however it is written, and the file
+ * listed here is its proof: it starts the CLI on purpose with environments
+ * that leave telemetry on, each start refused before the process exists.
+ *
+ * The rule that was here before this list, `scan`, reads a listed file like
+ * any other: beside every OPENA2A_TELEMETRY=on it spells out stands a
+ * loopback address. And the guard lets a listed file start the CLI with
+ * telemetry on only to a loopback address (MEASURES_THE_EVENT of the helper).
+ */
+const READ_AS_IT_RUNS: readonly { file: string; why: string }[] = [
+  {
+    file: '__tests__/harness/telemetry-spawn-guard.test.ts',
+    why: 'The proof of the guard: each start it makes with telemetry on is refused as it happens, or goes to the discard port on this machine.',
+  },
+];
+
+/** The test sources the two rules below read: every one but those of READ_AS_IT_RUNS. */
+function sourcesOfTheNewRules(): string[] {
+  return testSources().filter((f) => !READ_AS_IT_RUNS.some((e) => e.file === path.relative(REPO_ROOT, f).split(path.sep).join('/')));
+}
 
 const TURNED_ON = 'spawns the CLI with usage telemetry turned on';
 const NOT_LOCAL = `${TURNED_ON}, and does not pin OPENA2A_TELEMETRY_URL to a loopback address in the same environment`;
@@ -1711,9 +1731,34 @@ function notOff(sites: readonly Site[], list: typeof TELEMETRY_NOT_OFF): { unlis
   };
 }
 
+describe('a file left to the guard is still read by the rule that was here before (#963)', () => {
+  it('each listed file exists, says why, is one the guard lets through only to a loopback address, and passes the earlier rule', () => {
+    const all = testSources().map((f) => path.relative(REPO_ROOT, f).split(path.sep).join('/'));
+    expect(READ_AS_IT_RUNS.map((e) => e.file)).toEqual([...new Set(READ_AS_IT_RUNS.map((e) => e.file))]);
+    expect(READ_AS_IT_RUNS.length).toBeLessThanOrEqual(1);
+    for (const entry of READ_AS_IT_RUNS) {
+      expect(all, entry.file).toContain(entry.file);
+      expect(entry.why.trim().length, entry.file).toBeGreaterThan(20);
+      expect(GUARD_LETS_THROUGH.map((e) => e.file), entry.file).toContain(entry.file);
+      expect(scan(path.join(REPO_ROOT, entry.file)).map((f) => `${f.file}:${f.line} ${f.problem}`)).toEqual([]);
+    }
+    // Only the two rules this change adds leave a listed file out.
+    expect(all.length - sourcesOfTheNewRules().length).toBe(READ_AS_IT_RUNS.length);
+  });
+
+  it('the earlier rule reports a listed file that turns telemetry on without a loopback address beside it (non-vacuity)', () => {
+    const dir = tempDir('hma-963-listed-');
+    const copy = path.join(dir, path.basename(READ_AS_IT_RUNS[0].file));
+    writeFileSync(copy, `${readFileSync(path.join(REPO_ROOT, READ_AS_IT_RUNS[0].file), 'utf8')}\nconst bare = { OPENA2A_TELEMETRY: 'on' };\n`);
+    expect(scan(copy).map((f) => f.problem)).toEqual([
+      'turns usage telemetry on without OPENA2A_TELEMETRY_URL set to a loopback address in the same object',
+    ]);
+  });
+});
+
 describe('each spawn of the CLI is shown to have usage telemetry off, or is listed (#963)', () => {
   it('a spawn of the CLI that is not shown to be off, and is not listed, fails here; so does a listed line no such spawn is on', () => {
-    const { unlisted, unmatched } = notOff(testSources().flatMap(spawnVerdicts), TELEMETRY_NOT_OFF);
+    const { unlisted, unmatched } = notOff(sourcesOfTheNewRules().flatMap(spawnVerdicts), TELEMETRY_NOT_OFF);
     expect(unlisted).toEqual([]);
     expect(unmatched).toEqual([]);
   });
@@ -1860,7 +1905,7 @@ describe('each spawn of the CLI is shown to have usage telemetry off, or is list
 
 describe('no test spawns the CLI with usage telemetry on, but the files that measure the event (#963)', () => {
   it('a spawn of the CLI with usage telemetry turned on, outside the files that measure the event, fails here', () => {
-    const findings = testSources().flatMap(turnsTelemetryOn)
+    const findings = sourcesOfTheNewRules().flatMap(turnsTelemetryOn)
       .filter((f) => !(f.problem === TURNED_ON && MEASURES_THE_EVENT.includes(f.file)));
     expect(findings.map((f) => `${f.file}:${f.line} ${f.problem}`)).toEqual([]);
   });
@@ -2188,10 +2233,10 @@ function cliScripts(dir = path.join(REPO_ROOT, 'scripts')): string[] {
 }
 
 /** Whether `expr` is an OPENA2A_TELEMETRY value the SDK reads as off, spelled out in the file. */
-function offValue(expr: ts.Expression | undefined, from: ts.Node, byName: boolean): boolean {
+function offValue(expr: ts.Expression | undefined, from: ts.Node): boolean {
   if (!expr) return false;
   let e = unwrap(expr);
-  if (ts.isIdentifier(e)) e = declaredValue(e.text, from, byName) ?? e;
+  if (ts.isIdentifier(e)) e = declaredValue(e.text, from) ?? e;
   return ts.isStringLiteralLike(e) && OPT_OUT.has(e.text.trim().toLowerCase());
 }
 
@@ -2220,11 +2265,8 @@ function scanScript(file: string): Finding[] {
   const at = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart()).line + 1;
   const findings: Finding[] = [];
   const visit = (node: ts.Node): void => {
-    // Each name is read by declaration and by name (`declaredAt`): off has to
-    // hold under both readings, and so does the `env` option further down.
-    const off = (byName: boolean): boolean => ts.isObjectLiteralExpression(node)
-      && offValue(envShape(node, node, 0, byName)?.values.get('OPENA2A_TELEMETRY'), node, byName);
-    if (ts.isObjectLiteralExpression(node) && childEnvironment(node) && !(off(false) && off(true))) {
+    if (ts.isObjectLiteralExpression(node) && childEnvironment(node)
+      && !offValue(envShape(node, node)?.values.get('OPENA2A_TELEMETRY'), node)) {
       findings.push({ file: rel, line: at(node), problem: 'builds a child environment without OPENA2A_TELEMETRY set to off' });
     }
     if (ts.isCallExpression(node)) {
@@ -2233,10 +2275,10 @@ function scanScript(file: string): Finding[] {
       const isExec = !isSpawn && EXEC_CALL.test(callee);
       if ((isSpawn || isExec) && namesCli(node.arguments.slice(0, isExec ? 1 : 2), node)
         && !(isSpawn && versionOnly(node.arguments[1], node))) {
-        const hasEnv = (byName: boolean): boolean => node.arguments.slice(1).map((a) => objectAt(a, node, byName))
-          .find((o) => o !== undefined)?.properties.some((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
-            && keyName(p.name) === 'env') ?? false;
-        if (!(hasEnv(false) && hasEnv(true))) {
+        const options = node.arguments.slice(1).map((a) => objectAt(a, node)).find((o) => o !== undefined);
+        const hasEnv = options?.properties.some((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
+          && keyName(p.name) === 'env');
+        if (!hasEnv) {
           findings.push({ file: rel, line: at(node), problem: 'runs the CLI with the caller\'s environment and no telemetry choice' });
         }
       }
@@ -2275,16 +2317,6 @@ describe('a script that runs the CLI turns usage telemetry off for it (#963)', (
       "execFileSync(process.execPath, [CLI, 'secure', '.'], { env: { PATH: '', OPENA2A_TELEMETRY: OFF } });",
       "spawnSync(process.execPath, [CLI, '--version']);",
       "const options = { encoding: 'utf8', timeout: 5 };",
-      // Line 12 is a problem: it spreads the rest of process.env, and the
-      // opt-out of line 13 is assigned to another variable of that name, in
-      // another function. Line 14 is not: the opt-out is assigned to the
-      // rest variable in the scope that declares it.
-      "function restBare() { const { A: _a, ...rest } = process.env; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { ...rest, HOME: '' } }); }",
-      "function elsewhere(rest) { rest.OPENA2A_TELEMETRY = 'off'; }",
-      "function restOff() { const { B: _b, ...rest } = process.env; rest.OPENA2A_TELEMETRY = 'off'; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { ...rest, HOME: '' } }); }",
-      // Line 15 is a problem: `off` is the function's parameter, not the
-      // literal of line 6.
-      "function viaParameter(off) { return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { ...off, HOME: '' } }); }",
       '',
     ].join('\n'));
     writeFileSync(path.join(dir, 'git-only.mjs'),
@@ -2292,12 +2324,39 @@ describe('a script that runs the CLI turns usage telemetry off for it (#963)', (
     const scripts = cliScripts(dir);
     expect(scripts.map((f) => path.basename(f))).toEqual(['runs-cli.mjs']);
     expect(scanScript(scripts[0]).map((f) => `${f.line} ${f.problem}`).sort()).toEqual([
-      '12 builds a child environment without OPENA2A_TELEMETRY set to off',
-      '15 builds a child environment without OPENA2A_TELEMETRY set to off',
       '2 builds a child environment without OPENA2A_TELEMETRY set to off',
       '3 builds a child environment without OPENA2A_TELEMETRY set to off',
       '4 runs the CLI with the caller\'s environment and no telemetry choice',
       '5 builds a child environment without OPENA2A_TELEMETRY set to off',
     ]);
+  });
+
+  // What the scan reports for a script that spreads the rest of process.env,
+  // as it did before this file read a test's spawns more closely: an opt-out
+  // assigned to the rest variable afterwards, under a condition or not, is
+  // not read, and neither is one spread in or chosen under a condition.
+  it('a child environment that spreads the rest of process.env is reported, whether an opt-out is assigned to it afterwards or set under a condition', () => {
+    const dir = tempDir('hma-963-scripts-rest-');
+    const spawnWith = (env: string): string => `return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: ${env} }); }`;
+    writeFileSync(path.join(dir, 'spreads-rest.mjs'), [
+      "const CLI = path.join(ROOT, 'dist', 'cli.js');",
+      `function bare() { const { A: _a, ...rest } = process.env; ${spawnWith("{ ...rest, HOME: '' }")}`,
+      `function assigned() { const { B: _b, ...rest } = process.env; rest.OPENA2A_TELEMETRY = 'off'; ${spawnWith("{ ...rest, HOME: '' }")}`,
+      `function underCondition(quiet) { const { C: _c, ...rest } = process.env; if (quiet) rest.OPENA2A_TELEMETRY = 'off'; ${spawnWith("{ ...rest, HOME: '' }")}`,
+      `function inOneArm(quiet) { const { D: _d, ...rest } = process.env; if (quiet) { rest.OPENA2A_TELEMETRY = 'off'; } else { rest.HOME = ''; } ${spawnWith('{ ...rest }')}`,
+      `function spreadUnderCondition(quiet) { const { E: _e, ...rest } = process.env; ${spawnWith("{ ...rest, ...(quiet ? { OPENA2A_TELEMETRY: 'off' } : {}) }")}`,
+      `function chosenUnderCondition(quiet) { const { F: _f, ...rest } = process.env; ${spawnWith("{ ...rest, OPENA2A_TELEMETRY: quiet ? 'off' : 'on' }")}`,
+      "const { G: _g, ...rest } = process.env; rest.OPENA2A_TELEMETRY = 'off';",
+      `function atTheTop() { ${spawnWith("{ ...rest, HOME: '' }")}`,
+      // Not a problem, here as on the lines above: off spelled out in the
+      // object itself, after the spread.
+      `function spelledOut() { const { H: _h, ...rest } = process.env; ${spawnWith("{ ...rest, OPENA2A_TELEMETRY: 'off' }")}`,
+      '',
+    ].join('\n'));
+    const scripts = cliScripts(dir);
+    expect(scripts.map((f) => path.basename(f))).toEqual(['spreads-rest.mjs']);
+    expect(scanScript(scripts[0]).map((f) => `${f.line} ${f.problem}`)).toEqual(
+      [2, 3, 4, 5, 6, 7, 9].map((line) => `${line} builds a child environment without OPENA2A_TELEMETRY set to off`),
+    );
   });
 });

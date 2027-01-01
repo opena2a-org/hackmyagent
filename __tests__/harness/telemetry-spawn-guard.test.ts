@@ -176,10 +176,33 @@ describe('a start of the CLI with usage telemetry on is refused as it happens (#
     expect(refused[0].why).toMatch(/with usage telemetry on/);
   });
 
-  it.each(ROUTES)('$name: refused with a replaced environment that turns telemetry on beside a marker', async ({ start }) => {
-    const refused = await refusedBy(() => start(replaced({ VITEST: 'true', OPENA2A_TELEMETRY: 'on' })));
-    expect(refused).toHaveLength(1);
-    expect(refused[0].why).toMatch(/OPENA2A_TELEMETRY=on/);
+  // Telemetry turned on beside a marker is on, and the marker does not make it
+  // quiet. The environment names its loopback address in the same object, as
+  // suite-sends-no-telemetry.test.ts asks of every test that turns telemetry
+  // on, so from this listed file the start runs; what the guard answers for
+  // that environment from a file that is not listed is read in the test below.
+  it.each(ROUTES)('$name: telemetry turned on beside a marker, with a loopback address, runs from this listed file', async ({ start }) => {
+    const before = outstandingRefusals().length;
+    expect(await start(replaced({ VITEST: 'true', OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD }))).toBe(true);
+    expect(outstandingRefusals().length).toBe(before);
+  });
+
+  it('telemetry turned on beside a marker is read as on: the same start is refused from a file that is not listed', () => {
+    const child: Child = {
+      via: 'spawnSync',
+      file: process.execPath,
+      args: [CLI, '--version'],
+      env: replaced({ VITEST: 'true', OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD }),
+      cwd: REPO_ROOT,
+      shell: false,
+    };
+    expect(telemetryOn(child.env)).toBe(true);
+    expect(refusalOf(child, SELF)).toBeUndefined();
+    expect(refusalOf(child, '__tests__/cli/some-other.test.ts')).toMatch(/OPENA2A_TELEMETRY=on/);
+    // The marker alone, without the choice, keeps the same start quiet.
+    const { OPENA2A_TELEMETRY: _choice, ...markerOnly } = child.env;
+    expect(telemetryOn(markerOnly)).toBe(false);
+    expect(refusalOf({ ...child, env: markerOnly }, '__tests__/cli/some-other.test.ts')).toBeUndefined();
   });
 
   it.each(ROUTES)('$name: the same start with OPENA2A_TELEMETRY=off runs (the control)', async ({ start }) => {
@@ -257,9 +280,9 @@ describe('the guard reads an environment as the CLI does (#963)', { timeout: 300
     ...['off', '0', 'false', 'no', 'OFF', 'on', '1', 'true', 'yes', '', 'maybe'].map((v) => ({ OPENA2A_TELEMETRY: v })),
     ...['on', '1', 'true', 'yes', 'off', 'maybe'].map((v) => ({ VITEST: 'true', OPENA2A_TELEMETRY: v })),
     { DO_NOT_TRACK: '1' },
-    { DO_NOT_TRACK: '1', OPENA2A_TELEMETRY: 'on' },
+    { DO_NOT_TRACK: '1', OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD },
     { DO_NOT_TRACK: '0' },
-    { DO_NOT_TRACK: '0', CI: 'true', OPENA2A_TELEMETRY: 'on' },
+    { DO_NOT_TRACK: '0', CI: 'true', OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: DISCARD },
   ];
 
   it.each(ENVIRONMENTS.map((env) => ({ env, label: JSON.stringify(env) })))('$label', ({ env }) => {
