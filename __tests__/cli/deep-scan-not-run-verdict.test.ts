@@ -174,11 +174,14 @@ describe('#479 false-positive controls', () => {
     expect(run.notRun).toHaveLength(0);
   });
 
-  it('no key, --deep, and nothing for Layer 3 to analyze: no record, exit 0', () => {
+  it('no key, --deep, and nothing for Layer 3 to analyze: no record, exit 2 for the empty tree only', () => {
     const run = runSecure(null, ['--deep']);
     expect(run.notRun).toHaveLength(0);
     expect(run.stderr).not.toContain(FIX_LINE);
-    expect(run.code).toBe(0);
+    // #1151 — the tree is empty, so no check read a file: that is the exit 2,
+    // and stderr says so.
+    expect(run.stderr).toContain('No check read a file the target holds');
+    expect(run.code).toBe(2);
   });
 });
 

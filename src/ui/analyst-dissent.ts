@@ -175,6 +175,13 @@ export interface VerdictLineInput {
    * already stronger.
    */
   incompleteLead?: string;
+  /**
+   * #1151 — the sentence for a `secure` run that read no file inside the
+   * target. Replaces the value after the two disclosures, so no band sentence
+   * is left standing over zero files. The caller leaves it unset when the run
+   * holds a critical or high finding, whose own sentence is stronger.
+   */
+  inconclusiveVerdict?: string;
   escalations: readonly DissentingEscalation[] | undefined;
 }
 
@@ -182,9 +189,9 @@ export interface VerdictLineInput {
  * #560 — the Verdict line's final text and tone, composed in one pure step so
  * the ORDER above is a property a test can call rather than a comment in
  * `cli.ts`. The two disclosures assign (coverage-gap wins when both apply, as
- * it ran second), then the #568 incomplete-input lead is prepended, then the
- * dissent clause is appended, then the tone comes off green if a lead or a
- * clause was added.
+ * it ran second), then the #1151 inconclusive sentence assigns over both, then
+ * the #568 incomplete-input lead is prepended, then the dissent clause is
+ * appended, then the tone comes off green if a lead or a clause was added.
  *
  * The tone rule only DOWNGRADES, and only from `good`: the advisory channel may
  * withdraw an all-clear it disagrees with, never soften a `warning` or
@@ -200,6 +207,10 @@ export function composeVerdictLine(input: VerdictLineInput): { value: string; to
   }
   if (input.coverageGapVerdict !== undefined) {
     value = input.coverageGapVerdict;
+    tone = 'warning';
+  }
+  if (input.inconclusiveVerdict !== undefined) {
+    value = input.inconclusiveVerdict;
     tone = 'warning';
   }
   if (input.incompleteLead !== undefined) {

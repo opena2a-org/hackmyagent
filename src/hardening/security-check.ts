@@ -551,6 +551,13 @@ export interface ScanResult {
   coverage?: {
     /** Distinct files inside the target whose contents the scan read. */
     filesExamined: number;
+    /**
+     * Present, and true, when neither a static check nor the semantic layer
+     * read any file the target held before the run (#1151). Not the same as
+     * `filesExamined === 0`: that count leaves out the semantic layer's reads
+     * and includes a file `--fix` created and read back.
+     */
+    noFileRead?: true;
     /** Per-check-method execution records. */
     executions: CoverageCheckExecution[];
     /** Caps that stopped a layer short of the whole tree. */
