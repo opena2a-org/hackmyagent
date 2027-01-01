@@ -1,6 +1,6 @@
 ---
 type: fixed
-issue: 1111
+issue: 1672
 ---
 #### `secure` names a missing `.gitignore` once and spells categories one way, and the `secure-nemoclaw` counts add up (#1111)
 
