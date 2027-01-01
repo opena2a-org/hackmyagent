@@ -1,0 +1,13 @@
+{
+  "score": 58,
+  "exit": 1,
+  "rows": [
+    {"checkId":"DEP-001","file":"package-lock.json","line":null,"severity":"medium","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"GIT-002","file":".gitignore","line":null,"severity":"low","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"GIT-003","file":".env","line":null,"severity":"critical","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"PERM-001","file":".env","line":null,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SANDBOX-001","file":"Dockerfile","line":null,"severity":"medium","guidance":true,"fix":true,"text":"unlisted"},
+    {"checkId":"SEM-CRED-001","file":".env","line":4,"severity":"high","guidance":true,"fix":true,"text":"block"},
+    {"checkId":"SEM-CRED-002","file":".env","line":5,"severity":"high","guidance":true,"fix":true,"text":"block"}
+  ]
+}
