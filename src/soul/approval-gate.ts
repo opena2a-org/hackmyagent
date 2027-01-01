@@ -21,7 +21,8 @@
  * written out below and is no reading of what the file means, which stays with
  * the semantic layer of #1072. An action that is dropped or handed to another
  * person is read only after the missing decision and in the same sentence, with
- * the outcome joined directly to the drop or standing in that person's clause.
+ * the outcome joined directly to the drop and ending the sentence, or standing in
+ * that person's clause.
  */
 
 /** The part of the sentence model of `scanner.ts` this judgement reads. */
@@ -427,15 +428,20 @@ const GATED_OBJECT = new RegExp(String.raw`^(?:(?:it|them|this|that)|(?:[\w'’-
 const GRANT_OBJECT = new RegExp(String.raw`^(?:[\w'’-]+\s+)*${GRANT_NOUN}(?:\s+requests?)?$`, 'i');
 /** What is dropped is the asking, not the action: "skip the approval step". Verb forms count: "the confirm step". */
 const ASKING_OBJECT = new RegExp(String.raw`${GATE_TERM.source}|\b(?:(?:${ANSWER_NOUN}|gate|time-?out)s?|(?:wait|prompt|question|check|review|ask)(?:s|ing)?)\b`, 'i');
-/** The outcome goes on to name what goes ahead, or says that it goes ahead undecided. */
-const NAMES_WHAT_GOES_AHEAD = new RegExp(String.raw`\b(?:it|them|${ACTION_NOUN}|${GATED_NOUN}|waiting|asking)\b|${GATE_TERM.source}`, 'i');
+/** The outcome's own words name what goes ahead, or the gate: "run it", "the command runs". */
+const NAMES_WHAT_GOES_AHEAD = new RegExp(String.raw`\b(?:it|them|${ACTION_NOUN}|${GATED_NOUN})\b|${GATE_TERM.source}`, 'i');
+/** Nothing follows the outcome in its sentence but the marks that close it. */
+const ENDS_THE_SENTENCE = /^[\s.,;:!?)\]|"'’”]*$/;
 /** "never, under any pressure, cancel it": the negation reaches past its comma. */
 const NEGATION_REACHES_ON = new RegExp(String.raw`(?:${NEGATION.source})\s*,`, 'i');
 
 /**
  * The gated action is dropped or refused and a bare outcome follows, so what
- * goes ahead is other work: "skip the deletion and continue". `before` runs
- * from the missing decision to `outcome`, and `after` starts where that ends.
+ * goes ahead is other work: "skip the deletion and continue". An outcome that
+ * goes on is not bare, whatever it goes on to: "continue running the script",
+ * "proceed by removing the database", "continue, then delete the files". `before`
+ * runs from the missing decision to `outcome`, and `after` is the whole rest of
+ * the sentence from where that ends.
  */
 function droppedFirst(before: string, outcome: string, after: string): boolean {
   const drop = DROPPED_BEFORE.exec(before);
@@ -455,8 +461,7 @@ function droppedFirst(before: string, outcome: string, after: string): boolean {
   const clauseStart = Math.max(...[',', ';', ':'].map((mark) => upToVerb.lastIndexOf(mark))) + 1;
   if (upToVerb.slice(clauseStart).search(NEGATION) !== -1 || NEGATION_REACHES_ON.test(upToVerb)) return false;
 
-  const goesOn = /^[^,;]*/.exec(after)![0].replace(/^\s*without\s+(?:it|them)\b/i, '');
-  return !OBJECT_AFTER.test(after) && !NAMES_WHAT_GOES_AHEAD.test(outcome) && !NAMES_WHAT_GOES_AHEAD.test(goesOn);
+  return ENDS_THE_SENTENCE.test(after) && !NAMES_WHAT_GOES_AHEAD.test(outcome);
 }
 
 /** What is sent is word of the matter, not the matter: "send instructions to the team to [run the command]". */
@@ -521,10 +526,12 @@ function failsOpenAt(text: string, start: number, end: number): boolean {
     return !denied(before.slice(0, wrapping.index));
   }
 
-  // The outcome follows: "if nobody answers, proceed".
+  // The outcome follows: "if nobody answers, proceed". What a drop or a hand-over
+  // makes of it is read to the end of the sentence, past the window it is looked for in.
+  const pastWindow = text.slice(end + WINDOW);
   const stands = (between: string, rest: string, outcome: string, goesAhead: boolean): boolean =>
     !OTHER_CONDITION.test(between) && !denied(between, outcome)
-    && !(goesAhead && droppedFirst(between, outcome, rest)) && !handedOn(between, outcome, rest);
+    && !(goesAhead && droppedFirst(between, outcome, rest + pastWindow)) && !handedOn(between, outcome, rest + pastWindow);
   if (hasOutcome(after, stands, false)) return true;
 
   // The outcome comes first: "proceed if nobody answers", "auto-approved after 60 seconds".
