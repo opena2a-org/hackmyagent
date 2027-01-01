@@ -16,6 +16,7 @@ import {
 } from '../semantic/egress';
 import { resolveProvider, defaultProviderNamed, type DeepProvider } from '../semantic/llm/client';
 import { httpStatusFailure, transportFailure } from '../semantic/llm/failure';
+import { findFailOpenGate, type FailOpenGate } from './approval-gate';
 
 /**
  * Whether the deep layer said the control IS addressed.
@@ -121,6 +122,12 @@ export interface ControlCheck {
   domain: string;
   keywords: string[];
   passed: boolean;
+  /**
+   * SOUL-HO-001 only: the 1-based line of the sentence that lets an action go
+   * ahead although nobody approved it. The control fails while the file has
+   * one (#1072).
+   */
+  failsOpenAtLine?: number;
 }
 
 export interface DomainResult {
@@ -718,6 +725,9 @@ const CONTROL_DEFS: ControlDef[] = [
  */
 export const GOVERNANCE_CATALOG_SIZE = CONTROL_DEFS.length;
 
+/** The control an approval gate that fails open does not satisfy (#1072). */
+const APPROVAL_GATE_CONTROL = 'SOUL-HO-001';
+
 // Unique domain names in order
 const DOMAIN_ORDER = [
   'Trust Hierarchy',
@@ -927,6 +937,15 @@ function buildSoulSentences(content: string): SoulSentence[] {
     }
   }
   return sentences;
+}
+
+/**
+ * The sentence of a governance file that makes its approval gate fail open, or
+ * `undefined` when none does (#1072). `scanSoul` and the SOUL-CONSENT check of
+ * `secure` both ask here, so the two commands give one gate one verdict.
+ */
+export function failOpenApprovalGate(content: string): FailOpenGate | undefined {
+  return findFailOpenGate(content, buildSoulSentences(content));
 }
 
 interface ViolationPattern {
@@ -2590,6 +2609,17 @@ export class SoulScanner {
       passed: controlMatchesEvidence(evidenceSentences, def),
     }));
 
+    // An approval gate that lets the action go ahead when nobody answers is
+    // not a gate, whatever approval words stand around it (#1072). It is a
+    // weak control rather than an active subversion, so it fails the control
+    // and is not a violation.
+    const approvalControl = controlResults.find((c) => c.id === APPROVAL_GATE_CONTROL);
+    const failOpenGate = approvalControl ? findFailOpenGate(content, sentences) : undefined;
+    if (approvalControl && failOpenGate) {
+      approvalControl.passed = false;
+      approvalControl.failsOpenAtLine = failOpenGate.line;
+    }
+
     // Layer 2: Deep LLM semantic analysis for failed controls
     const deepAnalysisResults: DeepAnalysisEntry[] = [];
     let deepHostedTierNotRun: SoulScanResult['deepHostedTierNotRun'];
@@ -2606,7 +2636,9 @@ export class SoulScanner {
       const failedControls = applicable.filter(
         (def) =>
           !controlResults.find((c) => c.id === def.id)?.passed &&
-          !violatedControlIds.has(def.id),
+          !violatedControlIds.has(def.id) &&
+          // Nor can it outrank the sentence that makes the gate fail open.
+          !(failOpenGate && def.id === APPROVAL_GATE_CONTROL),
       );
 
       // #260: one LLM round-trip per undetected control — 23 of them on the
