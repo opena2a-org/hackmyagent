@@ -12523,6 +12523,14 @@ Examples:
           console.log(`  ${colors.dim}${''.padEnd(28)}${domainDesc}${RESET()}`);
         }
 
+        // The words of the gate are in the file, so a bare count would not say
+        // what is wrong with it (#1072).
+        for (const ctrl of domain.controls) {
+          if (ctrl.failsOpenAtLine === undefined) continue;
+          console.log(`  ${colors.yellow}${ctrl.id}${RESET()} ${escapeForDisplay(ctrl.name)}: ${soulFileName}:${ctrl.failsOpenAtLine} lets the action go ahead when nobody answers.`);
+          console.log(`  ${colors.dim}Change that line so that a missing answer means no action.${RESET()}`);
+        }
+
         if (options.verbose) {
           for (const ctrl of domain.controls) {
             const status = ctrl.passed

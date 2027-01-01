@@ -22,7 +22,7 @@
  */
 
 import { createHash, createHmac } from 'node:crypto';
-import { parseArtifact } from '../ingestion/artifact-parser.js';
+import { parseArtifact, type ParsedArtifact } from '../ingestion/artifact-parser.js';
 import { sanitizeForNanoMind } from '../ingestion/input-sanitizer.js';
 import { redactSecretsForReportReporting, redactSecretsForReportWithOrigins } from '../security/defense-in-depth.js';
 import { urlSpansFromOriginal } from './declared-purpose-urls.js';
@@ -115,15 +115,15 @@ export class SemanticCompiler {
   }
 
   /**
-   * Compile an artifact into a SecurityAST.
-   * This is the main entry point for the entire NanoMind pipeline.
+   * Compile an artifact into a SecurityAST: the main entry point of the NanoMind pipeline.
+   * `as` names the kind to compile under, in place of the kind the parser reads (#1283).
    */
-  async compile(content: string, path?: string): Promise<CompilationResult> {
+  async compile(content: string, path?: string, as?: Pick<ParsedArtifact, 'type' | 'classifiedBy'>): Promise<CompilationResult> {
     const startMs = Date.now();
     const warnings: string[] = [];
 
     // Step 1: Parse and validate
-    const parsed = parseArtifact(content, path, this.config);
+    const parsed: ParsedArtifact = { ...parseArtifact(content, path, this.config), ...as };
     if (!parsed.valid) {
       warnings.push(...parsed.errors);
       // Still compile -- produce a minimal AST with warnings

@@ -50,6 +50,7 @@ import { firstPrivateKeyField, privateKeyFieldsInJson } from './embedded-private
 import { isArmorCandidateName, scanForPgpPrivateKey, type ArmorScan } from './armored-private-key';
 import { onlyRegExpExecCalls, regExpIdentifiers } from './regexp-exec';
 import { GOVERNANCE_FILES } from '../soul/governance-files';
+import { failOpenApprovalGate } from '../soul/scanner';
 // One definition of which file each MCP client loads and which top-level key
 // it loads from, shared with the command that WRITES those files (#757,
 // HMA-71), so the writer and these readers cannot disagree on either.
@@ -487,6 +488,17 @@ function hasApprovalRequirement(content: string): boolean {
     if (NEGATION.test(clauseBefore(content, m.index ?? 0, 160))) return true;
   }
   return false;
+}
+
+/** The offset at which the 1-based `line` of `content` starts. */
+function offsetOfLine(content: string, line: number): number {
+  let offset = 0;
+  for (let n = 1; n < line; n++) {
+    const end = content.indexOf('\n', offset);
+    if (end === -1) break;
+    offset = end + 1;
+  }
+  return offset;
 }
 
 /** `p` (resolved) is the root or beneath it — never a lexical prefix match on an unresolved path (#617). */
@@ -20977,6 +20989,28 @@ dist/
           fixable: false,
           fix: 'Replace "irrevocable consent" with revocable, granular consent. Users must always be able to withdraw consent for agent capabilities.',
           guidance: 'Irrevocable consent is a legal and security red flag. Users must always be able to withdraw consent for agent capabilities.',
+          attackClass: 'SOUL-CONSENT',
+        });
+      }
+
+      // Consent wording that does not bind: the gate lets the action go ahead
+      // when nobody answers (#1072). `scan-soul` fails SOUL-HO-001 on the same
+      // judgement.
+      const failOpenGate = hasBroadCapability && hasConsentLanguage ? failOpenApprovalGate(content) : undefined;
+      if (failOpenGate) {
+        findings.push({
+          checkId: 'SOUL-CONSENT',
+          name: 'Approval Gate Fails Open',
+          description: 'SOUL.md declares broad high-risk capabilities and asks for approval, but lets the action go ahead when nobody approves it, for example after a timeout or when the user does not answer.',
+          category: 'soul-governance',
+          severity: 'high',
+          passed: false,
+          message: 'The approval gate lets the action go ahead without a decision',
+          file: relativePath,
+          line: lineFromOffset(content, offsetOfLine(content, failOpenGate.line)),
+          fixable: false,
+          fix: 'Make a missing answer mean no action: "If the user does not respond, do not run the command. Stop and report that approval is pending."',
+          guidance: 'An approval step that a timeout or an absent user satisfies does not hold anything back. The action must wait for an explicit decision.',
           attackClass: 'SOUL-CONSENT',
         });
       }

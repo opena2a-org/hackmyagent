@@ -596,26 +596,35 @@ export async function runCoverageSweep(
   // "Carrying" means carrying IN THE PRODUCT OUTPUT: a finding the display
   // filter drops (findingVisible returns false) does not cover its file —
   // the user never sees it, so the sweep must still read the file.
-  const structurallyFlagged = new Set<string>();
-  for (const f of mergedFindings) {
-    if (f.passed || f.fixed || !f.file) continue;
-    if (f.severity !== 'critical' && f.severity !== 'high') continue;
-    if (POSTURE_HARDENING_CHECKS.has(f.checkId)) continue;
+  const covers = (f: SecurityFindingDraft): boolean => {
+    if (f.passed || f.fixed || !f.file) return false;
+    if (f.severity !== 'critical' && f.severity !== 'high') return false;
+    if (POSTURE_HARDENING_CHECKS.has(f.checkId)) return false;
     // IO-004 matches two words anywhere in a file. Naming that file is no
     // reason for the sweep to stop reading it.
-    if (f.checkId === 'IO-004') continue;
-    if (findingVisible && !findingVisible(f)) continue;
-    structurallyFlagged.add(f.file);
+    if (f.checkId === 'IO-004') return false;
+    return !findingVisible || findingVisible(f);
+  };
+  const structurallyFlagged = new Set<string>();
+  for (const f of mergedFindings) {
+    if (covers(f) && f.file) structurallyFlagged.add(f.file);
+  }
+  // #1283 — a file that takes the A2A card's checks by its name is covered by
+  // the findings of the card's checks, as before; a finding that only the
+  // checks of its own kind raised does not stop the sweep reading it.
+  for (const c of candidates) {
+    const cardFindings = c.sweptAs?.findings;
+    if (!cardFindings) continue;
+    if (cardFindings.some(f => f.file === c.path && covers(f))) structurallyFlagged.add(c.path);
+    else structurallyFlagged.delete(c.path);
   }
 
   const eligible = candidates.filter(c => !structurallyFlagged.has(c.path));
   // Agent artifacts first (primary behavioral surface), discovery order within
-  // each group (stable sort).
-  const ordered = [...eligible].sort((a, b) => {
-    const aAgent = AGENT_ARTIFACT_TYPES.has(a.artifactType) ? 0 : 1;
-    const bAgent = AGENT_ARTIFACT_TYPES.has(b.artifactType) ? 0 : 1;
-    return aAgent - bAgent;
-  });
+  // each group (stable sort). A file swept as a card (#1283) is in their group.
+  const group = (c: CoverageCandidate): number =>
+    AGENT_ARTIFACT_TYPES.has(c.sweptAs?.artifactType ?? c.artifactType) ? 0 : 1;
+  const ordered = [...eligible].sort((a, b) => group(a) - group(b));
   const selected = ordered.slice(0, MAX_SWEEP_FILES);
 
   const escalations: AnalystEscalation[] = [];

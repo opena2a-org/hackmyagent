@@ -462,11 +462,14 @@ const TYPE_SIGNATURES: Array<{
     },
     type: 'agent_config',
   },
-  // A2A card: agent.json (well-known), or a JSON object with top-level agentType and
-  // capabilities keys.
+  // A2A card: a file named agent.json (at any depth, `.well-known/agent.json` included),
+  // or a JSON object with top-level agentType and capabilities keys.
+  //
+  // IMPORTANT: match the file name, not a suffix of it. `endsWith('agent.json')` also
+  // named `data/npm-stats-hackmyagent.json` and `my-agent.json` a card (#1283).
   {
     test: (content, path) => {
-      if (path?.endsWith('agent.json')) return true;
+      if (isAgentCardName(path)) return true;
       const keys = topLevelJsonKeys(content);
       return keys !== null && keys.has('agentType') && keys.has('capabilities');
     },
@@ -581,6 +584,32 @@ function classifyWith(
     }
   }
   return { type: 'unknown', classifiedBy: 'content' };
+}
+
+/** Is the file name, read on either separator, exactly `agent.json`? */
+function isAgentCardName(path: string | undefined): boolean {
+  return path !== undefined && path.split(/[/\\]/).pop() === 'agent.json';
+}
+
+/**
+ * Does the file take the A2A card's checks by its name, beside the checks of
+ * its own kind (#1283)?
+ *
+ * True for a file whose name ends in `agent.json` and is longer than it
+ * (`my-agent.json`, `data/npm-stats-hackmyagent.json`), when no signature
+ * ahead of the card's names it. Such a file is given the kind of its content,
+ * and the scan runs the card's checks over it as well as that kind's.
+ */
+export function takesCardChecksByName(content: string, path?: string): boolean {
+  if (path === undefined || !path.endsWith('agent.json') || isAgentCardName(path)) return false;
+  let leading: LeadingFrontmatter | null | undefined;
+  const frontmatter: FrontmatterSource = () =>
+    (leading === undefined ? (leading = loadLeadingFrontmatter(content)) : leading);
+  for (const sig of TYPE_SIGNATURES) {
+    if (sig.type === 'a2a_card') return true;
+    if (sig.test(content, path, frontmatter)) return false;
+  }
+  return false;
 }
 
 /** `classifyArtifact(...).type`, for callers that only want the kind. */
