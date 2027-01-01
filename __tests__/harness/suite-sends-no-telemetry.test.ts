@@ -588,10 +588,18 @@ function scan(file: string): Finding[] {
   };
   collectConstants(sf);
 
-  const valueOf = (expr: ts.Expression): string | undefined => {
-    if (ts.isStringLiteralLike(expr)) return expr.text;
-    if (ts.isIdentifier(expr)) return constants.get(expr.text);
-    return undefined;
+  /**
+   * The string `expr` is spelled as, under the two readings of `declaredAt`.
+   * By declaration: what the nearest declaration of the name gives it. By
+   * name, as this file read it before: what a variable of that name anywhere
+   * in the file is declared with, the last one. Undefined where the reading
+   * finds no string.
+   */
+  const valuesOf = (expr: ts.Expression): readonly (string | undefined)[] => {
+    if (ts.isStringLiteralLike(expr)) return [expr.text];
+    if (!ts.isIdentifier(expr)) return [undefined];
+    const value = declaredValue(expr.text, expr, false);
+    return [value && ts.isStringLiteralLike(value) ? value.text : undefined, constants.get(expr.text)];
   };
 
   /**
@@ -599,17 +607,20 @@ function scan(file: string): Finding[] {
    * sending. A value this file does not spell out is taken at its word; a
    * spelled-out one is read the way the CLI reads it (#999: `CI: ''`,
    * `CI: 'false'` and `VITEST: '0'` counted as markers, and the CLI reads none
-   * of them as one).
+   * of them as one). A value held in a constant has to keep the run from
+   * sending under both readings of `valuesOf`.
    */
   const keepsOff = (name: string, expr: ts.Expression | undefined): boolean => {
     if (!KEEPS_OFF.has(name)) return false;
-    const value = expr && valueOf(unwrap(expr));
-    if (value === undefined) return true;
-    if (name === 'OPENA2A_TELEMETRY') {
-      const choice = value.trim().toLowerCase();
-      return OPT_OUT.has(choice) || OPT_IN.has(choice);
-    }
-    return automationMarker({ [name]: value }) !== undefined;
+    const keeps = (value: string | undefined): boolean => {
+      if (value === undefined) return true;
+      if (name === 'OPENA2A_TELEMETRY') {
+        const choice = value.trim().toLowerCase();
+        return OPT_OUT.has(choice) || OPT_IN.has(choice);
+      }
+      return automationMarker({ [name]: value }) !== undefined;
+    };
+    return !expr || valuesOf(unwrap(expr)).every(keeps);
   };
 
   const visit = (node: ts.Node): void => {
@@ -659,12 +670,12 @@ function scan(file: string): Finding[] {
         if (k) props.set(k, p.initializer);
       }
     }
+    // On under either reading of `valuesOf`, and on this machine only when
+    // the address is a loopback one under both.
     const telemetry = props.get('OPENA2A_TELEMETRY');
-    const value = telemetry && valueOf(telemetry);
-    if (!value || !OPT_IN.has(value.trim().toLowerCase())) continue;
+    if (!telemetry || !valuesOf(telemetry).some((v) => v !== undefined && OPT_IN.has(v.trim().toLowerCase()))) continue;
     const url = props.get('OPENA2A_TELEMETRY_URL');
-    const target = url && valueOf(url);
-    if (!target || !LOOPBACK.test(target)) {
+    if (!url || !valuesOf(url).every((v) => v !== undefined && LOOPBACK.test(v))) {
       findings.push({
         file: rel,
         line: at(obj),
@@ -828,6 +839,29 @@ describe('a test that turns telemetry on keeps it on this machine (#963)', () =>
     const found = scan(bad);
     expect(found.every((f) => /^spawns the CLI with an environment that replaces/.test(f.problem))).toBe(true);
     expect(found.map((f) => f.line).sort((a, b) => a - b)).toEqual([1, 5, 10]);
+  });
+
+  // A value held in a constant is read at the declaration the name stands
+  // for where it is written. Another constant of that name, in another
+  // function, is another constant.
+  it('the scan reads a constant at the declaration the name stands for, not at another of its name (non-vacuity)', () => {
+    const dir = tempDir('hma-963-constant-');
+    const bad = path.join(dir, 'bad.test.ts');
+    writeFileSync(bad, [
+      // Line 1 is a problem: its own FLAG is a value the CLI does not read as
+      // a marker. Line 2 is not: its own FLAG is one.
+      "function unmarked() { const FLAG = ''; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { PATH: '', CI: FLAG } }); }",
+      "function marked() { const FLAG = 'true'; return spawnSync(process.execPath, [CLI, 'secure', '.'], { env: { PATH: '', CI: FLAG } }); }",
+      // Line 3 is a problem: its own TARGET is not a loopback address. Line 4
+      // is not: its own TARGET is one.
+      "function remote() { const TARGET = 'https://api.example.test/event'; return { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: TARGET }; }",
+      "function local() { const TARGET = 'http://127.0.0.1:9'; return { OPENA2A_TELEMETRY: 'on', OPENA2A_TELEMETRY_URL: TARGET }; }",
+      '',
+    ].join('\n'));
+    expect(scan(bad).map((f) => `${f.line} ${f.problem}`).sort()).toEqual([
+      expect.stringMatching(/^1 spawns the CLI with an environment that replaces/),
+      expect.stringMatching(/^3 turns usage telemetry on/),
+    ]);
   });
 });
 
