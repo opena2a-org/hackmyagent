@@ -1472,6 +1472,15 @@ Try: ${getCheckCommand()} ${skill} --offline`), 10000)
         await exitRecorded(EXIT_UNMEASURED, 'unmeasured');
       }
 
+      // The exit code of the lookup is settled here, above the output branch,
+      // as on the five scan routes of `check` (see settleCheckVerdict): once,
+      // for both channels. Below the `--json` branch only the text channel
+      // reached it, so `--json` wrote `risk: critical` and ended with 0 where
+      // the same run without `--json` ended with 1.
+      if (result.risk === 'critical' || result.risk === 'high') {
+        await finishWithFindings(1);
+      }
+
       if (options.json) {
         writeJsonStdout(result);
         return;
@@ -1513,12 +1522,6 @@ Try: ${getCheckCommand()} ${skill} --offline`), 10000)
       if (options.verbose) {
         console.log('Details:');
         console.log(`└─ Checked at: ${result.revocation.checkedAt.toISOString()}`);
-      }
-
-      // Exit with non-zero for high/critical risk
-      if (result.risk === 'critical' || result.risk === 'high') {
-        await finishWithFindings(1);
-        return;
       }
     } catch (error) {
       if (error instanceof UsageError) {

@@ -256,8 +256,8 @@ exec ${realNpm} "$@"
     expect(parsed.coverage, what).toBeUndefined();
     expect(parsed.error, what).toBeUndefined();
     expect(res.stderr || '', what).not.toContain('Command failed');
-    // The exit code the `--json` run has today.
-    expect(res.status, what).toBe(0);
+    // The exit code is the one the text run has.
+    expect(res.status, what).toBe(1);
   });
 
   // CONTROL. The refused connection of the cell above, with a TMPDIR that
