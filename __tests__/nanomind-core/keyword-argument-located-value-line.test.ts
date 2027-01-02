@@ -1,7 +1,7 @@
 /**
- * The line AST-CRED-003 and AST-CRED-001 cite for a value written in each
- * string form of Python, in a file that also holds a call passing a name as a
- * keyword argument: the line of the value.
+ * The AST-CRED-003 and AST-CRED-001 rows of a value written in each string
+ * form of Python, in a file that also holds a call passing a name as a keyword
+ * argument, and the line each row cites.
  *
  * Each case is one file, `report.py`, in a directory of its own, scanned the
  * way `secure` scans it with no flag, setting or ignore file: the static
@@ -13,10 +13,16 @@
  * places of the value against the call: 48 mixed-case characters under
  * `token` and under `label`, and a GitHub token; the argument of #1239,
  * `secret=secret`, and an argument that passes an attribute of an object.
- * Here the value is assigned on the line below the call and on the line above
- * it, in single, double and triple quotes, under each prefix, joined to
- * another string, on a line of its own inside triple quotes, on a continued
- * line, and inside a replacement field.
+ * The string forms: single, double and triple quotes, each prefix, a string
+ * joined to another, a line of its own inside triple quotes, a continued
+ * line, and a replacement field. The assignment stands on the line above the
+ * call or on the line below it.
+ *
+ * `HELD` lists the blocks. A block is every value of its list beside every
+ * name argument of its list in every string form, at every position of its
+ * list, and its title is written from those lists, so a title names what its
+ * block holds. The name of a test gives the value, the string form, the name
+ * argument and the rows.
  *
  * A row that names the first long run of the file cites the argument of #1239
  * where that stands on an earlier line than the value. The line of such a row
@@ -88,25 +94,16 @@ interface NameArgument {
   right: string;
 }
 
-const NAME_ARGUMENTS: NameArgument[] = [
-  { kind: 'issue', name: 'the argument of #1239', left: 'tokenizer_provenance', right: 'tokenizer_provenance' },
-  { kind: 'word', name: 'secret=secret', left: 'secret', right: 'secret' },
-  { kind: 'attribute', name: 'an argument that passes an attribute of an object', left: 'tokenizer_provenance', right: 'report.tokenizer_provenance' },
-];
+const ISSUE: NameArgument = { kind: 'issue', name: 'the argument of #1239', left: 'tokenizer_provenance', right: 'tokenizer_provenance' };
+const WORD: NameArgument = { kind: 'word', name: 'secret=secret', left: 'secret', right: 'secret' };
+const ATTRIBUTE: NameArgument = {
+  kind: 'attribute',
+  name: 'an argument that passes an attribute of an object',
+  left: 'tokenizer_provenance',
+  right: 'report.tokenizer_provenance',
+};
 
 const written = (a: NameArgument): string => `${a.left}=${a.right}`;
-
-/** The values a layout is held with, by the kind of the name argument beside them. */
-type Held = Record<NameArgument['kind'], Value[]>;
-
-const EACH_VALUE = [UNDER_A_CREDENTIAL_WORD, UNDER_ANOTHER_NAME, GITHUB_TOKEN];
-const EVERY: Held = { issue: EACH_VALUE, word: EACH_VALUE, attribute: EACH_VALUE };
-/** The values held where the value stands in the file before the name argument. */
-const VALUE_FIRST: Held = {
-  issue: EACH_VALUE,
-  word: [UNDER_A_CREDENTIAL_WORD, GITHUB_TOKEN],
-  attribute: [UNDER_A_CREDENTIAL_WORD, GITHUB_TOKEN],
-};
 
 /** One finding: check id, severity, cited line (`undefined` where the line is left open). */
 type Row = [checkId: string, severity: string | undefined, line: number | undefined];
@@ -183,25 +180,47 @@ const FORMS: Form[] = [
   { name: 'a string nested in a replacement field of an f-string', lines: (k, t) => [`${k} = f"{ '${t}' }"`] },
 ];
 
-/** Where the assignment stands against the call, and the values held there. */
-const POSITIONS: Array<{ name: string; held: Held; lines(form: string[], call: string): string[] }> = [
-  { name: 'on the line below the call', held: EVERY, lines: (form, call) => [call, ...form] },
-  { name: 'on the line above the call', held: VALUE_FIRST, lines: (form, call) => [...form, call] },
+/** Where the assignment stands against the call. */
+interface Position {
+  name: string;
+  lines(form: string[], call: string): string[];
+}
+
+const ABOVE: Position = { name: 'on the line above the call', lines: (form, call) => [...form, call] };
+const BELOW: Position = { name: 'on the line below the call', lines: (form, call) => [call, ...form] };
+
+/** A block: every value of `values` beside every argument of `beside` in every string form, at every position of `positions`. */
+interface Block {
+  values: Value[];
+  beside: NameArgument[];
+  positions: Position[];
+}
+
+const HELD: Block[] = [
+  { values: [UNDER_A_CREDENTIAL_WORD, GITHUB_TOKEN], beside: [ISSUE, WORD, ATTRIBUTE], positions: [ABOVE, BELOW] },
+  { values: [UNDER_ANOTHER_NAME], beside: [ISSUE], positions: [ABOVE, BELOW] },
+  { values: [UNDER_ANOTHER_NAME], beside: [WORD, ATTRIBUTE], positions: [BELOW] },
 ];
 
-describe(`a quoted value in each string form beside a Python keyword argument that passes a name is reported on its line (seed ${SEED})`, () => {
-  for (const position of POSITIONS) {
-    describe(`the value assigned ${position.name}`, () => {
-      for (const form of FORMS) {
-        for (const argument of NAME_ARGUMENTS) {
-          for (const value of position.held[argument.kind]) {
-            const lines = position.lines(form.lines(value.key, value.text), `build(${written(argument)})`);
-            const rows = rowsFor(lines, value, argument);
-            it(`${value.name} in ${form.name}, beside ${argument.name}: ${titleOf(rows)}`, async () => {
-              await expectRows(lines, rows);
-            }, 120_000);
+const named = (items: Array<{ name: string }>): string => items.map(i => i.name).join('; ');
+
+describe(`the rows of a quoted value in each string form, in a Python file that passes a name as a keyword argument (seed ${SEED})`, () => {
+  for (const block of HELD) {
+    describe(`${named(block.values)}, beside ${named(block.beside)}`, () => {
+      for (const position of block.positions) {
+        describe(`the value assigned ${position.name}`, () => {
+          for (const form of FORMS) {
+            for (const argument of block.beside) {
+              for (const value of block.values) {
+                const lines = position.lines(form.lines(value.key, value.text), `build(${written(argument)})`);
+                const rows = rowsFor(lines, value, argument);
+                it(`${value.name} in ${form.name}, beside ${argument.name}: ${titleOf(rows)}`, async () => {
+                  await expectRows(lines, rows);
+                }, 120_000);
+              }
+            }
           }
-        }
+        });
       }
     });
   }
