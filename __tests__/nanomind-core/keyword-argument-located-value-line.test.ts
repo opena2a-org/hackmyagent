@@ -18,6 +18,14 @@
  * line, and a replacement field. The assignment stands on the line above the
  * call or on the line below it.
  *
+ * `PREFIXES` lists the string and bytes prefixes of Python's lexical grammar
+ * in every spelling of case and letter order, as CPython's tokenizer lists
+ * them. Every string form writes one of them, or the file stops before any
+ * test runs. The last block is a table with one test for each spelling: it
+ * expects a string form of the spelling's letters among `FORMS`, and the rows
+ * of every value, name argument and position of `HELD` with the value
+ * written under that spelling.
+ *
  * `HELD` lists the blocks. A block is every value of its list beside every
  * name argument of its list in every string form, at every position of its
  * list, and its title is written from those lists, so a title names what its
@@ -173,12 +181,52 @@ const FORMS: Form[] = [
   { name: 'an f-string', lines: (k, t) => [`${k} = f"${t}"`] },
   { name: 'a raw f-string', lines: (k, t) => [`${k} = rf"${t}"`] },
   { name: 'a t-string', lines: (k, t) => [`${k} = t"${t}"`] },
+  { name: 'a raw t-string', lines: (k, t) => [`${k} = rt"${t}"`] },
   { name: 'a triple-quoted f-string', lines: (k, t) => [`${k} = f"""${t}"""`] },
   { name: 'a string joined to an empty one', lines: (k, t) => [`${k} = "" "${t}"`] },
   { name: 'a line of its own inside triple quotes', lines: (k, t) => [`${k} = """`, t, '"""'] },
   { name: 'a string on the line after a backslash', lines: (k, t) => [`${k} = \\`, `    "${t}"`] },
   { name: 'a string nested in a replacement field of an f-string', lines: (k, t) => [`${k} = f"{ '${t}' }"`] },
 ];
+
+/**
+ * The string and bytes prefixes of Python's lexical grammar, every spelling
+ * of case and letter order: the 35 entries that
+ * `tokenize._all_string_prefixes()` gives on CPython 3.14 and on 3.15, one
+ * line for each set of letters.
+ */
+const PREFIXES: string[] = [
+  '',
+  'B', 'b',
+  'BR', 'Br', 'RB', 'Rb', 'bR', 'br', 'rB', 'rb',
+  'F', 'f',
+  'FR', 'Fr', 'RF', 'Rf', 'fR', 'fr', 'rF', 'rf',
+  'R', 'r',
+  'RT', 'Rt', 'TR', 'Tr', 'rT', 'rt', 'tR', 'tr',
+  'T', 't',
+  'U', 'u',
+];
+
+/** The letters of a prefix, whatever their case and order. */
+const lettersOf = (prefix: string): string => [...prefix.toLowerCase()].sort().join('');
+
+/**
+ * The prefix a string form writes: the letters that stand against the first
+ * quote after the equals sign. A form that writes letters `PREFIXES` does not
+ * list stops the file.
+ */
+function prefixOf(form: Form): string {
+  const text = form.lines('key', 'text').join('\n');
+  const found = /([A-Za-z]*)["']/.exec(text.slice(text.indexOf('=') + 1));
+  if (!found) throw new Error(`the string form "${form.name}" writes no quote`);
+  if (!PREFIXES.includes(found[1])) {
+    throw new Error(`the string form "${form.name}" writes the prefix ${found[1]}, which PREFIXES does not list`);
+  }
+  return found[1];
+}
+
+/** The letters of the prefix each string form writes. */
+const FORM_LETTERS = FORMS.map(form => lettersOf(prefixOf(form)));
 
 /** Where the assignment stands against the call. */
 interface Position {
@@ -224,4 +272,27 @@ describe(`the rows of a quoted value in each string form, in a Python file that 
       }
     });
   }
+
+  describe('the value under each string and bytes prefix of Python, in every spelling of the prefix', () => {
+    it.each(PREFIXES.map(prefix => ({ prefix, title: prefix === '' ? 'no prefix' : `the prefix ${prefix}` })))(
+      '$title: a string form writes its letters, and every value beside every name argument of the blocks has its rows',
+      async ({ prefix }) => {
+        expect(FORM_LETTERS, 'the letters of the prefixes the string forms write').toContain(lettersOf(prefix));
+        for (const block of HELD) {
+          for (const position of block.positions) {
+            for (const argument of block.beside) {
+              for (const value of block.values) {
+                const lines = position.lines([`${value.key} = ${prefix}"${value.text}"`], `build(${written(argument)})`);
+                await expectRows(lines, rowsFor(lines, value, argument)).catch((cause: unknown) => {
+                  const where = `${value.name} ${position.name}, beside ${argument.name}`;
+                  throw new Error(`${where}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+                });
+              }
+            }
+          }
+        }
+      },
+      120_000,
+    );
+  });
 });
