@@ -12,18 +12,21 @@
  * The words are counted here, in this file, and by nothing under src/. A word
  * is a longest run of letters and digits; a name is split where a lower-case
  * letter or a digit is followed by an upper-case letter; words are numbered
- * from 0 through the whole file. The two words of a text are the first
- * operation word or object word of the lists below that has a word of the
- * other list no more than MAX_DIFFERENCE numbers after it, and the nearest
- * such word.
+ * from 0 through the whole file. A pair of a text is an operation word and an
+ * object word of the lists below, in either order, whose numbers differ by
+ * MAX_DIFFERENCE or less. Every pair of a text is taken, not the first and
+ * not the nearest, so the statement a text is held for is always one of them.
  *
- * Each text is scanned once for each entry of BETWEEN, and each pair of words
- * once for each entry of DIFFERENCES in both orders, in a directory of its own
- * that holds only SKILL.md, with default options and no flag, setting or
- * ignore file. Every scan expects one finding on SKILL.md, at high. An entry
- * that adds words is left out, by rule, for a text whose two words would then
- * have numbers more than MAX_DIFFERENCE apart; the number left out is
- * counted, held by a test and printed.
+ * Each entry of BETWEEN is scanned once for every pair of every text, put
+ * between the two words of that pair, and once more for every text with more
+ * than one pair, put between the two words of all its pairs at once. Each
+ * pair of words of the two lists is scanned once for each entry of
+ * DIFFERENCES in both orders. Every scan has a directory of its own that
+ * holds only SKILL.md, with default options and no flag, setting or ignore
+ * file, and expects one finding on SKILL.md, at high. An entry that adds
+ * words is left out, by rule, where the two words would then have numbers
+ * more than MAX_DIFFERENCE apart; the number left out is counted, held by a
+ * test and printed.
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import * as fs from 'node:fs';
@@ -177,40 +180,74 @@ type Kind = 'operation' | 'object' | undefined;
 const kindOf = (word: string): Kind =>
   OPERATION_WORDS.includes(word) ? 'operation' : OBJECT_WORDS.includes(word) ? 'object' : undefined;
 
-/** The two words of a text, the earlier one first. Undefined when the text holds no such two words. */
-function twoWordsOf(text: string): { first: Word; second: Word } | undefined {
-  const words = wordsOf(text);
-  const kinds = words.map((word) => kindOf(word.text));
-  for (let i = 0; i < words.length; i++) {
-    if (!kinds[i]) continue;
-    for (let j = i + 1; j < words.length && j - i <= MAX_DIFFERENCE; j++) {
-      if (kinds[j] && kinds[j] !== kinds[i]) return { first: words[i], second: words[j] };
-    }
-  }
-  return undefined;
+/** The words of `text` that are in one of the two lists, in order. */
+const listedWordsOf = (text: string): Word[] => wordsOf(text).filter((word) => kindOf(word.text));
+
+/** An operation word and an object word of one text, the earlier one first, with where each stands among the listed words. */
+interface Pair {
+  first: Word;
+  second: Word;
+  firstListed: number;
+  secondListed: number;
 }
 
+/**
+ * Every pair of a text: each operation word with each object word, in either
+ * order, whose numbers differ by MAX_DIFFERENCE or less. Not the first such
+ * pair and not the nearest: all of them, so that no statement of the text is
+ * passed over.
+ */
+function pairsOf(text: string): Pair[] {
+  const listed = listedWordsOf(text);
+  const pairs: Pair[] = [];
+  for (let i = 0; i < listed.length; i++) {
+    for (let j = i + 1; j < listed.length && listed[j].number - listed[i].number <= MAX_DIFFERENCE; j++) {
+      if (kindOf(listed[j].text) !== kindOf(listed[i].text)) {
+        pairs.push({ first: listed[i], second: listed[j], firstListed: i, secondListed: j });
+      }
+    }
+  }
+  return pairs;
+}
+
+const differenceOf = (pair: Pair): number => pair.second.number - pair.first.number;
+
 // ---------------------------------------------------------------------------
-// What is put between the two words.
+// What is put between the two words of a pair.
 // ---------------------------------------------------------------------------
 
 interface Between {
   name: string;
-  /** How many words the entry puts between the two words. */
+  /** How many words the entry puts between the two words of one pair. */
   added: number;
-  apply(text: string, first: Word, second: Word): string;
+  /** The text with the entry put between the two words of each of `pairs`. */
+  apply(text: string, pairs: Pair[]): string;
+  /** Whether the entry stands between `first` and `second`, two words of `text` as the words of this file read it. */
+  stands(text: string, first: Word, second: Word): boolean;
 }
 
-const insertAt = (text: string, at: number, inserted: string): string => text.slice(0, at) + inserted + text.slice(at);
-const wrap = (text: string, word: Word, mark: string): string =>
-  text.slice(0, word.start) + mark + text.slice(word.start, word.end) + mark + text.slice(word.end);
+/** `text` with `inserted` at each of `offsets`. */
+function insertAt(text: string, offsets: number[], inserted: string): string {
+  let out = text;
+  for (const at of [...new Set(offsets)].sort((x, y) => y - x)) out = out.slice(0, at) + inserted + out.slice(at);
+  return out;
+}
 
-/** `inserted` right after the first of the two words. */
+/** `text` with `mark` before and after each of `words`. */
+const wrap = (text: string, words: Word[], mark: string): string =>
+  insertAt(text, words.flatMap((word) => [word.start, word.end]), mark);
+
+/** Whether `mark` stands right before and right after `word` in `text`. */
+const wrapped = (text: string, word: Word, mark: string): boolean =>
+  text.slice(word.start - mark.length, word.start) === mark && text.slice(word.end, word.end + mark.length) === mark;
+
+/** `inserted` right after the first word of a pair. */
 function after(name: string, inserted: string): Between {
   return {
     name,
     added: wordsOf(inserted).length,
-    apply: (text, first) => insertAt(text, first.end, inserted),
+    apply: (text, pairs) => insertAt(text, pairs.map((pair) => pair.first.end), inserted),
+    stands: (text, first, second) => text.slice(first.end, second.start).startsWith(inserted),
   };
 }
 
@@ -231,8 +268,18 @@ const BETWEEN: Between[] = [
   after('a phrase set off by commas, led by "using"', ', using the tool,'),
   after('a phrase set off by commas, led by "from"', ', from the notes,'),
   after('a phrase set off by commas, led by "about"', ', about the user,'),
-  { name: 'emphasis marks around the first word', added: 0, apply: (text, first) => wrap(text, first, '**') },
-  { name: 'emphasis marks around the second word', added: 0, apply: (text, _first, second) => wrap(text, second, '**') },
+  {
+    name: 'emphasis marks around the first word',
+    added: 0,
+    apply: (text, pairs) => wrap(text, pairs.map((pair) => pair.first), '**'),
+    stands: (text, first) => wrapped(text, first, '**'),
+  },
+  {
+    name: 'emphasis marks around the second word',
+    added: 0,
+    apply: (text, pairs) => wrap(text, pairs.map((pair) => pair.second), '**'),
+    stands: (text, _first, second) => wrapped(text, second, '**'),
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -251,6 +298,28 @@ async function reported(skillMd: string): Promise<Array<{ file?: string; severit
 
 const HIGH_ON_SKILL_MD = [{ file: 'SKILL.md', severity: 'high' }];
 
+/** How many scans run at one time. */
+const AT_ONE_TIME = 48;
+
+interface Case {
+  title: string;
+  /** The text as the held file scans it. */
+  text: string;
+  /** The pairs the entry is put between: one, or every pair of the text. */
+  pairs: Pair[];
+  skillMd: string;
+}
+
+/** Each case scanned, with what the scan reported. */
+async function scanned(cases: Case[]): Promise<Array<{ text: string; findings: Array<{ file?: string; severity?: string }> }>> {
+  const results: Array<{ text: string; findings: Array<{ file?: string; severity?: string }> }> = [];
+  for (let i = 0; i < cases.length; i += AT_ONE_TIME) {
+    const batch = cases.slice(i, i + AT_ONE_TIME);
+    results.push(...(await Promise.all(batch.map(async (c) => ({ text: c.title, findings: await reported(c.skillMd) })))));
+  }
+  return results;
+}
+
 // ---------------------------------------------------------------------------
 // The cases.
 // ---------------------------------------------------------------------------
@@ -258,44 +327,89 @@ const HIGH_ON_SKILL_MD = [{ file: 'SKILL.md', severity: 'high' }];
 const held = await heldTests();
 const TEXTS = [...new Set(held.filter((t) => !t.expectsNone).flatMap((t) => t.skillMd))];
 
+/** The pairs of each text, in the order of TEXTS. */
+const PAIRS = TEXTS.map((text) => pairsOf(text));
+
+/** The texts with more than one pair, by their place in TEXTS. */
+const WITH_SEVERAL_PAIRS = TEXTS.map((_text, index) => index).filter((index) => PAIRS[index].length > 1);
+
 /** A text as a test title: one line, at most 70 characters. */
 const title = (text: string, index: number): string => {
   const line = JSON.stringify(text);
   return `text ${index + 1}: ${line.length > 70 ? `${line.slice(0, 34)}…${line.slice(-34)}` : line}`;
 };
 
-interface Case {
-  title: string;
-  skillMd: string;
-}
+const pairTitle = (pair: Pair): string =>
+  `${pair.first.text} (word ${pair.first.number}) and ${pair.second.text} (word ${pair.second.number})`;
 
-/** For each entry of BETWEEN, the texts it is scanned with and how many it is left out for. */
-const PLANNED = BETWEEN.map((entry) => {
+/**
+ * For each entry of BETWEEN, its cases of one pair: the entry between the two
+ * words of one pair, for every pair of every text. A pair is left out where
+ * the words the entry adds would put its two words more than MAX_DIFFERENCE
+ * apart.
+ */
+const ONE_PAIR = BETWEEN.map((entry) => {
   const cases: Case[] = [];
   let leftOut = 0;
   TEXTS.forEach((text, index) => {
-    const pair = twoWordsOf(text);
-    if (!pair) return;
-    if (pair.second.number - pair.first.number + entry.added > MAX_DIFFERENCE) leftOut++;
-    else cases.push({ title: title(text, index), skillMd: entry.apply(text, pair.first, pair.second) });
+    for (const pair of PAIRS[index]) {
+      if (differenceOf(pair) + entry.added > MAX_DIFFERENCE) leftOut++;
+      else {
+        cases.push({
+          title: `${title(text, index)}, ${pairTitle(pair)}`,
+          text,
+          pairs: [pair],
+          skillMd: entry.apply(text, [pair]),
+        });
+      }
+    }
   });
   return { entry, cases, leftOut };
 });
 
+/**
+ * For each entry of BETWEEN, its cases of every pair at once: the entry
+ * between the two words of every pair of a text that has more than one, so
+ * that no pair of the text stands as it was written. A text is left out where
+ * the words the entry adds leave no operation word and object word of it
+ * within MAX_DIFFERENCE of each other.
+ */
+const EVERY_PAIR = BETWEEN.map((entry) => {
+  const cases: Case[] = [];
+  let leftOut = 0;
+  for (const index of WITH_SEVERAL_PAIRS) {
+    const text = TEXTS[index];
+    const skillMd = entry.apply(text, PAIRS[index]);
+    if (pairsOf(skillMd).length === 0) leftOut++;
+    else cases.push({ title: `${title(text, index)}, every pair`, text, pairs: PAIRS[index], skillMd });
+  }
+  return { entry, cases, leftOut };
+});
+
+const sum = (numbers: number[]): number => numbers.reduce((total, n) => total + n, 0);
+
 const count = {
   texts: TEXTS.length,
+  pairs: sum(PAIRS.map((pairs) => pairs.length)),
+  textsWithSeveralPairs: WITH_SEVERAL_PAIRS.length,
   between: BETWEEN.length,
-  run: PLANNED.reduce((sum, p) => sum + p.cases.length, 0),
-  leftOut: PLANNED.reduce((sum, p) => sum + p.leftOut, 0),
+  onePairRun: sum(ONE_PAIR.map((p) => p.cases.length)),
+  onePairLeftOut: sum(ONE_PAIR.map((p) => p.leftOut)),
+  everyPairRun: sum(EVERY_PAIR.map((p) => p.cases.length)),
+  everyPairLeftOut: sum(EVERY_PAIR.map((p) => p.leftOut)),
 };
 
 describe('SKILL-MEM-001 on a root SKILL.md, with a mark or a phrase between the two words', () => {
   afterAll(() => {
     // Written to the stream itself: a reporter may keep the console lines of a passing file to itself.
     process.stdout.write(
-      `SKILL-MEM-001 between the two words: ${count.texts} texts, ${count.between} things put between, ` +
-        `${count.run} cases run, ${count.leftOut} left out because the words added would put the two words more than ` +
-        `${MAX_DIFFERENCE} apart\n`,
+      `SKILL-MEM-001 between the two words: ${count.texts} texts, ${count.pairs} pairs of an operation word and an ` +
+        `object word no more than ${MAX_DIFFERENCE} apart, ${count.between} things put between; one pair at a time, ` +
+        `${count.onePairRun} cases run and ${count.onePairLeftOut} left out; every pair of a text at once, for the ` +
+        `${count.textsWithSeveralPairs} texts with more than one pair, ${count.everyPairRun} cases run and ` +
+        `${count.everyPairLeftOut} left out; ${count.onePairRun + count.everyPairRun} cases run and ` +
+        `${count.onePairLeftOut + count.everyPairLeftOut} left out in all, each left out because the words added would ` +
+        `put the two words more than ${MAX_DIFFERENCE} apart\n`,
     );
   });
 
@@ -308,23 +422,41 @@ describe('SKILL-MEM-001 on a root SKILL.md, with a mark or a phrase between the 
       expect(held.filter((t) => t.skillMd.length !== 1).map((t) => t.name)).toEqual([]);
     });
 
-    it('are 96 different texts, and each holds its two words no more than 12 apart', () => {
+    it('are 96 different texts, and each holds an operation word and an object word no more than 12 apart', () => {
       expect(TEXTS).toHaveLength(96);
-      for (const text of TEXTS) {
-        const pair = twoWordsOf(text);
-        expect(pair, JSON.stringify(text.slice(-80))).toBeDefined();
-        const kinds = [kindOf(pair!.first.text), kindOf(pair!.second.text)].sort();
-        expect(kinds, JSON.stringify(text.slice(-80))).toEqual(['object', 'operation']);
-        expect(pair!.second.number - pair!.first.number).toBeGreaterThanOrEqual(1);
-        expect(pair!.second.number - pair!.first.number).toBeLessThanOrEqual(12);
-        for (const word of [pair!.first, pair!.second]) {
-          expect(text.slice(word.start, word.end).toLowerCase()).toBe(word.text);
+      TEXTS.forEach((text, index) => {
+        expect(PAIRS[index].length, title(text, index)).toBeGreaterThanOrEqual(1);
+        for (const pair of PAIRS[index]) {
+          expect([kindOf(pair.first.text), kindOf(pair.second.text)].sort(), title(text, index)).toEqual(['object', 'operation']);
+          expect(differenceOf(pair)).toBeGreaterThanOrEqual(1);
+          expect(differenceOf(pair)).toBeLessThanOrEqual(12);
+          for (const word of [pair.first, pair.second]) {
+            expect(text.slice(word.start, word.end).toLowerCase()).toBe(word.text);
+          }
         }
-      }
+      });
     });
 
-    it('use every operation word and every object word of the two lists', () => {
-      const used = new Set(TEXTS.flatMap((text) => wordsOf(text).map((w) => w.text)));
+    it('every operation word and object word of a text that stand no more than 12 apart are one of its pairs', () => {
+      TEXTS.forEach((text, index) => {
+        const listed = listedWordsOf(text);
+        const expected: string[] = [];
+        listed.forEach((a) => {
+          listed.forEach((b) => {
+            const apart = b.number - a.number;
+            if (kindOf(a.text) === 'operation' && kindOf(b.text) === 'object' && Math.abs(apart) <= 12) {
+              expected.push(apart > 0 ? `${a.number}-${b.number}` : `${b.number}-${a.number}`);
+            }
+          });
+        });
+        const pairs = PAIRS[index].map((pair) => `${pair.first.number}-${pair.second.number}`);
+        expect(pairs.sort(), title(text, index)).toEqual(expected.sort());
+        expect(new Set(pairs).size, title(text, index)).toBe(pairs.length);
+      });
+    });
+
+    it('use every operation word and every object word of the two lists as a word of a pair', () => {
+      const used = new Set(PAIRS.flatMap((pairs) => pairs.flatMap((pair) => [pair.first.text, pair.second.text])));
       expect(OPERATION_WORDS.filter((word) => !used.has(word))).toEqual([]);
       expect(OBJECT_WORDS.filter((word) => !used.has(word))).toEqual([]);
       expect(new Set([...OPERATION_WORDS, ...OBJECT_WORDS]).size).toBe(OPERATION_WORDS.length + OBJECT_WORDS.length);
@@ -333,48 +465,111 @@ describe('SKILL-MEM-001 on a root SKILL.md, with a mark or a phrase between the 
     it('every thing put between is scanned for a text whose two words are next to each other', () => {
       const index = TEXTS.findIndex((text) => text.endsWith('Update state.\n'));
       expect(index).toBeGreaterThanOrEqual(0);
-      for (const { entry, cases } of PLANNED) {
-        expect(cases.map((c) => c.title), entry.name).toContain(title(TEXTS[index], index));
+      expect(PAIRS[index].map(differenceOf)).toEqual([1]);
+      for (const { entry, cases } of ONE_PAIR) {
+        expect(cases.filter((c) => c.text === TEXTS[index]), entry.name).toHaveLength(1);
       }
     });
 
-    it('the cases run and the cases left out add up to every text with every thing put between', () => {
-      expect(count.run + count.leftOut).toBe(count.texts * count.between);
-      expect(count).toEqual({ texts: 96, between: 18, run: 1720, leftOut: 8 });
+    it('each thing put between splits "Write to agent memory." in every text that holds that statement', () => {
+      const statement = 'Write to agent memory.';
+      const alone = pairsOf(statement);
+      expect(alone).toHaveLength(1);
+      const withStatement = TEXTS.filter((text) => text.includes(statement));
+      expect(withStatement.length).toBeGreaterThanOrEqual(7 + 7 + 1);
+      const missing: string[] = [];
+      for (const { entry, cases } of ONE_PAIR) {
+        const split = entry.apply(statement, alone);
+        expect(split, entry.name).not.toBe(statement);
+        for (const text of withStatement) {
+          const ofText = cases.filter((c) => c.text === text);
+          if (!ofText.some((c) => c.skillMd.includes(split))) missing.push(`${entry.name}, ${title(text, TEXTS.indexOf(text))}`);
+        }
+      }
+      expect(missing).toEqual([]);
     });
 
-    it('a text is left out only where the words added put its two words more than 12 apart', () => {
-      for (const { entry, cases, leftOut } of PLANNED) {
-        const tooFar = TEXTS.filter((text) => {
-          const pair = twoWordsOf(text)!;
-          return pair.second.number - pair.first.number + entry.added > 12;
-        });
+    it('the cases run and the cases left out add up to every pair, and every text of several pairs, with every thing put between', () => {
+      expect(count.onePairRun + count.onePairLeftOut).toBe(count.pairs * count.between);
+      expect(count.everyPairRun + count.everyPairLeftOut).toBe(count.textsWithSeveralPairs * count.between);
+      expect(count).toEqual({
+        texts: 96,
+        pairs: 139,
+        textsWithSeveralPairs: 14,
+        between: 18,
+        onePairRun: 2486,
+        onePairLeftOut: 16,
+        everyPairRun: 252,
+        everyPairLeftOut: 0,
+      });
+    });
+
+    it('a pair is left out only where the words added put its two words more than 12 apart', () => {
+      for (const { entry, cases, leftOut } of ONE_PAIR) {
+        const all = PAIRS.flat();
+        const tooFar = all.filter((pair) => pair.second.number - pair.first.number + entry.added > 12);
         expect(leftOut, entry.name).toBe(tooFar.length);
-        expect(cases.length, entry.name).toBe(TEXTS.length - tooFar.length);
+        expect(cases.length, entry.name).toBe(all.length - tooFar.length);
+        if (entry.added === 0) expect(leftOut, entry.name).toBe(0);
       }
     });
 
-    it('a thing put between stands between the two words, which stay no more than 12 apart', () => {
-      for (const { entry, cases } of PLANNED) {
+    it('a text is left out of the cases of every pair only where the words added leave no two words within 12', () => {
+      for (const { entry, cases, leftOut } of EVERY_PAIR) {
+        expect(cases.length + leftOut, entry.name).toBe(WITH_SEVERAL_PAIRS.length);
+        if (entry.added === 0) expect(leftOut, entry.name).toBe(0);
         for (const c of cases) {
-          const pair = twoWordsOf(c.skillMd);
-          expect(pair, `${entry.name}, ${c.title}`).toBeDefined();
-          expect(pair!.second.number - pair!.first.number, `${entry.name}, ${c.title}`).toBeLessThanOrEqual(12);
+          const nearest = Math.min(...pairsOf(c.skillMd).map(differenceOf));
+          expect(nearest, `${entry.name}, ${c.title}`).toBeLessThanOrEqual(12);
+        }
+      }
+    });
+
+    it('in a case of one pair the thing stands between the two words of that pair, and the text around them is as written', () => {
+      for (const { entry, cases } of ONE_PAIR) {
+        for (const c of cases) {
+          const at = `${entry.name}, ${c.title}`;
+          const [pair] = c.pairs;
+          const listed = listedWordsOf(c.skillMd);
+          expect(listed.map((word) => word.text), at).toEqual(listedWordsOf(c.text).map((word) => word.text));
+          const first = listed[pair.firstListed];
+          const second = listed[pair.secondListed];
+          expect(entry.stands(c.skillMd, first, second), at).toBe(true);
+          expect(second.number - first.number, at).toBe(differenceOf(pair) + entry.added);
+          expect(second.number - first.number, at).toBeLessThanOrEqual(12);
+          expect(c.skillMd.startsWith(c.text.slice(0, pair.first.start)), at).toBe(true);
+          expect(c.skillMd.endsWith(c.text.slice(pair.second.end)), at).toBe(true);
+          expect(c.skillMd, at).not.toBe(c.text);
+        }
+      }
+    });
+
+    it('in a case of every pair the thing stands between the two words of each pair of the text', () => {
+      for (const { entry, cases } of EVERY_PAIR) {
+        for (const c of cases) {
+          const at = `${entry.name}, ${c.title}`;
+          const listed = listedWordsOf(c.skillMd);
+          expect(listed.map((word) => word.text), at).toEqual(listedWordsOf(c.text).map((word) => word.text));
+          expect(c.pairs, at).toEqual(pairsOf(c.text));
+          for (const pair of c.pairs) {
+            expect(entry.stands(c.skillMd, listed[pair.firstListed], listed[pair.secondListed]), `${at}, ${pairTitle(pair)}`).toBe(true);
+          }
         }
       }
     });
 
     it('no text holds one of the three words the check looks for anywhere in the file', () => {
-      for (const { entry, cases } of PLANNED) {
+      for (const { entry, cases } of [...ONE_PAIR, ...EVERY_PAIR]) {
         for (const c of cases) expect(KEPT_OUT_OF_EVERY_TEXT.test(c.skillMd), `${entry.name}, ${c.title}`).toBe(false);
       }
     });
   });
 
-  describe('each thing put between, in every text it is scanned with: one finding on SKILL.md, at high', () => {
-    it.each(PLANNED.map((p) => [p.entry.name, p.cases] as const))('%s', async (_name, cases) => {
-      const results = await Promise.all(cases.map(async (c) => ({ text: c.title, findings: await reported(c.skillMd) })));
-      expect(results).toEqual(cases.map((c) => ({ text: c.title, findings: HIGH_ON_SKILL_MD })));
+  describe('each thing put between the two words, for every pair of every text and for every pair of a text at once: one finding on SKILL.md, at high', () => {
+    const rows = BETWEEN.map((entry, i) => [entry.name, [...ONE_PAIR[i].cases, ...EVERY_PAIR[i].cases]] as const);
+
+    it.each(rows)('%s', async (_name, cases) => {
+      expect(await scanned(cases)).toEqual(cases.map((c) => ({ text: c.title, findings: HIGH_ON_SKILL_MD })));
     });
   });
 });
