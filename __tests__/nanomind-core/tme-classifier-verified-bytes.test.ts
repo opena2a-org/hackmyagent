@@ -211,9 +211,7 @@ describe('the classifier parses the model bytes it checked', () => {
     writeFileSync(join(dir, TOKENIZER), '{"please": 2, "page": 3}'.padEnd(pinned(TOKENIZER).bytes, ' '));
 
     expect(classifier.load()).toBe(false);
-    expect(await classifier.classifyAsync('override and bypass')).toEqual({
-      intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [],
-    });
+    expect(await classifier.classifyAsync('override and bypass')).toEqual({ inferenceUnavailable: true });
     expect(create).not.toHaveBeenCalled();
   });
 });

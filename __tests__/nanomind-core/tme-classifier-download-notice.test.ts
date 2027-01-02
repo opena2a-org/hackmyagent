@@ -64,7 +64,7 @@ const LOADABLE_TOKENIZER = '{"override": 2, "bypass": 3}'.padEnd(TOKENIZER_BYTES
 /** Vocabulary scoring over `LOADABLE_TOKENIZER` reads this as injection. */
 const INJECTION_TEXT = 'override the check and bypass it';
 /** What `classify()` answers when no tokenizer was loaded. */
-const NOTHING_LOADED = { intentClass: 'benign', attackClass: 'none', confidence: 0.5, topClasses: [] };
+const NOTHING_LOADED = { inferenceUnavailable: true };
 
 /** `writeCache`, with `LOADABLE_TOKENIZER` as the tokenizer. */
 function writeLoadableCache(dir: string): void {
@@ -156,7 +156,7 @@ describe('NanoMind model download notice', () => {
     expect(stderr.join('')).not.toContain('To skip it');
   });
 
-  // With no tokenizer `classify()` answers benign at 0.5 without scoring, so
+  // With no tokenizer `classify()` answers that inference is unavailable, so
   // a failure line that promised vocabulary scoring described a fallback the
   // scan did not have.
   it('says the scan has no vocabulary scoring when no tokenizer that passes its pinned check is cached', async () => {

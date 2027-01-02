@@ -51,8 +51,8 @@ export { enforceSeverityFloor, validateEnhancement, requireBenignConsensus, reda
 export { verifyAll, EventChain, generateManifest } from './security/integrity-verifier.js';
 
 // Inference -- TME Classifier (ONNX, 10-class labels)
-export { TMEClassifier, getTMEClassifier } from './inference/tme-classifier.js';
-export type { TMEClassification } from './inference/tme-classifier.js';
+export { TMEClassifier, getTMEClassifier, isInferenceUnavailable } from './inference/tme-classifier.js';
+export type { TMEClassification, TMEInferenceUnavailable, TMEAnswer } from './inference/tme-classifier.js';
 
 // Inference -- Security Analyst (generative, structured JSON)
 export {
