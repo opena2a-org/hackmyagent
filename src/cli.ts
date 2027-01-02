@@ -319,8 +319,8 @@ function scanResultVerdict(
   nothingToExamineDetail?: string,
   /**
    * The local arm: an existing, readable directory the scanner walked and ran
-   * its checks over is measured even when it read no file, the reading
-   * `secure` gives the same tree (ruled 2026-09-15). A record with no
+   * its checks over is measured even when it read no file (ruled 2026-09-15);
+   * `secure` calls the same tree inconclusive (#1151). A record with no
    * executions stays nothing-to-examine; an unread input the run tried to
    * read stays unmeasured.
    */
@@ -508,7 +508,7 @@ import { describeSemanticFamilyCoverage } from './ui/semantic-coverage-labels';
 import type { SemanticFamilyCoverage } from './nanomind-core/scanner-bridge.js';
 import { attachSuppressedLocations, clampDisclosure, clampScoreToVerdictBand, countsAgainstScore, confirmedFix, expandSuppressed, isMeasured, locateSuppressed, retainForVerdict, summarizeSuppressed, type MeasuredFinding, type SuppressedLocation } from './ui/verdict-band';
 import { refilterAfterLateSemanticMerge, refilterAfterSemanticMerge } from './hardening/semantic-refilter';
-import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, settledOutcome, settleSecureExit, outboundAllowed } from './hardening/settled-outcome';
+import { gateSet, deepScanIncomplete, deepScanNotRunLines, unreadInputCount, readNoFileInconclusive, readNoFileLines, READ_NO_FILE_VERDICT, settledOutcome, settleSecureExit, outboundAllowed, outboundWithheld, outboundWithheldClause } from './hardening/settled-outcome';
 import { shouldPrintVersionFooter, versionFooterText, watchStreamWrites } from './ui/version-footer';
 import { withoutRepeatedDefault } from './ui/help-defaults';
 import { soulScopeDisclosureLines } from './ui/soul-scope-disclosure';
@@ -519,7 +519,7 @@ import { shouldShowDeepProgress } from './ui/progress-gate';
 import { generateVerifyCommand, rebaseOwnFileCitation } from './ui/verify-command';
 import { commandSucceeded, type ExitReason } from './telemetry/command-success';
 import { automationOffReason, automationOptOut, DO_NOT_TRACK, initWithAutomationOptOut } from './telemetry/automation';
-import { withholdClassificationStatsForRun } from './telemetry/nanomind-telemetry';
+import { getTelemetryQueueSize, withholdClassificationStatsForRun } from './telemetry/nanomind-telemetry';
 import {
   getPendingScansPath,
   readPendingScans,
@@ -1228,7 +1228,7 @@ Examples:
           // Worded to read after the renderer's band word and separator.
           `no file was read from ${escapePathForDisplay(resolved)}, so no risk level can be reported for it.`,
           // An existing, readable directory the scanner walked is measured
-          // even when it read no file, as `secure` reads the same tree.
+          // even when it read no file (see `measuredAbsence` above).
           true,
         );
         await settleCheckVerdict(verdict);
@@ -1561,6 +1561,13 @@ type MachinePostureEntry = MachinePostureSummary;
 
 interface UnifiedCheckDisplayOptions {
   name: string;
+  /**
+   * #1151 — set by `secure` when the run read no file of the target and
+   * holds no critical or high finding (`readNoFileInconclusive`). The Verdict
+   * line then says the run is inconclusive instead of printing a band sentence
+   * over zero files; the caller settles the exit code from the same predicate.
+   */
+  readNoFile?: boolean;
   sourceLabel?: string;
   projectType?: string;
   /**
@@ -3203,6 +3210,7 @@ function displayUnifiedCheck(opts: UnifiedCheckDisplayOptions): void {
       base: verdictDisplay,
       quickScanVerdict,
       coverageGapVerdict,
+      inconclusiveVerdict: opts.readNoFile === true ? READ_NO_FILE_VERDICT : undefined,
       incompleteLead,
       escalations: opts.analystEscalations,
     });
@@ -6575,6 +6583,12 @@ Backups (--fix):
       if (unreadInputs > 0) {
         process.exitCode = EXIT_UNMEASURED; // exit-unsettled(#350/S011): bare assignment outside the funnel; migrate to raiseExitCode
       }
+      // #1151 — the same floor for a run that read no file inside the target:
+      // a band over zero files is not a verdict, so it does not end at exit 0.
+      // A critical or high finding made without reading a file keeps exit 1.
+      // A benchmark arm settles its own code over what it rated (`-b`).
+      const readNoFile = !options.benchmark && readNoFileInconclusive(result);
+      if (readNoFile) raiseExitCode(EXIT_UNMEASURED);
 
       // `--fail-below` settles here too — once, for every channel (#494).
       // SARIF is the format CI uploads, so a per-channel check that skipped it
@@ -6608,6 +6622,8 @@ Backups (--fix):
       // stderr here for the document channels, at the end of the text arm.
       if (format !== 'text') {
         for (const line of deepScanNotRunLines(result)) console.error(escapeForDisplay(line));
+        // #1151 — and so does a run whose checks read no file.
+        if (readNoFile) for (const line of readNoFileLines(result, scanDepth === 'quick')) console.error(line);
       }
 
       // ── The settled outcome (#464 #519 #283) ─────────────────────────────
@@ -6634,14 +6650,24 @@ Backups (--fix):
       // slice A; fixed template). The reason clause is the exit-2
       // sentence this run already prints for its cause.
       const printWithheldLine = () => {
-        if (withheldOutbound.length === 0) return;
+        // #1151 — the channels by name and by number, and the number of
+        // findings that were not sent: the record `--json` carries.
+        const withheld = outboundWithheld(settled, withheldOutbound);
+        if (!withheld) return;
         const n = unreadInputCount(result);
+        const nothingRead = n === 0 && readNoFileInconclusive(result);
         const reason =
           n > 0
             ? `${n} input${n === 1 ? ' was' : 's were'} discovered and not read (SCAN-UNREAD-001 above), so the score is an upper bound, not a measurement`
-            : 'the deep layer did not finish, so the run reaches no deep-scan verdict';
-        const remedy = n > 0 ? 'Make those inputs readable and re-run to publish.' : 'Re-run --deep to publish.';
-        console.error(`Registry: nothing sent — ${reason}. Withheld: ${withheldOutbound.join(', ')}. ${remedy}`);
+            : nothingRead
+              ? 'no check read a file the target holds, so the run reaches no verdict'
+              : 'the deep layer did not finish, so the run reaches no deep-scan verdict';
+        const remedy = n > 0
+          ? 'Make those inputs readable and re-run to publish.'
+          : nothingRead
+            ? 'Scan the directory that holds the project files to publish.'
+            : 'Re-run --deep to publish.';
+        console.error(`Registry: nothing sent — ${reason}. ${outboundWithheldClause(withheld)} ${remedy}`);
       };
 
       // AI Infrastructure auto-detection — scan NemoClaw, OpenClaw, etc. if present.
@@ -7250,8 +7276,26 @@ Backups (--fix):
         // tree's rule findings, not only the ones the change introduced.
         // Added by the helper every document of a scan goes through, and
         // written to this document only.
+        // #1151 — whether the contribution is withheld is settled before the
+        // document is built, so the document counts what the run held back:
+        // `outboundWithheld` names the channels and gives their number and the
+        // number of findings not sent. The key is added only for a run that
+        // withheld a send; every other run prints the document it printed
+        // before the key existed.
+        if (
+          !sendOutbound
+          && options.contribute !== false
+          && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)
+        ) {
+          withheldOutbound.push('contribution');
+        }
+        // The classification statistics the flush above kept in its queue:
+        // named last, and only when the queue holds one.
+        if (!sendOutbound && getTelemetryQueueSize() > 0) withheldOutbound.push('classification telemetry');
+        const withheldRecord = outboundWithheld(settled, withheldOutbound);
+        const jsonWithPublish = publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase;
         const jsonOutput = withModelRuleDisagreement(
-          publishStatus ? { ...jsonBase, publish: publishStatus } : jsonBase,
+          withheldRecord ? { ...jsonWithPublish, outboundWithheld: withheldRecord } : jsonWithPublish,
           nmResult.modelRuleDisagreement,
         );
         // The boundary read runs here under this document's own channel
@@ -7265,12 +7309,9 @@ Backups (--fix):
         } else {
           writeJsonStdout(jsonOutput);
         }
-        // Community contribution (non-blocking, runs in JSON mode too)
-        if (!sendOutbound) {
-          if (options.contribute !== false && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)) {
-            withheldOutbound.push('contribution');
-          }
-        } else {
+        // Community contribution (non-blocking, runs in JSON mode too). A run
+        // that sends nothing settled its withheld channels above.
+        if (sendOutbound) {
           await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);
         }
         printWithheldLine();
@@ -7491,6 +7532,8 @@ Backups (--fix):
         name: secureDisplayName,
         version: secureDisplayVersion ?? undefined,
         projectType: result.projectType,
+        // #1151 — the same predicate the exit floor reads.
+        readNoFile,
         // #286 — the directory the findings' paths are relative to, so every
         // rendered Verify command runs from wherever the reader is standing.
         scanRoot: citationRoot,
@@ -7780,6 +7823,8 @@ Backups (--fix):
         if (options.contribute !== false && (options.contribute === true || (await import('./telemetry')).isContributeEnabled() === true)) {
           withheldOutbound.push('contribution');
         }
+        // The classification statistics the flush kept in its queue, last.
+        if (getTelemetryQueueSize() > 0) withheldOutbound.push('classification telemetry');
         printWithheldLine();
       } else {
         await handleContribution(options.contribute, () => secureContributionEvent(result, settled, scanDurationMs), options.registryUrl, format);
@@ -7798,6 +7843,9 @@ Backups (--fix):
         console.error(`Score ${result.score} is below threshold ${failBelow}`);
       }
       for (const line of deepScanNotRunLines(result)) console.error(escapeForDisplay(line));
+      // #1151 — the text channel's copy of the reason; the exit code was raised
+      // at the settlement point.
+      for (const line of readNoFileLines(result, scanDepth === 'quick')) console.error(line);
 
       // #454 -- an any-finding `--ci` gate used to sit here. It never ran: `--ci`
       // is filtered out of `process.argv` in main() before parse(), so

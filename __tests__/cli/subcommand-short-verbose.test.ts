@@ -184,7 +184,8 @@ describe('#741 -v after a subcommand name is that subcommand\'s --verbose', () =
     for (const res of [after, before]) {
       expect(res.stderr).not.toMatch(/unknown option/);
       expect(res.stderr).toMatch(/Scanning /);
-      expect(res.status).toBe(0);
+      // The directory is empty, so the scan ran and reached no verdict (#1151).
+      expect(res.status).toBe(2);
     }
   });
 });

@@ -6554,6 +6554,7 @@ export class HardeningScanner {
     const projectType = await this.detectProjectType(targetDir);
 
     // Run all checks
+    this.coverage.beginExamination();
     const findings: SecurityFindingDraft[] = [];
 
     // Credential exposure checks
@@ -7931,6 +7932,9 @@ export class HardeningScanner {
       // category with no executed check can no longer print as clear.
       coverage: {
         filesExamined: this.coverage.filesExamined,
+        // #1151 — absent when any file was read, so such a run produces the
+        // document it produced before this key existed.
+        ...(this.coverage.noFileRead ? { noFileRead: true as const } : {}),
         executions: this.coverage.records,
         truncations: this.coverage.caps,
         // Counts, never paths — a single-file scan normalises its target into
@@ -9162,6 +9166,8 @@ export class HardeningScanner {
       return false;
     }
     try {
+      // #1151 — a file this write creates is not one the target held.
+      if (!fsSync.existsSync(filePath)) this.coverage.noteCreatedByFix(filePath);
       await fs.writeFile(filePath, content);
       // Recorded regardless of whether any finding names this path, so
       // `recordCreatedFiles` can decide what was GENERATED without relying

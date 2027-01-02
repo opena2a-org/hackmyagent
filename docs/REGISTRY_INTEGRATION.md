@@ -248,7 +248,7 @@ A report the Registry rejects (401, 403, 404) or that cannot reach it does not c
 
 ### Scan That Reached No Verdict
 
-When the scan reaches no verdict (inputs it discovered but could not read, or a `--deep` layer that did not finish), nothing is sent, and stderr says so: `Registry: nothing sent — <reason>. Withheld: --version-id. <remedy>`
+When the scan reaches no verdict (inputs it discovered but could not read, no file of the target read by any check, or a `--deep` layer that did not finish), nothing is sent, and stderr says so, with the number of withheld channels and of findings not sent: `Registry: nothing sent — <reason>. Withheld: --version-id (1 channel). Findings not sent: <n>. <remedy>`
 
 ## Registry API Endpoints
 

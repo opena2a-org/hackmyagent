@@ -416,6 +416,18 @@ export class CoverageLedger {
   private readonly stack: string[] = [];
   /** Distinct target paths whose contents were read, across the whole scan. */
   private readonly filesReadAll = new Set<string>();
+  /**
+   * Distinct target paths whose contents the scan read while examining the
+   * tree, whether or not a registered check made the read (#1151). The
+   * semantic layer reads outside any check, so its files are missing from
+   * `filesReadAll` by design; this set answers only "was anything read", and
+   * `filesExamined` does not include it.
+   */
+  private readonly contentReads = new Set<string>();
+  /** Files this run's `--fix` created. Reading one back examines nothing the target held. */
+  private readonly createdByFix = new Set<string>();
+  /** Set once the setup reads (`.hmaignore`, project type) are over. */
+  private examining = false;
   /** Per-method distinct path sets, so two reads of one file count once. */
   private readonly readsByMethod = new Map<string, Set<string>>();
   private readonly inspectedByMethod = new Map<string, Set<string>>();
@@ -460,6 +472,27 @@ export class CoverageLedger {
   /** Total distinct files inside the target whose contents the scan read. */
   get filesExamined(): number {
     return this.filesReadAll.size;
+  }
+
+  /**
+   * The scan's setup is over and its checks start (#1151). Reads before this
+   * load settings or detect the project type, and examine nothing.
+   */
+  beginExamination(): void {
+    this.examining = true;
+  }
+
+  /** A fix is about to create `target`, which the tree does not hold. */
+  noteCreatedByFix(target: string): void {
+    this.createdByFix.add(path.resolve(target));
+  }
+
+  /** True when the scan read no file the target held before the run (#1151). */
+  get noFileRead(): boolean {
+    for (const file of this.contentReads) {
+      if (!this.createdByFix.has(file)) return false;
+    }
+    return true;
   }
 
   /**
@@ -681,7 +714,7 @@ export class CoverageLedger {
 
   private note(target: string, into: Map<string, Set<string>>, isRead: boolean): void {
     const method = this.stack[this.stack.length - 1];
-    if (!method) return; // outside any registered check — not attributable
+    if (!method && !isRead) return;
     let resolved: string;
     try {
       resolved = path.resolve(target);
@@ -689,6 +722,8 @@ export class CoverageLedger {
       return;
     }
     if (!this.isInsideTarget(resolved)) return;
+    if (isRead && (method || this.examining)) this.contentReads.add(resolved);
+    if (!method) return; // outside any registered check — not attributable
     let set = into.get(method);
     if (!set) {
       set = new Set<string>();

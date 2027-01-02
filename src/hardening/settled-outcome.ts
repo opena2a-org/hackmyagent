@@ -54,9 +54,10 @@ export interface SettledOutcome {
   rawScore?: number;
   scoreClamped?: boolean;
   /**
-   * `null` exactly when `exitCode === 2` and the band is pass-direction —
-   * the renderer's own rule ("No issues in what was examined — but ...");
-   * a warn/fail band at exit 2 is displayed and therefore carried.
+   * `null` exactly when `exitCode === 2` and either the band is
+   * pass-direction — the renderer's own rule ("No issues in what was examined
+   * — but ...") — or the run read no file and is `Inconclusive` (#1151). Any
+   * other warn/fail band at exit 2 is displayed and therefore carried.
    */
   verdict: 'pass' | 'warn' | 'fail' | null;
   exitCode: 0 | 1 | 2;
@@ -131,23 +132,69 @@ export function unreadInputCount(result: { coverage?: { unreadableInputs?: { cou
   return result.coverage?.unreadableInputs?.count ?? 0;
 }
 
+/** Counted critical and high findings over `gateSet` (#450): what settles exit 1. */
+function hasCriticalOrHigh(result: { findings?: unknown[]; suppressed?: ScanResult['suppressed'] }): boolean {
+  return gateSet(result).some(
+    (f: any) => countsAgainstScore(f) && (f.severity === 'critical' || f.severity === 'high'),
+  );
+}
+
+/**
+ * True when a `secure` run read no file inside the target and so reaches no
+ * verdict (#1151): a score and a band over zero files describe nothing.
+ *
+ * Read from the ledger's own record of what the static checks and the semantic
+ * layer read (`coverage.noFileRead`), never from a name or a path in the tree.
+ * A file `--fix` created in this run is not one the target held. A critical or
+ * high finding made without reading a file (a file's mode, for example) keeps
+ * its band and exit 1. A `--scan-history` run that read a commit has read
+ * content of the project.
+ */
+export function readNoFileInconclusive(
+  result: Pick<ScanResult, 'findings' | 'suppressed' | 'coverage' | 'history'>,
+): boolean {
+  if (result.coverage?.noFileRead !== true) return false;
+  if ((result.history?.commitsScanned ?? 0) > 0) return false;
+  return !hasCriticalOrHigh(result);
+}
+
+/** The text report's Verdict line for that run. */
+export const READ_NO_FILE_VERDICT =
+  'Inconclusive: no check read a file the target holds, so this run reaches no verdict.';
+
+/** The stderr reason and next step for that run. Empty for every other run. */
+export function readNoFileLines(
+  result: Parameters<typeof readNoFileInconclusive>[0],
+  quickDepth = false,
+): string[] {
+  if (!readNoFileInconclusive(result)) return [];
+  const reason = 'No check read a file the target holds, so this run reaches no verdict. Exit code 2.';
+  // An unread input carries its own finding and `chmod` fix; the target is the right one.
+  if (unreadInputCount(result) > 0) return [reason];
+  return [
+    reason,
+    quickDepth
+      ? 'Run it again without --scan-depth quick, which leaves most checks out, or point secure at the directory that holds the project files.'
+      : 'Point secure at the directory that holds the project files.',
+  ];
+}
+
 /**
  * The exit code of a settled `secure` run, spelled once.
  *
  * Composes the SAME predicates the settlement point and every output arm
  * read — the unread-input floor (#438), the critical/high direction over
- * `gateSet` (#450) and the incomplete-deep-scan floor (#462) — so the
- * outbound gate and the process exit cannot disagree. `--fail-below` is
- * deliberately NOT here: a breach raises the process exit at the settlement
- * point, and the caller passes the SETTLED code in; this function is the
- * derivation for callers that need the code before the arms return.
+ * `gateSet` (#450), the read-no-file floor (#1151) and the
+ * incomplete-deep-scan floor (#462) — so the outbound gate and the process
+ * exit cannot disagree. `--fail-below` is deliberately NOT here: a breach
+ * raises the process exit at the settlement point, and the caller passes the
+ * SETTLED code in; this function is the derivation for callers that need the
+ * code before the arms return.
  */
 export function settleSecureExit(result: ScanResult): 0 | 1 | 2 {
   if (unreadInputCount(result) > 0) return 2;
-  const critHigh = gateSet(result).filter(
-    (f: any) => countsAgainstScore(f) && (f.severity === 'critical' || f.severity === 'high'),
-  );
-  if (critHigh.length > 0) return 1;
+  if (hasCriticalOrHigh(result)) return 1;
+  if (readNoFileInconclusive(result)) return 2;
   if (deepScanIncomplete(result)) return 2;
   return 0;
 }
@@ -177,15 +224,16 @@ export function settledOutcome(result: ScanResult, exitCode: 0 | 1 | 2): Settled
   // medium/low, pass on none. `null` only where the renderer replaces the
   // green sentence — an exit-2 run with nothing counted at all ("No issues
   // in what was examined — but ..."); a warn/fail band at exit 2 is
-  // displayed and therefore carried.
+  // displayed and therefore carried, except over zero files read, where the
+  // renderer prints `Inconclusive` in its place (#1151).
   const anyCounted = counts.critical + counts.high + counts.medium + counts.low > 0;
   const verdict: SettledOutcome['verdict'] =
     counts.critical > 0 || counts.high > 0
       ? 'fail'
-      : counts.medium > 0 || counts.low > 0
-        ? 'warn'
-        : exitCode === 2 && !anyCounted
-          ? null
+      : exitCode === 2 && (!anyCounted || readNoFileInconclusive(result))
+        ? null
+        : anyCounted
+          ? 'warn'
           : 'pass';
   return {
     schemaVersion: 1,
@@ -212,6 +260,39 @@ export function settledOutcome(result: ScanResult, exitCode: 0 | 1 | 2): Settled
  */
 export function outboundAllowed(settled: SettledOutcome): boolean {
   return settled.measured && settled.exitCode !== 2;
+}
+
+/**
+ * What a run that sent nothing held back, counted (#1151): the outbound
+ * channels the run would have used, how many they are, and how many findings
+ * were not sent. The findings are the ones the run's settled record counts
+ * (`counts`, over `gateSet`), the figure every outbound record reads. It holds
+ * channel names and two numbers: no path, file name or finding text.
+ */
+export interface OutboundWithheld {
+  channels: string[];
+  channelCount: number;
+  findingsNotSent: number;
+}
+
+/** The record for the channels a run withheld; `undefined` when it withheld none. */
+export function outboundWithheld(
+  settled: Pick<SettledOutcome, 'counts'>,
+  channels: readonly string[],
+): OutboundWithheld | undefined {
+  if (channels.length === 0) return undefined;
+  const { critical, high, medium, low } = settled.counts;
+  return {
+    channels: [...channels],
+    channelCount: channels.length,
+    findingsNotSent: critical + high + medium + low,
+  };
+}
+
+/** That record as the clause of the `Registry: nothing sent` line. */
+export function outboundWithheldClause(withheld: OutboundWithheld): string {
+  const n = withheld.channelCount;
+  return `Withheld: ${withheld.channels.join(', ')} (${n} channel${n === 1 ? '' : 's'}). Findings not sent: ${withheld.findingsNotSent}.`;
 }
 
 // The `--json` document spreads `...result` and then the record's flat keys.
