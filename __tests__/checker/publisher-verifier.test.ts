@@ -178,6 +178,226 @@ describe('verifyPublisher', () => {
     });
   });
 
+  describe('the short publisher= form counts only under _hackmyagent', () => {
+    const LONG_FORMS = ['hackmyagent-verify=', 'hackmyagent-publisher=', 'opena2a-verify='];
+    const SUFFIXES = ['.dev', '.com', '.io', '.org'];
+    const ASKED_FOR_ACME = [
+      'acme.dev',
+      '_hackmyagent.acme.dev',
+      'acme.com',
+      '_hackmyagent.acme.com',
+      'acme.io',
+      '_hackmyagent.acme.io',
+      'acme.org',
+      '_hackmyagent.acme.org',
+    ];
+
+    it('does not verify publisher= in the root domain alone', async () => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          'acme.dev': ['publisher=acme'],
+        },
+      });
+
+      expect(result.verified).toBe(false);
+      expect(result.method).toBe('none');
+      expect(result.domain).toBeUndefined();
+      expect(result.txtRecord).toBeUndefined();
+      expect(result.verifiedAt).toBeUndefined();
+      expect(result.failureReason).toBe(
+        `No valid TXT record found for publisher "acme". Checked domains: ${ASKED_FOR_ACME.join(', ')}`
+      );
+    });
+
+    it.each(SUFFIXES)('does not verify publisher= at the root of acme%s', async (suffix) => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          [`acme${suffix}`]: ['publisher=acme'],
+        },
+      });
+
+      expect(result.verified).toBe(false);
+      expect(result.method).toBe('none');
+    });
+
+    it('does not verify publisher= in every root domain at once', async () => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: Object.fromEntries(SUFFIXES.map((suffix) => [`acme${suffix}`, ['publisher=acme']])),
+      });
+
+      expect(result.verified).toBe(false);
+      expect(result.method).toBe('none');
+    });
+
+    it.each(['PUBLISHER=acme', 'Publisher=ACME', 'publisher= acme '])(
+      'does not verify %j in the root domain',
+      async (record) => {
+        const result = await verifyPublisher('acme', {
+          mockDnsRecords: {
+            'acme.dev': [record],
+          },
+        });
+
+        expect(result.verified).toBe(false);
+        expect(result.method).toBe('none');
+      }
+    );
+
+    it('does not verify publisher= at the root of a domain the registry names', async () => {
+      const result = await verifyPublisher('acme', {
+        registryDomains: { acme: 'acme-corp.example' },
+        mockDnsRecords: {
+          'acme-corp.example': ['publisher=acme'],
+        },
+      });
+
+      expect(result.verified).toBe(false);
+      expect(result.method).toBe('none');
+      expect(result.failureReason).toBe(
+        'No valid TXT record found for publisher "acme". Checked domains: ' +
+          ['acme-corp.example', '_hackmyagent.acme-corp.example', ...ASKED_FOR_ACME].join(', ')
+      );
+    });
+
+    it.each(SUFFIXES)('verifies publisher= under _hackmyagent.acme%s', async (suffix) => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          [`_hackmyagent.acme${suffix}`]: ['publisher=acme'],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: `acme${suffix}`,
+        txtRecord: 'publisher=acme',
+      });
+      expect(result.verifiedAt).toBeInstanceOf(Date);
+      expect(result.failureReason).toBeUndefined();
+    });
+
+    it('verifies publisher= under _hackmyagent of a domain the registry names', async () => {
+      const result = await verifyPublisher('acme', {
+        registryDomains: { acme: 'acme-corp.example' },
+        mockDnsRecords: {
+          '_hackmyagent.acme-corp.example': ['publisher=acme'],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: 'acme-corp.example',
+        txtRecord: 'publisher=acme',
+      });
+    });
+
+    it('verifies publisher= under _hackmyagent whatever the case of its key and value', async () => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          '_hackmyagent.acme.dev': ['Publisher=ACME'],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: 'acme.dev',
+        txtRecord: 'Publisher=ACME',
+      });
+    });
+
+    it('does not verify publisher= under _hackmyagent with another name', async () => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          '_hackmyagent.acme.dev': ['publisher=someone-else'],
+        },
+      });
+
+      expect(result.verified).toBe(false);
+      expect(result.method).toBe('none');
+    });
+
+    it('takes the _hackmyagent record when the root domain holds publisher= too', async () => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          'acme.dev': ['publisher=acme'],
+          '_hackmyagent.acme.dev': ['publisher=acme'],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: 'acme.dev',
+        txtRecord: 'publisher=acme',
+      });
+    });
+
+    it('takes a longer form that stands after publisher= in the root domain', async () => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          'acme.dev': ['publisher=acme', 'hackmyagent-verify=acme'],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: 'acme.dev',
+        txtRecord: 'hackmyagent-verify=acme',
+      });
+    });
+
+    it.each(LONG_FORMS)('verifies %s in the root domain', async (prefix) => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          'acme.dev': [`${prefix}acme`],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: 'acme.dev',
+        txtRecord: `${prefix}acme`,
+      });
+      expect(result.verifiedAt).toBeInstanceOf(Date);
+      expect(result.failureReason).toBeUndefined();
+    });
+
+    it.each(LONG_FORMS)('verifies %s under _hackmyagent', async (prefix) => {
+      const result = await verifyPublisher('acme', {
+        mockDnsRecords: {
+          '_hackmyagent.acme.dev': [`${prefix}acme`],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: 'acme.dev',
+        txtRecord: `${prefix}acme`,
+      });
+    });
+
+    it.each(LONG_FORMS)('verifies %s at the root of a domain the registry names', async (prefix) => {
+      const result = await verifyPublisher('acme', {
+        registryDomains: { acme: 'acme-corp.example' },
+        mockDnsRecords: {
+          'acme-corp.example': [`${prefix}acme`],
+        },
+      });
+
+      expect(result).toMatchObject({
+        verified: true,
+        method: 'dns',
+        domain: 'acme-corp.example',
+        txtRecord: `${prefix}acme`,
+      });
+    });
+  });
+
   describe('verification result details', () => {
     it('includes verification timestamp', async () => {
       const before = new Date();

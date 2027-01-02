@@ -9,6 +9,9 @@
  * The record can be at:
  *   - The root domain (e.g., TXT @ for publisher.dev)
  *   - A _hackmyagent subdomain (e.g., TXT _hackmyagent.publisher.dev)
+ *
+ * Under the _hackmyagent subdomain, and only there, the short form
+ * publisher=<publisher-name> counts too.
  */
 
 import { promises as dns } from 'dns';
@@ -29,13 +32,18 @@ export interface VerifyOptions {
   registryDomains?: Record<string, string>;
 }
 
-// Accepted TXT record prefixes (case-insensitive)
+// The name the tool puts before a domain to ask its verification subdomain
+const SUBDOMAIN_PREFIX = '_hackmyagent.';
+
+// TXT record prefixes accepted at every name asked (case-insensitive)
 const VALID_PREFIXES = [
   'hackmyagent-verify=',
   'hackmyagent-publisher=',
   'opena2a-verify=',
-  'publisher=', // For _hackmyagent subdomain
 ];
+
+// TXT record prefix accepted only at a name that starts with _hackmyagent.
+const SUBDOMAIN_ONLY_PREFIXES = ['publisher='];
 
 // Domain suffixes to try when looking up a publisher
 const DOMAIN_SUFFIXES = ['.dev', '.com', '.io', '.org'];
@@ -55,13 +63,20 @@ export async function lookupDnsTxt(domain: string): Promise<string[]> {
 }
 
 /**
- * Check if a TXT record verifies the publisher
+ * Check if a TXT record, read at the name that was asked, verifies the publisher
  */
-function checkTxtRecord(record: string, publisherName: string): boolean {
+function checkTxtRecord(
+  record: string,
+  publisherName: string,
+  askedDomain: string
+): boolean {
   const lowerRecord = record.toLowerCase();
   const lowerPublisher = publisherName.toLowerCase();
+  const prefixes = askedDomain.startsWith(SUBDOMAIN_PREFIX)
+    ? [...VALID_PREFIXES, ...SUBDOMAIN_ONLY_PREFIXES]
+    : VALID_PREFIXES;
 
-  for (const prefix of VALID_PREFIXES) {
+  for (const prefix of prefixes) {
     if (lowerRecord.startsWith(prefix.toLowerCase())) {
       const value = record.substring(prefix.length).trim();
       return value.toLowerCase() === lowerPublisher;
@@ -117,8 +132,8 @@ async function getDnsRecords(
  * Extract the base domain from a full domain (removes _hackmyagent. prefix)
  */
 function getBaseDomain(domain: string): string {
-  if (domain.startsWith('_hackmyagent.')) {
-    return domain.substring('_hackmyagent.'.length);
+  if (domain.startsWith(SUBDOMAIN_PREFIX)) {
+    return domain.substring(SUBDOMAIN_PREFIX.length);
   }
   return domain;
 }
@@ -138,7 +153,7 @@ export async function verifyPublisher(
     const records = await getDnsRecords(domain, options);
 
     for (const record of records) {
-      if (checkTxtRecord(record, publisherName)) {
+      if (checkTxtRecord(record, publisherName, domain)) {
         return {
           verified: true,
           method: 'dns',
