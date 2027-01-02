@@ -33,15 +33,10 @@ function knownIssueBlocks(text: string): string[] {
 }
 
 describe('#446 release record', () => {
-  it('records the fix under [Unreleased] or the newest dated section', () => {
+  it('records the fix under the 0.34.0 section', () => {
     const section = sectionRecording(CHANGELOG, RECORD);
-    const newestDated = /^## \[(\d+\.\d+\.\d+)\] - /m.exec(CHANGELOG);
-    expect(newestDated, 'the changelog carries no dated release heading').not.toBeNull();
     const heading = section.split('\n')[0];
-    expect(
-      heading === '## [Unreleased]' || heading.startsWith(`## [${newestDated![1]}]`),
-      `the #446 record sits under ${heading}, not under [Unreleased] or the newest release`,
-    ).toBe(true);
+    expect(heading, `the #446 record sits under ${heading}, not under ## [0.34.0] - 2026-12-30`).toBe('## [0.34.0] - 2026-12-30');
     // The record names the line the channel now prints and the count it prints with an executor.
     expect(section).toContain('no probe executor');
     expect(section).toContain('advisory, not');

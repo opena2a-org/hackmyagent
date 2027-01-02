@@ -6,6 +6,33 @@ All notable changes to HackMyAgent will be documented in this file.
 
 Entries for the next release are kept in [`changelog.d/`](changelog.d/), one file per change. The release moves them into this file, under its version heading. To add an entry, follow [`changelog.d/README.md`](changelog.d/README.md).
 
+## [0.35.0] - 2027-01-02
+
+The entries of this release are the files under [`changelog/0.35.0/`](changelog/0.35.0/).
+
+### Added
+
+- [A finding that took in another check's finding of the same issue names that check](changelog/0.35.0/a-finding-names-the-check-it-took-in-a1c546.md)
+
+### Changed
+
+- [The page on what leaves the machine says what the semantic layer sends the NanoMind daemon (#935)](changelog/0.35.0/935-the-page-on-what-leaves-the-machine-says-what-the-semant-e13f97.md)
+- [The `secure` recording is rendered from the published 0.34.0](changelog/0.35.0/secure-recording-of-0-34-0-fa2c98.md)
+
+### Fixed
+
+- [The credential keyword-context check judges every canonical token in a file (#935)](changelog/0.35.0/keyword-context-reads-every-token-2c1068.md)
+- [UNICODE-STEGO-004 from the semantic analysis is titled "Invisible Plane-14 Characters Detected" (#999)](changelog/0.35.0/999-stego-004-semantic-finding-has-the-plane-14-title-2236b9.md)
+- [The intent label of a file is read against the findings under the scanned directory (#1024)](changelog/0.35.0/1024-intent-label-reads-findings-under-the-scanned-directory-0a4fd2.md)
+- Breaking: [`secure` and `scan-soul` report an approval gate that lets the action go ahead when nobody answers (#1072)](changelog/0.35.0/1072-secure-and-scan-soul-report-an-approval-gate-that-lets-e40468.md)
+- [A value `secure` reports as a credential is printed by no other finding of the scan (#1132)](changelog/0.35.0/a-reported-credential-value-leaves-every-finding-84de16.md)
+- [A file is an A2A card by the file name `agent.json`, not by a name that ends in it (#1283)](changelog/0.35.0/1283-a-file-is-an-a2a-card-by-the-file-name-agent-json-not-b-b78b94.md)
+- [SANDBOX-001 (Container Isolation) names the Dockerfile to create as its fix (#1323)](changelog/0.35.0/1323-sandbox-001-names-the-dockerfile-to-create-as-its-fix-4f5be2.md)
+- Breaking: [`check --json` exits 1 on a high or critical result](changelog/0.35.0/check-json-exits-1-on-a-high-or-critical-result-2e6e07.md)
+- [GIT-002 names `git rm --cached` when `.gitignore` already holds every pattern](changelog/0.35.0/git-002-names-git-rm-cached-when-every-pattern-is-present-b61016.md)
+- [A prose artifact with thousands of send verbs and thousands of URLs is scanned in milliseconds](changelog/0.35.0/prose-url-verb-pairing-scans-in-linear-time-a53896.md)
+- Breaking: [`fix-all --with-aim` writes the `installed_hash` that SUPPLY-004 reads, and SUPPLY-004 verifies it (opena2a-org/opena2a#290)](changelog/0.35.0/supply-004-installed-hash-written-by-fix-all-d8ee92.md)
+
 ## [0.34.0] - 2026-12-30
 
 The entries of this release are the files under [`changelog/0.34.0/`](changelog/0.34.0/).
