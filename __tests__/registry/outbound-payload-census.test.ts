@@ -53,6 +53,7 @@ const SENDERS = new Set([
   'shareCheckScan',
   'queuePendingScan',
   // contribution events
+  'buildLocalScanEvent',
   'buildScanEvent',
   'handleContribution',
   'handleSoulContribution',

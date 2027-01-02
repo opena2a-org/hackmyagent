@@ -9,8 +9,8 @@ The rows are written from the code that builds and sends each request. A test, `
 - **Registry** is the OpenA2A Registry. Its base URL is `https://api.oa2a.org` unless the row says what replaces it. A URL given with `--registry-url` must be `https://`, or `http://` on localhost, `127.0.0.1` or `[::1]`.
 - **Default** is what happens with no flag, no setting and no environment variable of yours.
 - **The contribution setting** is `contribute.enabled` in `~/.opena2a/config.json` (the folder is `$OPENA2A_HOME` when that is set). It is off until you turn it on, by setting it in that file or with `opena2a config contribute on` from opena2a-cli. No command of this tool turns it on.
-- **The project name** is read by one rule everywhere below: the `name` in `package.json` at the top of the scanned folder. When that file is missing, cannot be parsed or has no `name`, the name sent is **the scanned folder's own name**. No other file is read for it, except by `--ci-publish` (R13). Only a folder with no name of its own, the filesystem root, has no name to send, and then the request is not made.
-- **A single-file target** (`secure <file>`) has no `package.json` under it. `--publish` and `--registry-report` send the file's own name as the project name. A contribution event (R4) sends the name of the temporary folder the file was copied into for the scan, which starts with `hma-secure-file-`.
+- **The project name** is sent only by rows among R7 to R13: the publish, the narrative, the reports and the CI submission. A contribution event (R4) carries no project name and no folder name. In the rows that send it, it is read by one rule: the `name` in `package.json` at the top of the scanned folder. When that file is missing, cannot be parsed or has no `name`, the name sent is **the scanned folder's own name**. No other file is read for it, except by `--ci-publish` (R13). Only a folder with no name of its own, the filesystem root, has no name to send, and then the request is not made.
+- **A single-file target** (`secure <file>`) has no `package.json` under it. `--publish` and `--registry-report` send the file's own name as the project name. Its contribution event (R4) carries no name: not the file's, and not that of the temporary folder the file was copied into for the scan.
 - **The project version** is the `version` in that same `package.json`, and is left out when there is none.
 - **A finding's title** is the fixed name of the check. **A finding's message** is the sentence the check wrote about your project, and it can name a file, a line, a server or a setting.
 
@@ -72,7 +72,7 @@ A target of the form `@publisher/skill` that is not an npm package is checked ag
 
 | Row | Command | Endpoint | Default | Switch | Fields sent | What comes back |
 | --- | --- | --- | --- | --- | --- | --- |
-| R4 | `secure`, `scan-soul`, `detect` | `POST <Registry>/api/v1/contribute`, after `GET <Registry>/health` | off | `--contribute` for one run, or the contribution setting; `--no-contribute` turns it off for a run, and so does `--ci` unless `--contribute` is also given | `contributorToken`, `submittedAt`, and per event: `type`, `tool`, `toolVersion`, `timestamp`, `package`, `scanSummary` | only the status is read |
+| R4 | `secure`, `scan-soul`, `detect` | `POST <Registry>/api/v1/contribute`; with the contribution setting on, `GET <Registry>/health` is asked before it | off | `--contribute` for one run, or the contribution setting; `--no-contribute` turns it off for a run, and so does `--ci` unless `--contribute` is also given | `contributorToken`, `submittedAt`, and per event: `type`, `tool`, `toolVersion`, `timestamp`, `scanSummary` | only the status is read, and of the health answer its `status` field |
 | R5 | `secure`, `check` for any target it scans, and the hidden `secure-openclaw` and `secure-nemoclaw` | `POST <Registry>/api/v1/nanomind/telemetry`; `REGISTRY_URL` replaces the base URL | off | the contribution setting (not the `--contribute` flag); `--no-contribute` turns it off for a run, and so does `--ci` unless `--contribute` is also given; `secure --static-only` skips the layer | `toolId`, and per file read by the semantic layer: `contentType`, `contentHash`, `classification`, `confidence`, `verdict`, `modelVersion`, `timestamp` | only the status is read |
 | R6 | `check <target>` for an npm or GitHub target, or a git URL | `POST <Registry>/api/v1/trust/publish`; `REGISTRY_URL` replaces the base URL | off | the contribution setting, in a terminal, outside CI; `--no-registry` or `--offline` turns it off for a run | `name`, `version`, `ecosystem`, `score`, `maxScore`, `projectType`, `tool`, `toolVersion`, `scanTimestamp`, and per finding: `checkId`, `name`, `severity`, `passed`, `category`, and `message`, always empty | only success or failure is read |
 | R7 | `secure --publish`, `scan-soul --publish`, `attack <url> --publish`, `secure --registry-report`, `attack <url> --registry-report` | `POST <Registry>/api/v1/registry/community/request-scan-token` | off | the flag; `--no-registry` cancels `--publish` | `packageName`, `version` | `scanToken`, `tokenId`, `expiresIn` |
@@ -91,26 +91,33 @@ In R4 (for `secure` and `scan-soul`), R7 to R13 and R21 the base URL is `--regis
 
 ### R4: contribution events
 
-Senders: `handleContribution` decides whether the run contributes, `buildScanEvent` builds the event, `queueAndMaybeFlush` and `queueEvent` put it in `~/.opena2a/contribute-queue.json`, `flushQueue` and `submitBatch` send the queue. `submitContribution` queues the event it is given and sends the queue at once, after the health request; no command calls it, and it is exported for programs that use this package as a library. `handleSoulContribution` is a name the census still lists: no function of that name is in the source, and `scan-soul` contributes through `handleContribution`.
+Senders: `handleContribution` decides whether the run contributes. `buildLocalScanEvent` builds the event of a `secure` run and of a `scan-soul` run, and `detectContributionEvent` builds the event of a `detect` run. `queueAndMaybeFlush` sends the event in one of the two ways below: `queueEvent` puts it in the queue, `flushQueue` sends what is queued, and `submitBatch` makes the `POST`. `buildScanEvent` builds the same event with a `package` added to it, for a package the tool downloaded or found installed: the name it is given, and the version and ecosystem read from the folder it is given. No command calls `buildScanEvent`, and it is exported for programs that use this package as a library. `submitContribution` queues the event it is given and at once sends what that event's tool has queued for that Registry, after the health request; no command calls it either, and it is exported for the same use. `handleSoulContribution` is a name the census still lists: no function of that name is in the source, and `scan-soul` contributes through `handleContribution`.
 
-An event is queued for each run that contributes. The queue is sent when it holds ten events, when an earlier failed send is due again, or with a heartbeat (below). Before a send that is not a heartbeat, `GET <Registry>/health` is asked first; it carries no fields, and its answer is kept for five minutes. A send that fails is tried again on later runs after 5 minutes, 1 hour, 8 hours and then daily. The queue is dropped when the last failed attempt is more than seven days old, and it never holds more than 100 events.
+A run that contributes sends its event in that same run, in one of two ways.
+
+**With the contribution setting on**, the event is written to the queue, `~/.opena2a/contribute-queue.json` (in your home folder, also when `$OPENA2A_HOME` is set), and then sent:
+
+- `GET <Registry>/health` is asked first, with a 3 second limit. It carries no fields, and its answer is kept for five minutes, so a run within five minutes of another does not ask again.
+- When the answer is healthy, one `POST`, with a 10 second limit, carries this run's event and every event of this tool still waiting in the queue for the same Registry. When the Registry accepts it, the events it carried are removed from the queue.
+- When the health answer is not healthy, or the `POST` fails, the events stay in the queue. A later run adds its event to the queue and makes neither request until the next attempt is due: 5 minutes after the first failure, then 1 hour, 8 hours, and then daily. The first run after that sends every event still queued.
+- When the last failed attempt is more than seven days old, the events this tool still has in the queue for that Registry are removed without being sent, and the run then queues and sends its own event.
+- The queue file is shared by every OpenA2A tool on this machine. It never holds more than 100 events in all: when one more is added, the oldest is dropped. An event of another tool, or one queued for another Registry, is neither sent nor removed by this tool.
+
+**With `--contribute` and the contribution setting not on**, one `POST` carries this run's event alone. No health request is made before it, nothing is written to the queue, the `contributor-salt` file is neither read nor made, and a send that fails is not tried again. Events already in the queue stay there, unsent.
 
 The request body:
 
-- `contributorToken`: a SHA-256 hash of your host name, your user name and a random value kept in `~/.opena2a/contributor-salt`. It is the same in every batch from this account on this machine.
+- `contributorToken`: one of two values.
+  - With the contribution setting on: a SHA-256 hash of your host name, your user name and a random value kept in `~/.opena2a/contributor-salt`, a file made the first time the token is needed. It is the same in every batch from this account on this machine.
+  - With `--contribute` and the contribution setting not on: a fixed word, the same for everyone.
 - `submittedAt`: the time of sending.
-- `events`: every event in the queue. Each has:
+- `events`: the events being sent. Each has:
   - `type`: `scan_result`. `tool`: `hackmyagent`. `toolVersion`. `timestamp`: the time of the scan.
-  - `package.name`: the project name, by the rule at the top of this page.
-  - `package.version`: the `version` in `package.json`, or the `version =` value in `setup.py` when there is no `package.json`.
-  - `package.ecosystem`: `npm`, `pypi` or `github`, by which of `package.json`, `setup.py` or `pyproject.toml` exists.
-  - `scanSummary`: `passed`, `critical`, `high`, `medium`, `low`, `score`, `verdict`, `durationMs`, and `totalChecks` when the run counted its checks. A `secure` run adds `exitCode`, `rawScore`, `scoreClamped`, and `suppressed` and `outOfScope`: one row per check you set aside, with `checkId`, `name`, `category`, `severity`, `count` and `suppressedBy` (the kind of flag or ignore entry, not its text).
+  - `scanSummary`: `passed`, `critical`, `high`, `medium`, `low`, `score`, `verdict` and `durationMs`. `totalChecks` is sent by `scan-soul` (the controls it evaluated) and by a `secure` run that kept a record of the checks it completed; `detect` sends none, and its `passed` is always 0. A `secure` run adds `exitCode`, adds `rawScore` and `scoreClamped` when the run has them, and adds `suppressed` and `outOfScope` when a check was set aside: one row per check you set aside, with `checkId`, `name`, `category`, `severity`, `count` and `suppressedBy` (the kind of flag or ignore entry, not its text).
 
-No finding message, file path or file content is in an event. The project name is.
+No finding message, file path or file content is in an event, and no name of yours: not the project's, not the scanned folder's, not a file's.
 
-`detect` always sends to `https://api.oa2a.org`. A `detect` run that lists a workspace, or cannot read its target, queues no event.
-
-**Heartbeat.** On a contributing run, when six hours have passed since the last heartbeat the Registry accepted (or none was ever accepted), one more event is queued and the whole queue is sent at once, without the health request. The heartbeat event has `type: scan_ping`, `tool`, `toolVersion`, `timestamp`, `package: { name: "_ping", ecosystem: "npm" }` and a `scanSummary` of zeros. The batch it travels in carries the same `contributorToken`, and every scan event then waiting in the queue.
+`detect` always sends to `https://api.oa2a.org`. A `detect` run that lists a workspace, or cannot read its target, builds no event and sends nothing.
 
 ### R5: classifier stats
 
@@ -259,7 +266,8 @@ Every function in the census list, and the rows it builds or sends. A function t
 | `publishToRegistry` | R6 |
 | `shareCheckScan` | R6 |
 | `queuePendingScan` | R6 |
-| `buildScanEvent` | R4 |
+| `buildLocalScanEvent` | R4 |
+| `buildScanEvent` | R4, with a `package` added: the event of a package the tool downloaded or found installed. No command calls it; it is exported for programs that use this package as a library |
 | `handleContribution` | R4 |
 | `handleSoulContribution` | no request: no function of this name remains |
 | `queueAndMaybeFlush` | R4 |

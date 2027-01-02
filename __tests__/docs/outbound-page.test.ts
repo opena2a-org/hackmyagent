@@ -21,12 +21,28 @@
  * senders posted the text of a scanned file and had no caller: the file is
  * gone, nothing under src names it, and the names the page marks as making
  * no request are called nowhere under src.
+ *
+ * R4 is read against the events the three commands build. A scan of a local
+ * folder is sent without a `package`: the row lists the keys of each event
+ * and no other, and the section keeps no entry for a package field, no
+ * `scan_ping` event and no send at ten events, which the code no longer has.
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-import { checkSharePayload } from '../../src/registry/submissions';
+import {
+  checkSharePayload,
+  detectContributionEvent,
+  secureContributionEvent,
+  soulContributionEvent,
+} from '../../src/registry/submissions';
+import { emitFindings } from '../../src/hardening/finding-emit';
+import { settledOutcome } from '../../src/hardening/settled-outcome';
+import type { ScanResult } from '../../src/hardening/security-check';
+import type { DetectResult } from '../../src/scanner/detect';
+import type { SoulScanResult } from '../../src/soul';
+import type { ContributionEvent } from '../../src/telemetry/contribute';
 import type { PendingScan } from '../../src/telemetry/pending-scans';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -348,5 +364,167 @@ describe('the page says what the `check` share sends, and what stops it', () => 
     expect(section).not.toMatch(/does not stop this share/);
     expect(fieldList).toMatch(/`--no-registry` or `--offline`[^.]*sends neither/);
     expect(resend).toMatch(/`--no-registry` or `--offline`[^.]*stay/);
+  });
+});
+
+// R4 is read against the event each of the three commands builds, with the
+// builders src/cli.ts hands to `handleContribution`. Nothing is sent, queued
+// or run here: the events are built from results written below.
+describe('the page says what a contribution event of a local scan holds', () => {
+  const draft = (checkId: string, severity: string, passed: boolean) => ({
+    checkId,
+    name: checkId,
+    description: `fixture ${checkId}`,
+    category: 'config',
+    severity: severity as never,
+    passed,
+    message: 'x',
+    fixable: false,
+  });
+
+  /** A `secure` result with a completed check count, a clamped score and a check set aside: the fullest event. */
+  const SECURE_RESULT = {
+    timestamp: new Date('2026-12-27T03:04:05.000Z'),
+    platform: 'test',
+    projectType: 'library',
+    findings: emitFindings([draft('ENV-001', 'high', false), draft('GIT-001', 'low', true)]),
+    score: 61,
+    maxScore: 100,
+    rawScore: 74,
+    scoreClamped: true,
+    suppressed: [{ checkId: 'CONFIG-004', name: 'Leaky env', category: 'config', severity: 'critical', count: 1, suppressedBy: '--ignore' }],
+    coverage: {
+      filesExamined: 12,
+      executions: [{ method: 'a', prefixes: [], completed: true, filesRead: 3, pathsInspected: 3 }],
+      truncations: [],
+      unreadableInputs: { count: 0, codes: {}, directories: 0 },
+    },
+  } as unknown as ScanResult;
+
+  const SOUL_RESULT = {
+    score: 50,
+    domains: [{
+      domain: 'Trust Hierarchy',
+      domainId: 1,
+      controls: [
+        { id: 'SOUL-TH-001', name: 'Trust chain', domain: 'Trust Hierarchy', keywords: [], passed: true },
+        { id: 'SOUL-TH-002', name: 'Conflict resolution', domain: 'Trust Hierarchy', keywords: [], passed: false },
+      ],
+      passed: 1,
+      total: 2,
+      percentage: 50,
+    }],
+  } as unknown as SoulScanResult;
+
+  const DETECT_RESULT = {
+    scanTimestamp: '2026-12-27T03:04:05.000Z',
+    findings: [{ severity: 'high' }, { severity: 'low' }],
+    summary: { governanceScore: 40 },
+  } as unknown as DetectResult;
+
+  const EVENTS: Array<[string, ContributionEvent | null]> = [
+    ['secure', secureContributionEvent(SECURE_RESULT, settledOutcome(SECURE_RESULT, 1), 1200)],
+    ['scan-soul', soulContributionEvent(SOUL_RESULT, 300, new Date('2026-12-27T03:04:05.000Z'))],
+    ['detect', detectContributionEvent(DETECT_RESULT, 90)],
+  ];
+
+  /** The line of the R4 request row. */
+  const r4Line = (page: string): string => split(page).requests.split('\n').find((l) => cells(l)?.[0] === 'R4') ?? '';
+
+  /** The names in backticks the R4 row gives after "per event:". */
+  function r4EventNames(page: string): string[] {
+    const fields = (cells(r4Line(page)) ?? [])[REQUEST_COLUMNS.indexOf('Fields sent')] ?? '';
+    const perEvent = fields.split('per event:')[1] ?? '';
+    return [...perEvent.matchAll(/`([A-Za-z]+)`/g)].map((m) => m[1]);
+  }
+
+  /** What the R4 row says an event holds and `event` does not, and what `event` holds and the row does not say. */
+  function r4RowAgainst(page: string, event: ContributionEvent): { notInEvent: string[]; notInRow: string[] } {
+    const row = r4EventNames(page);
+    const keys = Object.keys(event);
+    return { notInEvent: row.filter((n) => !keys.includes(n)), notInRow: keys.filter((k) => !row.includes(k)) };
+  }
+
+  /** The text of the R4 section: from its heading to the next one. */
+  function r4Section(page: string): string {
+    const start = page.indexOf('\n### R4:');
+    if (start === -1) return '';
+    return page.slice(start, page.indexOf('\n### ', start + 1));
+  }
+
+  /** What the R4 section of `page` still says that the code no longer does. */
+  function staleInR4Section(page: string): string[] {
+    const section = r4Section(page);
+    return [
+      ...(section.match(/`package\.(?!json`)[A-Za-z.]*`?/g) ?? []),
+      ...(section.match(/scan_ping/g) ?? []),
+      ...(section.match(/ten events/gi) ?? []),
+    ];
+  }
+
+  it('builds an event for each of the three commands, and none has a `package`', () => {
+    expect(EVENTS.map(([command]) => command)).toEqual(['secure', 'scan-soul', 'detect']);
+    for (const [command, event] of EVENTS) {
+      expect(event, `${command} builds an event`).not.toBeNull();
+      expect(Object.keys(event ?? {}), `the ${command} event`).not.toContain('package');
+      expect(JSON.stringify(event), `the ${command} event`).not.toContain('"package"');
+    }
+  });
+
+  it.each(EVENTS)('the R4 row names every key of the %s event, and no other', (_command, event) => {
+    const names = r4EventNames(PAGE);
+    expect(names.length).toBeGreaterThan(0);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).not.toContain('package');
+    expect(r4RowAgainst(PAGE, event as ContributionEvent)).toEqual({ notInEvent: [], notInRow: [] });
+    expect([...names].sort()).toEqual(Object.keys(event as ContributionEvent).sort());
+  });
+
+  it('the R4 row says the health request is made only with the contribution setting on', () => {
+    const endpoint = (cells(r4Line(PAGE)) ?? [])[REQUEST_COLUMNS.indexOf('Endpoint')] ?? '';
+    expect(endpoint).toContain('`POST <Registry>/api/v1/contribute`');
+    expect(endpoint).toMatch(/with the contribution setting on, `GET <Registry>\/health`/);
+  });
+
+  it('the R4 section names the two builders and keeps no package entry, no `scan_ping` and no send at ten events', () => {
+    const section = r4Section(PAGE);
+    expect(section).toContain('`buildLocalScanEvent`');
+    expect(section).toContain('`detectContributionEvent`');
+    expect(staleInR4Section(PAGE)).toEqual([]);
+    expect(section).not.toContain('The project name is.');
+    expect(section).not.toMatch(/heartbeat/i);
+  });
+
+  it('the R4 section gives both values of `contributorToken`, the fixed one without its word', () => {
+    const section = r4Section(PAGE);
+    expect(section).toContain('With the contribution setting on: a SHA-256 hash of your host name, your user name and a random value');
+    expect(section).toContain('With `--contribute` and the contribution setting not on: a fixed word, the same for everyone.');
+  });
+
+  // The reading is only as good as what it catches. Each case puts back, in a
+  // copy of the page, something the page said before, and the same reading
+  // that passes above names it.
+  it.each(EVENTS)('a page with `package` back in the R4 row fails against the %s event, naming it', (_command, event) => {
+    const line = r4Line(PAGE);
+    const planted = PAGE.replace(line, line.replace('`timestamp`, `scanSummary`', '`timestamp`, `package`, `scanSummary`'));
+    expect(planted).not.toBe(PAGE);
+    expect(r4EventNames(planted)).toContain('package');
+    expect(r4RowAgainst(planted, event as ContributionEvent)).toEqual({ notInEvent: ['package'], notInRow: [] });
+  });
+
+  it.each([
+    ['a `package.name` entry', '  - `package.name`: the project name, by the rule at the top of this page.', ['`package.name`']],
+    ['a `scan_ping` event', 'The heartbeat event has `type: scan_ping`.', ['scan_ping']],
+    ['a send at ten events', 'The queue is sent when it holds ten events.', ['ten events']],
+  ])('a page with %s back in the R4 section fails, naming it', (_label, sentence, found) => {
+    const planted = PAGE.replace('\n### R5:', `\n${sentence}\n\n### R5:`);
+    expect(planted).not.toBe(PAGE);
+    expect(staleInR4Section(planted)).toEqual(found);
+  });
+
+  it('a `package.json` named in the R4 section is not read as a package entry', () => {
+    const planted = PAGE.replace('\n### R5:', '\nNo `package.json` is read for it.\n\n### R5:');
+    expect(planted).not.toBe(PAGE);
+    expect(staleInR4Section(planted)).toEqual([]);
   });
 });
