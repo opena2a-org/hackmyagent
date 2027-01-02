@@ -117,10 +117,16 @@ function check(dir: string, cache: string, standIn: Record<string, string>, ...f
     HMA_TEST_MODEL_CACHE: cache,
     HMA_TEST_STAND_IN_SHA256: JSON.stringify(standIn),
     NODE_OPTIONS: `--require "${LOOPBACK_ONLY}" --require "${preload}"`,
+    OPENA2A_TELEMETRY: 'off',
   };
-  for (const name of ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'no_proxy', 'NO_PROXY', 'ANTHROPIC_API_KEY']) {
-    delete env[name];
-  }
+  // Each name is written out, so the environment can be read from this source.
+  delete env.https_proxy;
+  delete env.HTTPS_PROXY;
+  delete env.http_proxy;
+  delete env.HTTP_PROXY;
+  delete env.no_proxy;
+  delete env.NO_PROXY;
+  delete env.ANTHROPIC_API_KEY;
   const res = spawnSync(process.execPath, [CLI, 'check', dir, ...flags], { env, encoding: 'utf8', timeout: 120_000 });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
