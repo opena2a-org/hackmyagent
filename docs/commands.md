@@ -13,7 +13,7 @@ HackMyAgent's main commands, their flags, and the exit codes. The [README](../RE
 | An npm package | `hackmyagent check express` | downloads tarball, scans before you install |
 | A PyPI package | `hackmyagent check pip:requests` | downloads sdist, scans before you install |
 | A GitHub repo | `hackmyagent check getsentry/sentry-mcp` | clones, scans, reports |
-| A published skill | `hackmyagent check @publisher/skill` | signature verification + semantic checks |
+| A published skill | `hackmyagent check @publisher/skill` | a name npm has: downloads the package, verifies the signature block of each skill file (one that does not verify is a high finding, exit 1) + semantic checks. A name npm does not have: the publisher's DNS record and the blocklist, nothing of the skill is fetched, and the report says no signature was checked |
 | A local skill directory | `hackmyagent check ./my-skill/` | skill files + SOUL.md + manifest |
 | An MCP server config | `hackmyagent check ./my-mcp-server/` | MCP config + declared tools + scope + dependencies |
 | An A2A agent card | `hackmyagent check ./my-agent/` | agent-card capabilities + identity |

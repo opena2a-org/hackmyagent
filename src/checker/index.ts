@@ -15,9 +15,10 @@ export type {
   VerifyOptions,
 } from './publisher-verifier';
 
-export { checkSkill } from './check-skill';
+export { checkSkill, SIGNATURE_NOT_CHECKED, signatureNotCheckedLine } from './check-skill';
 export type {
   CheckResult,
+  SignatureInfo,
   CheckOptions,
   PublisherInfo,
   PermissionInfo,

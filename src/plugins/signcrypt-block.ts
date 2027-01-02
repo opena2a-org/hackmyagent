@@ -224,6 +224,31 @@ export function verifySigncryptSignature(
   return { signed: true, signer, hash };
 }
 
+/**
+ * True when the file carries a signature block and the block does not verify:
+ * it is not closed, text follows it, its fields do not parse, its hash is not
+ * the hash of the content, or no signature verifies under its signer key. A
+ * failed authenticity check, which a reader reports above a file that was
+ * never signed.
+ *
+ * False for the two other reasons. `no-block`: nothing was signed, so nothing
+ * failed. `untrusted-signer`: the block verifies, and the person running the
+ * scan has not put its key among the trusted ones.
+ */
+export function blockFailsVerification(reason: UnsignedReason): boolean {
+  switch (reason) {
+    case 'no-block':
+    case 'untrusted-signer':
+      return false;
+    case 'incomplete-block':
+    case 'content-after-block':
+    case 'malformed-block':
+    case 'hash-mismatch':
+    case 'unverified':
+      return true;
+  }
+}
+
 /** One clause for a finding message: why a file reads as unsigned. */
 export function describeUnsigned(reason: UnsignedReason): string {
   switch (reason) {

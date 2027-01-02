@@ -463,7 +463,7 @@ Detects malicious skills, including patterns from the ClawHavoc campaign.
 
 | Check ID | Severity | Fixable | Description |
 |----------|----------|---------|-------------|
-| SKILL-001 | Medium | No | Unsigned skill: skill file lacks a cryptographic signature for authenticity verification |
+| SKILL-001 | High or Medium | No | Unsigned skill: skill file lacks a cryptographic signature for authenticity verification (High when the file carries a signature block that does not verify; Medium when it carries none, or one that verifies under a key not in `OPENA2A_TRUSTED_SIGNERS`) |
 | SKILL-002 | Critical | No | Remote fetch pattern: skill contains a pattern that fetches and executes remote code, such as a download piped to a shell |
 | SKILL-003 | High | No | Heartbeat installation: skill installs periodic or scheduled tasks |
 | SKILL-004 | Critical | Yes | Filesystem write outside sandbox: skill requests broad filesystem access (`filesystem:*`, `filesystem:~/`) |

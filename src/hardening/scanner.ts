@@ -67,7 +67,7 @@ import { escapeForDisplay } from '../ui/display-safe';
 import { backupStoreRootVariable } from '../store/archive-store';
 import { vendorAlternation, findJwtMatch, anchoredVendorAlternation } from '../types/credential-format';
 import { scanGitHistory, shortCommit, type HistoryCredentialHit, type HistoryScanPlan } from './git-history-scan';
-import { verifySigncryptSignature, describeUnsigned, trustedSignersFor } from '../plugins/signcrypt-block';
+import { verifySigncryptSignature, describeUnsigned, trustedSignersFor, blockFailsVerification } from '../plugins/signcrypt-block';
 import { readInstalledHash, describeInstalledHash, installedHashFix, INSTALLED_HASH_GUIDANCE } from '../plugins/installed-hash';
 import { SKILL_WALK_DOT_DIRS } from './skill-walk-dirs';
 import { parseGuardPin, guardPinHash, repinGuard, ONE_LINE_PIN_RE } from './guard-pin';
@@ -14405,13 +14405,20 @@ dist/
       // edits the file can write one. For the same reason there is no auto-fix
       // here: an unkeyed self-digest would claim a signature nothing proves.
       const skill001 = verifySigncryptSignature(content, trustedSigners);
+      // A block that is there and does not verify is a failed authenticity
+      // check, reported high, so `check` ends with 1 on it. A skill with no
+      // block was never signed, and a block that verifies under a key the
+      // person running the scan has not trusted is theirs to decide: both
+      // medium. The verdict alone decides, never the text of the file.
+      const skill001BlockFails = !skill001.signed && blockFailsVerification(skill001.reason);
+      const skill001Severity: Severity = skill001BlockFails ? 'high' : 'medium';
 
       findings.push({
         checkId: 'SKILL-001',
         name: 'Unsigned Skill',
         description: 'Skill file lacks cryptographic signature for authenticity verification',
         category: 'skill',
-        severity: 'medium',
+        severity: skill001Severity,
         passed: skill001.signed,
         message: skill001.signed
           ? `Skill signature verified under signer key ${skill001.signer}`
@@ -14420,8 +14427,12 @@ dist/
             : `Skill is unsigned - ${describeUnsigned(skill001.reason)}`,
         file: relativePath,
         fixable: false,
-        fix: 'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.',
-        guidance: 'Unsigned skills cannot be verified for authenticity or integrity. Sign with a cryptographic identity to enable tamper detection.',
+        fix: skill001BlockFails
+          ? `Do not use ${relativePath} as it is: get the skill again from its publisher. If the skill is yours, sign it again with hackmyagent fix-all --with-aim.`
+          : 'hackmyagent fix-all --with-aim — signs skills, heartbeats, and agent DNA with AIM keys so tamper detection works on every scan.',
+        guidance: skill001BlockFails
+          ? 'This skill carries a signature block that does not verify, so the file is not the one a signer vouched for. Treat it as unverified content until a signature verifies over it.'
+          : 'Unsigned skills cannot be verified for authenticity or integrity. Sign with a cryptographic identity to enable tamper detection.',
       });
 
       // SKILL-002: Remote Fetch Pattern
