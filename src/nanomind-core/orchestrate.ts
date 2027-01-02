@@ -23,6 +23,7 @@ import { countsAgainstScore, isMeasured } from '../ui/verdict-band';
 import { modelRuleDisagreement, type ModelRuleDisagreement } from '../ui/artifact-intent';
 import { redactOpenBagForPublish } from '../hardening/finding-emit';
 import { getTechniqueIds } from '../hardening/technique-map';
+import { isSkillSignatureVerdict } from '../plugins/signcrypt-block';
 
 export type { ArtifactSummary } from './scanner-bridge.js';
 
@@ -317,9 +318,7 @@ export async function orchestrateNanoMind(
         // HIGH narratives because file-less passed=false findings like AUTH-002
         // were being passed in). See memory
         // project_nanomind_v05_intelreport_task_mismatch.
-        const significant = failed.filter(f =>
-          (f.severity === 'critical' || f.severity === 'high') && !!f.file,
-        );
+        const significant = analystStageFindings(failed);
         if (significant.length > 0) {
           if (!silent) process.stderr.write('Running NanoMind generative analysis (typically adds 15-30s per artifact)...\n');
           result.analystFindings = await runAnalystOnFindings(
@@ -450,6 +449,21 @@ export async function orchestrateNanoMind(
       integrityStatus: 'UNAVAILABLE',
     };
   }
+}
+
+/**
+ * The failed findings the per-finding analyst stage is asked about: high or
+ * critical, and tied to a file (see the gate's comment at the call).
+ *
+ * SKILL-001 is not among them, at any severity. It is the signature verifier's
+ * verdict, not a classification of the file's text, and the stage has ten
+ * places: a skill file whose signature block does not verify takes none of
+ * them, so the findings that had a place without it keep theirs.
+ */
+export function analystStageFindings(failed: SecurityFindingDraft[]): SecurityFindingDraft[] {
+  return failed.filter(f =>
+    (f.severity === 'critical' || f.severity === 'high') && !!f.file && !isSkillSignatureVerdict(f),
+  );
 }
 
 /**
@@ -611,6 +625,10 @@ export async function runCoverageSweep(
     // IO-004 matches two words anywhere in a file. Naming that file is no
     // reason for the sweep to stop reading it.
     if (f.checkId === 'IO-004') return false;
+    // SKILL-001 says whether the file's signature block verified. A block
+    // that does not verify is no reason for the sweep to stop reading the
+    // text under it.
+    if (isSkillSignatureVerdict(f)) return false;
     return !findingVisible || findingVisible(f);
   };
   const structurallyFlagged = new Set<string>();

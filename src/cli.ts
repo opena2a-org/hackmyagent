@@ -12,6 +12,7 @@ import { Command, Help } from 'commander';
 import { UsageExitCommand } from './cli-usage-exit';
 import { scanScoreCapNote } from './scanner/external-scanner';
 import { signatureNotCheckedLine } from './checker/check-skill';
+import { isSkillSignatureVerdict } from './plugins/signcrypt-block';
 import {
   VERSION,
   checkSkill,
@@ -15668,11 +15669,6 @@ function isBuildOrCiFile(filePath: string): boolean {
 
 function isAiToolingFile(filePath: string): boolean {
   return AI_TOOLING_PATH_PATTERNS.some(p => p.test(filePath));
-}
-
-/** SKILL-001: what the signature verifier found on one skill file. */
-function isSkillSignatureVerdict(f: { checkId?: string }): boolean {
-  return f.checkId === 'SKILL-001';
 }
 
 /**

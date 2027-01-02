@@ -27,6 +27,11 @@ breaking: true
   skill was fetched, so there was no signature to verify.`, and `--json`
   carries `signature: { checked: false, reason: "nothing-fetched", detail }`.
   The exit codes of this route are the ones it had.
+- With `--nanomind`, a skill file whose signature block does not verify is
+  read by the analyst's coverage sweep as before, and the per-finding analyst
+  stage is asked about the same findings as before: the signature verdict is
+  no reason to read a file less or to report another finding lower.
 - `docs/commands.md` and `docs/SECURITY_CHECKS.md` say the same. Verified by
-  `__tests__/cli/check-skill-signature-refused.test.ts` and
-  `__tests__/hardening/skill-001-failed-block-is-high.test.ts`.
+  `__tests__/cli/check-skill-signature-refused.test.ts`,
+  `__tests__/hardening/skill-001-failed-block-is-high.test.ts` and
+  `__tests__/nanomind-core/skill-signature-verdict-narrows-no-work.test.ts`.
