@@ -76,7 +76,7 @@ function scan(host: string, args: string[], promptTokens: string | undefined, ho
   const r = spawnSync(
     process.execPath,
     [BUILT_CLI, 'secure', dir, '--deep', ...args, '--json', '--no-contribute'],
-    { encoding: 'utf8', env, timeout: 150_000, maxBuffer: 64 * 1024 * 1024 },
+    { encoding: 'utf8', env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, timeout: 150_000, maxBuffer: 64 * 1024 * 1024 },
   );
   if (r.error) throw r.error;
   const requests = existsSync(log)

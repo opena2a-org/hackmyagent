@@ -55,6 +55,7 @@ function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     OPENA2A_TELEMETRY: 'off',
     NO_COLOR: '1',
     ...extra,
+    OPENA2A_TELEMETRY: extra.OPENA2A_TELEMETRY ?? 'off',
   };
 }
 

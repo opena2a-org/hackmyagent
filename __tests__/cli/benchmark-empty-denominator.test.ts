@@ -53,6 +53,7 @@ function run(args: string[], env: Record<string, string> = {}) {
       OPENA2A_TELEMETRY: 'off',
       HOME: home,
       ...env,
+      OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return {

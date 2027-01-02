@@ -43,7 +43,7 @@ function run(args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {
     encoding: 'utf8',
     timeout: 180_000,
     cwd: opts.cwd,
-    env: { ...process.env, ...opts.env },
+    env: { ...process.env, ...opts.env, OPENA2A_TELEMETRY: opts.env?.OPENA2A_TELEMETRY ?? 'off' },
   });
 }
 

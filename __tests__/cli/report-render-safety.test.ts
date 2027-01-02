@@ -72,7 +72,7 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}): string {
     encoding: 'utf8',
     timeout: 180_000,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, NO_COLOR: '1', OPENA2A_CORPUS_DETERMINISTIC: '1', ...env },
+    env: { ...process.env, NO_COLOR: '1', OPENA2A_CORPUS_DETERMINISTIC: '1', ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' },
   });
   return String(r.stdout ?? '') + String(r.stderr ?? '');
 }

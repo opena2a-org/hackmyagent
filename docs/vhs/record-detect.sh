@@ -125,7 +125,7 @@ fi
 set -euo pipefail
 cp -r /work/fixture /work/demo-agents && rm -rf /work/demo-agents/.git /work/demo-agents/.claude-*
 cd /work
-SCRATCH="$(mktemp -d)"
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/hma-record.XXXXXX")"
 cleanup_scratch() { rm -rf "$SCRATCH"; }
 trap cleanup_scratch EXIT
 if [ -n "$HMA_PACK_FILE" ]; then

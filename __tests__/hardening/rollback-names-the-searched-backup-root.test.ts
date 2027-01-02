@@ -68,7 +68,7 @@ function hma(args: string[], cwd: string, storeEnv: Record<string, string>): Spa
     encoding: 'utf8',
     timeout: 120_000,
     cwd,
-    env: { ...env, ...storeEnv },
+    env: { ...env, ...storeEnv, OPENA2A_TELEMETRY: storeEnv.OPENA2A_TELEMETRY ?? 'off' },
   });
   return { stdout: res.stdout ?? '', stderr: res.stderr ?? '', status: res.status };
 }

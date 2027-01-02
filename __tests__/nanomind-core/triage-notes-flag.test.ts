@@ -119,6 +119,7 @@ function scan(args: string[], env: Record<string, string> = {}): Run {
       HOME: tempDir('hma-triage-home-'),
       NANOMIND_MODEL_DIR: modelDir,
       ...env,
+      OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };

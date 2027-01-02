@@ -35,7 +35,7 @@ function eventCount(file: string): number {
 }
 
 function runVersion(env: NodeJS.ProcessEnv, cwd?: string): void {
-  const r = spawnSync(process.execPath, [CLI, '--version'], { encoding: 'utf8', timeout: 60_000, env, cwd });
+  const r = spawnSync(process.execPath, [CLI, '--version'], { encoding: 'utf8', timeout: 60_000, env: { ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' }, cwd });
   expect(r.status, r.stderr).toBe(0);
 }
 

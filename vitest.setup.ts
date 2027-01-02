@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { removeTempDirs } from './__tests__/helpers/temp-dir';
+import { installTelemetrySpawnGuard, outstandingRefusals } from './__tests__/helpers/telemetry-spawn-guard';
 
 // Test-harness hermeticity: a scan in this suite must not read the developer's
 // home directory.
@@ -74,6 +75,28 @@ if (!process.env.OPENA2A_TELEMETRY_URL) {
 //
 // Pinned by __tests__/harness/suite-sends-no-telemetry.test.ts.
 delete process.env.DO_NOT_TRACK;
+
+// And no test starts the CLI with usage telemetry on (#963). The defaults above
+// reach a child that inherits the worker's environment; a child handed an
+// environment of its own inherits none of them, and with no marker and no
+// OPENA2A_TELEMETRY=off in it the CLI sends its event to the production
+// endpoint. So each start of a child process is read here as it happens: the
+// real command, arguments and environment, whatever helper or variable they
+// came through. One that would run the CLI with telemetry on throws before
+// the process starts, and the file fails below even if the test caught the
+// throw. Reasoning and the list of files that measure the event in
+// __tests__/helpers/telemetry-spawn-guard.ts; pinned by
+// __tests__/harness/telemetry-spawn-guard.test.ts.
+installTelemetrySpawnGuard();
+afterAll(() => {
+  const refused = outstandingRefusals();
+  if (refused.length > 0) {
+    throw new Error(
+      `${refused.length} child process(es) of this file were refused, because they would run the CLI with usage telemetry on:\n`
+      + refused.map((r) => `  ${r.via}(${r.command}) ${r.why}`).join('\n'),
+    );
+  }
+});
 
 // Second half of the same contract: a test that shells out to git must talk to
 // the repository it created, not to whichever one launched the suite.

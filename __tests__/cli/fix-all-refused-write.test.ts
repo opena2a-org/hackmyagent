@@ -41,6 +41,7 @@ function run(dir: string, args: string[], extraEnv: Record<string, string> = {})
       HOME: home,
       OPENA2A_HOME: home,
       ...extraEnv,
+      OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off',
     },
   });
 }

@@ -75,7 +75,7 @@ function runSecure(content: string | null, args: string[], env: Record<string, s
     const res = spawnSync(process.execPath, [CLI, 'secure', '.', ...args, '--json'], {
       cwd: dir,
       encoding: 'utf8',
-      env: { ...base, OPENA2A_HOME: opena2aHome, ...env },
+      env: { ...base, OPENA2A_HOME: opena2aHome, ...env, OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off' },
     });
     const stdout = res.stdout ?? '';
     const payload = JSON.parse(stdout.slice(stdout.indexOf('{')));

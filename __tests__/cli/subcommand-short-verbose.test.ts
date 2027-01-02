@@ -59,6 +59,7 @@ function run(args: string[], extraEnv: Record<string, string | undefined> = {}):
       OPENA2A_TELEMETRY: 'off',
       XDG_CONFIG_HOME,
       ...extraEnv,
+      OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return {

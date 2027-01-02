@@ -150,6 +150,7 @@ function run(label: string, typedUrl: string, extraEnv: NodeJS.ProcessEnv, prelo
       OPENA2A_HOME: opena2aHome,
       NODE_OPTIONS: [env.NODE_OPTIONS, ...preloads.map((file) => `--require "${file}"`)].filter(Boolean).join(' '),
       ...extraEnv,
+      OPENA2A_TELEMETRY: extraEnv.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };

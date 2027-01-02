@@ -93,6 +93,7 @@ function series(args: string[], env: Record<string, string> = {}, prepare?: (dir
       NODE_OPTIONS: `--require "${STAND_IN_RUNTIME}"`,
       STAND_IN_STATE: stateFile,
       ...env,
+      OPENA2A_TELEMETRY: env.OPENA2A_TELEMETRY ?? 'off',
     },
   });
   // The script keeps its scratch files under the temporary directory and
