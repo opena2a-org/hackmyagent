@@ -112,9 +112,14 @@ describe('check-count single source of truth', () => {
   // and in recording-sidecars.test.ts until the recording is rendered again)
   // and while the capture states a count other than the derived one. Once a
   // render prints the derived count, drop the entry.
-  const RECORDED_FROM_PUBLISHED_BUILD = [
-    { capture: 'docs/vhs/secure-capture.txt', sidecar: 'docs/vhs/secure.json' },
-  ];
+  //
+  // The list holds no entry now. docs/vhs/secure-capture.txt was its one
+  // entry while the recording was of 0.33.2, which printed 318. The recording
+  // rendered from the published 0.34.0 prints the derived count, so the
+  // census below reads that capture as it reads every other file. The list is
+  // typed, so that it compiles with no entry and a later one is written as
+  // `{ capture: 'docs/vhs/<name>-capture.txt', sidecar: 'docs/vhs/<name>.json' }`.
+  const RECORDED_FROM_PUBLISHED_BUILD: { capture: string; sidecar: string }[] = [];
 
   // #970: README and docs carried the static count in eight more places than
   // the two sentences pinned below, sample captures of the scan Observations

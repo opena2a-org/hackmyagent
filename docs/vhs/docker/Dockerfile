@@ -10,7 +10,7 @@ RUN git clone --depth 1 --branch v0.12.0 https://github.com/charmbracelet/vhs /s
  && grep -n "v.Render(context.Background())" evaluator.go \
  && CGO_ENABLED=0 go build -ldflags "-X main.Version=v0.12.0+render-context-patch" -o /vhs .
 
-FROM ghcr.io/charmbracelet/vhs:latest
+FROM ghcr.io/charmbracelet/vhs:v0.12.0@sha256:b1afb4f9d0d27000d5feb7e93882dc5b983574fc19462308ee1d94e843afc67d
 COPY --from=vhsbuild /vhs /usr/bin/vhs
 ARG NODE_VERSION=22.20.0
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends xz-utils ca-certificates curl procps gifsicle git >/dev/null \
