@@ -224,6 +224,47 @@ export function verifySigncryptSignature(
   return { signed: true, signer, hash };
 }
 
+/**
+ * True when the file carries a signature block and the block does not verify:
+ * it is not closed, text follows it, its fields do not parse, its hash is not
+ * the hash of the content, or no signature verifies under its signer key. A
+ * failed authenticity check, which a reader reports above a file that was
+ * never signed.
+ *
+ * False for the two other reasons. `no-block`: nothing was signed, so nothing
+ * failed. `untrusted-signer`: the block verifies, and the person running the
+ * scan has not put its key among the trusted ones.
+ */
+export function blockFailsVerification(reason: UnsignedReason): boolean {
+  switch (reason) {
+    case 'no-block':
+    case 'untrusted-signer':
+      return false;
+    case 'incomplete-block':
+    case 'content-after-block':
+    case 'malformed-block':
+    case 'hash-mismatch':
+    case 'unverified':
+      return true;
+  }
+}
+
+/** The check that reports what `verifySigncryptSignature` found on a skill file. */
+export const SKILL_SIGNATURE_CHECK_ID = 'SKILL-001';
+
+/**
+ * True for the signature verdict on a skill file. Its severity says whether a
+ * signature block verified and nothing about the text of the file, so a place
+ * that reads a finding's severity to do less other work (read a file less,
+ * report a finding lower, give a bounded place to another finding) passes
+ * through this first and does that work as if the verdict were not there.
+ * __tests__/nanomind-core/skill-signature-verdict-narrows-no-work.test.ts
+ * lists those places and fails on one it cannot classify.
+ */
+export function isSkillSignatureVerdict(f: { checkId?: string }): boolean {
+  return f.checkId === SKILL_SIGNATURE_CHECK_ID;
+}
+
 /** One clause for a finding message: why a file reads as unsigned. */
 export function describeUnsigned(reason: UnsignedReason): string {
   switch (reason) {

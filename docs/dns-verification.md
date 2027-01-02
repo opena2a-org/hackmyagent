@@ -10,6 +10,8 @@ When you run `hackmyagent check @publisher/skill`, the tool:
 2. Searches for a record containing `hackmyagent-verify=publisher`
 3. If found, marks the publisher as verified
 
+This lookup runs for a name npm does not have. It reads the DNS record and the built-in blocklist and fetches nothing of the skill, so it checks no signature. The report says so in one line, `Signature: not checked. Nothing of the skill was fetched, so there was no signature to verify.`, and `--json` carries the same as `signature`, with `checked: false`. A verified publisher record says nothing about the signature of a skill file.
+
 ## Setting Up Verification
 
 ### Step 1: Choose Your Domain

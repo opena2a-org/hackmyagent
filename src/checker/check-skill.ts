@@ -33,11 +33,36 @@ export interface RevocationInfo {
   checkedAt: Date;
 }
 
+/**
+ * What this lookup can say about the skill's signature: nothing was checked.
+ * The lookup reads the publisher's DNS record and the blocklist. It fetches
+ * no file of the skill, so there is no signature block for it to verify, and
+ * a verified publisher record says nothing about one.
+ */
+export interface SignatureInfo {
+  checked: false;
+  reason: 'nothing-fetched';
+  detail: string;
+}
+
+export const SIGNATURE_NOT_CHECKED: Readonly<SignatureInfo> = Object.freeze({
+  checked: false,
+  reason: 'nothing-fetched',
+  detail: 'Nothing of the skill was fetched, so there was no signature to verify.',
+});
+
+/** The same as one line of the text report. */
+export function signatureNotCheckedLine(): string {
+  return `Signature: not checked. ${SIGNATURE_NOT_CHECKED.detail}`;
+}
+
 export interface CheckResult {
   skillId: string;
   publisher: PublisherInfo;
   permissions: PermissionInfo;
   revocation: RevocationInfo;
+  /** Always "not checked" on this route; see `SignatureInfo`. */
+  signature: SignatureInfo;
   risk: RiskLevel;
 }
 
@@ -87,6 +112,7 @@ export async function checkSkill(
     publisher,
     permissions,
     revocation,
+    signature: { ...SIGNATURE_NOT_CHECKED },
     risk,
   };
 }

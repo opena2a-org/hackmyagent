@@ -11,6 +11,8 @@ import { startupIntegrity } from './startup-integrity';
 import { Command, Help } from 'commander';
 import { UsageExitCommand } from './cli-usage-exit';
 import { scanScoreCapNote } from './scanner/external-scanner';
+import { signatureNotCheckedLine } from './checker/check-skill';
+import { isSkillSignatureVerdict } from './plugins/signcrypt-block';
 import {
   VERSION,
   checkSkill,
@@ -935,6 +937,16 @@ function printSkillPublisher(publisher: PublisherInfo, options: { verbose?: bool
   console.log();
 }
 
+/**
+ * The one line of the lookup route about the skill's signature. The lookup
+ * reads the publisher's DNS record and the blocklist and fetches nothing of
+ * the skill, so it has no signature to verify, and says so.
+ */
+function printSignatureNotChecked(): void {
+  console.log(signatureNotCheckedLine());
+  console.log();
+}
+
 program
   .command('check')
   .description(`Check whether a package, repo, skill or local directory is safe before you use it
@@ -1464,10 +1476,12 @@ Try: ${getCheckCommand()} ${skill} --offline`), 10000)
             }),
             coverage: notFoundCoverage(skill, 'npm'),
             publisher: result.publisher,
+            signature: result.signature,
           });
         } else {
           printNotFoundBlock({ pkg: skill, ecosystem: 'npm', errorHint });
           printSkillPublisher(result.publisher, options);
+          printSignatureNotChecked();
         }
         await exitRecorded(EXIT_UNMEASURED, 'unmeasured');
       }
@@ -1490,6 +1504,7 @@ Try: ${getCheckCommand()} ${skill} --offline`), 10000)
       console.log(`\n${risk.color()}${risk.symbol} ${result.risk.toUpperCase()} RISK${RESET()}\n`);
 
       printSkillPublisher(result.publisher, options);
+      printSignatureNotChecked();
 
       // Permissions
       console.log('Permissions:');
@@ -15820,6 +15835,12 @@ function filterLocalOnlyFindings(
     // describe the consumer's deployment (a Dockerfile): DEP-001, SANDBOX-001.
     if (isPackageScanLocalOnly(f)) return false;
 
+    // SKILL-001 is the signature verdict on a file the scanner read as a
+    // skill, not a pattern match on prose. The path filters below removed it
+    // from every fetched tree (a skill file ends in `.md`), so `check` ran the
+    // verifier and reported nothing of what it found.
+    if (isSkillSignatureVerdict(f)) return true;
+
     // Exclude ALL findings on AI tooling files (CLAUDE.md, .claude/, .cursorrules, etc.)
     // These files contain instructions to AI assistants, not package source code.
     // Credential patterns, injection patterns, and governance findings in these
@@ -15846,7 +15867,8 @@ function filterLocalOnlyFindings(
   // an attack surface). Build scripts, CI configs, and vendored code are
   // not runtime attack surfaces for the end user.
   for (const f of result.findings) {
-    if (f.file && (f.severity === 'critical' || f.severity === 'high')) {
+    // A signature that does not verify is the same failed check in any folder.
+    if (f.file && (f.severity === 'critical' || f.severity === 'high') && !isSkillSignatureVerdict(f)) {
       const reason = isTestFile(f.file) ? 'test' : isBuildOrCiFile(f.file) ? 'build' : undefined;
       if (reason) {
         (f as any).originalSeverity = f.severity;
