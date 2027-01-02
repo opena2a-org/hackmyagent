@@ -29,7 +29,7 @@ Type "npx hackmyagent secure"
 Sleep 300ms
 Enter
 Wait@60s
-ScrollUp@1ms 100
+ScrollUp@1ms 400
 Sleep 500ms
 Screenshot docs/vhs/secure-report.png
 Sleep 4s
